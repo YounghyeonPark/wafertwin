@@ -1,0 +1,140 @@
+# fabtwin
+
+Open-source 3D digital twin of a semiconductor fab: from customer requirements
+and drawings to a generated production line, a release-to-ship simulation and
+a 3D playback.
+
+> Status: **0.1, pre-alpha.** The end-to-end pipeline runs on a synthetic fab.
+> Every module is deliberately simple so it can be replaced piece by piece.
+
+```text
+requirements ─► M1 ingest ─► M2 process ─┐
+drawings                    M3 equipment ┴► M4 capacity ─► M5 layout ─► M6 AMHS
+                                                              │
+                         M10 connect (live) ─┐                ▼
+                                             ├─► SimEvent ◄─ M7 simulation
+                                             ▼
+                                  M8 viewer (3D)   M9 analytics ─► back to M4/M5
+```
+
+All modules depend only on **M0 `fabtwin-core`**: the canonical schema, ids,
+plugin registry and event bus. The schema is published as JSON Schema in
+[`spec/`](spec/) so tools in other languages can use the same contract.
+
+## Quick start
+
+```bash
+uv sync                                   # installs every package in editable mode
+uv run python examples/minifab/run.py     # writes examples/minifab/out/
+uv run pytest
+python -m http.server                     # then open:
+# http://localhost:8000/apps/viewer/?scene=../../examples/minifab/out/scene.json
+```
+
+`examples/minifab/out/fab.usda` opens in usdview, NVIDIA Omniverse or Blender.
+
+## Equipment failures and sensor data
+
+Reliability and sensors are part of each equipment type in the fab spec:
+
+```json
+{
+  "id": "ETCH", "name": "Plasma etcher", "footprint_m": [2.5, 3.5],
+  "mtbf_h": 150, "mttr_h": 4, "failure_dist": "weibull", "weibull_shape": 1.8,
+  "degradation_window_h": 12,
+  "sensor_template": "etch",
+  "sensors": [{"id": "endpoint_oes", "name": "Endpoint OES intensity", "unit": "a.u.",
+               "level": {"PROD": 850, "IDLE": 0}, "noise_std": 12,
+               "drift_to_failure": -180, "low_limit": 720, "drift_states": ["PROD"]}]
+}
+```
+
+- The simulator breaks tools down at random (calendar-time MTBF, sampled per
+  tool from a reproducible seed); a batch in process resumes after repair.
+- `fabtwin.sensors` turns the event stream into `sensors.csv`
+  (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
+  state, a drift ramp in the window before each failure, Gaussian noise.
+  Leaving a limit raises an `alarm` event.
+- `minutes_to_failure` is the label for remaining-useful-life and
+  anomaly-detection models. Built-in sensor templates: furnace, litho, etch,
+  implant, wet, cvd, cmp, metrology, generic. Their numbers are illustrative;
+  replace them with values from your tool design.
+
+### Recipes and tool settings
+
+The same equipment type reads differently depending on what it runs and on
+the individual tool:
+
+```json
+"recipes": [{"id": "ETCH-POLY", "equipment_type": "ETCH", "phases": [
+  {"name": "stabilize", "duration": 1, "setpoints": {"chamber_pressure": 30, "rf_forward": 0}},
+  {"name": "main_etch", "duration": 6, "setpoints": {"chamber_pressure": 30, "rf_forward": 1500}},
+  {"name": "over_etch", "duration": 2, "setpoints": {"chamber_pressure": 45, "rf_forward": 900},
+   "tolerance": {"chamber_pressure": 2}}]}],
+"tool_settings": [{"tool_id": "ETCH-03", "from_h": 96, "gains": {"rf_forward": 1.02},
+                   "note": "RF generator replaced"}]
+```
+
+- A step names its recipe (`"recipe_id"`); phase lengths are relative and
+  scaled to the step's process time. Downtime pauses the recipe.
+- While a recipe sets a sensor, alarm limits follow the setpoint (the phase's
+  `tolerance`, or the sensor's limits shifted with it).
+- Each tool gets its own gain and offset per sensor (`tool_gain_std`,
+  `tool_offset_std`; see `sensor_catalog.json`), and `tool_settings` add a
+  per-tool history of calibrations and setpoint changes.
+- `time_constant_min` gives a first-order response at phase changes; alarms
+  wait three time constants after a change.
+- `sensors_trace.csv` (6 h at 6 s) shows the phases; `sensors.csv` (whole
+  run at 5 min) the long-term trends. Both carry `recipe_id`, `phase` and the
+  nominal `target`, so residuals (value - target) are one subtraction.
+
+## Packages
+
+| Package | Module | What it does now | Next |
+| --- | --- | --- | --- |
+| `fabtwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
+| `fabtwin-ingest` | M1 | `fabspec-json` reader | DWG/IFC, drawing-image recognition, requirement documents |
+| `fabtwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
+| `fabtwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
+| `fabtwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |
+| `fabtwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup and PM losses |
+| `fabtwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
+| `fabtwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
+| `fabtwin-sim` | M7 | Heap-based DES, batching, FIFO/LIFO dispatchers, breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
+| `fabtwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
+| `fabtwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
+| `fabtwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
+
+## Extending
+
+Every swappable part is a plugin found through Python entry points:
+
+```toml
+[project.entry-points."fabtwin.layout_solvers"]
+my-solver = "my_package.solver:MySolver"
+```
+
+Groups: `fabtwin.ingest`, `fabtwin.layout_solvers`, `fabtwin.dispatchers`,
+`fabtwin.viewers`, `fabtwin.live_sources`. The protocols are in
+`fabtwin.core.plugins`.
+
+## Repository layout
+
+```text
+packages/   one PyPI package per module (namespace package `fabtwin.*`)
+apps/       viewer (static web app), api (planned)
+spec/       generated JSON Schemas, the cross-language contract
+examples/   runnable end-to-end examples on synthetic data
+docs/       mkdocs site and architecture decision records (docs/adr)
+scripts/    maintenance scripts (schema generation)
+```
+
+## Data policy
+
+Never commit customer, fab or production data, including "anonymised" data.
+Examples use synthetic fabs only. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache-2.0. Third-party datasets (for example SMT2020) and 3D assets keep their
+own terms and are not redistributed here.

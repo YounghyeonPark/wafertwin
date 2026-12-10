@@ -1,0 +1,540 @@
+{
+ "products": [
+  {
+   "id": "P1",
+   "name": "Logic test chip",
+   "route_id": "R1",
+   "wafer_starts_per_month": 20000.0,
+   "lot_size": 25
+  }
+ ],
+ "site": {
+  "id": "demo-site",
+  "cleanroom_width_m": 120.0,
+  "cleanroom_length_m": 60.0,
+  "bay_width_m": 6.0,
+  "aisle_width_m": 3.0
+ },
+ "routes": [
+  {
+   "id": "R1",
+   "steps": [
+    {
+     "id": "S01",
+     "name": "Oxidation",
+     "tool_group": "FURNACE",
+     "process_time_min": 240.0,
+     "batch_size_lots": 4,
+     "recipe_id": "OX-DRY-1000"
+    },
+    {
+     "id": "S02",
+     "name": "Litho layer 1",
+     "tool_group": "LITHO",
+     "process_time_min": 35.0,
+     "batch_size_lots": 1,
+     "recipe_id": "LITHO-L1"
+    },
+    {
+     "id": "S03",
+     "name": "Etch layer 1",
+     "tool_group": "ETCH",
+     "process_time_min": 45.0,
+     "batch_size_lots": 1,
+     "recipe_id": "ETCH-POLY"
+    },
+    {
+     "id": "S04",
+     "name": "Implant",
+     "tool_group": "IMPLANT",
+     "process_time_min": 40.0,
+     "batch_size_lots": 1
+    },
+    {
+     "id": "S05",
+     "name": "Clean",
+     "tool_group": "WET",
+     "process_time_min": 30.0,
+     "batch_size_lots": 2
+    },
+    {
+     "id": "S06",
+     "name": "Litho layer 2",
+     "tool_group": "LITHO",
+     "process_time_min": 35.0,
+     "batch_size_lots": 1,
+     "recipe_id": "LITHO-L2"
+    },
+    {
+     "id": "S07",
+     "name": "Etch layer 2",
+     "tool_group": "ETCH",
+     "process_time_min": 45.0,
+     "batch_size_lots": 1,
+     "recipe_id": "ETCH-OXIDE"
+    },
+    {
+     "id": "S08",
+     "name": "Deposition",
+     "tool_group": "CVD",
+     "process_time_min": 60.0,
+     "batch_size_lots": 1,
+     "recipe_id": "CVD-TEOS"
+    },
+    {
+     "id": "S09",
+     "name": "CMP",
+     "tool_group": "CMP",
+     "process_time_min": 50.0,
+     "batch_size_lots": 1,
+     "recipe_id": "CMP-OXIDE"
+    },
+    {
+     "id": "S10",
+     "name": "Metrology",
+     "tool_group": "METRO",
+     "process_time_min": 20.0,
+     "batch_size_lots": 1
+    }
+   ]
+  }
+ ],
+ "equipment": [
+  {
+   "id": "FURNACE",
+   "name": "Vertical furnace",
+   "footprint_m": [
+    2.5,
+    5.0
+   ],
+   "height_m": 4.0,
+   "mtbf_h": 500.0,
+   "mttr_h": 8.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.0,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "furnace",
+   "sensors": []
+  },
+  {
+   "id": "LITHO",
+   "name": "Scanner + track",
+   "footprint_m": [
+    4.0,
+    5.0
+   ],
+   "height_m": 3.0,
+   "mtbf_h": 200.0,
+   "mttr_h": 6.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "litho",
+   "sensors": []
+  },
+  {
+   "id": "ETCH",
+   "name": "Plasma etcher",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 150.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 1.8,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "etch",
+   "sensors": [
+    {
+     "id": "endpoint_oes",
+     "name": "Endpoint OES intensity",
+     "unit": "a.u.",
+     "level": {
+      "IDLE": 0.0,
+      "PROD": 850.0,
+      "DOWN": 0.0
+     },
+     "noise_std": 12.0,
+     "drift_to_failure": -180.0,
+     "drift_states": [
+      "PROD"
+     ],
+     "low_limit": 720.0,
+     "tool_offset_std": 0.0,
+     "tool_gain_std": 0.0,
+     "time_constant_min": 0.0
+    }
+   ]
+  },
+  {
+   "id": "IMPLANT",
+   "name": "Ion implanter",
+   "footprint_m": [
+    3.0,
+    5.0
+   ],
+   "height_m": 2.8,
+   "mtbf_h": 250.0,
+   "mttr_h": 10.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "implant",
+   "sensors": []
+  },
+  {
+   "id": "WET",
+   "name": "Wet bench",
+   "footprint_m": [
+    2.0,
+    5.0
+   ],
+   "height_m": 2.4,
+   "mtbf_h": 400.0,
+   "mttr_h": 3.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "wet",
+   "sensors": []
+  },
+  {
+   "id": "CVD",
+   "name": "CVD chamber",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 300.0,
+   "mttr_h": 5.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cvd",
+   "sensors": []
+  },
+  {
+   "id": "CMP",
+   "name": "CMP polisher",
+   "footprint_m": [
+    3.0,
+    4.0
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 180.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cmp",
+   "sensors": []
+  },
+  {
+   "id": "METRO",
+   "name": "Metrology",
+   "footprint_m": [
+    1.5,
+    2.0
+   ],
+   "height_m": 2.0,
+   "mtbf_h": 800.0,
+   "mttr_h": 2.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "fixed",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "metrology",
+   "sensors": []
+  }
+ ],
+ "recipes": [
+  {
+   "id": "OX-DRY-1000",
+   "equipment_type": "FURNACE",
+   "phases": [
+    {
+     "name": "ramp",
+     "duration": 2.0,
+     "setpoints": {
+      "tube_temp": 800.0,
+      "heater_power": 46.0,
+      "o2_flow": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "soak",
+     "duration": 5.0,
+     "setpoints": {
+      "tube_temp": 1000.0,
+      "heater_power": 42.0,
+      "o2_flow": 5000.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "cool",
+     "duration": 1.0,
+     "setpoints": {
+      "tube_temp": 750.0,
+      "heater_power": 10.0,
+      "o2_flow": 0.0
+     },
+     "tolerance": {}
+    }
+   ]
+  },
+  {
+   "id": "LITHO-L1",
+   "equipment_type": "LITHO",
+   "phases": [
+    {
+     "name": "align",
+     "duration": 1.0,
+     "setpoints": {
+      "laser_energy": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "expose",
+     "duration": 4.0,
+     "setpoints": {
+      "laser_energy": 10.0,
+      "overlay": 2.5
+     },
+     "tolerance": {}
+    }
+   ]
+  },
+  {
+   "id": "LITHO-L2",
+   "equipment_type": "LITHO",
+   "phases": [
+    {
+     "name": "align",
+     "duration": 1.0,
+     "setpoints": {
+      "laser_energy": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "expose",
+     "duration": 4.0,
+     "setpoints": {
+      "laser_energy": 12.0,
+      "overlay": 2.0
+     },
+     "tolerance": {
+      "overlay": 1.2
+     }
+    }
+   ]
+  },
+  {
+   "id": "ETCH-POLY",
+   "equipment_type": "ETCH",
+   "phases": [
+    {
+     "name": "stabilize",
+     "duration": 1.0,
+     "setpoints": {
+      "chamber_pressure": 30.0,
+      "rf_forward": 0.0,
+      "rf_reflected": 0.0,
+      "endpoint_oes": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "main_etch",
+     "duration": 6.0,
+     "setpoints": {
+      "chamber_pressure": 30.0,
+      "rf_forward": 1500.0,
+      "rf_reflected": 15.0,
+      "endpoint_oes": 850.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "over_etch",
+     "duration": 2.0,
+     "setpoints": {
+      "chamber_pressure": 45.0,
+      "rf_forward": 900.0,
+      "rf_reflected": 10.0,
+      "endpoint_oes": 600.0
+     },
+     "tolerance": {}
+    }
+   ]
+  },
+  {
+   "id": "ETCH-OXIDE",
+   "equipment_type": "ETCH",
+   "phases": [
+    {
+     "name": "stabilize",
+     "duration": 1.0,
+     "setpoints": {
+      "chamber_pressure": 60.0,
+      "rf_forward": 0.0,
+      "rf_reflected": 0.0,
+      "endpoint_oes": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "main_etch",
+     "duration": 7.0,
+     "setpoints": {
+      "chamber_pressure": 60.0,
+      "rf_forward": 2200.0,
+      "rf_reflected": 25.0,
+      "endpoint_oes": 1100.0,
+      "chuck_temp": 50.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "over_etch",
+     "duration": 2.0,
+     "setpoints": {
+      "chamber_pressure": 70.0,
+      "rf_forward": 1500.0,
+      "rf_reflected": 18.0,
+      "endpoint_oes": 700.0,
+      "chuck_temp": 50.0
+     },
+     "tolerance": {}
+    }
+   ]
+  },
+  {
+   "id": "CVD-TEOS",
+   "equipment_type": "CVD",
+   "phases": [
+    {
+     "name": "stabilize",
+     "duration": 1.0,
+     "setpoints": {
+      "chamber_pressure": 5.0,
+      "rf_power": 0.0,
+      "precursor_flow": 0.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "deposition",
+     "duration": 4.0,
+     "setpoints": {
+      "chamber_pressure": 5.0,
+      "rf_power": 800.0,
+      "precursor_flow": 200.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "purge",
+     "duration": 1.0,
+     "setpoints": {
+      "chamber_pressure": 2.0,
+      "rf_power": 0.0,
+      "precursor_flow": 0.0
+     },
+     "tolerance": {}
+    }
+   ]
+  },
+  {
+   "id": "CMP-OXIDE",
+   "equipment_type": "CMP",
+   "phases": [
+    {
+     "name": "polish",
+     "duration": 4.0,
+     "setpoints": {
+      "platen_current": 12.0,
+      "slurry_flow": 200.0
+     },
+     "tolerance": {}
+    },
+    {
+     "name": "rinse",
+     "duration": 1.0,
+     "setpoints": {
+      "platen_current": 6.0,
+      "slurry_flow": 0.0
+     },
+     "tolerance": {}
+    }
+   ]
+  }
+ ],
+ "tool_settings": [
+  {
+   "tool_id": "ETCH-02",
+   "from_h": 0.0,
+   "offsets": {
+    "chamber_pressure": 0.8
+   },
+   "gains": {},
+   "note": "Pressure gauge calibration offset +0.8 mTorr"
+  },
+  {
+   "tool_id": "ETCH-03",
+   "from_h": 96.0,
+   "offsets": {},
+   "gains": {
+    "rf_forward": 1.02
+   },
+   "note": "RF generator replaced, delivers +2 %"
+  },
+  {
+   "tool_id": "LITHO-02",
+   "from_h": 0.0,
+   "offsets": {
+    "stage_temp": 0.015
+   },
+   "gains": {},
+   "note": "Stage chiller setpoint 0.015 degC higher"
+  },
+  {
+   "tool_id": "CMP-01",
+   "from_h": 120.0,
+   "offsets": {
+    "slurry_flow": -15.0
+   },
+   "gains": {},
+   "note": "Slurry pump setting lowered"
+  }
+ ],
+ "scenario_defaults": {
+  "id": "s",
+  "horizon_h": 168.0,
+  "seed": 0,
+  "max_batch_wait_min": 60.0,
+  "failures": true,
+  "sensor_period_min": 5.0
+ }
+}

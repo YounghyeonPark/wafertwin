@@ -1,0 +1,50 @@
+[
+ {
+  "route": "R1",
+  "tool_groups_used": [
+   "FURNACE",
+   "LITHO",
+   "ETCH",
+   "IMPLANT",
+   "WET",
+   "CVD",
+   "CMP",
+   "METRO"
+  ],
+  "reentrancy": [
+   [
+    "FURNACE",
+    1
+   ],
+   [
+    "LITHO",
+    2
+   ],
+   [
+    "ETCH",
+    2
+   ],
+   [
+    "IMPLANT",
+    1
+   ],
+   [
+    "WET",
+    1
+   ],
+   [
+    "CVD",
+    1
+   ],
+   [
+    "CMP",
+    1
+   ],
+   [
+    "METRO",
+    1
+   ]
+  ],
+  "raw_process_time_min": 600.0
+ }
+]

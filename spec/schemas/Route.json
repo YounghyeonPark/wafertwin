@@ -1,0 +1,73 @@
+{
+  "$defs": {
+    "Step": {
+      "additionalProperties": false,
+      "description": "One step of a route.",
+      "properties": {
+        "batch_size_lots": {
+          "default": 1,
+          "description": "Lots per batch.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "id": {
+          "description": "Step id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "process_time_min": {
+          "description": "Minutes per batch",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "recipe_id": {
+          "description": "Recipe the tool runs for this step",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_group": {
+          "description": "ToolGroup / EquipmentType id that runs this step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "tool_group",
+        "process_time_min"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/Route.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The ordered steps a product goes through.",
+  "properties": {
+    "id": {
+      "description": "Route id.",
+      "type": "string"
+    },
+    "steps": {
+      "description": "Steps in order.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "steps"
+  ],
+  "title": "Route",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

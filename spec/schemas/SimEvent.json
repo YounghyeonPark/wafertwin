@@ -1,0 +1,156 @@
+{
+  "$defs": {
+    "EventKind": {
+      "description": "Kind of a [`SimEvent`].",
+      "oneOf": [
+        {
+          "const": "lot_release",
+          "description": "A lot enters the line.",
+          "type": "string"
+        },
+        {
+          "const": "queue",
+          "description": "A lot joins a tool group's queue.",
+          "type": "string"
+        },
+        {
+          "const": "track_in",
+          "description": "A lot starts processing.",
+          "type": "string"
+        },
+        {
+          "const": "track_out",
+          "description": "A lot finishes processing.",
+          "type": "string"
+        },
+        {
+          "const": "move_start",
+          "description": "A lot starts moving.",
+          "type": "string"
+        },
+        {
+          "const": "move_end",
+          "description": "A lot arrives.",
+          "type": "string"
+        },
+        {
+          "const": "tool_state",
+          "description": "A tool changes state.",
+          "type": "string"
+        },
+        {
+          "const": "lot_ship",
+          "description": "A lot leaves the line.",
+          "type": "string"
+        },
+        {
+          "const": "failure",
+          "description": "A tool breaks down.",
+          "type": "string"
+        },
+        {
+          "const": "repair",
+          "description": "A tool is repaired.",
+          "type": "string"
+        },
+        {
+          "const": "alarm",
+          "description": "A sensor breaks a limit.",
+          "type": "string"
+        }
+      ]
+    },
+    "Source": {
+      "description": "Where an event or reading came from.",
+      "oneOf": [
+        {
+          "const": "sim",
+          "description": "The simulator.",
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "description": "A real fab.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/SimEvent.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One event, from simulation or from the real fab (same schema).",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/EventKind",
+      "description": "What happened."
+    },
+    "location": {
+      "description": "Where it happened (bay, port, stocker).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lot_id": {
+      "description": "The lot, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sensor_id": {
+      "description": "For 'alarm' events",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/Source",
+      "default": "sim",
+      "description": "Simulated or live."
+    },
+    "state": {
+      "description": "New tool state, for 'tool_state' events.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "step_id": {
+      "description": "The route step, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "t": {
+      "description": "Minutes since scenario start (or epoch for live)",
+      "format": "double",
+      "type": "number"
+    },
+    "tool_id": {
+      "description": "The tool, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "value": {
+      "description": "For 'alarm' events",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "t",
+    "kind"
+  ],
+  "title": "SimEvent",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

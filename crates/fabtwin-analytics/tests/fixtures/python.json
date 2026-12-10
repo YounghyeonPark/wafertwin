@@ -1,0 +1,907 @@
+{
+ "groups": [
+  {
+   "id": "FURNACE",
+   "equipment_type": "FURNACE",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.564
+  },
+  {
+   "id": "LITHO",
+   "equipment_type": "LITHO",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.668
+  },
+  {
+   "id": "ETCH",
+   "equipment_type": "ETCH",
+   "count": 3,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.57
+  },
+  {
+   "id": "IMPLANT",
+   "equipment_type": "IMPLANT",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.77
+  },
+  {
+   "id": "WET",
+   "equipment_type": "WET",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.28
+  },
+  {
+   "id": "CVD",
+   "equipment_type": "CVD",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.565
+  },
+  {
+   "id": "CMP",
+   "equipment_type": "CMP",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.473
+  },
+  {
+   "id": "METRO",
+   "equipment_type": "METRO",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.371
+  }
+ ],
+ "layout": {
+  "id": "layout-demo-site",
+  "site_id": "demo-site",
+  "bays": [
+   {
+    "id": "bay-FURNACE",
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-LITHO",
+    "x_m": 9.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 6.0
+   },
+   {
+    "id": "bay-ETCH",
+    "x_m": 18.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 8.0
+   },
+   {
+    "id": "bay-IMPLANT",
+    "x_m": 27.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-WET",
+    "x_m": 36.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.0
+   },
+   {
+    "id": "bay-CVD",
+    "x_m": 45.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-CMP",
+    "x_m": 54.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-METRO",
+    "x_m": 63.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 3.5
+   }
+  ],
+  "placements": [
+   {
+    "tool_id": "FURNACE-01",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 2.5,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 3.5,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "LITHO-01",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 11.5,
+    "y_m": 3.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "LITHO-02",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 12.5,
+    "y_m": 3.0,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "ETCH-01",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 5.75,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 22.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "tool_group": "IMPLANT",
+    "bay": "bay-IMPLANT",
+    "x_m": 29.5,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "WET-01",
+    "tool_group": "WET",
+    "bay": "bay-WET",
+    "x_m": 38.5,
+    "y_m": 2.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-01",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 46.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-02",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 49.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "CMP-01",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 56.0,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CMP-02",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 58.0,
+    "y_m": 2.5,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "METRO-01",
+    "tool_group": "METRO",
+    "bay": "bay-METRO",
+    "x_m": 64.0,
+    "y_m": 1.75,
+    "rotation_deg": 90.0
+   }
+  ],
+  "issues": []
+ },
+ "amhs": {
+  "id": "amhs-layout-demo-site",
+  "nodes": [
+   {
+    "id": "j-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-WET",
+    "x_m": 39.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-WET",
+    "x_m": 39.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CVD",
+    "x_m": 48.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CVD",
+    "x_m": 48.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CMP",
+    "x_m": 57.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CMP",
+    "x_m": 57.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-METRO",
+    "x_m": 66.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-METRO",
+    "x_m": 66.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-return-left",
+    "x_m": 3.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   },
+   {
+    "id": "j-return-right",
+    "x_m": 66.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   }
+  ],
+  "edges": [
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "port-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-FURNACE",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "port-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-LITHO",
+    "dst": "j-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "port-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-ETCH",
+    "dst": "j-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "port-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-IMPLANT",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "port-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-WET",
+    "dst": "j-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "port-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CVD",
+    "dst": "j-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "port-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CMP",
+    "dst": "j-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "port-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-METRO",
+    "dst": "j-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "j-bay-LITHO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "j-bay-ETCH",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "j-bay-WET",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "j-bay-CVD",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "j-bay-CMP",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "j-bay-METRO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "j-return-right",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-return-right",
+    "dst": "j-return-left",
+    "length_m": 63.0
+   },
+   {
+    "src": "j-return-left",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   }
+  ],
+  "vehicle_speed_m_s": 3.0,
+  "vehicles": 10
+ },
+ "sim_runs": {
+  "minifab-14d": {
+   "scenario": {
+    "id": "minifab-14d",
+    "horizon_h": 336.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "seed7-10d": {
+   "scenario": {
+    "id": "seed7-10d",
+    "horizon_h": 240.0,
+    "seed": 7,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "seed3-10d": {
+   "scenario": {
+    "id": "seed3-10d",
+    "horizon_h": 240.0,
+    "seed": 3,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "no-failures-6d": {
+   "scenario": {
+    "id": "no-failures-6d",
+    "horizon_h": 144.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": false,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "lifo-5d": {
+   "scenario": {
+    "id": "lifo-5d",
+    "horizon_h": 120.0,
+    "seed": 1,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": "lifo",
+   "layout": "minifab",
+   "amhs": true
+  },
+  "fixed-transport-5d": {
+   "scenario": {
+    "id": "fixed-transport-5d",
+    "horizon_h": 120.0,
+    "seed": 0,
+    "transport_min": 2.5,
+    "max_batch_wait_min": 0.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "no-amhs-5d": {
+   "scenario": {
+    "id": "no-amhs-5d",
+    "horizon_h": 120.0,
+    "seed": 2,
+    "max_batch_wait_min": 240.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": false
+  },
+  "no-layout-3d": {
+   "scenario": {
+    "id": "no-layout-3d",
+    "horizon_h": 72.0,
+    "seed": 4,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "empty",
+   "amhs": false
+  }
+ },
+ "cases": [
+  {
+   "name": "minifab-14d",
+   "sim_run": "minifab-14d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 20159.316666666666,\n  \"lots_released\": 374,\n  \"lots_shipped\": 360,\n  \"wip_end\": 14,\n  \"mean_cycle_time_h\": 13.17,\n  \"throughput_lots_per_day\": 25.72,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.448,\n      \"availability\": 0.992,\n      \"failures\": 2,\n      \"mean_repair_h\": 2.57,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.5\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.54,\n      \"availability\": 0.982,\n      \"failures\": 4,\n      \"mean_repair_h\": 3.03,\n      \"alarms\": 0,\n      \"mean_queue_min\": 2.4\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.544,\n      \"availability\": 0.991,\n      \"failures\": 3,\n      \"mean_repair_h\": 3.12,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.8\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.994,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.4\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.726,\n      \"availability\": 0.957,\n      \"failures\": 2,\n      \"mean_repair_h\": 7.17,\n      \"alarms\": 0,\n      \"mean_queue_min\": 62.2\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.635,\n      \"availability\": 0.978,\n      \"failures\": 2,\n      \"mean_repair_h\": 7.25,\n      \"alarms\": 0,\n      \"mean_queue_min\": 6.5\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.358,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.7\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.294,\n      \"availability\": 0.982,\n      \"failures\": 1,\n      \"mean_repair_h\": 6.18,\n      \"alarms\": 0,\n      \"mean_queue_min\": 23.3\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "minifab-14d-alarms",
+   "sim_run": "minifab-14d",
+   "mapping": "layout",
+   "alarms": true,
+   "kpis": "{\n  \"horizon_min\": 20159.316666666666,\n  \"lots_released\": 374,\n  \"lots_shipped\": 360,\n  \"wip_end\": 14,\n  \"mean_cycle_time_h\": 13.17,\n  \"throughput_lots_per_day\": 25.72,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.448,\n      \"availability\": 0.992,\n      \"failures\": 2,\n      \"mean_repair_h\": 2.57,\n      \"alarms\": 27,\n      \"mean_queue_min\": 0.5\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.54,\n      \"availability\": 0.982,\n      \"failures\": 4,\n      \"mean_repair_h\": 3.03,\n      \"alarms\": 18,\n      \"mean_queue_min\": 2.4\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.544,\n      \"availability\": 0.991,\n      \"failures\": 3,\n      \"mean_repair_h\": 3.12,\n      \"alarms\": 49,\n      \"mean_queue_min\": 0.8\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.994,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 8,\n      \"mean_queue_min\": 63.4\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.726,\n      \"availability\": 0.957,\n      \"failures\": 2,\n      \"mean_repair_h\": 7.17,\n      \"alarms\": 13,\n      \"mean_queue_min\": 62.2\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.635,\n      \"availability\": 0.978,\n      \"failures\": 2,\n      \"mean_repair_h\": 7.25,\n      \"alarms\": 48,\n      \"mean_queue_min\": 6.5\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.358,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.7\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.294,\n      \"availability\": 0.982,\n      \"failures\": 1,\n      \"mean_repair_h\": 6.18,\n      \"alarms\": 12,\n      \"mean_queue_min\": 23.3\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "seed7-10d",
+   "sim_run": "seed7-10d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 14399.316666666668,\n  \"lots_released\": 267,\n  \"lots_shipped\": 245,\n  \"wip_end\": 22,\n  \"mean_cycle_time_h\": 13.21,\n  \"throughput_lots_per_day\": 24.5,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.427,\n      \"availability\": 0.985,\n      \"failures\": 2,\n      \"mean_repair_h\": 3.71,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.8\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.516,\n      \"availability\": 0.983,\n      \"failures\": 2,\n      \"mean_repair_h\": 4.0,\n      \"alarms\": 0,\n      \"mean_queue_min\": 2.0\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.53,\n      \"availability\": 0.976,\n      \"failures\": 4,\n      \"mean_repair_h\": 4.39,\n      \"alarms\": 0,\n      \"mean_queue_min\": 1.4\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.992,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.5\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.702,\n      \"availability\": 0.952,\n      \"failures\": 1,\n      \"mean_repair_h\": 11.4,\n      \"alarms\": 0,\n      \"mean_queue_min\": 72.2\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.621,\n      \"availability\": 0.977,\n      \"failures\": 2,\n      \"mean_repair_h\": 5.58,\n      \"alarms\": 0,\n      \"mean_queue_min\": 6.7\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.341,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.6\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.285,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 23.6\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "seed7-by-id",
+   "sim_run": "seed7-10d",
+   "mapping": "id",
+   "kpis": "{\n  \"horizon_min\": 14399.316666666668,\n  \"lots_released\": 267,\n  \"lots_shipped\": 245,\n  \"wip_end\": 22,\n  \"mean_cycle_time_h\": 13.21,\n  \"throughput_lots_per_day\": 24.5,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.427,\n      \"availability\": 0.985,\n      \"failures\": 2,\n      \"mean_repair_h\": 3.71,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.8\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.516,\n      \"availability\": 0.983,\n      \"failures\": 2,\n      \"mean_repair_h\": 4.0,\n      \"alarms\": 0,\n      \"mean_queue_min\": 2.0\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.53,\n      \"availability\": 0.976,\n      \"failures\": 4,\n      \"mean_repair_h\": 4.39,\n      \"alarms\": 0,\n      \"mean_queue_min\": 1.4\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.992,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.5\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.702,\n      \"availability\": 0.952,\n      \"failures\": 1,\n      \"mean_repair_h\": 11.4,\n      \"alarms\": 0,\n      \"mean_queue_min\": 72.2\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.621,\n      \"availability\": 0.977,\n      \"failures\": 2,\n      \"mean_repair_h\": 5.58,\n      \"alarms\": 0,\n      \"mean_queue_min\": 6.7\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.341,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.6\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.285,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 23.6\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "seed3-10d",
+   "sim_run": "seed3-10d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 14399.316666666668,\n  \"lots_released\": 267,\n  \"lots_shipped\": 253,\n  \"wip_end\": 14,\n  \"mean_cycle_time_h\": 12.69,\n  \"throughput_lots_per_day\": 25.3,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.441,\n      \"availability\": 0.985,\n      \"failures\": 1,\n      \"mean_repair_h\": 7.38,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.4\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.533,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 1.4\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.538,\n      \"availability\": 0.977,\n      \"failures\": 3,\n      \"mean_repair_h\": 5.64,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.9\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.992,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.5\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.719,\n      \"availability\": 0.986,\n      \"failures\": 1,\n      \"mean_repair_h\": 3.32,\n      \"alarms\": 0,\n      \"mean_queue_min\": 28.7\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.63,\n      \"availability\": 0.96,\n      \"failures\": 4,\n      \"mean_repair_h\": 4.83,\n      \"alarms\": 0,\n      \"mean_queue_min\": 9.2\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.352,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.8\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.295,\n      \"availability\": 0.98,\n      \"failures\": 2,\n      \"mean_repair_h\": 2.43,\n      \"alarms\": 0,\n      \"mean_queue_min\": 25.8\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "no-failures-6d",
+   "sim_run": "no-failures-6d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 8631.272222222227,\n  \"lots_released\": 160,\n  \"lots_shipped\": 147,\n  \"wip_end\": 13,\n  \"mean_cycle_time_h\": 12.28,\n  \"throughput_lots_per_day\": 24.52,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.429,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.517,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.8\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.529,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.5\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.987,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.3\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.705,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 24.6\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.618,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 2.5\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.341,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 6.7\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.286,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 23.7\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "lifo-5d",
+   "sim_run": "lifo-5d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 7199.316666666667,\n  \"lots_released\": 134,\n  \"lots_shipped\": 120,\n  \"wip_end\": 14,\n  \"mean_cycle_time_h\": 12.57,\n  \"throughput_lots_per_day\": 24.0,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.42,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.512,\n      \"availability\": 0.913,\n      \"failures\": 3,\n      \"mean_repair_h\": 6.93,\n      \"alarms\": 0,\n      \"mean_queue_min\": 7.1\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.522,\n      \"availability\": 0.992,\n      \"failures\": 1,\n      \"mean_repair_h\": 2.81,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.7\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.984,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.0\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.7,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 24.3\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.613,\n      \"availability\": 0.976,\n      \"failures\": 1,\n      \"mean_repair_h\": 5.78,\n      \"alarms\": 0,\n      \"mean_queue_min\": 6.1\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.334,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 5.1\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.289,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 24.5\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "fixed-transport-5d",
+   "sim_run": "fixed-transport-5d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 7200.0,\n  \"lots_released\": 134,\n  \"lots_shipped\": 119,\n  \"wip_end\": 15,\n  \"mean_cycle_time_h\": 14.33,\n  \"throughput_lots_per_day\": 23.8,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.415,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.504,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 3.4\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.516,\n      \"availability\": 0.993,\n      \"failures\": 1,\n      \"mean_repair_h\": 2.5,\n      \"alarms\": 0,\n      \"mean_queue_min\": 2.0\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.996,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 79.6\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.693,\n      \"availability\": 0.942,\n      \"failures\": 1,\n      \"mean_repair_h\": 7.01,\n      \"alarms\": 0,\n      \"mean_queue_min\": 84.4\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.605,\n      \"availability\": 0.962,\n      \"failures\": 1,\n      \"mean_repair_h\": 9.22,\n      \"alarms\": 0,\n      \"mean_queue_min\": 25.9\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.331,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.6\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.516,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "no-amhs-5d",
+   "sim_run": "no-amhs-5d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 7197.0,\n  \"lots_released\": 134,\n  \"lots_shipped\": 119,\n  \"wip_end\": 15,\n  \"mean_cycle_time_h\": 19.0,\n  \"throughput_lots_per_day\": 23.81,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.417,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.504,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 9.8\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.515,\n      \"availability\": 0.969,\n      \"failures\": 3,\n      \"mean_repair_h\": 3.71,\n      \"alarms\": 0,\n      \"mean_queue_min\": 4.2\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.542,\n      \"availability\": 0.911,\n      \"failures\": 2,\n      \"mean_repair_h\": 10.69,\n      \"alarms\": 0,\n      \"mean_queue_min\": 88.8\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.689,\n      \"availability\": 0.886,\n      \"failures\": 1,\n      \"mean_repair_h\": 13.67,\n      \"alarms\": 0,\n      \"mean_queue_min\": 208.4\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.608,\n      \"availability\": 0.875,\n      \"failures\": 3,\n      \"mean_repair_h\": 9.97,\n      \"alarms\": 0,\n      \"mean_queue_min\": 74.7\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.333,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 4.5\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.258,\n      \"availability\": 0.98,\n      \"failures\": 1,\n      \"mean_repair_h\": 2.38,\n      \"alarms\": 0,\n      \"mean_queue_min\": 27.4\n    }\n  ],\n  \"bottleneck\": \"IMPLANT\"\n}"
+  },
+  {
+   "name": "no-layout-3d",
+   "sim_run": "no-layout-3d",
+   "mapping": "layout",
+   "kpis": "{\n  \"horizon_min\": 4320.0,\n  \"lots_released\": 80,\n  \"lots_shipped\": 64,\n  \"wip_end\": 16,\n  \"mean_cycle_time_h\": 12.76,\n  \"throughput_lots_per_day\": 21.33,\n  \"groups\": [\n    {\n      \"tool_group\": \"CMP\",\n      \"tools\": 2,\n      \"utilization\": 0.381,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.0\n    },\n    {\n      \"tool_group\": \"CVD\",\n      \"tools\": 2,\n      \"utilization\": 0.467,\n      \"availability\": 0.843,\n      \"failures\": 2,\n      \"mean_repair_h\": 11.32,\n      \"alarms\": 0,\n      \"mean_queue_min\": 15.3\n    },\n    {\n      \"tool_group\": \"ETCH\",\n      \"tools\": 3,\n      \"utilization\": 0.495,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.3\n    },\n    {\n      \"tool_group\": \"FURNACE\",\n      \"tools\": 2,\n      \"utilization\": 0.973,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 63.0\n    },\n    {\n      \"tool_group\": \"IMPLANT\",\n      \"tools\": 1,\n      \"utilization\": 0.67,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 22.8\n    },\n    {\n      \"tool_group\": \"LITHO\",\n      \"tools\": 2,\n      \"utilization\": 0.587,\n      \"availability\": 0.965,\n      \"failures\": 1,\n      \"mean_repair_h\": 5.03,\n      \"alarms\": 0,\n      \"mean_queue_min\": 10.6\n    },\n    {\n      \"tool_group\": \"METRO\",\n      \"tools\": 1,\n      \"utilization\": 0.296,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 0,\n      \"mean_queue_min\": 4.8\n    },\n    {\n      \"tool_group\": \"WET\",\n      \"tools\": 1,\n      \"utilization\": 0.267,\n      \"availability\": 0.969,\n      \"failures\": 1,\n      \"mean_repair_h\": 2.24,\n      \"alarms\": 0,\n      \"mean_queue_min\": 25.1\n    }\n  ],\n  \"bottleneck\": \"FURNACE\"\n}"
+  },
+  {
+   "name": "empty",
+   "events": [],
+   "mapping": "id",
+   "kpis": "{\n  \"horizon_min\": 0.0,\n  \"lots_released\": 0,\n  \"lots_shipped\": 0,\n  \"wip_end\": 0,\n  \"mean_cycle_time_h\": null,\n  \"throughput_lots_per_day\": 0.0,\n  \"groups\": [],\n  \"bottleneck\": null\n}"
+  },
+  {
+   "name": "odd",
+   "events": [
+    {
+     "t": 0.0,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 0.0,
+     "kind": "tool_state",
+     "tool_id": "B-x-2",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 0.0,
+     "kind": "lot_release",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 1.5,
+     "kind": "repair",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 2.0,
+     "kind": "queue",
+     "lot_id": "L1",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 2.25,
+     "kind": "track_in",
+     "lot_id": "L1",
+     "tool_id": "A-1",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 2.25,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "PROD",
+     "source": "sim"
+    },
+    {
+     "t": 3.0,
+     "kind": "track_in",
+     "lot_id": "L2",
+     "tool_id": "B-x-2",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 4.0,
+     "kind": "failure",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 4.0,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "DOWN",
+     "source": "sim"
+    },
+    {
+     "t": 4.5,
+     "kind": "alarm",
+     "tool_id": "B-x-2",
+     "sensor_id": "s",
+     "value": 1.0,
+     "source": "sim"
+    },
+    {
+     "t": 7.75,
+     "kind": "repair",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 7.75,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 8.0,
+     "kind": "lot_ship",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 9.0,
+     "kind": "lot_ship",
+     "lot_id": "L9",
+     "source": "sim"
+    },
+    {
+     "t": 10.0,
+     "kind": "lot_ship",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 12.0,
+     "kind": "tool_state",
+     "tool_id": "B-x-2",
+     "state": "PROD",
+     "source": "sim"
+    }
+   ],
+   "mapping": "id",
+   "kpis": "{\n  \"horizon_min\": 12.0,\n  \"lots_released\": 1,\n  \"lots_shipped\": 2,\n  \"wip_end\": -1,\n  \"mean_cycle_time_h\": 0.17,\n  \"throughput_lots_per_day\": 240.0,\n  \"groups\": [\n    {\n      \"tool_group\": \"A\",\n      \"tools\": 1,\n      \"utilization\": 0.146,\n      \"availability\": 0.688,\n      \"failures\": 1,\n      \"mean_repair_h\": 0.06,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.2\n    },\n    {\n      \"tool_group\": \"B-x\",\n      \"tools\": 1,\n      \"utilization\": 0.0,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 1,\n      \"mean_queue_min\": 0.0\n    }\n  ],\n  \"bottleneck\": \"A\"\n}"
+  },
+  {
+   "name": "odd-mapped",
+   "events": [
+    {
+     "t": 0.0,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 0.0,
+     "kind": "tool_state",
+     "tool_id": "B-x-2",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 0.0,
+     "kind": "lot_release",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 1.5,
+     "kind": "repair",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 2.0,
+     "kind": "queue",
+     "lot_id": "L1",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 2.25,
+     "kind": "track_in",
+     "lot_id": "L1",
+     "tool_id": "A-1",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 2.25,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "PROD",
+     "source": "sim"
+    },
+    {
+     "t": 3.0,
+     "kind": "track_in",
+     "lot_id": "L2",
+     "tool_id": "B-x-2",
+     "step_id": "S1",
+     "source": "sim"
+    },
+    {
+     "t": 4.0,
+     "kind": "failure",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 4.0,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "DOWN",
+     "source": "sim"
+    },
+    {
+     "t": 4.5,
+     "kind": "alarm",
+     "tool_id": "B-x-2",
+     "sensor_id": "s",
+     "value": 1.0,
+     "source": "sim"
+    },
+    {
+     "t": 7.75,
+     "kind": "repair",
+     "tool_id": "A-1",
+     "source": "sim"
+    },
+    {
+     "t": 7.75,
+     "kind": "tool_state",
+     "tool_id": "A-1",
+     "state": "IDLE",
+     "source": "sim"
+    },
+    {
+     "t": 8.0,
+     "kind": "lot_ship",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 9.0,
+     "kind": "lot_ship",
+     "lot_id": "L9",
+     "source": "sim"
+    },
+    {
+     "t": 10.0,
+     "kind": "lot_ship",
+     "lot_id": "L1",
+     "source": "sim"
+    },
+    {
+     "t": 12.0,
+     "kind": "tool_state",
+     "tool_id": "B-x-2",
+     "state": "PROD",
+     "source": "sim"
+    }
+   ],
+   "mapping": {
+    "A-1": "GA",
+    "B-x-2": "GB"
+   },
+   "kpis": "{\n  \"horizon_min\": 12.0,\n  \"lots_released\": 1,\n  \"lots_shipped\": 2,\n  \"wip_end\": -1,\n  \"mean_cycle_time_h\": 0.17,\n  \"throughput_lots_per_day\": 240.0,\n  \"groups\": [\n    {\n      \"tool_group\": \"GA\",\n      \"tools\": 1,\n      \"utilization\": 0.146,\n      \"availability\": 0.688,\n      \"failures\": 1,\n      \"mean_repair_h\": 0.06,\n      \"alarms\": 0,\n      \"mean_queue_min\": 0.2\n    },\n    {\n      \"tool_group\": \"GB\",\n      \"tools\": 1,\n      \"utilization\": 0.0,\n      \"availability\": 1.0,\n      \"failures\": 0,\n      \"mean_repair_h\": null,\n      \"alarms\": 1,\n      \"mean_queue_min\": 0.0\n    }\n  ],\n  \"bottleneck\": \"GA\"\n}"
+  }
+ ]
+}

@@ -1,0 +1,73 @@
+{
+  "$defs": {
+    "RecipePhase": {
+      "additionalProperties": false,
+      "description": "One phase of a recipe, e.g. stabilise, main etch, over-etch.",
+      "properties": {
+        "duration": {
+          "description": "Relative length; phases are scaled to the step's process time",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Phase name.",
+          "type": "string"
+        },
+        "setpoints": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Sensor id -> target value during this phase",
+          "type": "object"
+        },
+        "tolerance": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Sensor id -> allowed +/- deviation from the setpoint (FDC band)",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "duration"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/Recipe.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Process settings for one equipment type. Sensors not set here keep their `level['PROD']`.",
+  "properties": {
+    "equipment_type": {
+      "description": "Equipment type the recipe runs on.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Recipe id.",
+      "type": "string"
+    },
+    "phases": {
+      "description": "Phases in order.",
+      "items": {
+        "$ref": "#/$defs/RecipePhase"
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "equipment_type",
+    "phases"
+  ],
+  "title": "Recipe",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

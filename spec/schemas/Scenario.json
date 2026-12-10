@@ -1,0 +1,59 @@
+{
+  "$id": "https://fabtwin.dev/schemas/0.3.0/Scenario.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Settings of one simulation run.",
+  "properties": {
+    "failures": {
+      "default": true,
+      "description": "Simulate breakdowns from MTBF/MTTR",
+      "type": "boolean"
+    },
+    "horizon_h": {
+      "default": 168.0,
+      "description": "Simulated hours.",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "id": {
+      "description": "Scenario id.",
+      "type": "string"
+    },
+    "max_batch_wait_min": {
+      "default": 60.0,
+      "description": "Longest a batch tool waits for a full batch",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "seed": {
+      "default": 0,
+      "description": "Random seed.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sensor_period_min": {
+      "default": 5.0,
+      "description": "Default sensor sampling period",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "transport_min": {
+      "description": "Fixed transport time; None = derive from AMHS graph",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "title": "Scenario",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

@@ -1,0 +1,3183 @@
+{
+ "templates": {
+  "furnace": [
+   {
+    "id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 600.0,
+     "PROD": 1000.0,
+     "DOWN": 200.0
+    },
+    "noise_std": 1.5,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_offset_std": 1.5,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 8.0
+   },
+   {
+    "id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "level": {
+     "IDLE": 18.0,
+     "PROD": 42.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.6,
+    "drift_to_failure": 9.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 48.0,
+    "tool_offset_std": 0.6,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 5000.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 20.0,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "tool_offset_std": 20.0,
+    "tool_gain_std": 0.004,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "level": {
+     "IDLE": -58.0,
+     "PROD": -60.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 1.0,
+    "drift_to_failure": 15.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": -50.0,
+    "tool_offset_std": 1.0,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ],
+  "litho": [
+   {
+    "id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 22.0,
+     "PROD": 22.0,
+     "DOWN": 22.5
+    },
+    "noise_std": 0.01,
+    "drift_to_failure": 0.08,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 22.05,
+    "tool_offset_std": 0.01,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 3.0
+   },
+   {
+    "id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 10.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.05,
+    "drift_to_failure": -1.2,
+    "drift_states": [
+     "PROD"
+    ],
+    "low_limit": 9.2,
+    "tool_offset_std": 0.05,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 2.5,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.2,
+    "drift_to_failure": 2.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 4.0,
+    "tool_offset_std": 0.2,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ],
+  "etch": [
+   {
+    "id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "level": {
+     "IDLE": 1.0,
+     "PROD": 30.0,
+     "DOWN": 760000.0
+    },
+    "noise_std": 0.4,
+    "drift_to_failure": 4.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 33.0,
+    "tool_offset_std": 0.4,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 1500.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 5.0,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "tool_offset_std": 5.0,
+    "tool_gain_std": 0.004,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 15.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 2.0,
+    "drift_to_failure": 40.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 45.0,
+    "tool_offset_std": 2.0,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 10.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.3,
+    "drift_to_failure": 6.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 14.0,
+    "tool_offset_std": 0.3,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 40.0,
+     "PROD": 45.0,
+     "DOWN": 25.0
+    },
+    "noise_std": 0.3,
+    "drift_to_failure": 6.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 49.0,
+    "tool_offset_std": 0.3,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 2.0
+   }
+  ],
+  "implant": [
+   {
+    "id": "beam_current",
+    "name": "Beam current",
+    "unit": "mA",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 5.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.05,
+    "drift_to_failure": -1.5,
+    "drift_states": [
+     "PROD"
+    ],
+    "low_limit": 4.2,
+    "tool_offset_std": 0.05,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "vacuum",
+    "name": "End-station vacuum",
+    "unit": "uTorr",
+    "level": {
+     "IDLE": 0.5,
+     "PROD": 1.0,
+     "DOWN": 760000.0
+    },
+    "noise_std": 0.05,
+    "drift_to_failure": 3.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 2.5,
+    "tool_offset_std": 0.05,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "extraction_voltage",
+    "name": "Extraction voltage",
+    "unit": "kV",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 80.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.2,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "tool_offset_std": 0.2,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ],
+  "wet": [
+   {
+    "id": "bath_temp",
+    "name": "Bath temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 70.0,
+     "PROD": 70.0,
+     "DOWN": 30.0
+    },
+    "noise_std": 0.3,
+    "drift_to_failure": -5.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "low_limit": 67.0,
+    "tool_offset_std": 0.3,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 3.0
+   },
+   {
+    "id": "chem_concentration",
+    "name": "Chemical concentration",
+    "unit": "%",
+    "level": {
+     "IDLE": 5.0,
+     "PROD": 5.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.05,
+    "drift_to_failure": -0.8,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "low_limit": 4.5,
+    "tool_offset_std": 0.05,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "recirc_flow",
+    "name": "Recirculation flow",
+    "unit": "L/min",
+    "level": {
+     "IDLE": 20.0,
+     "PROD": 20.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.4,
+    "drift_to_failure": -6.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "low_limit": 16.0,
+    "tool_offset_std": 0.4,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ],
+  "cvd": [
+   {
+    "id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "level": {
+     "IDLE": 0.01,
+     "PROD": 5.0,
+     "DOWN": 760.0
+    },
+    "noise_std": 0.05,
+    "drift_to_failure": 0.8,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 5.6,
+    "tool_offset_std": 0.05,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 350.0,
+     "PROD": 400.0,
+     "DOWN": 25.0
+    },
+    "noise_std": 0.8,
+    "drift_to_failure": -12.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "low_limit": 390.0,
+    "tool_offset_std": 0.8,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 4.0
+   },
+   {
+    "id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 800.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 4.0,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "tool_offset_std": 4.0,
+    "tool_gain_std": 0.004,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 200.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 1.5,
+    "drift_to_failure": 0.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "tool_offset_std": 1.5,
+    "tool_gain_std": 0.004,
+    "time_constant_min": 0.3
+   }
+  ],
+  "cmp": [
+   {
+    "id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "level": {
+     "IDLE": 2.0,
+     "PROD": 12.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.3,
+    "drift_to_failure": 4.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 15.0,
+    "tool_offset_std": 0.3,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "level": {
+     "IDLE": 0.5,
+     "PROD": 2.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.15,
+    "drift_to_failure": 3.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 4.0,
+    "tool_offset_std": 0.15,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "level": {
+     "IDLE": 0.0,
+     "PROD": 200.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 3.0,
+    "drift_to_failure": -40.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "low_limit": 170.0,
+    "tool_offset_std": 3.0,
+    "tool_gain_std": 0.004,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "level": {
+     "IDLE": 25.0,
+     "PROD": 40.0,
+     "DOWN": 22.0
+    },
+    "noise_std": 0.5,
+    "drift_to_failure": 8.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 46.0,
+    "tool_offset_std": 0.5,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 2.0
+   }
+  ],
+  "metrology": [
+   {
+    "id": "lamp_intensity",
+    "name": "Lamp intensity",
+    "unit": "%",
+    "level": {
+     "IDLE": 100.0,
+     "PROD": 100.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.3,
+    "drift_to_failure": -12.0,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "low_limit": 92.0,
+    "tool_offset_std": 0.3,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "stage_vibration",
+    "name": "Stage vibration (RMS)",
+    "unit": "um",
+    "level": {
+     "IDLE": 0.05,
+     "PROD": 0.08,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.005,
+    "drift_to_failure": 0.05,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 0.12,
+    "tool_offset_std": 0.005,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ],
+  "generic": [
+   {
+    "id": "motor_current",
+    "name": "Main motor current",
+    "unit": "A",
+    "level": {
+     "IDLE": 1.0,
+     "PROD": 8.0,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.2,
+    "drift_to_failure": 3.0,
+    "drift_states": [
+     "PROD"
+    ],
+    "high_limit": 10.5,
+    "tool_offset_std": 0.2,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   },
+   {
+    "id": "vibration",
+    "name": "Vibration (RMS)",
+    "unit": "mm/s",
+    "level": {
+     "IDLE": 0.4,
+     "PROD": 1.5,
+     "DOWN": 0.0
+    },
+    "noise_std": 0.1,
+    "drift_to_failure": 2.5,
+    "drift_states": [
+     "PROD",
+     "IDLE"
+    ],
+    "high_limit": 3.5,
+    "tool_offset_std": 0.1,
+    "tool_gain_std": 0.0,
+    "time_constant_min": 0.3
+   }
+  ]
+ },
+ "custom_equipment": {
+  "FURNACE": {
+   "id": "FURNACE",
+   "name": "Vertical furnace",
+   "footprint_m": [
+    2.5,
+    5.0
+   ],
+   "height_m": 4.0,
+   "mtbf_h": 500.0,
+   "mttr_h": 8.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.0,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "furnace",
+   "sensors": []
+  },
+  "LITHO": {
+   "id": "LITHO",
+   "name": "Scanner + track",
+   "footprint_m": [
+    4.0,
+    5.0
+   ],
+   "height_m": 3.0,
+   "mtbf_h": 200.0,
+   "mttr_h": 6.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 0.0,
+   "sensors": []
+  },
+  "ETCH": {
+   "id": "ETCH",
+   "name": "Plasma etcher",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 150.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 1.8,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "etch",
+   "sensors": [
+    {
+     "id": "rf_forward",
+     "name": "RF forward power",
+     "unit": "W",
+     "level": {
+      "IDLE": 0.0,
+      "PROD": 1500.0,
+      "DOWN": 0.0
+     },
+     "noise_std": 0.0,
+     "drift_to_failure": 0.0,
+     "drift_states": [
+      "PROD",
+      "IDLE"
+     ],
+     "period_min": 2.5,
+     "tool_offset_std": 5.0,
+     "tool_gain_std": 0.004,
+     "time_constant_min": 0.0
+    },
+    {
+     "id": "extra",
+     "name": "Extra",
+     "unit": "u",
+     "level": {
+      "PROD": 3.0
+     },
+     "noise_std": 0.1,
+     "drift_to_failure": -2.0,
+     "drift_states": [
+      "PROD"
+     ],
+     "low_limit": 2.0,
+     "tool_offset_std": 0.0,
+     "tool_gain_std": 0.01,
+     "time_constant_min": 1.5
+    }
+   ]
+  },
+  "IMPLANT": {
+   "id": "IMPLANT",
+   "name": "Ion implanter",
+   "footprint_m": [
+    3.0,
+    5.0
+   ],
+   "height_m": 2.8,
+   "mtbf_h": 250.0,
+   "mttr_h": 10.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "implant",
+   "sensors": []
+  },
+  "WET": {
+   "id": "WET",
+   "name": "Wet bench",
+   "footprint_m": [
+    2.0,
+    5.0
+   ],
+   "height_m": 2.4,
+   "mtbf_h": 400.0,
+   "mttr_h": 3.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "wet",
+   "sensors": []
+  },
+  "CVD": {
+   "id": "CVD",
+   "name": "CVD chamber",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 300.0,
+   "mttr_h": 5.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cvd",
+   "sensors": []
+  },
+  "CMP": {
+   "id": "CMP",
+   "name": "CMP polisher",
+   "footprint_m": [
+    3.0,
+    4.0
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 180.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cmp",
+   "sensors": []
+  },
+  "METRO": {
+   "id": "METRO",
+   "name": "Metrology",
+   "footprint_m": [
+    1.5,
+    2.0
+   ],
+   "height_m": 2.0,
+   "mtbf_h": 800.0,
+   "mttr_h": 2.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "fixed",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "metrology",
+   "sensors": []
+  }
+ },
+ "extra_settings": [
+  {
+   "tool_id": "CVD-01",
+   "from_h": 50.0,
+   "offsets": {
+    "heater_temp": -3.0
+   },
+   "gains": {
+    "rf_power": 1.01
+   }
+  },
+  {
+   "tool_id": "CVD-01",
+   "from_h": 0.0,
+   "offsets": {
+    "chamber_pressure": 0.02
+   },
+   "gains": {}
+  },
+  {
+   "tool_id": "LITHO-01",
+   "from_h": 120.25,
+   "offsets": {},
+   "gains": {
+    "laser_energy": 0.97
+   }
+  }
+ ],
+ "groups": [
+  {
+   "id": "FURNACE",
+   "equipment_type": "FURNACE",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.564
+  },
+  {
+   "id": "LITHO",
+   "equipment_type": "LITHO",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.668
+  },
+  {
+   "id": "ETCH",
+   "equipment_type": "ETCH",
+   "count": 3,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.57
+  },
+  {
+   "id": "IMPLANT",
+   "equipment_type": "IMPLANT",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.77
+  },
+  {
+   "id": "WET",
+   "equipment_type": "WET",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.28
+  },
+  {
+   "id": "CVD",
+   "equipment_type": "CVD",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.565
+  },
+  {
+   "id": "CMP",
+   "equipment_type": "CMP",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.473
+  },
+  {
+   "id": "METRO",
+   "equipment_type": "METRO",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.371
+  }
+ ],
+ "layout": {
+  "id": "layout-demo-site",
+  "site_id": "demo-site",
+  "bays": [
+   {
+    "id": "bay-FURNACE",
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-LITHO",
+    "x_m": 9.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 6.0
+   },
+   {
+    "id": "bay-ETCH",
+    "x_m": 18.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 8.0
+   },
+   {
+    "id": "bay-IMPLANT",
+    "x_m": 27.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-WET",
+    "x_m": 36.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.0
+   },
+   {
+    "id": "bay-CVD",
+    "x_m": 45.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-CMP",
+    "x_m": 54.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-METRO",
+    "x_m": 63.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 3.5
+   }
+  ],
+  "placements": [
+   {
+    "tool_id": "FURNACE-01",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 2.5,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 3.5,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "LITHO-01",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 11.5,
+    "y_m": 3.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "LITHO-02",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 12.5,
+    "y_m": 3.0,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "ETCH-01",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 5.75,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 22.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "tool_group": "IMPLANT",
+    "bay": "bay-IMPLANT",
+    "x_m": 29.5,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "WET-01",
+    "tool_group": "WET",
+    "bay": "bay-WET",
+    "x_m": 38.5,
+    "y_m": 2.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-01",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 46.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-02",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 49.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "CMP-01",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 56.0,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CMP-02",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 58.0,
+    "y_m": 2.5,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "METRO-01",
+    "tool_group": "METRO",
+    "bay": "bay-METRO",
+    "x_m": 64.0,
+    "y_m": 1.75,
+    "rotation_deg": 90.0
+   }
+  ],
+  "issues": []
+ },
+ "amhs": {
+  "id": "amhs-layout-demo-site",
+  "nodes": [
+   {
+    "id": "j-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-WET",
+    "x_m": 39.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-WET",
+    "x_m": 39.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CVD",
+    "x_m": 48.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CVD",
+    "x_m": 48.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CMP",
+    "x_m": 57.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CMP",
+    "x_m": 57.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-METRO",
+    "x_m": 66.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-METRO",
+    "x_m": 66.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-return-left",
+    "x_m": 3.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   },
+   {
+    "id": "j-return-right",
+    "x_m": 66.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   }
+  ],
+  "edges": [
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "port-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-FURNACE",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "port-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-LITHO",
+    "dst": "j-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "port-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-ETCH",
+    "dst": "j-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "port-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-IMPLANT",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "port-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-WET",
+    "dst": "j-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "port-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CVD",
+    "dst": "j-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "port-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CMP",
+    "dst": "j-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "port-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-METRO",
+    "dst": "j-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "j-bay-LITHO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "j-bay-ETCH",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "j-bay-WET",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "j-bay-CVD",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "j-bay-CMP",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "j-bay-METRO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "j-return-right",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-return-right",
+    "dst": "j-return-left",
+    "length_m": 63.0
+   },
+   {
+    "src": "j-return-left",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   }
+  ],
+  "vehicle_speed_m_s": 3.0,
+  "vehicles": 10
+ },
+ "sim_runs": {
+  "minifab-14d": {
+   "scenario": {
+    "id": "minifab-14d",
+    "horizon_h": 336.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "seed7-10d": {
+   "scenario": {
+    "id": "seed7-10d",
+    "horizon_h": 240.0,
+    "seed": 7,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "seed3-10d": {
+   "scenario": {
+    "id": "seed3-10d",
+    "horizon_h": 240.0,
+    "seed": 3,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "no-failures-6d": {
+   "scenario": {
+    "id": "no-failures-6d",
+    "horizon_h": 144.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": false,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "lifo-5d": {
+   "scenario": {
+    "id": "lifo-5d",
+    "horizon_h": 120.0,
+    "seed": 1,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": "lifo"
+  },
+  "fixed-transport-5d": {
+   "scenario": {
+    "id": "fixed-transport-5d",
+    "horizon_h": 120.0,
+    "seed": 0,
+    "transport_min": 2.5,
+    "max_batch_wait_min": 0.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "no-amhs-5d": {
+   "scenario": {
+    "id": "no-amhs-5d",
+    "horizon_h": 120.0,
+    "seed": 2,
+    "max_batch_wait_min": 240.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  },
+  "no-layout-3d": {
+   "scenario": {
+    "id": "no-layout-3d",
+    "horizon_h": 72.0,
+    "seed": 4,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null
+  }
+ },
+ "tools": {
+  "FURNACE-01": "FURNACE",
+  "FURNACE-02": "FURNACE",
+  "LITHO-01": "LITHO",
+  "LITHO-02": "LITHO",
+  "ETCH-01": "ETCH",
+  "ETCH-02": "ETCH",
+  "ETCH-03": "ETCH",
+  "IMPLANT-01": "IMPLANT",
+  "WET-01": "WET",
+  "CVD-01": "CVD",
+  "CVD-02": "CVD",
+  "CMP-01": "CMP",
+  "CMP-02": "CMP",
+  "METRO-01": "METRO"
+ },
+ "catalog": {
+  "0": [
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.349605
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.155598
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 0.996516,
+    "tool_offset": -0.525263
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.12551
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.042512
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.12672
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 0.997066,
+    "tool_offset": 0.229958
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.02578
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": 0.005868
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.160531
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.004568,
+    "tool_offset": -0.708856
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.003007,
+    "tool_offset": 0.785863
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": -0.005537
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.443226
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.999757,
+    "tool_offset": -5.509775
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.992004,
+    "tool_offset": -0.717207
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.601814
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.995209,
+    "tool_offset": 4.137042
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.243385
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.003043
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.019575
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.459899
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.996053,
+    "tool_offset": 3.412896
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.498557
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.208586
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.290304
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.397071
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.006756,
+    "tool_offset": 1.4457
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.232123
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.204224
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.011394
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.035999
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.267547
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.000543,
+    "tool_offset": -53.824057
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.036132
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": 2.112441
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.10156
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.00825,
+    "tool_offset": -20.45711
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.113427
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "beam_current",
+    "name": "Beam current",
+    "unit": "mA",
+    "low_limit": 4.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.083933
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "vacuum",
+    "name": "End-station vacuum",
+    "unit": "uTorr",
+    "low_limit": null,
+    "high_limit": 2.5,
+    "tool_gain": 1.0,
+    "tool_offset": 0.00656
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "extraction_voltage",
+    "name": "Extraction voltage",
+    "unit": "kV",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.055815
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": -0.012742
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.045597
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.001081
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": 0.003484
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.046187
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.150012
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "lamp_intensity",
+    "name": "Lamp intensity",
+    "unit": "%",
+    "low_limit": 92.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.158996
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "stage_vibration",
+    "name": "Stage vibration (RMS)",
+    "unit": "um",
+    "low_limit": null,
+    "high_limit": 0.12,
+    "tool_gain": 1.0,
+    "tool_offset": -0.001118
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "bath_temp",
+    "name": "Bath temperature",
+    "unit": "degC",
+    "low_limit": 67.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.095977
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "chem_concentration",
+    "name": "Chemical concentration",
+    "unit": "%",
+    "low_limit": 4.5,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.065361
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "recirc_flow",
+    "name": "Recirculation flow",
+    "unit": "L/min",
+    "low_limit": 16.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.429741
+   }
+  ],
+  "1": [
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.428279
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.069218
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 1.002081,
+    "tool_offset": -0.449038
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.305833
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.659413
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.172786
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 1.003902,
+    "tool_offset": -1.095666
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.17928
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": 0.023158
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.654713
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.002281,
+    "tool_offset": -3.537929
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.002571,
+    "tool_offset": -0.082885
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": 0.013231
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -1.278154
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.994283,
+    "tool_offset": 4.337648
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.007219,
+    "tool_offset": -1.03795
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.311117
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.992841,
+    "tool_offset": 3.260407
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 2.632368
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.076627
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.958417
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.253317
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.002834,
+    "tool_offset": 2.447758
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.32934
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.144372
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.180148
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.561418
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.001815,
+    "tool_offset": 0.824052
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.528397
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.188773
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.088153
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": 3.178964
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.451003
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.002296,
+    "tool_offset": -15.132899
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.844801
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": -1.754017
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.205291
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.001885,
+    "tool_offset": 24.35084
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.266939
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "beam_current",
+    "name": "Beam current",
+    "unit": "mA",
+    "low_limit": 4.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.057674
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "vacuum",
+    "name": "End-station vacuum",
+    "unit": "uTorr",
+    "low_limit": null,
+    "high_limit": 2.5,
+    "tool_gain": 1.0,
+    "tool_offset": -0.022481
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "extraction_voltage",
+    "name": "Extraction voltage",
+    "unit": "kV",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.193825
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": 0.004487
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.030014
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.219225
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": 0.013773
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.027128
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.201494
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "lamp_intensity",
+    "name": "Lamp intensity",
+    "unit": "%",
+    "low_limit": 92.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.227976
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "stage_vibration",
+    "name": "Stage vibration (RMS)",
+    "unit": "um",
+    "low_limit": null,
+    "high_limit": 0.12,
+    "tool_gain": 1.0,
+    "tool_offset": -0.002388
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "bath_temp",
+    "name": "Bath temperature",
+    "unit": "degC",
+    "low_limit": 67.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.366211
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "chem_concentration",
+    "name": "Chemical concentration",
+    "unit": "%",
+    "low_limit": 4.5,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.047551
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "recirc_flow",
+    "name": "Recirculation flow",
+    "unit": "L/min",
+    "low_limit": 16.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.327098
+   }
+  ],
+  "42": [
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.127572
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.199664
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 1.003172,
+    "tool_offset": -1.069688
+   },
+   {
+    "tool_id": "CMP-01",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.240104
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "platen_current",
+    "name": "Platen motor current",
+    "unit": "A",
+    "low_limit": null,
+    "high_limit": 15.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.268632
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "vibration",
+    "name": "Spindle vibration (RMS)",
+    "unit": "mm/s",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.032575
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "slurry_flow",
+    "name": "Slurry flow",
+    "unit": "mL/min",
+    "low_limit": 170.0,
+    "high_limit": null,
+    "tool_gain": 1.001719,
+    "tool_offset": -1.422542
+   },
+   {
+    "tool_id": "CMP-02",
+    "sensor_id": "pad_temp",
+    "name": "Pad temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 46.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.764845
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": 0.025254
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.05364
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.994064,
+    "tool_offset": -0.827989
+   },
+   {
+    "tool_id": "CVD-01",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.996468,
+    "tool_offset": 0.728115
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "Torr",
+    "low_limit": null,
+    "high_limit": 5.6,
+    "tool_gain": 1.0,
+    "tool_offset": -0.001
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "heater_temp",
+    "name": "Heater temperature",
+    "unit": "degC",
+    "low_limit": 390.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.409178
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "rf_power",
+    "name": "RF power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.002628,
+    "tool_offset": -4.160783
+   },
+   {
+    "tool_id": "CVD-02",
+    "sensor_id": "precursor_flow",
+    "name": "Precursor flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.998647,
+    "tool_offset": -2.293669
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.328375
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.995501,
+    "tool_offset": -0.782361
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.377657
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.337192
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.122286
+   },
+   {
+    "tool_id": "ETCH-01",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.147283
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.997745,
+    "tool_offset": -3.861122
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": 2.245949
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.120404
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.012792
+   },
+   {
+    "tool_id": "ETCH-02",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chamber_pressure",
+    "name": "Chamber pressure",
+    "unit": "mTorr",
+    "low_limit": null,
+    "high_limit": 33.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.119688
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_forward",
+    "name": "RF forward power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.000234,
+    "tool_offset": -6.779106
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "rf_reflected",
+    "name": "RF reflected power",
+    "unit": "W",
+    "low_limit": null,
+    "high_limit": 45.0,
+    "tool_gain": 1.0,
+    "tool_offset": -1.128584
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "he_backside_flow",
+    "name": "He backside flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": 14.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.214795
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "chuck_temp",
+    "name": "ESC temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 49.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.355566
+   },
+   {
+    "tool_id": "ETCH-03",
+    "sensor_id": "endpoint_oes",
+    "name": "Endpoint OES intensity",
+    "unit": "a.u.",
+    "low_limit": 720.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.0
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": 1.149951
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.01641
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.00059,
+    "tool_offset": -3.454417
+   },
+   {
+    "tool_id": "FURNACE-01",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": -1.300601
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "tube_temp",
+    "name": "Tube temperature",
+    "unit": "degC",
+    "low_limit": 590.0,
+    "high_limit": 1010.0,
+    "tool_gain": 1.0,
+    "tool_offset": -0.033241
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "heater_power",
+    "name": "Heater power",
+    "unit": "kW",
+    "low_limit": null,
+    "high_limit": 48.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.30888
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "o2_flow",
+    "name": "O2 flow",
+    "unit": "sccm",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 0.997515,
+    "tool_offset": -22.393284
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "sensor_id": "exhaust_pressure",
+    "name": "Exhaust pressure",
+    "unit": "Pa",
+    "low_limit": null,
+    "high_limit": -50.0,
+    "tool_gain": 1.0,
+    "tool_offset": 2.116072
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "beam_current",
+    "name": "Beam current",
+    "unit": "mA",
+    "low_limit": 4.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.036819
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "vacuum",
+    "name": "End-station vacuum",
+    "unit": "uTorr",
+    "low_limit": null,
+    "high_limit": 2.5,
+    "tool_gain": 1.0,
+    "tool_offset": 0.02481
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "sensor_id": "extraction_voltage",
+    "name": "Extraction voltage",
+    "unit": "kV",
+    "low_limit": null,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.008356
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": -0.008479
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.138096
+   },
+   {
+    "tool_id": "LITHO-01",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.108396
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "stage_temp",
+    "name": "Wafer stage temperature",
+    "unit": "degC",
+    "low_limit": null,
+    "high_limit": 22.05,
+    "tool_gain": 1.0,
+    "tool_offset": -0.006835
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "laser_energy",
+    "name": "Laser pulse energy",
+    "unit": "mJ",
+    "low_limit": 9.2,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.006428
+   },
+   {
+    "tool_id": "LITHO-02",
+    "sensor_id": "overlay",
+    "name": "Overlay error (3 sigma)",
+    "unit": "nm",
+    "low_limit": null,
+    "high_limit": 4.0,
+    "tool_gain": 1.0,
+    "tool_offset": 0.032045
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "lamp_intensity",
+    "name": "Lamp intensity",
+    "unit": "%",
+    "low_limit": 92.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.090646
+   },
+   {
+    "tool_id": "METRO-01",
+    "sensor_id": "stage_vibration",
+    "name": "Stage vibration (RMS)",
+    "unit": "um",
+    "low_limit": null,
+    "high_limit": 0.12,
+    "tool_gain": 1.0,
+    "tool_offset": -0.00318
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "bath_temp",
+    "name": "Bath temperature",
+    "unit": "degC",
+    "low_limit": 67.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": -0.237039
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "chem_concentration",
+    "name": "Chemical concentration",
+    "unit": "%",
+    "low_limit": 4.5,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.07704
+   },
+   {
+    "tool_id": "WET-01",
+    "sensor_id": "recirc_flow",
+    "name": "Recirculation flow",
+    "unit": "L/min",
+    "low_limit": 16.0,
+    "high_limit": null,
+    "tool_gain": 1.0,
+    "tool_offset": 0.106889
+   }
+  ]
+ },
+ "check_full": [],
+ "runs": [
+  {
+   "name": "minifab-5min",
+   "sim_run": "minifab-14d",
+   "sampling": {
+    "period_min": 5.0,
+    "seed": 0
+   },
+   "context": "full",
+   "equipment": "spec",
+   "rows": 225792,
+   "sha256": "3d94e6b9e66f4aba4906b20968fe5ed68a994df22272ccf1da422bd829f8f17c",
+   "alarms": 175,
+   "alarms_sha256": "41b2ee4407b21717b59650691082bf2fc12d7f60b8d08fc339575ab0040b57d0"
+  },
+  {
+   "name": "minifab-trace",
+   "sim_run": "minifab-14d",
+   "sampling": {
+    "period_min": 0.1,
+    "seed": 0,
+    "start_min": 5760.0,
+    "end_min": 6120.0
+   },
+   "context": "full",
+   "equipment": "spec",
+   "rows": 201656,
+   "sha256": "b62cfb4a2c02bfe5ec6cd06031f6d691be11fbf005b0c1f8f9476f8b32a33916",
+   "alarms": 30,
+   "alarms_sha256": "2a03973ab2d3dbe3e266ab31c8efe08b81bea81945f6cb7cf92ad7cae4a59701"
+  },
+  {
+   "name": "seed7-plain",
+   "sim_run": "seed7-10d",
+   "sampling": {
+    "period_min": 10.0,
+    "seed": 7
+   },
+   "context": "none",
+   "equipment": "spec",
+   "rows": 80640,
+   "sha256": "f2a0ac668ccfcadf613ed3ba6718a15e1056c5c4ebdd99180d8d7a4609cbf025",
+   "alarms": 79,
+   "alarms_sha256": "7e818d16e48a259dcd672273a61ee13133481b4734bae78ceebd0b6906633499"
+  },
+  {
+   "name": "seed3-window",
+   "sim_run": "seed3-10d",
+   "sampling": {
+    "period_min": 7.0,
+    "seed": 3,
+    "start_min": 1000.5,
+    "end_min": 9000.0
+   },
+   "context": "extra",
+   "equipment": "spec",
+   "rows": 64008,
+   "sha256": "25bc33f2cdc00c0ec00805d8480dd1a9848b35b3693e63420109561e3757c204",
+   "alarms": 87,
+   "alarms_sha256": "5843ba7012acfb19b92f17fe89126f8379cf509d4459edb2a4b3fee57c4b82b4"
+  },
+  {
+   "name": "no-failures-fast",
+   "sim_run": "no-failures-6d",
+   "sampling": {
+    "period_min": 0.2,
+    "seed": 1,
+    "end_min": 720.0
+   },
+   "context": "full",
+   "equipment": "spec",
+   "rows": 201656,
+   "sha256": "709ed7d103266762342a3c63f11dd28d6bc8fd826f6930c6b16d5e3a26a3d99f",
+   "alarms": 72,
+   "alarms_sha256": "a3358211d9ce600c453d04dd237ef7cb221f14119f54046f3cfb6d4fb7e99915"
+  },
+  {
+   "name": "lifo-custom",
+   "sim_run": "lifo-5d",
+   "sampling": {
+    "period_min": 3.0,
+    "seed": 5
+   },
+   "context": "full",
+   "equipment": "custom",
+   "rows": 121440,
+   "sha256": "f2dc08ae3af4216b2608dddb3342faaa52369d86234cf21bb2384e536d2ae05b",
+   "alarms": 45,
+   "alarms_sha256": "9cbbb1ffacbb0837ed2b164e70c7f2ef5c66e0d4a9c06d2c0bff469a6f52a6e2"
+  }
+ ]
+}

@@ -1,0 +1,92 @@
+{
+  "$defs": {
+    "Source": {
+      "description": "Where an event or reading came from.",
+      "oneOf": [
+        {
+          "const": "sim",
+          "description": "The simulator.",
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "description": "A real fab.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/SensorReading.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One sample of one sensor on one tool (sim or live).\n\n`minutes_to_failure` is a training label for predictive maintenance:\nthe time until this tool's next failure, or None if none follows.",
+  "properties": {
+    "minutes_to_failure": {
+      "description": "Minutes until this tool's next failure.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "phase": {
+      "description": "Recipe phase, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "recipe_id": {
+      "description": "Recipe running, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sensor_id": {
+      "description": "The sensor.",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Source",
+      "default": "sim",
+      "description": "Simulated or live."
+    },
+    "state": {
+      "description": "Tool state at the sample.",
+      "type": "string"
+    },
+    "t": {
+      "description": "Minutes since scenario start.",
+      "format": "double",
+      "type": "number"
+    },
+    "target": {
+      "description": "Nominal setpoint or level, before tool effects",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "tool_id": {
+      "description": "The tool.",
+      "type": "string"
+    },
+    "value": {
+      "description": "Measured value.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "t",
+    "tool_id",
+    "sensor_id",
+    "value",
+    "state"
+  ],
+  "title": "SensorReading",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

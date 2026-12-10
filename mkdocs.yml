@@ -1,0 +1,12 @@
+site_name: fabtwin
+repo_url: https://github.com/YounghyeonPark/fabtwin
+theme:
+  name: material
+nav:
+  - Home: index.md
+  - Decisions:
+      - 0001 Canonical model: adr/0001-canonical-model.md
+      - 0002 Sensors from events: adr/0002-sensors-from-events.md
+      - 0003 Recipes and tool settings: adr/0003-recipes-and-tool-settings.md
+      - 0004 Rust as the main language: adr/0004-rust-main-language.md
+      - 0005 Python bindings: adr/0005-python-bindings.md

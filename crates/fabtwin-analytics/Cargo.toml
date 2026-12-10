@@ -1,0 +1,22 @@
+[package]
+name = "fabtwin-analytics"
+description = "fabtwin M9: KPIs from a SimEvent stream (sim or live)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fabtwin-core.workspace = true
+fabtwin-numeric.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+fabtwin-sensors.workspace = true
+fabtwin-sim.workspace = true
+
+[lints]
+workspace = true

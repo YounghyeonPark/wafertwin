@@ -1,0 +1,23 @@
+name: Feature or plugin proposal
+description: A new capability, solver, parser or adapter
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options: [core, ingest, process, equipment, capacity, layout, amhs, sim, analytics, connect, viewer, new module]
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can you not do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Could it be a plugin outside core? Does it change the schema?

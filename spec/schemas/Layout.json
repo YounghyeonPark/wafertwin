@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "Bay": {
+      "additionalProperties": false,
+      "description": "A rectangular bay.",
+      "properties": {
+        "id": {
+          "description": "Bay id.",
+          "type": "string"
+        },
+        "length_m": {
+          "description": "Extent along y.",
+          "format": "double",
+          "type": "number"
+        },
+        "width_m": {
+          "description": "Extent along x.",
+          "format": "double",
+          "type": "number"
+        },
+        "x_m": {
+          "description": "Corner x (metres).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Corner y (metres).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x_m",
+        "y_m",
+        "width_m",
+        "length_m"
+      ],
+      "type": "object"
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "description": "Where one tool stands.",
+      "properties": {
+        "bay": {
+          "description": "The bay it stands in.",
+          "type": "string"
+        },
+        "rotation_deg": {
+          "default": 0.0,
+          "description": "Rotation about the vertical axis.",
+          "format": "double",
+          "type": "number"
+        },
+        "tool_group": {
+          "description": "Its tool group.",
+          "type": "string"
+        },
+        "tool_id": {
+          "description": "The tool.",
+          "type": "string"
+        },
+        "x_m": {
+          "description": "Centre x (metres).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "Centre y (metres).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tool_id",
+        "tool_group",
+        "bay",
+        "x_m",
+        "y_m"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/Layout.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Bays and tool placements of one site.",
+  "properties": {
+    "bays": {
+      "description": "Bays.",
+      "items": {
+        "$ref": "#/$defs/Bay"
+      },
+      "type": "array"
+    },
+    "id": {
+      "description": "Layout id.",
+      "type": "string"
+    },
+    "issues": {
+      "default": [],
+      "description": "Constraint violations",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "placements": {
+      "description": "Tool placements.",
+      "items": {
+        "$ref": "#/$defs/Placement"
+      },
+      "type": "array"
+    },
+    "site_id": {
+      "description": "The site.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "site_id",
+    "bays",
+    "placements"
+  ],
+  "title": "Layout",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

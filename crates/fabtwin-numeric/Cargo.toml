@@ -1,0 +1,17 @@
+[package]
+name = "fabtwin-numeric"
+description = "fabtwin: numerics that match the Python reference bit for bit (MT19937 random, gamma, round, sum, crc32)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,43 @@
+{
+  "release-type": "python",
+  "separate-pull-requests": false,
+  "include-component-in-tag": true,
+  "packages": {
+    "packages/fabtwin-core": {
+      "component": "fabtwin-core"
+    },
+    "packages/fabtwin-ingest": {
+      "component": "fabtwin-ingest"
+    },
+    "packages/fabtwin-process": {
+      "component": "fabtwin-process"
+    },
+    "packages/fabtwin-equipment": {
+      "component": "fabtwin-equipment"
+    },
+    "packages/fabtwin-capacity": {
+      "component": "fabtwin-capacity"
+    },
+    "packages/fabtwin-layout": {
+      "component": "fabtwin-layout"
+    },
+    "packages/fabtwin-amhs": {
+      "component": "fabtwin-amhs"
+    },
+    "packages/fabtwin-sim": {
+      "component": "fabtwin-sim"
+    },
+    "packages/fabtwin-analytics": {
+      "component": "fabtwin-analytics"
+    },
+    "packages/fabtwin-connect": {
+      "component": "fabtwin-connect"
+    },
+    "packages/fabtwin-viewer": {
+      "component": "fabtwin-viewer"
+    },
+    "packages/fabtwin-sensors": {
+      "component": "fabtwin-sensors"
+    }
+  }
+}

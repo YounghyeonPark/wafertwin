@@ -1,0 +1,264 @@
+{
+  "$defs": {
+    "FailureDist": {
+      "description": "Distribution of time to failure.",
+      "oneOf": [
+        {
+          "const": "exponential",
+          "description": "Constant failure rate.",
+          "type": "string"
+        },
+        {
+          "const": "weibull",
+          "description": "Shape `weibull_shape`; > 1 means wear-out.",
+          "type": "string"
+        }
+      ]
+    },
+    "RepairDist": {
+      "description": "Distribution of time to repair.",
+      "oneOf": [
+        {
+          "const": "exponential",
+          "description": "Exponential with mean `mttr_h`.",
+          "type": "string"
+        },
+        {
+          "const": "lognormal",
+          "description": "Lognormal with mean `mttr_h` and CV `repair_cv`.",
+          "type": "string"
+        },
+        {
+          "const": "fixed",
+          "description": "Always `mttr_h`.",
+          "type": "string"
+        }
+      ]
+    },
+    "SensorSpec": {
+      "additionalProperties": false,
+      "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else `level[state]`)\n         + precursor drift in the `degradation_window_h` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n`gain` and `offset` make each tool of the type a little different\n(`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);\n`time_constant_min` makes the value follow setpoint changes gradually.",
+      "properties": {
+        "drift_states": {
+          "default": [
+            "PROD",
+            "IDLE"
+          ],
+          "description": "States in which the precursor drift shows and limits are checked",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "drift_to_failure": {
+          "default": 0.0,
+          "description": "Change reached at the moment of failure",
+          "format": "double",
+          "type": "number"
+        },
+        "high_limit": {
+          "description": "Upper alarm limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Sensor id.",
+          "type": "string"
+        },
+        "level": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Steady value per tool state; 'IDLE' is the fallback",
+          "type": "object"
+        },
+        "low_limit": {
+          "description": "Lower alarm limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "noise_std": {
+          "default": 0.0,
+          "description": "Measurement noise (standard deviation).",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "period_min": {
+          "description": "Sampling period; default from Scenario",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_constant_min": {
+          "default": 0.0,
+          "description": "First-order response to setpoint changes",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "tool_gain_std": {
+          "default": 0.0,
+          "description": "Tool-to-tool gain spread (0.01 = 1 %)",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "tool_offset_std": {
+          "default": 0.0,
+          "description": "Tool-to-tool offset spread (same unit)",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "unit": {
+          "description": "Unit of the value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "unit",
+        "level"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/EquipmentType.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A kind of tool: footprint, reliability, sensors and asset links.",
+  "properties": {
+    "aas_id": {
+      "description": "Asset Administration Shell id",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "degradation_window_h": {
+      "default": 12.0,
+      "description": "Precursor window before a failure",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "failure_dist": {
+      "$ref": "#/$defs/FailureDist",
+      "default": "exponential",
+      "description": "Distribution of time to failure."
+    },
+    "footprint_m": {
+      "description": "(width, depth) in metres",
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "type": "array"
+    },
+    "height_m": {
+      "default": 2.5,
+      "description": "Height in metres.",
+      "format": "double",
+      "type": "number"
+    },
+    "id": {
+      "description": "Equipment type id.",
+      "type": "string"
+    },
+    "mtbf_h": {
+      "description": "Mean time between failures (calendar hours)",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "mttr_h": {
+      "description": "Mean time to repair (hours)",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "Display name.",
+      "type": "string"
+    },
+    "repair_cv": {
+      "default": 0.5,
+      "description": "Coefficient of variation of repair time",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "repair_dist": {
+      "$ref": "#/$defs/RepairDist",
+      "default": "lognormal",
+      "description": "Distribution of time to repair."
+    },
+    "sensor_template": {
+      "description": "Name of a built-in sensor set, e.g. 'etch'",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sensors": {
+      "default": [],
+      "description": "Extra or overriding sensors",
+      "items": {
+        "$ref": "#/$defs/SensorSpec"
+      },
+      "type": "array"
+    },
+    "usd_asset": {
+      "description": "Path/URI of the USD asset",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "weibull_shape": {
+      "default": 1.5,
+      "description": "Shape k; k > 1 means wear-out",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "footprint_m"
+  ],
+  "title": "EquipmentType",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

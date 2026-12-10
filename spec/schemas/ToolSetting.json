@@ -1,0 +1,50 @@
+{
+  "$id": "https://fabtwin.dev/schemas/0.3.0/ToolSetting.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Settings of one physical tool from a point in time (calibration, matching, a setpoint change).\n\nSeveral entries for the same tool form its setting history; the latest\n`from_h` at or before a sample applies.",
+  "properties": {
+    "from_h": {
+      "default": 0.0,
+      "description": "Effective from this simulation hour",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "gains": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "default": {},
+      "description": "Sensor id -> multiplier",
+      "type": "object"
+    },
+    "note": {
+      "description": "Free text.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "offsets": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "default": {},
+      "description": "Sensor id -> added offset",
+      "type": "object"
+    },
+    "tool_id": {
+      "description": "The physical tool.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool_id"
+  ],
+  "title": "ToolSetting",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

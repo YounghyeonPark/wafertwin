@@ -1,0 +1,43 @@
+{
+  "$id": "https://fabtwin.dev/schemas/0.3.0/ToolGroup.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A set of identical tools that share one queue.",
+  "properties": {
+    "count": {
+      "description": "Number of tools.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "dispatch_rule": {
+      "default": "fifo",
+      "description": "Name of a registered dispatcher.",
+      "type": "string"
+    },
+    "equipment_type": {
+      "description": "Equipment type of every tool in the group.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Tool group id.",
+      "type": "string"
+    },
+    "utilization_planned": {
+      "description": "Planned utilisation from the capacity model.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "equipment_type",
+    "count"
+  ],
+  "title": "ToolGroup",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

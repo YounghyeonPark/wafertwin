@@ -1,0 +1,307 @@
+[
+ {
+  "target": 0.85,
+  "groups": [
+   {
+    "id": "FURNACE",
+    "equipment_type": "FURNACE",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.564
+   },
+   {
+    "id": "LITHO",
+    "equipment_type": "LITHO",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.668
+   },
+   {
+    "id": "ETCH",
+    "equipment_type": "ETCH",
+    "count": 3,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.57
+   },
+   {
+    "id": "IMPLANT",
+    "equipment_type": "IMPLANT",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.77
+   },
+   {
+    "id": "WET",
+    "equipment_type": "WET",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.28
+   },
+   {
+    "id": "CVD",
+    "equipment_type": "CVD",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.565
+   },
+   {
+    "id": "CMP",
+    "equipment_type": "CMP",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.473
+   },
+   {
+    "id": "METRO",
+    "equipment_type": "METRO",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.371
+   }
+  ]
+ },
+ {
+  "target": 0.6,
+  "groups": [
+   {
+    "id": "FURNACE",
+    "equipment_type": "FURNACE",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.564
+   },
+   {
+    "id": "LITHO",
+    "equipment_type": "LITHO",
+    "count": 3,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.445
+   },
+   {
+    "id": "ETCH",
+    "equipment_type": "ETCH",
+    "count": 3,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.57
+   },
+   {
+    "id": "IMPLANT",
+    "equipment_type": "IMPLANT",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.385
+   },
+   {
+    "id": "WET",
+    "equipment_type": "WET",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.28
+   },
+   {
+    "id": "CVD",
+    "equipment_type": "CVD",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.565
+   },
+   {
+    "id": "CMP",
+    "equipment_type": "CMP",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.473
+   },
+   {
+    "id": "METRO",
+    "equipment_type": "METRO",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.371
+   }
+  ]
+ },
+ {
+  "target": 1.0,
+  "groups": [
+   {
+    "id": "FURNACE",
+    "equipment_type": "FURNACE",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.564
+   },
+   {
+    "id": "LITHO",
+    "equipment_type": "LITHO",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.668
+   },
+   {
+    "id": "ETCH",
+    "equipment_type": "ETCH",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.856
+   },
+   {
+    "id": "IMPLANT",
+    "equipment_type": "IMPLANT",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.77
+   },
+   {
+    "id": "WET",
+    "equipment_type": "WET",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.28
+   },
+   {
+    "id": "CVD",
+    "equipment_type": "CVD",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.565
+   },
+   {
+    "id": "CMP",
+    "equipment_type": "CMP",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.947
+   },
+   {
+    "id": "METRO",
+    "equipment_type": "METRO",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.371
+   }
+  ]
+ },
+ {
+  "target": 0.33,
+  "groups": [
+   {
+    "id": "FURNACE",
+    "equipment_type": "FURNACE",
+    "count": 4,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.282
+   },
+   {
+    "id": "LITHO",
+    "equipment_type": "LITHO",
+    "count": 5,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.267
+   },
+   {
+    "id": "ETCH",
+    "equipment_type": "ETCH",
+    "count": 6,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.285
+   },
+   {
+    "id": "IMPLANT",
+    "equipment_type": "IMPLANT",
+    "count": 3,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.257
+   },
+   {
+    "id": "WET",
+    "equipment_type": "WET",
+    "count": 1,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.28
+   },
+   {
+    "id": "CVD",
+    "equipment_type": "CVD",
+    "count": 4,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.282
+   },
+   {
+    "id": "CMP",
+    "equipment_type": "CMP",
+    "count": 3,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.316
+   },
+   {
+    "id": "METRO",
+    "equipment_type": "METRO",
+    "count": 2,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.186
+   }
+  ]
+ },
+ {
+  "target": 0.05,
+  "groups": [
+   {
+    "id": "FURNACE",
+    "equipment_type": "FURNACE",
+    "count": 23,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.049
+   },
+   {
+    "id": "LITHO",
+    "equipment_type": "LITHO",
+    "count": 27,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.049
+   },
+   {
+    "id": "ETCH",
+    "equipment_type": "ETCH",
+    "count": 35,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.049
+   },
+   {
+    "id": "IMPLANT",
+    "equipment_type": "IMPLANT",
+    "count": 16,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.048
+   },
+   {
+    "id": "WET",
+    "equipment_type": "WET",
+    "count": 6,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.047
+   },
+   {
+    "id": "CVD",
+    "equipment_type": "CVD",
+    "count": 23,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.049
+   },
+   {
+    "id": "CMP",
+    "equipment_type": "CMP",
+    "count": 19,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.05
+   },
+   {
+    "id": "METRO",
+    "equipment_type": "METRO",
+    "count": 8,
+    "dispatch_rule": "fifo",
+    "utilization_planned": 0.046
+   }
+  ]
+ }
+]

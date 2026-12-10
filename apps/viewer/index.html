@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fabtwin viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; background: #f4f5f7; }
+  #app { position: fixed; inset: 0; }
+  #hud { position: fixed; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 12px; align-items: center;
+         background: #fffe; border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 4px #0002; }
+  #t { flex: 1; }
+  #legend { position: fixed; top: 12px; left: 12px; background: #fffe; border-radius: 8px; padding: 8px 12px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; }
+  #msg { position: fixed; top: 40%; width: 100%; text-align: center; color: #555; }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="legend">
+  Tool state <span class="sw" style="background:#3c8d5a"></span>PROD
+  <span class="sw" style="background:#9aa5b1"></span>IDLE
+  <span class="sw" style="background:#d9534f"></span>DOWN
+  <span class="sw" style="background:#f0a030;border-radius:50%"></span>Lot in transit
+</div>
+<div id="hud">
+  <button id="play" type="button">Pause</button>
+  <select id="speed"><option value="60">1 h/s</option><option value="360" selected>6 h/s</option><option value="1440">1 day/s</option></select>
+  <input id="t" type="range" min="0" max="1" step="0.1" value="0">
+  <span id="clock">0 h</span>
+</div>
+<div id="msg">Loading scene…</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const params = new URLSearchParams(location.search);
+const sceneUrl = params.get('scene') || 'scene.json';
+const COLORS = { PROD: 0x3c8d5a, IDLE: 0x9aa5b1, DOWN: 0xd9534f, SETUP: 0xe0b030, PM: 0x7a6bd6 };
+
+const res = await fetch(sceneUrl).catch(() => null);
+if (!res || !res.ok) {
+  document.getElementById('msg').textContent = `Could not load ${sceneUrl}. Run examples/minifab/run.py and serve the repo root over http.`;
+  throw new Error('no scene');
+}
+const data = await res.json();
+document.getElementById('msg').remove();
+
+// --- three.js setup: fab x -> x, fab y -> z, height -> y
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+document.getElementById('app').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f5f7);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(30, 60, 20); scene.add(sun);
+
+const xs = data.bays.flatMap(b => [b.x_m, b.x_m + b.width_m]);
+const ys = data.bays.flatMap(b => [b.y_m, b.y_m + b.length_m]);
+const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000);
+camera.position.set(cx, 45, cz + 55);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(cx, 0, cz);
+
+for (const b of data.bays) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(b.width_m, 0.05, b.length_m),
+    new THREE.MeshStandardMaterial({ color: 0xdfe3e8 }));
+  m.position.set(b.x_m + b.width_m / 2, 0, b.y_m + b.length_m / 2);
+  scene.add(m);
+}
+const toolMesh = {};
+for (const t of data.tools) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.h, t.d),
+    new THREE.MeshStandardMaterial({ color: COLORS.IDLE }));
+  m.position.set(t.x, t.h / 2, t.y);
+  scene.add(m);
+  toolMesh[t.id] = m;
+}
+const railMat = new THREE.LineBasicMaterial({ color: 0xe07b2a });
+for (const [x1, y1, x2, y2] of data.rails) {
+  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 3.5, y1), new THREE.Vector3(x2, 3.5, y2)]);
+  scene.add(new THREE.Line(g, railMat));
+}
+
+// --- timelines
+const byTool = {};
+for (const [t, id, s] of data.states) (byTool[id] ||= []).push([t, s]);
+const tMax = Math.max(...data.states.map(s => s[0]), ...data.moves.map(m => m[1]), 1);
+const slider = document.getElementById('t');
+slider.max = tMax;
+
+function stateAt(list, t) {
+  let lo = 0, hi = list.length - 1, ans = 'IDLE';
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid][0] <= t) { ans = list[mid][1]; lo = mid + 1; } else hi = mid - 1; }
+  return ans;
+}
+const LOTS = 400;
+const lotGeo = new THREE.SphereGeometry(0.4, 12, 8), lotMat = new THREE.MeshStandardMaterial({ color: 0xf0a030 });
+const lotPool = new THREE.InstancedMesh(lotGeo, lotMat, LOTS); scene.add(lotPool);
+const tmp = new THREE.Object3D();
+
+function show(t) {
+  for (const [id, list] of Object.entries(byTool)) {
+    const m = toolMesh[id];
+    if (m) m.material.color.setHex(COLORS[stateAt(list, t)] ?? COLORS.IDLE);
+  }
+  let n = 0;
+  for (const [t0, t1, x1, y1, x2, y2] of data.moves) {
+    if (t < t0 || t > t1 || n >= LOTS) continue;
+    const f = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+    tmp.position.set(x1 + (x2 - x1) * f, 3.5, -2 + (y1 + (y2 - y1) * f));
+    tmp.updateMatrix(); lotPool.setMatrixAt(n++, tmp.matrix);
+  }
+  lotPool.count = n; lotPool.instanceMatrix.needsUpdate = true;
+  document.getElementById('clock').textContent = `${(t / 60).toFixed(1)} h`;
+}
+
+let playing = true, simT = 0, last = performance.now();
+document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; };
+slider.oninput = () => { simT = +slider.value; show(simT); };
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+renderer.setAnimationLoop(now => {
+  const dt = (now - last) / 1000; last = now;
+  if (playing) {
+    simT = (simT + dt * +document.getElementById('speed').value) % tMax;
+    slider.value = simT; show(simT);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

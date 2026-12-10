@@ -1,0 +1,31 @@
+[package]
+name = "fabtwin-cli"
+description = "fabtwin command line: requirements to production line, simulation, sensor data, KPIs and 3D"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "fabtwin"
+path = "src/main.rs"
+
+[dependencies]
+fabtwin-amhs.workspace = true
+fabtwin-analytics.workspace = true
+fabtwin-capacity.workspace = true
+fabtwin-core.workspace = true
+fabtwin-ingest.workspace = true
+fabtwin-layout.workspace = true
+fabtwin-numeric.workspace = true
+fabtwin-sensors.workspace = true
+fabtwin-sim.workspace = true
+fabtwin-viewer.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,46 @@
+{
+  "$id": "https://fabtwin.dev/schemas/0.3.0/SiteSpec.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Building / cleanroom envelope the line must fit into (metres).",
+  "properties": {
+    "aisle_width_m": {
+      "default": 3.0,
+      "description": "Width of the aisle between bays.",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "bay_width_m": {
+      "default": 6.0,
+      "description": "Width of one bay.",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "cleanroom_length_m": {
+      "description": "Cleanroom length.",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "cleanroom_width_m": {
+      "description": "Cleanroom width.",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": "number"
+    },
+    "id": {
+      "description": "Site id.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "cleanroom_width_m",
+    "cleanroom_length_m"
+  ],
+  "title": "SiteSpec",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

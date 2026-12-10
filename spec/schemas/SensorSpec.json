@@ -1,0 +1,107 @@
+{
+  "$id": "https://fabtwin.dev/schemas/0.3.0/SensorSpec.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else `level[state]`)\n         + precursor drift in the `degradation_window_h` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n`gain` and `offset` make each tool of the type a little different\n(`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);\n`time_constant_min` makes the value follow setpoint changes gradually.",
+  "properties": {
+    "drift_states": {
+      "default": [
+        "PROD",
+        "IDLE"
+      ],
+      "description": "States in which the precursor drift shows and limits are checked",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "drift_to_failure": {
+      "default": 0.0,
+      "description": "Change reached at the moment of failure",
+      "format": "double",
+      "type": "number"
+    },
+    "high_limit": {
+      "description": "Upper alarm limit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "Sensor id.",
+      "type": "string"
+    },
+    "level": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "description": "Steady value per tool state; 'IDLE' is the fallback",
+      "type": "object"
+    },
+    "low_limit": {
+      "description": "Lower alarm limit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "Display name.",
+      "type": "string"
+    },
+    "noise_std": {
+      "default": 0.0,
+      "description": "Measurement noise (standard deviation).",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "period_min": {
+      "description": "Sampling period; default from Scenario",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "time_constant_min": {
+      "default": 0.0,
+      "description": "First-order response to setpoint changes",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "tool_gain_std": {
+      "default": 0.0,
+      "description": "Tool-to-tool gain spread (0.01 = 1 %)",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "tool_offset_std": {
+      "default": 0.0,
+      "description": "Tool-to-tool offset spread (same unit)",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
+    },
+    "unit": {
+      "description": "Unit of the value.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "unit",
+    "level"
+  ],
+  "title": "SensorSpec",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

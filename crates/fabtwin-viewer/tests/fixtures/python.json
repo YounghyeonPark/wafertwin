@@ -1,0 +1,625 @@
+{
+ "groups": [
+  {
+   "id": "FURNACE",
+   "equipment_type": "FURNACE",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.564
+  },
+  {
+   "id": "LITHO",
+   "equipment_type": "LITHO",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.668
+  },
+  {
+   "id": "ETCH",
+   "equipment_type": "ETCH",
+   "count": 3,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.57
+  },
+  {
+   "id": "IMPLANT",
+   "equipment_type": "IMPLANT",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.77
+  },
+  {
+   "id": "WET",
+   "equipment_type": "WET",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.28
+  },
+  {
+   "id": "CVD",
+   "equipment_type": "CVD",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.565
+  },
+  {
+   "id": "CMP",
+   "equipment_type": "CMP",
+   "count": 2,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.473
+  },
+  {
+   "id": "METRO",
+   "equipment_type": "METRO",
+   "count": 1,
+   "dispatch_rule": "fifo",
+   "utilization_planned": 0.371
+  }
+ ],
+ "layout": {
+  "id": "layout-demo-site",
+  "site_id": "demo-site",
+  "bays": [
+   {
+    "id": "bay-FURNACE",
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-LITHO",
+    "x_m": 9.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 6.0
+   },
+   {
+    "id": "bay-ETCH",
+    "x_m": 18.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 8.0
+   },
+   {
+    "id": "bay-IMPLANT",
+    "x_m": 27.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-WET",
+    "x_m": 36.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.0
+   },
+   {
+    "id": "bay-CVD",
+    "x_m": 45.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-CMP",
+    "x_m": 54.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-METRO",
+    "x_m": 63.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 3.5
+   }
+  ],
+  "placements": [
+   {
+    "tool_id": "FURNACE-01",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 2.5,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 3.5,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "LITHO-01",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 11.5,
+    "y_m": 3.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "LITHO-02",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 12.5,
+    "y_m": 3.0,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "ETCH-01",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 5.75,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 22.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "tool_group": "IMPLANT",
+    "bay": "bay-IMPLANT",
+    "x_m": 29.5,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "WET-01",
+    "tool_group": "WET",
+    "bay": "bay-WET",
+    "x_m": 38.5,
+    "y_m": 2.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-01",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 46.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-02",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 49.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "CMP-01",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 56.0,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CMP-02",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 58.0,
+    "y_m": 2.5,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "METRO-01",
+    "tool_group": "METRO",
+    "bay": "bay-METRO",
+    "x_m": 64.0,
+    "y_m": 1.75,
+    "rotation_deg": 90.0
+   }
+  ],
+  "issues": []
+ },
+ "amhs": {
+  "id": "amhs-layout-demo-site",
+  "nodes": [
+   {
+    "id": "j-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-WET",
+    "x_m": 39.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-WET",
+    "x_m": 39.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CVD",
+    "x_m": 48.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CVD",
+    "x_m": 48.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CMP",
+    "x_m": 57.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CMP",
+    "x_m": 57.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-METRO",
+    "x_m": 66.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-METRO",
+    "x_m": 66.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-return-left",
+    "x_m": 3.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   },
+   {
+    "id": "j-return-right",
+    "x_m": 66.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   }
+  ],
+  "edges": [
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "port-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-FURNACE",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "port-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-LITHO",
+    "dst": "j-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "port-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-ETCH",
+    "dst": "j-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "port-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-IMPLANT",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "port-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-WET",
+    "dst": "j-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "port-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CVD",
+    "dst": "j-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "port-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CMP",
+    "dst": "j-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "port-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-METRO",
+    "dst": "j-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "j-bay-LITHO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "j-bay-ETCH",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "j-bay-WET",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "j-bay-CVD",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "j-bay-CMP",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "j-bay-METRO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "j-return-right",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-return-right",
+    "dst": "j-return-left",
+    "length_m": 63.0
+   },
+   {
+    "src": "j-return-left",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   }
+  ],
+  "vehicle_speed_m_s": 3.0,
+  "vehicles": 10
+ },
+ "sim_runs": {
+  "minifab-14d": {
+   "scenario": {
+    "id": "minifab-14d",
+    "horizon_h": 336.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "seed7-10d": {
+   "scenario": {
+    "id": "seed7-10d",
+    "horizon_h": 240.0,
+    "seed": 7,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "seed3-10d": {
+   "scenario": {
+    "id": "seed3-10d",
+    "horizon_h": 240.0,
+    "seed": 3,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "no-failures-6d": {
+   "scenario": {
+    "id": "no-failures-6d",
+    "horizon_h": 144.0,
+    "seed": 0,
+    "max_batch_wait_min": 60.0,
+    "failures": false,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "lifo-5d": {
+   "scenario": {
+    "id": "lifo-5d",
+    "horizon_h": 120.0,
+    "seed": 1,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": "lifo",
+   "layout": "minifab",
+   "amhs": true
+  },
+  "fixed-transport-5d": {
+   "scenario": {
+    "id": "fixed-transport-5d",
+    "horizon_h": 120.0,
+    "seed": 0,
+    "transport_min": 2.5,
+    "max_batch_wait_min": 0.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": true
+  },
+  "no-amhs-5d": {
+   "scenario": {
+    "id": "no-amhs-5d",
+    "horizon_h": 120.0,
+    "seed": 2,
+    "max_batch_wait_min": 240.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "minifab",
+   "amhs": false
+  },
+  "no-layout-3d": {
+   "scenario": {
+    "id": "no-layout-3d",
+    "horizon_h": 72.0,
+    "seed": 4,
+    "max_batch_wait_min": 60.0,
+    "failures": true,
+    "sensor_period_min": 5.0
+   },
+   "dispatch_rule": null,
+   "layout": "empty",
+   "amhs": false
+  }
+ },
+ "cases": [
+  {
+   "name": "minifab-14d",
+   "sim_run": "minifab-14d",
+   "equipment": true,
+   "amhs": true,
+   "bytes": 306327,
+   "sha256": "0d9c9797030316d083dda3e79f26048f09279acabc98f1edc54316bd81ba008a"
+  },
+  {
+   "name": "no-amhs-5d",
+   "sim_run": "no-amhs-5d",
+   "equipment": true,
+   "amhs": false,
+   "bytes": 98116,
+   "sha256": "61f462733108fac21e8e3a36430f605c4d78cedcd62948eeea6f6ecc35b2f453"
+  },
+  {
+   "name": "no-layout-3d",
+   "sim_run": "no-layout-3d",
+   "equipment": false,
+   "amhs": false,
+   "bytes": 33963,
+   "sha256": "92f4417147cc4eb0f0949943ab98b8c5a0b0417d9691cf8ad8b51e8b53682304"
+  },
+  {
+   "name": "lifo-5d",
+   "sim_run": "lifo-5d",
+   "equipment": false,
+   "amhs": true,
+   "bytes": 103841,
+   "sha256": "b54db7baf5c45bb6b0e9acd7dd611c065a243294cd9fd32c75f775b5da96cd58"
+  }
+ ]
+}

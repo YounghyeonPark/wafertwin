@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1024]   # 3D assets go to fabtwin-assets (Git LFS)
+      - id: check-json
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: schema-up-to-date
+        name: spec/ matches the fabtwin-core Rust types
+        entry: cargo run -q -p fabtwin-cli -- schema --check
+        language: system
+        pass_filenames: false
+        files: ^(crates/fabtwin-core/|spec/schemas/)

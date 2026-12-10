@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "AmhsEdge": {
+      "additionalProperties": false,
+      "description": "A directed rail segment.",
+      "properties": {
+        "dst": {
+          "description": "To node.",
+          "type": "string"
+        },
+        "length_m": {
+          "description": "Length in metres.",
+          "format": "double",
+          "type": "number"
+        },
+        "src": {
+          "description": "From node.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "src",
+        "dst",
+        "length_m"
+      ],
+      "type": "object"
+    },
+    "AmhsNode": {
+      "additionalProperties": false,
+      "description": "A point of the transport network.",
+      "properties": {
+        "id": {
+          "description": "Node id.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/NodeKind",
+          "default": "junction",
+          "description": "Role of the node."
+        },
+        "tool_id": {
+          "description": "The tool, for a port.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x_m": {
+          "description": "x (metres).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "y (metres).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x_m",
+        "y_m"
+      ],
+      "type": "object"
+    },
+    "NodeKind": {
+      "description": "Role of an AMHS node.",
+      "oneOf": [
+        {
+          "const": "port",
+          "description": "A tool's load port.",
+          "type": "string"
+        },
+        {
+          "const": "junction",
+          "description": "A rail junction.",
+          "type": "string"
+        },
+        {
+          "const": "stocker",
+          "description": "A stocker.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://fabtwin.dev/schemas/0.3.0/AmhsGraph.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The transport network and its vehicles.",
+  "properties": {
+    "edges": {
+      "description": "Directed edges.",
+      "items": {
+        "$ref": "#/$defs/AmhsEdge"
+      },
+      "type": "array"
+    },
+    "id": {
+      "description": "Graph id.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "Nodes.",
+      "items": {
+        "$ref": "#/$defs/AmhsNode"
+      },
+      "type": "array"
+    },
+    "vehicle_speed_m_s": {
+      "default": 3.0,
+      "description": "Vehicle speed.",
+      "format": "double",
+      "type": "number"
+    },
+    "vehicles": {
+      "default": 10,
+      "description": "Number of vehicles.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "nodes",
+    "edges"
+  ],
+  "title": "AmhsGraph",
+  "type": "object",
+  "x-fabtwin-schema-version": "0.3.0"
+}

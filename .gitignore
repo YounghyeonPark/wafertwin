@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+target/
+*.egg-info/
+site/
+.DS_Store
+
+# generated example output
+examples/*/out/
+examples/*/out-rs/
+
+# never commit real fab data
+data/private/
+*.secret.*
+
+# local archive of the original scaffold
+/fabtwin.zip

@@ -1,0 +1,244 @@
+//! The end-to-end run of `examples/minifab/run.py`, in Rust:
+//! requirements -> capacity -> layout -> AMHS -> simulation (with breakdowns)
+//! -> sensor data -> KPIs -> 3D.
+//!
+//! Outputs in the output directory: `tool_groups.json`, `layout.json`,
+//! `events.jsonl` (incl. failures, repairs, alarms), `sensors.csv`,
+//! `sensors_trace.csv`, `sensor_catalog.json`, `kpis.json`, `fab.usda`,
+//! `scene.json`. Their text is what the Python reference writes, except that
+//! line ends are `\n` on every platform (the CSVs use `\r\n`, as Python's
+//! `csv` module does) and the layout has the overlap fix of fabtwin-layout.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use fabtwin_amhs::build_loop;
+use fabtwin_analytics::Kpis;
+use fabtwin_core::plugins::{ExportContext, SolveContext};
+use fabtwin_core::{CoreError, Layout, Registry, Scenario, write_jsonl};
+use fabtwin_layout::{BayGridSolver, export_usda, generate};
+use fabtwin_numeric::py_json::{self, Style};
+use fabtwin_numeric::py_repr;
+use fabtwin_sensors::{Context, Sampling, check, sensor_catalog, sensors_for, tool_equipment, write_csv};
+use fabtwin_sim::SimInput;
+
+/// Any error of the pipeline, with the step it happened in.
+pub type BoxError = Box<dyn Error + Send + Sync>;
+
+/// Settings of a run (the parameters of `run.py`'s `main`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Options {
+    /// Simulated hours.
+    pub horizon_h: f64,
+    /// Whether tools break down.
+    pub failures: bool,
+    /// Sampling period of `sensors.csv`.
+    pub sensor_period_min: f64,
+    /// Seed of all random streams.
+    pub seed: u64,
+    /// Planned utilization for the capacity plan.
+    pub target_utilization: f64,
+    /// Use this layout instead of solving one (e.g. Python's, to compare outputs).
+    pub layout: Option<Layout>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            horizon_h: 24.0 * 14.0,
+            failures: true,
+            sensor_period_min: 5.0,
+            seed: 0,
+            target_utilization: 0.85,
+            layout: None,
+        }
+    }
+}
+
+/// What a run produced, for the report.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summary {
+    /// Tools in all groups.
+    pub tools: u32,
+    /// Tool groups.
+    pub groups: usize,
+    /// The layout's constraint violations.
+    pub layout_issues: Vec<String>,
+    /// Consistency problems of the fab spec.
+    pub spec_issues: Vec<String>,
+    /// Rows of `sensors.csv`.
+    pub readings: usize,
+    /// Rows of `sensors_trace.csv`.
+    pub trace_readings: usize,
+    /// Alarm events.
+    pub alarms: usize,
+    /// The KPIs.
+    pub kpis: Kpis,
+    /// Output directory.
+    pub out: PathBuf,
+}
+
+fn registry() -> Registry {
+    let mut r = Registry::new();
+    fabtwin_ingest::register(&mut r);
+    fabtwin_layout::register(&mut r);
+    fabtwin_sim::dispatch::register(&mut r);
+    fabtwin_viewer::register(&mut r);
+    r
+}
+
+fn step<T, E: Into<BoxError>>(what: &str, r: Result<T, E>) -> Result<T, BoxError> {
+    r.map_err(|e| format!("{what}: {}", e.into()).into())
+}
+
+fn write(path: &Path, text: &str) -> Result<(), BoxError> {
+    std::fs::write(path, text).map_err(|e| CoreError::io(path, e).into())
+}
+
+/// Runs the whole chain for the fab spec at `spec` and writes the outputs into `out`.
+pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, BoxError> {
+    let registry = registry();
+    let fab = step("ingest", fabtwin_ingest::load(spec, None, &registry))?;
+    let scenario = Scenario {
+        horizon_h: opts.horizon_h,
+        failures: opts.failures,
+        sensor_period_min: opts.sensor_period_min,
+        seed: opts.seed,
+        ..Scenario::new("base")
+    };
+    let groups =
+        step("capacity", fabtwin_capacity::plan(&fab.products, &fab.routes, &fab.equipment, opts.target_utilization))?;
+    let line = match &opts.layout {
+        Some(l) => l.clone(),
+        None => step(
+            "layout",
+            generate(&groups, &fab.site, BayGridSolver::NAME, &registry, &SolveContext { equipment: &fab.equipment }),
+        )?,
+    };
+    let rails = build_loop(&line, 3.0, 10);
+    let input = SimInput {
+        products: &fab.products,
+        routes: &fab.routes,
+        tool_groups: &groups,
+        layout: &line,
+        scenario: &scenario,
+        amhs: Some(&rails),
+        equipment: &fab.equipment,
+    };
+    let mut events = step("simulation", fabtwin_sim::run(input, &registry))?;
+
+    step("output directory", std::fs::create_dir_all(out))?;
+    let tools = tool_equipment(&line, &groups, &fab.equipment);
+    let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
+    let spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
+    // whole horizon at the scenario period: long-term trends, failures, RUL labels
+    let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
+    let (readings, alarms) = step("sensors", write_csv(&out.join("sensors.csv"), &events, &tools, &sampling, &ctx))?;
+    // a 6-hour window at 6-second sampling: recipe phases and transients within each step
+    let trace_start = (96.0 * 60.0f64).min(opts.horizon_h * 60.0 / 2.0);
+    let trace =
+        Sampling { period_min: 0.1, start_min: trace_start, end_min: Some(trace_start + 6.0 * 60.0), ..sampling };
+    let (trace_readings, _) =
+        step("sensor trace", write_csv(&out.join("sensors_trace.csv"), &events, &tools, &trace, &ctx))?;
+    let catalog = step("sensor catalog", sensor_catalog(&tools, scenario.seed))?;
+    write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
+
+    let n_alarms = alarms.len();
+    events.extend(alarms);
+    events.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable: alarms after same-time events
+    let tool_group = line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
+    let kpis = step("KPIs", fabtwin_analytics::compute(&events, Some(&tool_group)))?;
+
+    write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
+    write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
+    write(&out.join("kpis.json"), &fabtwin_analytics::to_json(&kpis))?;
+    step("events", write_jsonl(&events, &out.join("events.jsonl")))?;
+    let sensors_of = |eq: &_| sensors_for(Some(eq)).map_err(|e| e.to_string());
+    step("USD", export_usda(&line, &out.join("fab.usda"), &fab.equipment, Some(&rails), Some(&sensors_of)))?;
+    let viewer = step("viewer", registry.viewers.get(fabtwin_viewer::WebViewer::NAME))?;
+    step(
+        "viewer",
+        viewer.export(&line, &events, out, &ExportContext { equipment: &fab.equipment, amhs: Some(&rails) }),
+    )?;
+
+    Ok(Summary {
+        tools: groups.iter().map(|g| g.count).sum(),
+        groups: groups.len(),
+        layout_issues: line.issues,
+        spec_issues,
+        readings,
+        trace_readings,
+        alarms: n_alarms,
+        kpis,
+        out: out.to_owned(),
+    })
+}
+
+/// Python's `repr` of a list of strings.
+fn py_str_list(items: &[String]) -> String {
+    let quoted: Vec<String> = items
+        .iter()
+        .map(|s| {
+            if s.contains('\'') && !s.contains('"') {
+                format!("\"{s}\"")
+            } else {
+                format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
+            }
+        })
+        .collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+/// `f"{n:,}"`
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn opt_repr(x: Option<f64>) -> String {
+    x.map_or_else(|| "None".into(), py_repr)
+}
+
+/// The report `run.py` prints, line by line.
+pub fn report(s: &Summary) -> Vec<String> {
+    let k = &s.kpis;
+    let mut lines: Vec<String> = s.spec_issues.iter().map(|i| format!("spec issue: {i}")).collect();
+    let issues = if s.layout_issues.is_empty() { "none".to_string() } else { py_str_list(&s.layout_issues) };
+    lines.push(format!("tools: {} in {} groups; layout issues: {issues}", s.tools, s.groups));
+    lines.push(format!(
+        "lots released {}, shipped {}, mean cycle time {} h, bottleneck {}",
+        k.lots_released,
+        k.lots_shipped,
+        opt_repr(k.mean_cycle_time_h),
+        k.bottleneck.as_deref().unwrap_or("None")
+    ));
+    lines.push(format!(
+        "sensor readings {} (+ {} in the 6 h trace), alarms {}",
+        thousands(s.readings),
+        thousands(s.trace_readings),
+        s.alarms
+    ));
+    lines.push("  group    tools  util  avail  fails  mttr_h  alarms  queue_min".into());
+    for g in &k.groups {
+        let mttr = g.mean_repair_h.map_or_else(|| "-".into(), py_repr);
+        lines.push(format!(
+            "  {:8} {:5}  {:.2}  {:.2}  {:5}  {mttr:>6}  {:6}  {:>9}",
+            g.tool_group,
+            g.tools,
+            g.utilization,
+            g.availability,
+            g.failures,
+            g.alarms,
+            py_repr(g.mean_queue_min)
+        ));
+    }
+    lines.push(format!("wrote {}", s.out.display()));
+    lines
+}

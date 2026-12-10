@@ -1,0 +1,33 @@
+[package]
+name = "fabtwin-py"
+description = "fabtwin engine for Python: the Rust crates as the extension module fabtwin._engine (PyO3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "fabtwin_engine"
+crate-type = ["cdylib"]
+# tested from Python (tests/test_engine.py); a Rust test binary would need libpython
+test = false
+doctest = false
+
+[dependencies]
+fabtwin-amhs.workspace = true
+fabtwin-analytics.workspace = true
+fabtwin-capacity.workspace = true
+fabtwin-cli.workspace = true
+fabtwin-core.workspace = true
+fabtwin-ingest.workspace = true
+fabtwin-layout.workspace = true
+fabtwin-sensors.workspace = true
+fabtwin-sim.workspace = true
+fabtwin-viewer.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py311", "extension-module", "generate-import-lib"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

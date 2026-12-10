@@ -1,0 +1,340 @@
+//! `fabtwin._engine`: the Rust crates for Python (ADR 0004, 0005).
+//!
+//! A low-level module next to the frozen Python reference (stage 8a). The
+//! public `fabtwin.*` functions call it through `fabtwin.core.engine`, keeping
+//! their signatures and pydantic models (stage 8b).
+//!
+//! The boundary is JSON text: objects as `model_dump_json(exclude_none=True)`
+//! writes them, lists of objects as JSON arrays, events as JSONL (one
+//! `SimEvent` per line, or one JSON array). Lists of equipment, routes and recipes keep the
+//! order of the Python dicts. Every input is validated like
+//! `fabtwin_core::from_json` (unknown fields are errors); errors raise
+//! `ValueError`.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use fabtwin_core::plugins::{ExportContext, SolveContext};
+use fabtwin_core::{
+    AmhsGraph, EquipmentType, Layout, ProductSpec, Recipe, Registry, Route, Scenario, SimEvent, SiteSpec, Step,
+    ToolGroup, ToolSetting, Validate, from_json, from_value,
+};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+fn err(what: &str, e: impl std::fmt::Display) -> PyErr {
+    PyValueError::new_err(format!("{what}: {e}"))
+}
+
+fn one<T: DeserializeOwned + Validate>(what: &str, text: &str) -> PyResult<T> {
+    from_json(text).map_err(|e| err(what, e))
+}
+
+fn list<T: DeserializeOwned + Validate>(what: &str, text: &str) -> PyResult<Vec<T>> {
+    // fast path straight into the types; on a parse error go through values for the item's index
+    if let Ok(items) = serde_json::from_str::<Vec<T>>(text) {
+        for (i, item) in items.iter().enumerate() {
+            item.validate().map_err(|e| err(&format!("{what}[{i}]"), e))?;
+        }
+        return Ok(items);
+    }
+    let items: Vec<Value> = serde_json::from_str(text).map_err(|e| err(what, e))?;
+    items.into_iter().enumerate().map(|(i, v)| from_value(v).map_err(|e| err(&format!("{what}[{i}]"), e))).collect()
+}
+
+fn equipment(text: &str) -> PyResult<BTreeMap<String, EquipmentType>> {
+    Ok(list::<EquipmentType>("equipment", text)?.into_iter().map(|e| (e.id.clone(), e)).collect())
+}
+
+fn routes(text: &str) -> PyResult<BTreeMap<String, Route>> {
+    Ok(list::<Route>("routes", text)?.into_iter().map(|r| (r.id.clone(), r)).collect())
+}
+
+/// Events as JSONL, or as one JSON array (what pydantic's bulk `dump_json` writes).
+fn events(text: &str) -> PyResult<Vec<SimEvent>> {
+    if text.trim_start().starts_with('[') {
+        return list("events", text);
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| from_json(l).map_err(|e| err(&format!("events line {}", i + 1), e)))
+        .collect()
+}
+
+fn jsonl(events: &[SimEvent]) -> String {
+    events.iter().map(|e| serde_json::to_string(e).expect("events serialize") + "\n").collect()
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_string(v).expect("canonical objects serialize")
+}
+
+fn registry() -> Registry {
+    let mut r = Registry::new();
+    fabtwin_ingest::register(&mut r);
+    fabtwin_layout::register(&mut r);
+    fabtwin_sim::dispatch::register(&mut r);
+    fabtwin_viewer::register(&mut r);
+    r
+}
+
+/// Reads a fab spec. Returns JSON with `products`, `site`, `routes`,
+/// `equipment`, `recipes`, `tool_settings` (lists in the spec's order).
+#[pyfunction]
+#[pyo3(signature = (path, plugin=None))]
+fn load(path: &str, plugin: Option<&str>) -> PyResult<String> {
+    let fab = fabtwin_ingest::load(Path::new(path), plugin, &registry()).map_err(|e| err("ingest", e))?;
+    // recipes and equipment are keyed by id in Rust; give them back in the spec's order
+    let raw: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let order = |section: &str| -> Vec<String> {
+        raw[section].as_array().map_or_else(Vec::new, |a| {
+            let mut seen = Vec::new();
+            for id in a.iter().filter_map(|x| x["id"].as_str()) {
+                if !seen.iter().any(|s| s == id) {
+                    seen.push(id.to_string());
+                }
+            }
+            seen
+        })
+    };
+    let in_order = |section: &str, by_id: &dyn Fn(&str) -> Option<Value>| -> Vec<Value> {
+        order(section).iter().filter_map(|id| by_id(id)).collect()
+    };
+    let out = json!({
+        "products": fab.products,
+        "site": fab.site,
+        "routes": fab.routes_in_order().collect::<Vec<_>>(),
+        "equipment": in_order("equipment", &|id| fab.equipment.get(id).map(|e| serde_json::to_value(e).unwrap())),
+        "recipes": in_order("recipes", &|id| fab.recipes.get(id).map(|r| serde_json::to_value(r).unwrap())),
+        "tool_settings": fab.tool_settings,
+    });
+    Ok(out.to_string())
+}
+
+/// Static capacity plan: tool groups (JSON array) for the planned utilization.
+#[pyfunction]
+#[pyo3(signature = (products, routes_, equipment_, target_utilization=0.85))]
+fn plan(products: &str, routes_: &str, equipment_: &str, target_utilization: f64) -> PyResult<String> {
+    let products: Vec<ProductSpec> = list("products", products)?;
+    let groups = fabtwin_capacity::plan(&products, &routes(routes_)?, &equipment(equipment_)?, target_utilization)
+        .map_err(|e| err("capacity", e))?;
+    Ok(to_json(&groups))
+}
+
+/// Lays out tool groups with a registered solver (`bay-grid`). Returns the layout as JSON.
+#[pyfunction]
+#[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid"))]
+fn generate_layout(tool_groups: &str, site: &str, equipment_: &str, solver: &str) -> PyResult<String> {
+    let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
+    let site: SiteSpec = one("site", site)?;
+    let eq = equipment(equipment_)?;
+    let layout = fabtwin_layout::generate(&groups, &site, solver, &registry(), &SolveContext { equipment: &eq })
+        .map_err(|e| err("layout", e))?;
+    Ok(to_json(&layout))
+}
+
+/// The interbay OHT loop of a layout, as JSON.
+#[pyfunction]
+#[pyo3(signature = (layout, speed_m_s=3.0, vehicles=10))]
+fn build_loop(layout: &str, speed_m_s: f64, vehicles: u32) -> PyResult<String> {
+    let layout: Layout = one("layout", layout)?;
+    Ok(to_json(&fabtwin_amhs::build_loop(&layout, speed_m_s, vehicles)))
+}
+
+/// Runs the discrete-event simulation. Returns the events as JSONL.
+#[pyfunction]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
+#[allow(clippy::too_many_arguments)]
+fn simulate(
+    py: Python<'_>,
+    products: &str,
+    routes_: &str,
+    tool_groups: &str,
+    layout: &str,
+    scenario: &str,
+    amhs: Option<&str>,
+    equipment_: &str,
+) -> PyResult<String> {
+    let products: Vec<ProductSpec> = list("products", products)?;
+    let routes = routes(routes_)?;
+    let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
+    let layout: Layout = one("layout", layout)?;
+    let scenario: Scenario = one("scenario", scenario)?;
+    let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
+    let eq = equipment(equipment_)?;
+    let registry = registry();
+    let input = fabtwin_sim::SimInput {
+        products: &products,
+        routes: &routes,
+        tool_groups: &groups,
+        layout: &layout,
+        scenario: &scenario,
+        amhs: amhs.as_ref(),
+        equipment: &eq,
+    };
+    let events = py.detach(|| fabtwin_sim::run(input, &registry)).map_err(|e| err("simulation", e))?;
+    Ok(jsonl(&events))
+}
+
+/// `{tool_id: equipment type}` as JSON object of objects.
+fn tools(text: &str) -> PyResult<BTreeMap<String, EquipmentType>> {
+    let m: BTreeMap<String, Value> = serde_json::from_str(text).map_err(|e| err("tools", e))?;
+    m.into_iter().map(|(k, v)| Ok((k.clone(), from_value(v).map_err(|e| err(&format!("tools[{k}]"), e))?))).collect()
+}
+
+fn context(steps: &str, recipes: &str, settings: &str) -> PyResult<fabtwin_sensors::Context> {
+    let steps: BTreeMap<String, Step> = list::<Step>("steps", steps)?.into_iter().map(|s| (s.id.clone(), s)).collect();
+    let recipes: BTreeMap<String, Recipe> =
+        list::<Recipe>("recipes", recipes)?.into_iter().map(|r| (r.id.clone(), r)).collect();
+    Ok(fabtwin_sensors::Context { steps, recipes, settings: list::<ToolSetting>("settings", settings)? })
+}
+
+/// Writes sensor readings as long-format CSV. `tools` maps tool id to its
+/// equipment type (JSON object). Returns (rows written, alarm events as JSONL).
+#[pyfunction]
+#[pyo3(signature = (events_, tools_, path, period_min=5.0, seed=0, steps="[]", recipes="[]", settings="[]",
+                    start_min=0.0, end_min=None))]
+#[allow(clippy::too_many_arguments)]
+fn write_sensors_csv(
+    py: Python<'_>,
+    events_: &str,
+    tools_: &str,
+    path: &str,
+    period_min: f64,
+    seed: u64,
+    steps: &str,
+    recipes: &str,
+    settings: &str,
+    start_min: f64,
+    end_min: Option<f64>,
+) -> PyResult<(usize, String)> {
+    let events = events(events_)?;
+    let owned = tools(tools_)?;
+    let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+    let ctx = context(steps, recipes, settings)?;
+    let sampling = fabtwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let (n, alarms) = py
+        .detach(|| fabtwin_sensors::write_csv(Path::new(path), &events, &tools, &sampling, &ctx))
+        .map_err(|e| err("sensors", e))?;
+    Ok((n, jsonl(&alarms)))
+}
+
+/// Sensor readings, collected: (readings as a JSON array, alarm events as JSONL).
+#[pyfunction]
+#[pyo3(signature = (events_, tools_, period_min=5.0, seed=0, steps="[]", recipes="[]", settings="[]",
+                    start_min=0.0, end_min=None))]
+#[allow(clippy::too_many_arguments)]
+fn readings(
+    py: Python<'_>,
+    events_: &str,
+    tools_: &str,
+    period_min: f64,
+    seed: u64,
+    steps: &str,
+    recipes: &str,
+    settings: &str,
+    start_min: f64,
+    end_min: Option<f64>,
+) -> PyResult<(String, String)> {
+    let events = events(events_)?;
+    let owned = tools(tools_)?;
+    let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+    let ctx = context(steps, recipes, settings)?;
+    let sampling = fabtwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let (rows, alarms) =
+        py.detach(|| fabtwin_sensors::readings(&events, &tools, &sampling, &ctx)).map_err(|e| err("sensors", e))?;
+    Ok((to_json(&rows), jsonl(&alarms)))
+}
+
+/// One row per (tool, sensor) with that tool's gain and offset, as a JSON array.
+#[pyfunction]
+#[pyo3(signature = (tools_, seed=0))]
+fn sensor_catalog(tools_: &str, seed: u64) -> PyResult<String> {
+    let owned = tools(tools_)?;
+    let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+    Ok(to_json(&fabtwin_sensors::sensor_catalog(&tools, seed).map_err(|e| err("sensors", e))?))
+}
+
+/// KPIs of an event stream (JSONL); `tool_group_of` is a JSON object tool id -> group.
+/// Returns `kpis.json` text.
+#[pyfunction]
+#[pyo3(signature = (events_, tool_group_of=None))]
+fn kpis(events_: &str, tool_group_of: Option<&str>) -> PyResult<String> {
+    let events = events(events_)?;
+    let map: Option<BTreeMap<String, String>> =
+        tool_group_of.map(serde_json::from_str).transpose().map_err(|e| err("tool_group_of", e))?;
+    let k = fabtwin_analytics::compute(&events, map.as_ref()).map_err(|e| err("analytics", e))?;
+    Ok(fabtwin_analytics::to_json(&k))
+}
+
+/// The `.usda` text of a layout. `templates` adds the built-in sensor sets
+/// (Python: `sensors_of=fabtwin.sensors.sensors_for`).
+#[pyfunction]
+#[pyo3(signature = (layout, equipment_="[]", amhs=None, templates=false))]
+fn usda(layout: &str, equipment_: &str, amhs: Option<&str>, templates: bool) -> PyResult<String> {
+    let layout: Layout = one("layout", layout)?;
+    let eq = equipment(equipment_)?;
+    let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
+    let of = |e: &EquipmentType| fabtwin_sensors::sensors_for(Some(e)).map_err(|x| x.to_string());
+    let of: Option<fabtwin_layout::SensorsOf<'_>> = templates.then_some(&of);
+    fabtwin_layout::usda_text(&layout, &eq, amhs.as_ref(), of).map_err(|e| err("usd", e))
+}
+
+/// `scene.json` text for the web viewer.
+#[pyfunction]
+#[pyo3(signature = (layout, events_, equipment_="[]", amhs=None))]
+fn scene(layout: &str, events_: &str, equipment_: &str, amhs: Option<&str>) -> PyResult<String> {
+    let layout: Layout = one("layout", layout)?;
+    let events = events(events_)?;
+    let eq = equipment(equipment_)?;
+    let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
+    Ok(fabtwin_viewer::scene_json(&layout, &events, &ExportContext { equipment: &eq, amhs: amhs.as_ref() }))
+}
+
+/// The whole example run (`fabtwin run`): writes the outputs into `out` and
+/// returns the report lines.
+#[pyfunction]
+#[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
+                    target_utilization=0.85, layout=None))]
+#[allow(clippy::too_many_arguments)]
+fn run(
+    py: Python<'_>,
+    spec: &str,
+    out: &str,
+    horizon_h: f64,
+    failures: bool,
+    sensor_period_min: f64,
+    seed: u64,
+    target_utilization: f64,
+    layout: Option<&str>,
+) -> PyResult<Vec<String>> {
+    let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
+    let opts = fabtwin_cli::Options { horizon_h, failures, sensor_period_min, seed, target_utilization, layout };
+    let summary =
+        py.detach(|| fabtwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
+    Ok(fabtwin_cli::report(&summary))
+}
+
+/// The Rust crates of fabtwin (stage 8a of ADR 0004: low-level, JSON in and out).
+#[pymodule]
+#[pyo3(name = "_engine")]
+fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("SCHEMA_VERSION", fabtwin_core::SCHEMA_VERSION)?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_function(wrap_pyfunction!(plan, m)?)?;
+    m.add_function(wrap_pyfunction!(generate_layout, m)?)?;
+    m.add_function(wrap_pyfunction!(build_loop, m)?)?;
+    m.add_function(wrap_pyfunction!(simulate, m)?)?;
+    m.add_function(wrap_pyfunction!(write_sensors_csv, m)?)?;
+    m.add_function(wrap_pyfunction!(readings, m)?)?;
+    m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
+    m.add_function(wrap_pyfunction!(kpis, m)?)?;
+    m.add_function(wrap_pyfunction!(usda, m)?)?;
+    m.add_function(wrap_pyfunction!(scene, m)?)?;
+    m.add_function(wrap_pyfunction!(run, m)?)?;
+    Ok(())
+}

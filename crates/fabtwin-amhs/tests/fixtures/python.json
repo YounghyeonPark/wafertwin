@@ -1,0 +1,1002 @@
+{
+ "layout": {
+  "id": "layout-demo-site",
+  "site_id": "demo-site",
+  "bays": [
+   {
+    "id": "bay-FURNACE",
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-LITHO",
+    "x_m": 9.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 6.0
+   },
+   {
+    "id": "bay-ETCH",
+    "x_m": 18.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 8.0
+   },
+   {
+    "id": "bay-IMPLANT",
+    "x_m": 27.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-WET",
+    "x_m": 36.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.0
+   },
+   {
+    "id": "bay-CVD",
+    "x_m": 45.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 4.5
+   },
+   {
+    "id": "bay-CMP",
+    "x_m": 54.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 5.0
+   },
+   {
+    "id": "bay-METRO",
+    "x_m": 63.0,
+    "y_m": 0.0,
+    "width_m": 6.0,
+    "length_m": 3.5
+   }
+  ],
+  "placements": [
+   {
+    "tool_id": "FURNACE-01",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 2.5,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "FURNACE-02",
+    "tool_group": "FURNACE",
+    "bay": "bay-FURNACE",
+    "x_m": 3.5,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "LITHO-01",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 11.5,
+    "y_m": 3.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "LITHO-02",
+    "tool_group": "LITHO",
+    "bay": "bay-LITHO",
+    "x_m": 12.5,
+    "y_m": 3.0,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "ETCH-01",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-02",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 19.75,
+    "y_m": 5.75,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "ETCH-03",
+    "tool_group": "ETCH",
+    "bay": "bay-ETCH",
+    "x_m": 22.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "IMPLANT-01",
+    "tool_group": "IMPLANT",
+    "bay": "bay-IMPLANT",
+    "x_m": 29.5,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "WET-01",
+    "tool_group": "WET",
+    "bay": "bay-WET",
+    "x_m": 38.5,
+    "y_m": 2.0,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-01",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 46.75,
+    "y_m": 2.25,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CVD-02",
+    "tool_group": "CVD",
+    "bay": "bay-CVD",
+    "x_m": 49.25,
+    "y_m": 2.25,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "CMP-01",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 56.0,
+    "y_m": 2.5,
+    "rotation_deg": 90.0
+   },
+   {
+    "tool_id": "CMP-02",
+    "tool_group": "CMP",
+    "bay": "bay-CMP",
+    "x_m": 58.0,
+    "y_m": 2.5,
+    "rotation_deg": 270.0
+   },
+   {
+    "tool_id": "METRO-01",
+    "tool_group": "METRO",
+    "bay": "bay-METRO",
+    "x_m": 64.0,
+    "y_m": 1.75,
+    "rotation_deg": 90.0
+   }
+  ],
+  "issues": []
+ },
+ "graph": {
+  "id": "amhs-layout-demo-site",
+  "nodes": [
+   {
+    "id": "j-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-WET",
+    "x_m": 39.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-WET",
+    "x_m": 39.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CVD",
+    "x_m": 48.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CVD",
+    "x_m": 48.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CMP",
+    "x_m": 57.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CMP",
+    "x_m": 57.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-METRO",
+    "x_m": 66.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-METRO",
+    "x_m": 66.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-return-left",
+    "x_m": 3.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   },
+   {
+    "id": "j-return-right",
+    "x_m": 66.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   }
+  ],
+  "edges": [
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "port-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-FURNACE",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "port-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-LITHO",
+    "dst": "j-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "port-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-ETCH",
+    "dst": "j-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "port-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-IMPLANT",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "port-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-WET",
+    "dst": "j-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "port-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CVD",
+    "dst": "j-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "port-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CMP",
+    "dst": "j-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "port-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-METRO",
+    "dst": "j-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "j-bay-LITHO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "j-bay-ETCH",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "j-bay-WET",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "j-bay-CVD",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "j-bay-CMP",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "j-bay-METRO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "j-return-right",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-return-right",
+    "dst": "j-return-left",
+    "length_m": 63.0
+   },
+   {
+    "src": "j-return-left",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   }
+  ],
+  "vehicle_speed_m_s": 3.0,
+  "vehicles": 10
+ },
+ "graph_fast": {
+  "id": "amhs-layout-demo-site",
+  "nodes": [
+   {
+    "id": "j-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-FURNACE",
+    "x_m": 3.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-LITHO",
+    "x_m": 12.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-ETCH",
+    "x_m": 21.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-IMPLANT",
+    "x_m": 30.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-WET",
+    "x_m": 39.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-WET",
+    "x_m": 39.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CVD",
+    "x_m": 48.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CVD",
+    "x_m": 48.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-CMP",
+    "x_m": 57.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-CMP",
+    "x_m": 57.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-bay-METRO",
+    "x_m": 66.0,
+    "y_m": -2.0,
+    "kind": "junction"
+   },
+   {
+    "id": "port-bay-METRO",
+    "x_m": 66.0,
+    "y_m": 0.0,
+    "kind": "port"
+   },
+   {
+    "id": "j-return-left",
+    "x_m": 3.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   },
+   {
+    "id": "j-return-right",
+    "x_m": 66.0,
+    "y_m": -4.0,
+    "kind": "junction"
+   }
+  ],
+  "edges": [
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "port-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-FURNACE",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "port-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-LITHO",
+    "dst": "j-bay-LITHO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "port-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-ETCH",
+    "dst": "j-bay-ETCH",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "port-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-IMPLANT",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "port-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-WET",
+    "dst": "j-bay-WET",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "port-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CVD",
+    "dst": "j-bay-CVD",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "port-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-CMP",
+    "dst": "j-bay-CMP",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "port-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "port-bay-METRO",
+    "dst": "j-bay-METRO",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-bay-FURNACE",
+    "dst": "j-bay-LITHO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-LITHO",
+    "dst": "j-bay-ETCH",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-ETCH",
+    "dst": "j-bay-IMPLANT",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-IMPLANT",
+    "dst": "j-bay-WET",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-WET",
+    "dst": "j-bay-CVD",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CVD",
+    "dst": "j-bay-CMP",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-CMP",
+    "dst": "j-bay-METRO",
+    "length_m": 9.0
+   },
+   {
+    "src": "j-bay-METRO",
+    "dst": "j-return-right",
+    "length_m": 2.0
+   },
+   {
+    "src": "j-return-right",
+    "dst": "j-return-left",
+    "length_m": 63.0
+   },
+   {
+    "src": "j-return-left",
+    "dst": "j-bay-FURNACE",
+    "length_m": 2.0
+   }
+  ],
+  "vehicle_speed_m_s": 5.5,
+  "vehicles": 3
+ },
+ "empty_graph": {
+  "id": "amhs-empty",
+  "nodes": [],
+  "edges": [],
+  "vehicle_speed_m_s": 3.0,
+  "vehicles": 10
+ },
+ "travel": [
+  [
+   "bay-FURNACE",
+   "bay-FURNACE",
+   1.0
+  ],
+  [
+   "bay-FURNACE",
+   "bay-LITHO",
+   1.0722222222222222
+  ],
+  [
+   "bay-FURNACE",
+   "bay-ETCH",
+   1.1222222222222222
+  ],
+  [
+   "bay-FURNACE",
+   "bay-IMPLANT",
+   1.1722222222222223
+  ],
+  [
+   "bay-FURNACE",
+   "bay-WET",
+   1.2222222222222223
+  ],
+  [
+   "bay-FURNACE",
+   "bay-CVD",
+   1.2722222222222221
+  ],
+  [
+   "bay-FURNACE",
+   "bay-CMP",
+   1.3222222222222222
+  ],
+  [
+   "bay-FURNACE",
+   "bay-METRO",
+   1.3722222222222222
+  ],
+  [
+   "bay-LITHO",
+   "bay-FURNACE",
+   1.6944444444444444
+  ],
+  [
+   "bay-LITHO",
+   "bay-LITHO",
+   1.0
+  ],
+  [
+   "bay-LITHO",
+   "bay-ETCH",
+   1.0722222222222222
+  ],
+  [
+   "bay-LITHO",
+   "bay-IMPLANT",
+   1.1222222222222222
+  ],
+  [
+   "bay-LITHO",
+   "bay-WET",
+   1.1722222222222223
+  ],
+  [
+   "bay-LITHO",
+   "bay-CVD",
+   1.2222222222222223
+  ],
+  [
+   "bay-LITHO",
+   "bay-CMP",
+   1.2722222222222221
+  ],
+  [
+   "bay-LITHO",
+   "bay-METRO",
+   1.3222222222222222
+  ],
+  [
+   "bay-ETCH",
+   "bay-FURNACE",
+   1.6444444444444444
+  ],
+  [
+   "bay-ETCH",
+   "bay-LITHO",
+   1.6944444444444444
+  ],
+  [
+   "bay-ETCH",
+   "bay-ETCH",
+   1.0
+  ],
+  [
+   "bay-ETCH",
+   "bay-IMPLANT",
+   1.0722222222222222
+  ],
+  [
+   "bay-ETCH",
+   "bay-WET",
+   1.1222222222222222
+  ],
+  [
+   "bay-ETCH",
+   "bay-CVD",
+   1.1722222222222223
+  ],
+  [
+   "bay-ETCH",
+   "bay-CMP",
+   1.2222222222222223
+  ],
+  [
+   "bay-ETCH",
+   "bay-METRO",
+   1.2722222222222221
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-FURNACE",
+   1.5944444444444446
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-LITHO",
+   1.6444444444444444
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-ETCH",
+   1.6944444444444444
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-IMPLANT",
+   1.0
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-WET",
+   1.0722222222222222
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-CVD",
+   1.1222222222222222
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-CMP",
+   1.1722222222222223
+  ],
+  [
+   "bay-IMPLANT",
+   "bay-METRO",
+   1.2222222222222223
+  ],
+  [
+   "bay-WET",
+   "bay-FURNACE",
+   1.5444444444444443
+  ],
+  [
+   "bay-WET",
+   "bay-LITHO",
+   1.5944444444444446
+  ],
+  [
+   "bay-WET",
+   "bay-ETCH",
+   1.6444444444444444
+  ],
+  [
+   "bay-WET",
+   "bay-IMPLANT",
+   1.6944444444444444
+  ],
+  [
+   "bay-WET",
+   "bay-WET",
+   1.0
+  ],
+  [
+   "bay-WET",
+   "bay-CVD",
+   1.0722222222222222
+  ],
+  [
+   "bay-WET",
+   "bay-CMP",
+   1.1222222222222222
+  ],
+  [
+   "bay-WET",
+   "bay-METRO",
+   1.1722222222222223
+  ],
+  [
+   "bay-CVD",
+   "bay-FURNACE",
+   1.4944444444444445
+  ],
+  [
+   "bay-CVD",
+   "bay-LITHO",
+   1.5444444444444443
+  ],
+  [
+   "bay-CVD",
+   "bay-ETCH",
+   1.5944444444444446
+  ],
+  [
+   "bay-CVD",
+   "bay-IMPLANT",
+   1.6444444444444444
+  ],
+  [
+   "bay-CVD",
+   "bay-WET",
+   1.6944444444444444
+  ],
+  [
+   "bay-CVD",
+   "bay-CVD",
+   1.0
+  ],
+  [
+   "bay-CVD",
+   "bay-CMP",
+   1.0722222222222222
+  ],
+  [
+   "bay-CVD",
+   "bay-METRO",
+   1.1222222222222222
+  ],
+  [
+   "bay-CMP",
+   "bay-FURNACE",
+   1.4444444444444444
+  ],
+  [
+   "bay-CMP",
+   "bay-LITHO",
+   1.4944444444444445
+  ],
+  [
+   "bay-CMP",
+   "bay-ETCH",
+   1.5444444444444443
+  ],
+  [
+   "bay-CMP",
+   "bay-IMPLANT",
+   1.5944444444444446
+  ],
+  [
+   "bay-CMP",
+   "bay-WET",
+   1.6444444444444444
+  ],
+  [
+   "bay-CMP",
+   "bay-CVD",
+   1.6944444444444444
+  ],
+  [
+   "bay-CMP",
+   "bay-CMP",
+   1.0
+  ],
+  [
+   "bay-CMP",
+   "bay-METRO",
+   1.0722222222222222
+  ],
+  [
+   "bay-METRO",
+   "bay-FURNACE",
+   1.3944444444444444
+  ],
+  [
+   "bay-METRO",
+   "bay-LITHO",
+   1.4444444444444444
+  ],
+  [
+   "bay-METRO",
+   "bay-ETCH",
+   1.4944444444444445
+  ],
+  [
+   "bay-METRO",
+   "bay-IMPLANT",
+   1.5444444444444443
+  ],
+  [
+   "bay-METRO",
+   "bay-WET",
+   1.5944444444444446
+  ],
+  [
+   "bay-METRO",
+   "bay-CVD",
+   1.6444444444444444
+  ],
+  [
+   "bay-METRO",
+   "bay-CMP",
+   1.6944444444444444
+  ],
+  [
+   "bay-METRO",
+   "bay-METRO",
+   1.0
+  ]
+ ]
+}

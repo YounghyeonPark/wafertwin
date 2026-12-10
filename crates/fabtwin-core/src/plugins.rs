@@ -1,0 +1,236 @@
+//! Plugin traits and registry.
+//!
+//! Plugins are registered at compile time (ADR 0004). Each crate that provides
+//! plugins exposes a `register(&mut Registry)` function; the application builds
+//! one [`Registry`] and passes it on:
+//!
+//! ```
+//! use fabtwin_core::plugins::{Dispatcher, QueueEntry, Registry};
+//!
+//! struct Fifo;
+//! impl Dispatcher for Fifo {
+//!     fn pick(&self, _queue: &[QueueEntry], _now: f64) -> usize { 0 }
+//! }
+//!
+//! let mut registry = Registry::new();
+//! registry.dispatchers.register("fifo", |_| Ok(Box::new(Fifo)));
+//! let d = registry.dispatchers.get("fifo").unwrap();
+//! assert_eq!(d.pick(&[QueueEntry { lot_id: "L1".into(), arrival_t: 0.0 }], 1.0), 0);
+//! ```
+//!
+//! Factories take a JSON config (`Null` when none is given), so plugins such as
+//! a replay source can be built from settings.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use crate::error::CoreError;
+use crate::models::{AmhsGraph, EquipmentType, Layout, SimEvent, SiteSpec, ToolGroup};
+
+/// Settings passed to a plugin factory.
+pub type PluginConfig = serde_json::Value;
+
+static NO_EQUIPMENT: BTreeMap<String, EquipmentType> = BTreeMap::new();
+
+/// Turns a source document into raw canonical data (the `fabspec-json` shape).
+pub trait IngestPlugin: Send + Sync {
+    /// Whether this plugin understands `path`.
+    fn can_read(&self, path: &Path) -> bool;
+    /// Reads `path` into a JSON object with `products`, `site`, `routes`, ...
+    fn read(&self, path: &Path) -> Result<serde_json::Value, CoreError>;
+}
+
+/// What a layout solver may use besides tool groups and site.
+#[derive(Debug, Clone, Copy)]
+pub struct SolveContext<'a> {
+    /// Equipment types by id.
+    pub equipment: &'a BTreeMap<String, EquipmentType>,
+}
+
+impl Default for SolveContext<'_> {
+    fn default() -> Self {
+        Self { equipment: &NO_EQUIPMENT }
+    }
+}
+
+/// Places tool groups into bays.
+pub trait LayoutSolver: Send + Sync {
+    /// Builds a layout; constraint violations go into `Layout::issues`.
+    fn solve(&self, tool_groups: &[ToolGroup], site: &SiteSpec, ctx: &SolveContext<'_>) -> Layout;
+}
+
+/// A lot waiting in a tool group's queue.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueueEntry {
+    /// The lot.
+    pub lot_id: String,
+    /// Minutes since scenario start when it joined the queue.
+    pub arrival_t: f64,
+}
+
+/// Picks the next lot from a queue.
+///
+/// Called once per dispatch decision from the simulator's hot loop: keep it cheap.
+pub trait Dispatcher: Send + Sync {
+    /// Index into `queue` (never empty) of the lot to run next.
+    fn pick(&self, queue: &[QueueEntry], now: f64) -> usize;
+}
+
+/// What a viewer exporter may use besides layout and events.
+#[derive(Debug, Clone, Copy)]
+pub struct ExportContext<'a> {
+    /// Equipment types by id.
+    pub equipment: &'a BTreeMap<String, EquipmentType>,
+    /// The transport network, if there is one.
+    pub amhs: Option<&'a AmhsGraph>,
+}
+
+impl Default for ExportContext<'_> {
+    fn default() -> Self {
+        Self { equipment: &NO_EQUIPMENT, amhs: None }
+    }
+}
+
+/// Writes a scene for a viewer.
+pub trait ViewerBackend: Send + Sync {
+    /// Writes into `out_dir` and returns the main file.
+    fn export(
+        &self,
+        layout: &Layout,
+        events: &[SimEvent],
+        out_dir: &Path,
+        ctx: &ExportContext<'_>,
+    ) -> Result<PathBuf, CoreError>;
+}
+
+/// Events from a source as they come.
+pub type EventStream<'a> = Box<dyn Iterator<Item = Result<SimEvent, CoreError>> + 'a>;
+
+/// Streams events from a real fab (MES, SECS/GEM, OPC UA).
+pub trait LiveSource: Send + Sync {
+    /// Starts streaming.
+    fn stream(&self) -> Result<EventStream<'_>, CoreError>;
+}
+
+/// Error from looking up or building a plugin.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum PluginError {
+    /// No plugin of that name in the group.
+    #[error("no {group} plugin named {name:?}; have {available:?}")]
+    Unknown {
+        /// Plugin group.
+        group: &'static str,
+        /// Requested name.
+        name: String,
+        /// Registered names.
+        available: Vec<String>,
+    },
+    /// The factory rejected its config.
+    #[error("{group} plugin {name:?}: {message}")]
+    Config {
+        /// Plugin group.
+        group: &'static str,
+        /// Plugin name.
+        name: String,
+        /// Why.
+        message: String,
+    },
+}
+
+/// What a factory returns. Use [`PluginError::Config`] for bad settings,
+/// or [`config_error`] as a shortcut.
+pub type FactoryResult<T> = Result<Box<T>, String>;
+
+type Factory<T> = Box<dyn Fn(&PluginConfig) -> FactoryResult<T> + Send + Sync>;
+
+/// Shortcut for a factory's error message.
+pub fn config_error<T: ?Sized>(message: impl fmt::Display) -> FactoryResult<T> {
+    Err(message.to_string())
+}
+
+/// Named factories for one kind of plugin.
+pub struct Group<T: ?Sized> {
+    name: &'static str,
+    items: BTreeMap<String, Factory<T>>,
+}
+
+impl<T: ?Sized> Group<T> {
+    fn new(name: &'static str) -> Self {
+        Self { name, items: BTreeMap::new() }
+    }
+
+    /// Adds or replaces a plugin.
+    pub fn register(
+        &mut self,
+        name: impl Into<String>,
+        factory: impl Fn(&PluginConfig) -> FactoryResult<T> + Send + Sync + 'static,
+    ) {
+        self.items.insert(name.into(), Box::new(factory));
+    }
+
+    /// Builds a plugin with no config.
+    pub fn get(&self, name: &str) -> Result<Box<T>, PluginError> {
+        self.get_with(name, &PluginConfig::Null)
+    }
+
+    /// Builds a plugin from `config`.
+    pub fn get_with(&self, name: &str, config: &PluginConfig) -> Result<Box<T>, PluginError> {
+        let factory = self.items.get(name).ok_or_else(|| PluginError::Unknown {
+            group: self.name,
+            name: name.to_owned(),
+            available: self.names().map(str::to_owned).collect(),
+        })?;
+        factory(config).map_err(|message| PluginError::Config { group: self.name, name: name.to_owned(), message })
+    }
+
+    /// Registered names, sorted.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.items.keys().map(String::as_str)
+    }
+
+    /// Whether `name` is registered.
+    pub fn contains(&self, name: &str) -> bool {
+        self.items.contains_key(name)
+    }
+}
+
+impl<T: ?Sized> fmt::Debug for Group<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Group").field("name", &self.name).field("items", &self.items.keys()).finish()
+    }
+}
+
+/// All plugin groups. Build one per application.
+#[derive(Debug)]
+pub struct Registry {
+    /// Readers of customer inputs.
+    pub ingest: Group<dyn IngestPlugin>,
+    /// Layout generators.
+    pub layout_solvers: Group<dyn LayoutSolver>,
+    /// Queue dispatch rules.
+    pub dispatchers: Group<dyn Dispatcher>,
+    /// Scene exporters.
+    pub viewers: Group<dyn ViewerBackend>,
+    /// Real-fab event sources.
+    pub live_sources: Group<dyn LiveSource>,
+}
+
+impl Registry {
+    /// A registry with no plugins.
+    pub fn new() -> Self {
+        Self {
+            ingest: Group::new("ingest"),
+            layout_solvers: Group::new("layout_solvers"),
+            dispatchers: Group::new("dispatchers"),
+            viewers: Group::new("viewers"),
+            live_sources: Group::new("live_sources"),
+        }
+    }
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}

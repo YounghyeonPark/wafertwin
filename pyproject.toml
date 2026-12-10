@@ -1,0 +1,53 @@
+[project]
+name = "fabtwin-workspace"
+version = "0.0.0"
+description = "Workspace root for the fabtwin monorepo (not published)"
+requires-python = ">=3.11"
+dependencies = [
+    "fabtwin-core",
+    "fabtwin-ingest",
+    "fabtwin-process",
+    "fabtwin-equipment",
+    "fabtwin-capacity",
+    "fabtwin-layout",
+    "fabtwin-amhs",
+    "fabtwin-sim",
+    "fabtwin-analytics",
+    "fabtwin-connect",
+    "fabtwin-viewer",
+    "fabtwin-sensors",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3.7", "mkdocs-material>=9.5"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+fabtwin-core = { workspace = true }
+fabtwin-ingest = { workspace = true }
+fabtwin-process = { workspace = true }
+fabtwin-equipment = { workspace = true }
+fabtwin-capacity = { workspace = true }
+fabtwin-layout = { workspace = true }
+fabtwin-amhs = { workspace = true }
+fabtwin-sim = { workspace = true }
+fabtwin-analytics = { workspace = true }
+fabtwin-connect = { workspace = true }
+fabtwin-viewer = { workspace = true }
+fabtwin-sensors = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

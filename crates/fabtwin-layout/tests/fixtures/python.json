@@ -1,0 +1,1710 @@
+{
+ "inputs": {
+  "minifab": {
+   "groups": [
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.564
+    },
+    {
+     "id": "LITHO",
+     "equipment_type": "LITHO",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.668
+    },
+    {
+     "id": "ETCH",
+     "equipment_type": "ETCH",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.57
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.77
+    },
+    {
+     "id": "WET",
+     "equipment_type": "WET",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.28
+    },
+    {
+     "id": "CVD",
+     "equipment_type": "CVD",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.565
+    },
+    {
+     "id": "CMP",
+     "equipment_type": "CMP",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.473
+    },
+    {
+     "id": "METRO",
+     "equipment_type": "METRO",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.371
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": "spec"
+  },
+  "minifab-no-equipment": {
+   "groups": [
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.564
+    },
+    {
+     "id": "LITHO",
+     "equipment_type": "LITHO",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.668
+    },
+    {
+     "id": "ETCH",
+     "equipment_type": "ETCH",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.57
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.77
+    },
+    {
+     "id": "WET",
+     "equipment_type": "WET",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.28
+    },
+    {
+     "id": "CVD",
+     "equipment_type": "CVD",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.565
+    },
+    {
+     "id": "CMP",
+     "equipment_type": "CMP",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.473
+    },
+    {
+     "id": "METRO",
+     "equipment_type": "METRO",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.371
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": null
+  },
+  "plan-0.5": {
+   "groups": [
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.376
+    },
+    {
+     "id": "LITHO",
+     "equipment_type": "LITHO",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.445
+    },
+    {
+     "id": "ETCH",
+     "equipment_type": "ETCH",
+     "count": 4,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.428
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.385
+    },
+    {
+     "id": "WET",
+     "equipment_type": "WET",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.28
+    },
+    {
+     "id": "CVD",
+     "equipment_type": "CVD",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.377
+    },
+    {
+     "id": "CMP",
+     "equipment_type": "CMP",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.473
+    },
+    {
+     "id": "METRO",
+     "equipment_type": "METRO",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.371
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": "spec"
+  },
+  "odd": {
+   "groups": [
+    {
+     "id": "LITHO-A",
+     "equipment_type": "LITHO",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.668
+    },
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.564
+    },
+    {
+     "id": "MYSTERY",
+     "equipment_type": "UNKNOWN",
+     "count": 5,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.57
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 7,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.77
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": "spec"
+  },
+  "tight": {
+   "groups": [
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.564
+    },
+    {
+     "id": "LITHO",
+     "equipment_type": "LITHO",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.668
+    },
+    {
+     "id": "ETCH",
+     "equipment_type": "ETCH",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.57
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.77
+    },
+    {
+     "id": "WET",
+     "equipment_type": "WET",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.28
+    },
+    {
+     "id": "CVD",
+     "equipment_type": "CVD",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.565
+    },
+    {
+     "id": "CMP",
+     "equipment_type": "CMP",
+     "count": 2,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.473
+    },
+    {
+     "id": "METRO",
+     "equipment_type": "METRO",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.371
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 30.0,
+    "cleanroom_length_m": 7.5,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": "spec"
+  },
+  "odd-wide": {
+   "groups": [
+    {
+     "id": "LITHO-A",
+     "equipment_type": "LITHO",
+     "count": 3,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.668
+    },
+    {
+     "id": "FURNACE",
+     "equipment_type": "FURNACE",
+     "count": 1,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.564
+    },
+    {
+     "id": "MYSTERY",
+     "equipment_type": "UNKNOWN",
+     "count": 5,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.57
+    },
+    {
+     "id": "IMPLANT",
+     "equipment_type": "IMPLANT",
+     "count": 7,
+     "dispatch_rule": "fifo",
+     "utilization_planned": 0.77
+    }
+   ],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.25,
+    "aisle_width_m": 2.5
+   },
+   "equipment": "spec"
+  },
+  "empty": {
+   "groups": [],
+   "site": {
+    "id": "demo-site",
+    "cleanroom_width_m": 120.0,
+    "cleanroom_length_m": 60.0,
+    "bay_width_m": 6.0,
+    "aisle_width_m": 3.0
+   },
+   "equipment": "spec"
+  }
+ },
+ "usd_equipment": {
+  "FURNACE": {
+   "id": "FURNACE",
+   "name": "Vertical furnace",
+   "footprint_m": [
+    2.5,
+    5.0
+   ],
+   "height_m": 4.0,
+   "mtbf_h": 500.0,
+   "mttr_h": 8.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.0,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "furnace",
+   "sensors": []
+  },
+  "LITHO": {
+   "id": "LITHO",
+   "name": "Scanner + track",
+   "footprint_m": [
+    4.0,
+    5.0
+   ],
+   "height_m": 3.0,
+   "mtbf_h": 200.0,
+   "mttr_h": 6.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "litho",
+   "sensors": []
+  },
+  "ETCH": {
+   "id": "ETCH",
+   "name": "Plasma etcher",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 150.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 1.8,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "etch",
+   "sensors": [
+    {
+     "id": "endpoint_oes",
+     "name": "Endpoint OES intensity",
+     "unit": "a.u.",
+     "level": {
+      "IDLE": 0.0,
+      "PROD": 850.0,
+      "DOWN": 0.0
+     },
+     "noise_std": 12.0,
+     "drift_to_failure": -180.0,
+     "drift_states": [
+      "PROD"
+     ],
+     "low_limit": 720.0,
+     "tool_offset_std": 0.0,
+     "tool_gain_std": 0.0,
+     "time_constant_min": 0.0
+    }
+   ],
+   "usd_asset": "./assets/etch.usd"
+  },
+  "IMPLANT": {
+   "id": "IMPLANT",
+   "name": "Ion implanter",
+   "footprint_m": [
+    3.0,
+    5.0
+   ],
+   "height_m": 2.8,
+   "mtbf_h": 250.0,
+   "mttr_h": 10.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "implant",
+   "sensors": []
+  },
+  "WET": {
+   "id": "WET",
+   "name": "Wet bench",
+   "footprint_m": [
+    2.0,
+    5.0
+   ],
+   "height_m": 2.4,
+   "mtbf_h": 400.0,
+   "mttr_h": 3.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "wet",
+   "sensors": []
+  },
+  "CVD": {
+   "id": "CVD",
+   "name": "CVD chamber",
+   "footprint_m": [
+    2.5,
+    3.5
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 300.0,
+   "mttr_h": 5.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cvd",
+   "sensors": []
+  },
+  "CMP": {
+   "id": "CMP",
+   "name": "CMP polisher",
+   "footprint_m": [
+    3.0,
+    4.0
+   ],
+   "height_m": 2.5,
+   "mtbf_h": 180.0,
+   "mttr_h": 4.0,
+   "failure_dist": "weibull",
+   "weibull_shape": 2.5,
+   "repair_dist": "lognormal",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "cmp",
+   "sensors": [
+    {
+     "id": "pad wear",
+     "name": "Pad wear",
+     "unit": "um",
+     "level": {
+      "PROD": 1.0
+     },
+     "noise_std": 0.0,
+     "drift_to_failure": 0.0,
+     "drift_states": [
+      "PROD",
+      "IDLE"
+     ],
+     "low_limit": 0.25,
+     "tool_offset_std": 0.0,
+     "tool_gain_std": 0.0,
+     "time_constant_min": 0.0
+    },
+    {
+     "id": "9th",
+     "name": "Ninth",
+     "unit": "-",
+     "level": {
+      "IDLE": 0.0
+     },
+     "noise_std": 0.0,
+     "drift_to_failure": 0.0,
+     "drift_states": [
+      "PROD",
+      "IDLE"
+     ],
+     "tool_offset_std": 0.0,
+     "tool_gain_std": 0.0,
+     "time_constant_min": 0.0
+    }
+   ]
+  },
+  "METRO": {
+   "id": "METRO",
+   "name": "Metrology",
+   "footprint_m": [
+    1.5,
+    2.0
+   ],
+   "height_m": 2.0,
+   "mtbf_h": 800.0,
+   "mttr_h": 2.0,
+   "failure_dist": "exponential",
+   "weibull_shape": 1.5,
+   "repair_dist": "fixed",
+   "repair_cv": 0.5,
+   "degradation_window_h": 12.0,
+   "sensor_template": "metrology",
+   "sensors": []
+  }
+ },
+ "layouts": {
+  "minifab": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-FURNACE",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-LITHO",
+     "x_m": 9.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 6.0
+    },
+    {
+     "id": "bay-ETCH",
+     "x_m": 18.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 8.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 27.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-WET",
+     "x_m": 36.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-CVD",
+     "x_m": 45.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-CMP",
+     "x_m": 54.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-METRO",
+     "x_m": 63.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 3.5
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 2.5,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "FURNACE-02",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 3.5,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "LITHO-01",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 11.5,
+     "y_m": 3.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-02",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 12.5,
+     "y_m": 3.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "ETCH-01",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-02",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 5.75,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-03",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 22.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "WET-01",
+     "tool_group": "WET",
+     "bay": "bay-WET",
+     "x_m": 38.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-01",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 46.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-02",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 49.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "CMP-01",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 56.0,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CMP-02",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 58.0,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "METRO-01",
+     "tool_group": "METRO",
+     "bay": "bay-METRO",
+     "x_m": 64.0,
+     "y_m": 1.75,
+     "rotation_deg": 90.0
+    }
+   ],
+   "issues": []
+  },
+  "minifab-no-equipment": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-FURNACE",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-LITHO",
+     "x_m": 9.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-ETCH",
+     "x_m": 18.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 7.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 27.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-WET",
+     "x_m": 36.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-CVD",
+     "x_m": 45.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-CMP",
+     "x_m": 54.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-METRO",
+     "x_m": 63.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 1.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "FURNACE-02",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 4.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "LITHO-01",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 10.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-02",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 13.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "ETCH-01",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-02",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.5,
+     "y_m": 5.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-03",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 22.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 28.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "WET-01",
+     "tool_group": "WET",
+     "bay": "bay-WET",
+     "x_m": 37.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-01",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 46.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-02",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 49.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "CMP-01",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 55.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CMP-02",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 58.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "METRO-01",
+     "tool_group": "METRO",
+     "bay": "bay-METRO",
+     "x_m": 64.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    }
+   ],
+   "issues": []
+  },
+  "plan-0.5": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-FURNACE",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 8.0
+    },
+    {
+     "id": "bay-LITHO",
+     "x_m": 9.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 11.0
+    },
+    {
+     "id": "bay-ETCH",
+     "x_m": 18.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 8.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 27.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-WET",
+     "x_m": 36.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-CVD",
+     "x_m": 45.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 8.0
+    },
+    {
+     "id": "bay-CMP",
+     "x_m": 54.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-METRO",
+     "x_m": 63.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 3.5
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 2.5,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "FURNACE-02",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 2.5,
+     "y_m": 5.75,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "FURNACE-03",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 3.5,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "LITHO-01",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 11.5,
+     "y_m": 3.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-02",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 11.5,
+     "y_m": 8.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-03",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 12.5,
+     "y_m": 3.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "ETCH-01",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-02",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 5.75,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-03",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 22.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "ETCH-04",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 22.25,
+     "y_m": 5.75,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-02",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.5,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "WET-01",
+     "tool_group": "WET",
+     "bay": "bay-WET",
+     "x_m": 38.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-01",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 46.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-02",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 46.75,
+     "y_m": 5.75,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-03",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 49.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "CMP-01",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 56.0,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CMP-02",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 58.0,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "METRO-01",
+     "tool_group": "METRO",
+     "bay": "bay-METRO",
+     "x_m": 64.0,
+     "y_m": 1.75,
+     "rotation_deg": 90.0
+    }
+   ],
+   "issues": []
+  },
+  "odd": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-LITHO-A",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 11.0
+    },
+    {
+     "id": "bay-FURNACE",
+     "x_m": 9.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-MYSTERY",
+     "x_m": 18.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 10.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 27.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 17.0
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "LITHO-A-01",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 2.5,
+     "y_m": 3.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-A-02",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 2.5,
+     "y_m": 8.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-A-03",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 3.5,
+     "y_m": 3.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 11.5,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-01",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-02",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.5,
+     "y_m": 5.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-03",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.5,
+     "y_m": 8.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-04",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 22.5,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "MYSTERY-05",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 22.5,
+     "y_m": 5.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-02",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 6.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-03",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 10.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-04",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 14.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-05",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.5,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-06",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.5,
+     "y_m": 6.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-07",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.5,
+     "y_m": 10.5,
+     "rotation_deg": 270.0
+    }
+   ],
+   "issues": []
+  },
+  "tight": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-FURNACE",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-LITHO",
+     "x_m": 9.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 6.0
+    },
+    {
+     "id": "bay-ETCH",
+     "x_m": 18.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 8.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 27.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-WET",
+     "x_m": 36.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.0
+    },
+    {
+     "id": "bay-CVD",
+     "x_m": 45.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-CMP",
+     "x_m": 54.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 5.0
+    },
+    {
+     "id": "bay-METRO",
+     "x_m": 63.0,
+     "y_m": 0.0,
+     "width_m": 6.0,
+     "length_m": 3.5
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 2.5,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "FURNACE-02",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 3.5,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "LITHO-01",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 11.5,
+     "y_m": 3.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-02",
+     "tool_group": "LITHO",
+     "bay": "bay-LITHO",
+     "x_m": 12.5,
+     "y_m": 3.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "ETCH-01",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-02",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 19.75,
+     "y_m": 5.75,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "ETCH-03",
+     "tool_group": "ETCH",
+     "bay": "bay-ETCH",
+     "x_m": 22.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 29.5,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "WET-01",
+     "tool_group": "WET",
+     "bay": "bay-WET",
+     "x_m": 38.5,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-01",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 46.75,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CVD-02",
+     "tool_group": "CVD",
+     "bay": "bay-CVD",
+     "x_m": 49.25,
+     "y_m": 2.25,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "CMP-01",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 56.0,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "CMP-02",
+     "tool_group": "CMP",
+     "bay": "bay-CMP",
+     "x_m": 58.0,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "METRO-01",
+     "tool_group": "METRO",
+     "bay": "bay-METRO",
+     "x_m": 64.0,
+     "y_m": 1.75,
+     "rotation_deg": 90.0
+    }
+   ],
+   "issues": [
+    "bay-ETCH: length 8.0 m exceeds cleanroom 7.5 m",
+    "bays need 72.0 m width, cleanroom has 30.0 m"
+   ]
+  },
+  "odd-wide": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [
+    {
+     "id": "bay-LITHO-A",
+     "x_m": 0.0,
+     "y_m": 0.0,
+     "width_m": 6.25,
+     "length_m": 11.0
+    },
+    {
+     "id": "bay-FURNACE",
+     "x_m": 8.75,
+     "y_m": 0.0,
+     "width_m": 6.25,
+     "length_m": 4.5
+    },
+    {
+     "id": "bay-MYSTERY",
+     "x_m": 17.5,
+     "y_m": 0.0,
+     "width_m": 6.25,
+     "length_m": 10.0
+    },
+    {
+     "id": "bay-IMPLANT",
+     "x_m": 26.25,
+     "y_m": 0.0,
+     "width_m": 6.25,
+     "length_m": 17.0
+    }
+   ],
+   "placements": [
+    {
+     "tool_id": "LITHO-A-01",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 2.5,
+     "y_m": 3.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-A-02",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 2.5,
+     "y_m": 8.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "LITHO-A-03",
+     "tool_group": "LITHO-A",
+     "bay": "bay-LITHO-A",
+     "x_m": 3.75,
+     "y_m": 3.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "FURNACE-01",
+     "tool_group": "FURNACE",
+     "bay": "bay-FURNACE",
+     "x_m": 11.25,
+     "y_m": 2.25,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-01",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.0,
+     "y_m": 2.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-02",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.0,
+     "y_m": 5.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-03",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 19.0,
+     "y_m": 8.0,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "MYSTERY-04",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 22.25,
+     "y_m": 2.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "MYSTERY-05",
+     "tool_group": "MYSTERY",
+     "bay": "bay-MYSTERY",
+     "x_m": 22.25,
+     "y_m": 5.0,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-01",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 28.75,
+     "y_m": 2.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-02",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 28.75,
+     "y_m": 6.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-03",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 28.75,
+     "y_m": 10.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-04",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 28.75,
+     "y_m": 14.5,
+     "rotation_deg": 90.0
+    },
+    {
+     "tool_id": "IMPLANT-05",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.0,
+     "y_m": 2.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-06",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.0,
+     "y_m": 6.5,
+     "rotation_deg": 270.0
+    },
+    {
+     "tool_id": "IMPLANT-07",
+     "tool_group": "IMPLANT",
+     "bay": "bay-IMPLANT",
+     "x_m": 30.0,
+     "y_m": 10.5,
+     "rotation_deg": 270.0
+    }
+   ],
+   "issues": []
+  },
+  "empty": {
+   "id": "layout-demo-site",
+   "site_id": "demo-site",
+   "bays": [],
+   "placements": [],
+   "issues": []
+  }
+ },
+ "usd": [
+  {
+   "name": "minifab-full",
+   "layout": "minifab",
+   "equipment": "spec",
+   "amhs": true,
+   "templates": true,
+   "sha256": "5faaeedb5ad8fabb6fe8ff1680109c09171b0d78ff3f74173ba1bbf185fc700b"
+  },
+  {
+   "name": "minifab-own-sensors",
+   "layout": "minifab",
+   "equipment": "spec",
+   "amhs": false,
+   "templates": false,
+   "sha256": "026163fbe40f8cbd975ef104a0dea8dd6a15c627339173002605cda4bd6c9650"
+  },
+  {
+   "name": "odd-full",
+   "layout": "odd",
+   "equipment": "usd",
+   "amhs": true,
+   "templates": true,
+   "sha256": "aa45f24119c0b7f466f7df3fd7b06d92b4d1d2eb697513106fffb6f3bc6eea14"
+  },
+  {
+   "name": "usd-own-sensors",
+   "layout": "minifab",
+   "equipment": "usd",
+   "amhs": true,
+   "templates": false,
+   "sha256": "6e98f50ca65d6a3942b890b5378ac5455d879c96f919dedde110ed64f4f7d2e4"
+  },
+  {
+   "name": "bare",
+   "layout": "minifab",
+   "equipment": null,
+   "amhs": false,
+   "templates": false,
+   "sha256": "a2a592fb5b0b152f1b737ae78f4bd154d5ca5337b8cc57cb32785ab0cca50291"
+  },
+  {
+   "name": "empty",
+   "layout": "empty",
+   "equipment": "spec",
+   "amhs": true,
+   "templates": true,
+   "sha256": "1979e1239fc808632d65b3b4bce5d168046b1db42beb5022ad816abe40ee29c0"
+  }
+ ]
+}
