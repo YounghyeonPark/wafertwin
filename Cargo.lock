@@ -584,6 +584,7 @@ dependencies = [
  "wafertwin-capacity",
  "wafertwin-core",
  "wafertwin-equipment",
+ "wafertwin-numeric",
 ]
 
 [[package]]

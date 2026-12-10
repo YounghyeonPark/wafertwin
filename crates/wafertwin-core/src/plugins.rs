@@ -15,7 +15,7 @@
 //! let mut registry = Registry::new();
 //! registry.dispatchers.register("fifo", |_| Ok(Box::new(Fifo)));
 //! let d = registry.dispatchers.get("fifo").unwrap();
-//! assert_eq!(d.pick(&[QueueEntry { lot_id: "L1".into(), arrival_t: 0.0 }], 1.0), 0);
+//! assert_eq!(d.pick(&[QueueEntry::new("L1", 0.0)], 1.0), 0);
 //! ```
 //!
 //! Factories take a JSON config (`Null` when none is given), so plugins such as
@@ -60,13 +60,37 @@ pub trait LayoutSolver: Send + Sync {
     fn solve(&self, tool_groups: &[ToolGroup], site: &SiteSpec, ctx: &SolveContext<'_>) -> Layout;
 }
 
-/// A lot waiting in a tool group's queue.
+/// A lot waiting in a tool group's queue. All times are minutes since scenario start.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct QueueEntry {
     /// The lot.
     pub lot_id: String,
-    /// Minutes since scenario start when it joined the queue.
+    /// When it joined the queue.
     pub arrival_t: f64,
+    /// When it was released.
+    pub release_t: f64,
+    /// When it is due: release + the product's `due_flow_factor` x raw process time.
+    pub due_t: f64,
+    /// Process time of the step it waits for (per batch).
+    pub step_process_min: f64,
+    /// Process time of this and all later steps of its route.
+    pub remaining_process_min: f64,
+}
+
+impl QueueEntry {
+    /// An entry released at `arrival_t`, due never, with no process time: for
+    /// tests of rules that look only at the queue order. Set the fields as needed.
+    pub fn new(lot_id: impl Into<String>, arrival_t: f64) -> Self {
+        Self {
+            lot_id: lot_id.into(),
+            arrival_t,
+            release_t: arrival_t,
+            due_t: f64::INFINITY,
+            step_process_min: 0.0,
+            remaining_process_min: 0.0,
+        }
+    }
 }
 
 /// Picks the next lot from a queue.

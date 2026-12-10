@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "0.3.1"
+SCHEMA_VERSION = "0.4.0"
 
 
 class _Model(BaseModel):
@@ -28,6 +28,12 @@ class ProductSpec(_Model):
     route_id: str
     wafer_starts_per_month: float = Field(gt=0, description="Target WSPM")
     lot_size: int = Field(default=25, gt=0, description="Wafers per lot")
+    due_flow_factor: float = Field(
+        default=3.0,
+        gt=0,
+        description="Due date of a lot = release + this x the route's raw process time "
+        "(EDD and critical-ratio dispatching)",
+    )
 
 
 class SiteSpec(_Model):

@@ -51,7 +51,7 @@ which writes `spec/schemas/`) and wafertwin-py (the bindings). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers, AMHS transport, breakdowns (preempt-resume) |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr; due = release + `due_flow_factor` x raw process time), AMHS transport, breakdowns (preempt-resume) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -98,11 +98,12 @@ Key decisions (see `docs/adr/`):
   by `cargo test` and CI). A model change goes into both the Rust types and
   the pydantic models; the parity test against `python_schemas.json` (frozen
   pydantic schemas) then needs that fixture updated too.
-- A Python module imports only `wafertwin.core` and modules below it; never "upward" (sim must not import viewer, layout must not
-  import sensors — pass callables instead, as `export_usda(sensors_of=...)`).
+- A Python module imports only `wafertwin.core` and modules below it; never
+  "upward" (sim must not import viewer, layout must not import sensors — pass callables instead, as `export_usda(sensors_of=...)`).
 - New algorithms are plugins: traits in `wafertwin_core::plugins` (Rust) and
   protocols in `wafertwin.core.plugins` (Python). Python dispatchers are not
   run by the engine yet (`NotImplementedError`); Python layout solvers are.
+  The Python classes `Spt`, `Edd`, `CriticalRatio` only name engine rules.
 - Schema changes: bump `SCHEMA_VERSION`, run `cargo run -p wafertwin-cli --
   schema`, commit `spec/schemas/`. Breaking changes need an ADR.
 - Never commit real fab/customer data; examples are synthetic.
@@ -190,6 +191,10 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
 ## Next steps discussed
 
 1. SMT2020 / SMAT2022 dataset import (M2/M4/M7) for realistic routes.
+   Done 2026-12-11 before it: dispatchers spt/edd/cr (schema 0.4.0). On the
+   example (10 days, due 1.5 x raw) EDD/CR cut the worst lateness to 389 min
+   (FIFO 426, LIFO 1425); delivery KPIs (lateness, on-time share) are not in
+   kpis.json yet.
 2. Recipes drive process times in the simulator (today only sensors use them).
 3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.

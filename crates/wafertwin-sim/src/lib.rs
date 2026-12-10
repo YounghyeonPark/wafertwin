@@ -2,7 +2,8 @@
 //!
 //! A heap of timed events, no simulation library. Modelled now: lot release
 //! at a steady rate, re-entrant routes, batching with a maximum wait
-//! (`Scenario::max_batch_wait_min`), a pluggable dispatcher, AMHS transport
+//! (`Scenario::max_batch_wait_min`), a pluggable dispatcher (built-ins:
+//! [`dispatch::BUILT_IN`]; due dates from `ProductSpec::due_flow_factor`), AMHS transport
 //! time, and tool breakdowns. Not yet: setups, PM, hot lots.
 //!
 //! Breakdowns follow each equipment type's reliability model in calendar
@@ -28,6 +29,7 @@ use wafertwin_core::{
     AmhsGraph, EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
+use wafertwin_numeric::py_sum;
 
 /// Location of a lot before its first move.
 pub const START_BAY: &str = "__start__";
@@ -119,6 +121,8 @@ struct Lot {
     step: usize,
     /// Bay index; `None` before the first move.
     bay: Option<usize>,
+    release_t: f64,
+    due_t: f64,
 }
 
 struct Group<'a> {
@@ -153,6 +157,8 @@ struct Sim<'a> {
     product_route: Vec<usize>,
     /// Group index of each step of each route.
     step_groups: Vec<Vec<usize>>,
+    /// Process time of each step and all later ones, per route (`[0]` is the raw process time).
+    remaining: Vec<Vec<f64>>,
     bays: Vec<String>,
     groups: Vec<Group<'a>>,
     tools: Vec<Tool<'a>>,
@@ -218,6 +224,10 @@ impl<'a> Sim<'a> {
 
         let mut sim = Sim {
             input,
+            remaining: routes
+                .iter()
+                .map(|r| (0..r.steps.len()).map(|i| py_sum(r.steps[i..].iter().map(|s| s.process_time_min))).collect())
+                .collect(),
             routes,
             product_route,
             step_groups,
@@ -400,7 +410,8 @@ impl<'a> Sim<'a> {
                     let prod = &self.input.products[product];
                     let route = self.product_route[product];
                     let id = format!("{}-L{n:05}", prod.id);
-                    self.lots.push(Lot { id, route, step: 0, bay: None });
+                    let due_t = now + prod.due_flow_factor * self.remaining[route][0];
+                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
                     self.transport(lot, now);
@@ -417,8 +428,14 @@ impl<'a> Sim<'a> {
                     e.step_id = Some(self.step_id(lot));
                     e.location = Some(self.bays[bay].clone());
                     self.events.push(e);
+                    let l = &self.lots[lot];
+                    let mut entry = QueueEntry::new(l.id.clone(), now);
+                    entry.release_t = l.release_t;
+                    entry.due_t = l.due_t;
+                    entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
+                    entry.remaining_process_min = self.remaining[l.route][l.step];
                     let g = &mut self.groups[group];
-                    g.queue.push(QueueEntry { lot_id: self.lots[lot].id.clone(), arrival_t: now });
+                    g.queue.push(entry);
                     g.queue_lots.push(lot);
                     self.try_start(group, now);
                 }

@@ -41,6 +41,9 @@ bay-grid = "wafertwin.layout:BayGridSolver"
 [project.entry-points."wafertwin.dispatchers"]
 fifo = "wafertwin.sim.dispatch:Fifo"
 lifo = "wafertwin.sim.dispatch:Lifo"
+spt = "wafertwin.sim.dispatch:Spt"
+edd = "wafertwin.sim.dispatch:Edd"
+cr = "wafertwin.sim.dispatch:CriticalRatio"
 
 [project.entry-points."wafertwin.viewers"]
 web = "wafertwin.viewer:WebViewer"

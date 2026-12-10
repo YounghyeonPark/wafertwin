@@ -113,16 +113,28 @@ def test_errors_keep_their_types(fab, run2, tmp_path):
     with pytest.raises(KeyError):
         sim.run(fab.products, {}, groups, line, Scenario(id="t", horizon_h=1))
 
-    class Shortest:
-        name = "spt"
+    class Mine:
+        name = "mine"
 
         def pick(self, queue, now):
             return 0
 
-    registry.register("dispatchers", "spt", Shortest)
-    with pytest.raises(NotImplementedError, match="spt"):
-        sim.run(fab.products, fab.routes, [groups[0].model_copy(update={"dispatch_rule": "spt"})], line,
+    registry.register("dispatchers", "mine", Mine)
+    with pytest.raises(NotImplementedError, match="mine"):
+        sim.run(fab.products, fab.routes, [groups[0].model_copy(update={"dispatch_rule": "mine"})], line,
                 Scenario(id="t", horizon_h=1))  # fmt: skip
+
+
+def test_every_built_in_dispatcher_runs(fab, run2):
+    groups, line, rails, _ = run2
+    shipped = {}
+    for d in sim.BUILT_IN_DISPATCHERS:
+        tgs = [g.model_copy(update={"dispatch_rule": d.name}) for g in groups]
+        events = sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
+        shipped[d.name] = sum(e.kind == "lot_ship" for e in events)
+    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr"} and min(shipped.values()) > 0, shipped
+    with pytest.raises(NotImplementedError, match="engine"):
+        registry.get("dispatchers", "edd").pick([("L1", 0.0)], 0.0)
 
 
 def test_low_level_errors_and_the_whole_run(tmp_path):

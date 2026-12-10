@@ -12,6 +12,7 @@ wafertwin-amhs.workspace = true
 wafertwin-capacity.workspace = true
 wafertwin-core.workspace = true
 wafertwin-equipment.workspace = true
+wafertwin-numeric.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

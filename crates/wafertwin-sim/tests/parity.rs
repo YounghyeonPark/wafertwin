@@ -235,5 +235,7 @@ fn unknown_dispatch_rule_and_route_are_errors() {
 #[test]
 fn dispatchers_are_registered() {
     let r = registry();
-    assert_eq!(r.dispatchers.names().collect::<Vec<_>>(), ["fifo", "lifo"]);
+    let mut want = wafertwin_sim::dispatch::BUILT_IN.to_vec();
+    want.sort_unstable();
+    assert_eq!(r.dispatchers.names().collect::<Vec<_>>(), want);
 }

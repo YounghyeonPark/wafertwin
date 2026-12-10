@@ -1,5 +1,22 @@
-"""Built-in dispatching rules, run by the engine. Python dispatchers registered
-as ``wafertwin.dispatchers`` plugins are not supported by the engine yet (ADR 0005)."""
+"""Built-in dispatching rules, run by the engine (crate ``wafertwin-sim``,
+module ``dispatch``). Python dispatchers registered as ``wafertwin.dispatchers``
+plugins are not supported by the engine yet (ADR 0005).
+
+=========  ==========================================================
+``fifo``   earliest queue arrival (the default)
+``lifo``   latest queue arrival, a deliberately poor baseline
+``spt``    shortest process time at this step
+``edd``    earliest due date
+``cr``     smallest critical ratio, (due - now) / remaining process time
+=========  ==========================================================
+
+A lot is due at release + ``ProductSpec.due_flow_factor`` x the route's raw
+process time. Ties go to the lot that joined the queue first.
+
+``Fifo.pick`` and ``Lifo.pick`` work on the Python protocol's
+``(lot_id, arrival_t)`` queue. The other rules need step and due-date data the
+protocol does not carry, so their ``pick`` raises ``NotImplementedError``.
+"""
 
 from __future__ import annotations
 
@@ -26,5 +43,32 @@ class Lifo:
         return len(queue) - 1
 
 
-registry.register("dispatchers", Fifo.name, Fifo)
-registry.register("dispatchers", Lifo.name, Lifo)
+class _EngineOnly:
+    name = ""
+
+    def pick(self, queue: Sequence[tuple[str, float]], now: float) -> int:
+        raise NotImplementedError(f"dispatcher {self.name!r} runs only in the engine (wafertwin.sim.run)")
+
+
+class Spt(_EngineOnly):
+    """Shortest processing time of the step the lot waits for."""
+
+    name = "spt"
+
+
+class Edd(_EngineOnly):
+    """Earliest due date."""
+
+    name = "edd"
+
+
+class CriticalRatio(_EngineOnly):
+    """Smallest critical ratio: time left to the due date over the process time still ahead."""
+
+    name = "cr"
+
+
+BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio)
+
+for _d in BUILT_IN:
+    registry.register("dispatchers", _d.name, _d)

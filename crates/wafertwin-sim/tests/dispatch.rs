@@ -1,0 +1,129 @@
+//! The built-in dispatching rules: picks on hand-made queues, and whole runs
+//! of the example fab under each rule.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use wafertwin_core::plugins::{Dispatcher, QueueEntry};
+use wafertwin_core::*;
+use wafertwin_sim::dispatch::{BUILT_IN, CriticalRatio, Edd, Fifo, Lifo, Spt};
+use wafertwin_sim::{SimInput, run};
+
+fn entry(lot: &str, arrival: f64, due: f64, step: f64, remaining: f64) -> QueueEntry {
+    let mut q = QueueEntry::new(lot, arrival);
+    q.due_t = due;
+    q.step_process_min = step;
+    q.remaining_process_min = remaining;
+    q
+}
+
+#[test]
+fn rules_pick_by_their_key_and_break_ties_by_queue_order() {
+    let queue = [
+        entry("a", 0.0, 900.0, 60.0, 300.0), // CR at 100: 800 / 300 = 2.67
+        entry("b", 5.0, 500.0, 30.0, 100.0), // CR 4.0
+        entry("c", 9.0, 400.0, 90.0, 200.0), // CR 1.5
+        entry("d", 12.0, 400.0, 30.0, 50.0), // CR 6.0
+    ];
+    let now = 100.0;
+    assert_eq!(Fifo.pick(&queue, now), 0);
+    assert_eq!(Lifo.pick(&queue, now), 3);
+    assert_eq!(Spt.pick(&queue, now), 1, "30 min, b before d");
+    assert_eq!(Edd.pick(&queue, now), 2, "due 400, c before d");
+    assert_eq!(CriticalRatio.pick(&queue, now), 2);
+    assert_eq!(CriticalRatio::ratio(&queue[2], now), 1.5);
+    // a late lot (negative ratio) goes first
+    let late = [entry("x", 0.0, 900.0, 1.0, 10.0), entry("y", 1.0, 50.0, 1.0, 1000.0)];
+    assert_eq!(CriticalRatio.pick(&late, now), 1);
+    // one entry, and entries without due dates or process times
+    let bare = [QueueEntry::new("p", 0.0), QueueEntry::new("q", 1.0)];
+    for (d, want) in [(&Fifo as &dyn Dispatcher, 0), (&Lifo, 1), (&Spt, 0), (&Edd, 0), (&CriticalRatio, 0)] {
+        assert_eq!(d.pick(&queue[..1], now), 0);
+        assert_eq!(d.pick(&bare, now), want, "all keys equal: queue order");
+    }
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn read(path: PathBuf) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+fn list<T: DeserializeOwned + Validate>(v: &Value) -> Vec<T> {
+    v.as_array().unwrap().iter().map(|x| from_value(x.clone()).unwrap()).collect()
+}
+
+/// Share of the lots due within the run that were not shipped by their due
+/// time (unshipped lots count, so a rule cannot hide old lots), and the
+/// largest lateness among them in minutes.
+fn late_share(events: &[SimEvent], due: &HashMap<String, f64>, end: f64) -> (f64, f64) {
+    let shipped: HashMap<&str, f64> =
+        events.iter().filter(|e| e.kind == EventKind::LotShip).map(|e| (e.lot_id.as_deref().unwrap(), e.t)).collect();
+    let (mut n, mut late, mut worst) = (0usize, 0usize, 0f64);
+    for (lot, &d) in due.iter().filter(|(_, d)| **d <= end) {
+        n += 1;
+        let done = shipped.get(lot.as_str()).copied().unwrap_or(end);
+        if done > d {
+            late += 1;
+            worst = worst.max(done - d);
+        }
+    }
+    (late as f64 / n as f64, worst)
+}
+
+#[test]
+fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
+    let spec = read(root().join("examples/minifab/fabspec.json"));
+    let fixture = read(root().join("crates/wafertwin-sim/tests/fixtures/python.json"));
+    let products: Vec<ProductSpec> =
+        list::<ProductSpec>(&spec["products"]).into_iter().map(|p| ProductSpec { due_flow_factor: 1.5, ..p }).collect();
+    let routes: BTreeMap<String, Route> =
+        list::<Route>(&spec["routes"]).into_iter().map(|r| (r.id.clone(), r)).collect();
+    let equipment: BTreeMap<String, EquipmentType> =
+        list::<EquipmentType>(&spec["equipment"]).into_iter().map(|e| (e.id.clone(), e)).collect();
+    let groups: Vec<ToolGroup> = list(&fixture["groups"]);
+    let layout: Layout = from_value(fixture["layout"].clone()).unwrap();
+    let amhs: AmhsGraph = from_value(fixture["amhs"].clone()).unwrap();
+    // tight due dates (1.5 x raw process time) so that some lots are late
+    let scenario = Scenario { horizon_h: 24.0 * 10.0, ..Scenario::new("rules") };
+    let mut registry = Registry::new();
+    wafertwin_sim::dispatch::register(&mut registry);
+
+    let raw: f64 = routes[&products[0].route_id].steps.iter().map(|s| s.process_time_min).sum();
+    let mut result = BTreeMap::new();
+    for rule in BUILT_IN {
+        let tgs: Vec<ToolGroup> =
+            groups.iter().map(|g| ToolGroup { dispatch_rule: rule.into(), ..g.clone() }).collect();
+        let input = SimInput {
+            products: &products,
+            routes: &routes,
+            tool_groups: &tgs,
+            layout: &layout,
+            scenario: &scenario,
+            amhs: Some(&amhs),
+            equipment: &equipment,
+        };
+        let events = run(input, &registry).unwrap();
+        let due: HashMap<String, f64> = events
+            .iter()
+            .filter(|e| e.kind == EventKind::LotRelease)
+            .map(|e| (e.lot_id.clone().unwrap(), e.t + products[0].due_flow_factor * raw))
+            .collect();
+        let shipped = events.iter().filter(|e| e.kind == EventKind::LotShip).count();
+        assert!(shipped > 100, "{rule}: {shipped} lots shipped");
+        result.insert(rule, late_share(&events, &due, scenario.horizon_h * 60.0));
+    }
+    // Measured 2026-12-10 (share late, worst minutes late): edd and cr (0.088,
+    // 389), fifo and spt (0.092, 426), lifo (0.048, 1425). LIFO has the fewest
+    // late lots because it lets old lots starve; EDD bounds the worst
+    // lateness (Jackson's rule), and CR follows it here.
+    println!("{result:?}");
+    let worst = |r: &str| result[r].1;
+    for rule in ["edd", "cr"] {
+        assert!(worst(rule) < worst("fifo") && worst("fifo") < worst("lifo"), "{result:?}");
+    }
+}

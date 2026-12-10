@@ -5,7 +5,8 @@
    "name": "Logic test chip",
    "route_id": "R1",
    "wafer_starts_per_month": 20000.0,
-   "lot_size": 25
+   "lot_size": 25,
+   "due_flow_factor": 3.0
   }
  ],
  "site": {

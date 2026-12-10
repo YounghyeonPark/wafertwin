@@ -2,9 +2,10 @@
 
 Runs on the engine (crate ``wafertwin-sim``): a heap of timed events. Modelled
 now: lot release at a steady rate, re-entrant routes, batching with a maximum
-wait (``Scenario.max_batch_wait_min``), the built-in dispatchers ``fifo`` and
-``lifo``, AMHS transport time, and tool breakdowns. Not yet: setups, PM, hot
-lots.
+wait (``Scenario.max_batch_wait_min``), the built-in dispatchers ``fifo``,
+``lifo``, ``spt``, ``edd`` and ``cr`` (see :mod:`wafertwin.sim.dispatch`; due
+dates from ``ProductSpec.due_flow_factor``), AMHS transport time, and tool
+breakdowns. Not yet: setups, PM, hot lots.
 
 Breakdowns follow each equipment type's reliability model (``mtbf_h``,
 ``mttr_h``, ``failure_dist``, ``repair_dist``) in calendar time. A tool that
@@ -33,9 +34,7 @@ from wafertwin.core import (
     registry,
 )
 
-from .dispatch import Fifo, Lifo
-
-BUILT_IN_DISPATCHERS = (Fifo, Lifo)
+from .dispatch import BUILT_IN as BUILT_IN_DISPATCHERS
 
 
 def run(

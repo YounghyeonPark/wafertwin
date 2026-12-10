@@ -1,5 +1,16 @@
 //! Built-in dispatching rules. Add your own by registering a
 //! [`Dispatcher`] in the application's [`Registry`].
+//!
+//! | name | picks the lot with | goal |
+//! | --- | --- | --- |
+//! | `fifo` | the earliest queue arrival | fairness, the baseline |
+//! | `lifo` | the latest queue arrival | a deliberately poor baseline |
+//! | `spt` | the shortest process time at this step | short queues, throughput |
+//! | `edd` | the earliest due date | on-time delivery |
+//! | `cr` | the smallest critical ratio, (due - now) / remaining process time | on-time delivery, adapts to progress |
+//!
+//! Due dates come from `ProductSpec::due_flow_factor`. Ties go to the lot that
+//! joined the queue first, so every rule is deterministic.
 
 use wafertwin_core::Registry;
 use wafertwin_core::plugins::{Dispatcher, QueueEntry};
@@ -24,8 +35,65 @@ impl Dispatcher for Lifo {
     }
 }
 
-/// Registers `fifo` and `lifo`.
+/// Shortest processing time of the step the lot waits for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Spt;
+
+impl Dispatcher for Spt {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        argmin(queue, |q| q.step_process_min)
+    }
+}
+
+/// Earliest due date.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Edd;
+
+impl Dispatcher for Edd {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        argmin(queue, |q| q.due_t)
+    }
+}
+
+/// Smallest critical ratio: time left until the due date over the process
+/// time still ahead. Below 1 a lot is late even without waiting again; below 0
+/// it is already late.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CriticalRatio;
+
+impl CriticalRatio {
+    /// The ratio of one entry at time `now`.
+    pub fn ratio(q: &QueueEntry, now: f64) -> f64 {
+        (q.due_t - now) / q.remaining_process_min
+    }
+}
+
+impl Dispatcher for CriticalRatio {
+    fn pick(&self, queue: &[QueueEntry], now: f64) -> usize {
+        argmin(queue, |q| Self::ratio(q, now))
+    }
+}
+
+/// Index of the smallest key; the first one on ties (and when keys are NaN).
+fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
+    let mut best = (0, key(&queue[0]));
+    for (i, q) in queue.iter().enumerate().skip(1) {
+        let k = key(q);
+        if k < best.1 {
+            best = (i, k);
+        }
+    }
+    best.0
+}
+
+/// Names of the built-in rules.
+pub const BUILT_IN: [&str; 5] = ["fifo", "lifo", "spt", "edd", "cr"];
+
+/// Registers the built-in rules.
 pub fn register(registry: &mut Registry) {
     registry.dispatchers.register("fifo", |_| Ok(Box::new(Fifo)));
     registry.dispatchers.register("lifo", |_| Ok(Box::new(Lifo)));
+    registry.dispatchers.register("spt", |_| Ok(Box::new(Spt)));
+    registry.dispatchers.register("edd", |_| Ok(Box::new(Edd)));
+    registry.dispatchers.register("cr", |_| Ok(Box::new(CriticalRatio)));
 }

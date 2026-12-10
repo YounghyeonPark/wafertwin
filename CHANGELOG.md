@@ -4,7 +4,16 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.3.1 (unreleased)
+## Schema 0.4.0 (unreleased)
+
+- `ProductSpec.due_flow_factor` (default 3.0): a lot is due at release + this
+  x the route's raw process time.
+- Dispatchers `spt` (shortest process time), `edd` (earliest due date) and
+  `cr` (critical ratio) next to `fifo` and `lifo`. The Rust `QueueEntry` now
+  carries release and due times and the step's and remaining process time
+  (`#[non_exhaustive]`, build it with `QueueEntry::new`).
+
+## Schema 0.3.1
 
 - Project renamed from `fabtwin` to `wafertwin` (ADR 0006): one PyPI
   distribution `wafertwin`, crates `wafertwin-*`, entry-point groups

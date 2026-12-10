@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.3.1";
+pub const SCHEMA_VERSION: &str = "0.4.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -166,6 +166,7 @@ defaults! {
     d_repair_cv: f64 = 0.5;
     d_degradation_window: f64 = 12.0;
     d_dispatch_rule: String = "fifo".into();
+    d_due_flow_factor: f64 = 3.0;
     d_vehicle_speed: f64 = 3.0;
     d_vehicles: u32 = 10;
     d_horizon: f64 = 24.0 * 7.0;
@@ -193,15 +194,18 @@ pub struct ProductSpec {
     #[serde(default = "d_lot_size")]
     #[schemars(range(min = 1))]
     pub lot_size: u32,
+    /// Due date of a lot = release + this x the route's raw process time (EDD and critical-ratio dispatching)
+    #[serde(default = "d_due_flow_factor")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub due_flow_factor: f64,
 }
 
 impl Validate for ProductSpec {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).gt("wafer_starts_per_month", self.wafer_starts_per_month, 0.0).gt(
-            "lot_size",
-            f64::from(self.lot_size),
-            0.0,
-        );
+        Checker::new(path, issues)
+            .gt("wafer_starts_per_month", self.wafer_starts_per_month, 0.0)
+            .gt("lot_size", f64::from(self.lot_size), 0.0)
+            .gt("due_flow_factor", self.due_flow_factor, 0.0);
     }
 }
 

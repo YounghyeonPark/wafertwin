@@ -107,7 +107,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup and PM losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, FIFO/LIFO dispatchers, breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
@@ -125,7 +125,10 @@ Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
 (`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
-(`fifo`, `lifo`) so far: a Python dispatcher raises `NotImplementedError`.
+(`fifo`, `lifo`, `spt`, `edd`, `cr`) so far: a Python dispatcher raises
+`NotImplementedError`. A tool group picks its rule with `dispatch_rule`; due
+dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
+3) x the route's raw process time.
 
 ## Repository layout
 
