@@ -37,7 +37,7 @@ jobs:
           - { os: ubuntu-latest, target: aarch64, manylinux: auto }
           - { os: windows-latest, target: x64 }
           - { os: macos-latest, target: aarch64 }
-          - { os: macos-13, target: x86_64 }
+          - { os: macos-latest, target: x86_64 }   # cross-compiled; Intel runners are retired
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
