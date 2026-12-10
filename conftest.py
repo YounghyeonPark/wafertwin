@@ -1,11 +1,12 @@
-"""Lets pytest import every package from source without installing them.
+"""Lets pytest import the Python API from source (python/) without installing it.
 
-With ``uv sync`` the packages are installed in editable mode and this is a no-op.
+The engine, wafertwin._engine, must be built: ``uv sync`` or ``pip install .``
+(maturin). Both put it into the ``wafertwin`` namespace next to the sources.
 """
 
 import sys
 from pathlib import Path
 
-for src in sorted(Path(__file__).parent.glob("packages/*/src")):
-    if str(src) not in sys.path:
-        sys.path.insert(0, str(src))
+src = str(Path(__file__).parent / "python")
+if src not in sys.path:
+    sys.path.insert(0, src)

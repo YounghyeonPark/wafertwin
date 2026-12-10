@@ -1,5 +1,5 @@
-# Rust workspace (ADR 0004): the implementation. packages/ holds the Python API
-# on top of it (ADR 0005); the Python reference is at tag python-reference-final.
+# Rust workspace (ADR 0004): the implementation. python/ holds the Python API
+# on top of it (ADR 0005, built with crates/wafertwin-py by maturin); the Python reference is at tag python-reference-final.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
@@ -9,22 +9,22 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
-repository = "https://github.com/YounghyeonPark/fabtwin"
+repository = "https://github.com/YounghyeonPark/wafertwin"
 
 [workspace.dependencies]
 libm = "0.2"
-fabtwin-amhs = { path = "crates/fabtwin-amhs" }
-fabtwin-analytics = { path = "crates/fabtwin-analytics" }
-fabtwin-capacity = { path = "crates/fabtwin-capacity" }
-fabtwin-cli = { path = "crates/fabtwin-cli" }
-fabtwin-core = { path = "crates/fabtwin-core" }
-fabtwin-equipment = { path = "crates/fabtwin-equipment" }
-fabtwin-ingest = { path = "crates/fabtwin-ingest" }
-fabtwin-layout = { path = "crates/fabtwin-layout" }
-fabtwin-numeric = { path = "crates/fabtwin-numeric" }
-fabtwin-sensors = { path = "crates/fabtwin-sensors" }
-fabtwin-sim = { path = "crates/fabtwin-sim" }
-fabtwin-viewer = { path = "crates/fabtwin-viewer" }
+wafertwin-amhs = { path = "crates/wafertwin-amhs" }
+wafertwin-analytics = { path = "crates/wafertwin-analytics" }
+wafertwin-capacity = { path = "crates/wafertwin-capacity" }
+wafertwin-cli = { path = "crates/wafertwin-cli" }
+wafertwin-core = { path = "crates/wafertwin-core" }
+wafertwin-equipment = { path = "crates/wafertwin-equipment" }
+wafertwin-ingest = { path = "crates/wafertwin-ingest" }
+wafertwin-layout = { path = "crates/wafertwin-layout" }
+wafertwin-numeric = { path = "crates/wafertwin-numeric" }
+wafertwin-sensors = { path = "crates/wafertwin-sensors" }
+wafertwin-sim = { path = "crates/wafertwin-sim" }
+wafertwin-viewer = { path = "crates/wafertwin-viewer" }
 schemars = "1"
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }

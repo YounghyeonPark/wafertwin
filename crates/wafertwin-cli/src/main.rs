@@ -1,0 +1,126 @@
+//! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
+//! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]`
+//!
+//! `wafertwin schema [--out DIR] [--check]`
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use wafertwin_cli::{Options, report, run_example};
+
+const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
+                   [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
+
+Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
+for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
+--layout uses a given layout (e.g. the Python reference's) instead of solving one.
+
+       wafertwin schema [--out DIR] [--check]
+
+Writes the JSON Schemas of the canonical objects into DIR (default: spec/schemas);
+with --check, writes nothing and fails if DIR is out of date.";
+
+/// `wafertwin schema`: write or check `spec/schemas/`.
+fn schema(args: &[String]) -> ExitCode {
+    let (mut dir, mut check) = (PathBuf::from("spec/schemas"), false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--check" => check = true,
+            "--out" => match it.next() {
+                Some(d) => dir = PathBuf::from(d),
+                None => return usage_error("--out needs a value"),
+            },
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            other => return usage_error(&format!("unexpected argument {other:?}")),
+        }
+    }
+    if check {
+        let stale = wafertwin_core::schema::stale(&dir);
+        if stale.is_empty() {
+            return ExitCode::SUCCESS;
+        }
+        eprintln!("{} out of date, run `wafertwin schema`: {}", dir.display(), stale.join(", "));
+        return ExitCode::FAILURE;
+    }
+    match wafertwin_core::schema::write(&dir) {
+        Ok(n) => {
+            println!("wrote {n} schemas to {}", dir.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {}: {e}", dir.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage_error(e: &str) -> ExitCode {
+    eprintln!("wafertwin: {e}\n\n{USAGE}");
+    ExitCode::from(2)
+}
+
+fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
+    let mut opts = Options::default();
+    let (mut spec, mut out) = (None, None);
+    let mut it = args.iter();
+    match it.next().map(String::as_str) {
+        Some("run") => {}
+        Some("-h" | "--help") | None => return Err(String::new()),
+        Some(other) => return Err(format!("unknown command {other:?}")),
+    }
+    while let Some(a) = it.next() {
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
+        let num = |name: &str, v: String| v.parse::<f64>().map_err(|e| format!("{name}: {e}"));
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(value(a)?)),
+            "--horizon-h" => opts.horizon_h = num(a, value(a)?)?,
+            "--sensor-period-min" => opts.sensor_period_min = num(a, value(a)?)?,
+            "--target-utilization" => opts.target_utilization = num(a, value(a)?)?,
+            "--seed" => opts.seed = value(a)?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--no-failures" => opts.failures = false,
+            "--layout" => {
+                let path = value(a)?;
+                let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+                opts.layout = Some(wafertwin_core::from_json(&text).map_err(|e| format!("{path}: {e}"))?);
+            }
+            "-h" | "--help" => return Err(String::new()),
+            s if s.starts_with('-') => return Err(format!("unknown option {s}")),
+            s if spec.is_none() => spec = Some(PathBuf::from(s)),
+            s => return Err(format!("unexpected argument {s:?}")),
+        }
+    }
+    let spec = spec.ok_or("missing SPEC")?;
+    let out = out.unwrap_or_else(|| spec.parent().unwrap_or(".".as_ref()).join("out"));
+    Ok((spec, out, opts))
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "schema") {
+        return schema(&args[1..]);
+    }
+    let (spec, out, opts) = match parse(&args) {
+        Ok(p) => p,
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    match run_example(&spec, &out, &opts) {
+        Ok(summary) => {
+            for line in report(&summary) {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

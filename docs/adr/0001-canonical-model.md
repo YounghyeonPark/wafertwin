@@ -1,4 +1,4 @@
-# 0001. One canonical model in fabtwin-core
+# 0001. One canonical model in wafertwin-core
 
 - Status: accepted
 - Date: 2026-12-08
@@ -11,7 +11,7 @@ renderers), most of which will be replaced over time.
 
 ## Decision
 
-- All modules exchange data only as the Pydantic models in `fabtwin-core`;
+- All modules exchange data only as the Pydantic models in `wafertwin-core`;
   parsers convert into them at the edge (M1) and nothing downstream sees a
   source format.
 - Logical data, 3D geometry (OpenUSD) and asset data (AAS) are kept separate

@@ -1,0 +1,1235 @@
+{
+ "ProductSpec": {
+  "additionalProperties": false,
+  "description": "What the customer wants to build.",
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "name": {
+    "title": "Name",
+    "type": "string"
+   },
+   "route_id": {
+    "title": "Route Id",
+    "type": "string"
+   },
+   "wafer_starts_per_month": {
+    "description": "Target WSPM",
+    "exclusiveMinimum": 0,
+    "title": "Wafer Starts Per Month",
+    "type": "number"
+   },
+   "lot_size": {
+    "default": 25,
+    "description": "Wafers per lot",
+    "exclusiveMinimum": 0,
+    "title": "Lot Size",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "id",
+   "name",
+   "route_id",
+   "wafer_starts_per_month"
+  ],
+  "title": "ProductSpec",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "SiteSpec": {
+  "additionalProperties": false,
+  "description": "Building / cleanroom envelope the line must fit into (metres).",
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "cleanroom_width_m": {
+    "exclusiveMinimum": 0,
+    "title": "Cleanroom Width M",
+    "type": "number"
+   },
+   "cleanroom_length_m": {
+    "exclusiveMinimum": 0,
+    "title": "Cleanroom Length M",
+    "type": "number"
+   },
+   "bay_width_m": {
+    "default": 6.0,
+    "exclusiveMinimum": 0,
+    "title": "Bay Width M",
+    "type": "number"
+   },
+   "aisle_width_m": {
+    "default": 3.0,
+    "exclusiveMinimum": 0,
+    "title": "Aisle Width M",
+    "type": "number"
+   }
+  },
+  "required": [
+   "id",
+   "cleanroom_width_m",
+   "cleanroom_length_m"
+  ],
+  "title": "SiteSpec",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "Route": {
+  "$defs": {
+   "Step": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "tool_group": {
+      "description": "ToolGroup / EquipmentType id that runs this step",
+      "title": "Tool Group",
+      "type": "string"
+     },
+     "process_time_min": {
+      "description": "Minutes per batch",
+      "exclusiveMinimum": 0,
+      "title": "Process Time Min",
+      "type": "number"
+     },
+     "batch_size_lots": {
+      "default": 1,
+      "exclusiveMinimum": 0,
+      "title": "Batch Size Lots",
+      "type": "integer"
+     },
+     "recipe_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Recipe the tool runs for this step",
+      "title": "Recipe Id"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "tool_group",
+     "process_time_min"
+    ],
+    "title": "Step",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "steps": {
+    "items": {
+     "$ref": "#/$defs/Step"
+    },
+    "title": "Steps",
+    "type": "array"
+   }
+  },
+  "required": [
+   "id",
+   "steps"
+  ],
+  "title": "Route",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/Route.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "EquipmentType": {
+  "$defs": {
+   "SensorSpec": {
+    "additionalProperties": false,
+    "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else ``level[state]``)\n         + precursor drift in the ``degradation_window_h`` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n``gain`` and ``offset`` make each tool of the type a little different\n(``tool_gain_std``, ``tool_offset_std``, plus any ``ToolSetting``);\n``time_constant_min`` makes the value follow setpoint changes gradually.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "level": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "description": "Steady value per tool state; 'IDLE' is the fallback",
+      "title": "Level",
+      "type": "object"
+     },
+     "noise_std": {
+      "default": 0.0,
+      "minimum": 0,
+      "title": "Noise Std",
+      "type": "number"
+     },
+     "drift_to_failure": {
+      "default": 0.0,
+      "description": "Change reached at the moment of failure",
+      "title": "Drift To Failure",
+      "type": "number"
+     },
+     "drift_states": {
+      "description": "States in which the precursor drift shows and limits are checked",
+      "items": {
+       "type": "string"
+      },
+      "title": "Drift States",
+      "type": "array"
+     },
+     "low_limit": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Low Limit"
+     },
+     "high_limit": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "High Limit"
+     },
+     "period_min": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Sampling period; default from Scenario",
+      "title": "Period Min"
+     },
+     "tool_offset_std": {
+      "default": 0.0,
+      "description": "Tool-to-tool offset spread (same unit)",
+      "minimum": 0,
+      "title": "Tool Offset Std",
+      "type": "number"
+     },
+     "tool_gain_std": {
+      "default": 0.0,
+      "description": "Tool-to-tool gain spread (0.01 = 1 %)",
+      "minimum": 0,
+      "title": "Tool Gain Std",
+      "type": "number"
+     },
+     "time_constant_min": {
+      "default": 0.0,
+      "description": "First-order response to setpoint changes",
+      "minimum": 0,
+      "title": "Time Constant Min",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "unit",
+     "level"
+    ],
+    "title": "SensorSpec",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "name": {
+    "title": "Name",
+    "type": "string"
+   },
+   "footprint_m": {
+    "description": "(width, depth) in metres",
+    "maxItems": 2,
+    "minItems": 2,
+    "prefixItems": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "number"
+     }
+    ],
+    "title": "Footprint M",
+    "type": "array"
+   },
+   "height_m": {
+    "default": 2.5,
+    "title": "Height M",
+    "type": "number"
+   },
+   "mtbf_h": {
+    "anyOf": [
+     {
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Mean time between failures (calendar hours)",
+    "title": "Mtbf H"
+   },
+   "mttr_h": {
+    "anyOf": [
+     {
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Mean time to repair (hours)",
+    "title": "Mttr H"
+   },
+   "failure_dist": {
+    "default": "exponential",
+    "enum": [
+     "exponential",
+     "weibull"
+    ],
+    "title": "Failure Dist",
+    "type": "string"
+   },
+   "weibull_shape": {
+    "default": 1.5,
+    "description": "Shape k; k > 1 means wear-out",
+    "exclusiveMinimum": 0,
+    "title": "Weibull Shape",
+    "type": "number"
+   },
+   "repair_dist": {
+    "default": "lognormal",
+    "enum": [
+     "exponential",
+     "lognormal",
+     "fixed"
+    ],
+    "title": "Repair Dist",
+    "type": "string"
+   },
+   "repair_cv": {
+    "default": 0.5,
+    "description": "Coefficient of variation of repair time",
+    "minimum": 0,
+    "title": "Repair Cv",
+    "type": "number"
+   },
+   "degradation_window_h": {
+    "default": 12.0,
+    "description": "Precursor window before a failure",
+    "minimum": 0,
+    "title": "Degradation Window H",
+    "type": "number"
+   },
+   "sensor_template": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Name of a built-in sensor set, e.g. 'etch'",
+    "title": "Sensor Template"
+   },
+   "sensors": {
+    "description": "Extra or overriding sensors",
+    "items": {
+     "$ref": "#/$defs/SensorSpec"
+    },
+    "title": "Sensors",
+    "type": "array"
+   },
+   "usd_asset": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Path/URI of the USD asset",
+    "title": "Usd Asset"
+   },
+   "aas_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Asset Administration Shell id",
+    "title": "Aas Id"
+   }
+  },
+  "required": [
+   "id",
+   "name",
+   "footprint_m"
+  ],
+  "title": "EquipmentType",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "ToolGroup": {
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "equipment_type": {
+    "title": "Equipment Type",
+    "type": "string"
+   },
+   "count": {
+    "minimum": 1,
+    "title": "Count",
+    "type": "integer"
+   },
+   "dispatch_rule": {
+    "default": "fifo",
+    "title": "Dispatch Rule",
+    "type": "string"
+   },
+   "utilization_planned": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Utilization Planned"
+   }
+  },
+  "required": [
+   "id",
+   "equipment_type",
+   "count"
+  ],
+  "title": "ToolGroup",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "Layout": {
+  "$defs": {
+   "Bay": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "x_m": {
+      "title": "X M",
+      "type": "number"
+     },
+     "y_m": {
+      "title": "Y M",
+      "type": "number"
+     },
+     "width_m": {
+      "title": "Width M",
+      "type": "number"
+     },
+     "length_m": {
+      "title": "Length M",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "x_m",
+     "y_m",
+     "width_m",
+     "length_m"
+    ],
+    "title": "Bay",
+    "type": "object"
+   },
+   "Placement": {
+    "additionalProperties": false,
+    "properties": {
+     "tool_id": {
+      "title": "Tool Id",
+      "type": "string"
+     },
+     "tool_group": {
+      "title": "Tool Group",
+      "type": "string"
+     },
+     "bay": {
+      "title": "Bay",
+      "type": "string"
+     },
+     "x_m": {
+      "title": "X M",
+      "type": "number"
+     },
+     "y_m": {
+      "title": "Y M",
+      "type": "number"
+     },
+     "rotation_deg": {
+      "default": 0.0,
+      "title": "Rotation Deg",
+      "type": "number"
+     }
+    },
+    "required": [
+     "tool_id",
+     "tool_group",
+     "bay",
+     "x_m",
+     "y_m"
+    ],
+    "title": "Placement",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "site_id": {
+    "title": "Site Id",
+    "type": "string"
+   },
+   "bays": {
+    "items": {
+     "$ref": "#/$defs/Bay"
+    },
+    "title": "Bays",
+    "type": "array"
+   },
+   "placements": {
+    "items": {
+     "$ref": "#/$defs/Placement"
+    },
+    "title": "Placements",
+    "type": "array"
+   },
+   "issues": {
+    "description": "Constraint violations",
+    "items": {
+     "type": "string"
+    },
+    "title": "Issues",
+    "type": "array"
+   }
+  },
+  "required": [
+   "id",
+   "site_id",
+   "bays",
+   "placements"
+  ],
+  "title": "Layout",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/Layout.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "AmhsGraph": {
+  "$defs": {
+   "AmhsEdge": {
+    "additionalProperties": false,
+    "properties": {
+     "src": {
+      "title": "Src",
+      "type": "string"
+     },
+     "dst": {
+      "title": "Dst",
+      "type": "string"
+     },
+     "length_m": {
+      "title": "Length M",
+      "type": "number"
+     }
+    },
+    "required": [
+     "src",
+     "dst",
+     "length_m"
+    ],
+    "title": "AmhsEdge",
+    "type": "object"
+   },
+   "AmhsNode": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "x_m": {
+      "title": "X M",
+      "type": "number"
+     },
+     "y_m": {
+      "title": "Y M",
+      "type": "number"
+     },
+     "kind": {
+      "default": "junction",
+      "enum": [
+       "port",
+       "junction",
+       "stocker"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "tool_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Tool Id"
+     }
+    },
+    "required": [
+     "id",
+     "x_m",
+     "y_m"
+    ],
+    "title": "AmhsNode",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "nodes": {
+    "items": {
+     "$ref": "#/$defs/AmhsNode"
+    },
+    "title": "Nodes",
+    "type": "array"
+   },
+   "edges": {
+    "items": {
+     "$ref": "#/$defs/AmhsEdge"
+    },
+    "title": "Edges",
+    "type": "array"
+   },
+   "vehicle_speed_m_s": {
+    "default": 3.0,
+    "title": "Vehicle Speed M S",
+    "type": "number"
+   },
+   "vehicles": {
+    "default": 10,
+    "title": "Vehicles",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "id",
+   "nodes",
+   "edges"
+  ],
+  "title": "AmhsGraph",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "Scenario": {
+  "additionalProperties": false,
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "horizon_h": {
+    "default": 168,
+    "exclusiveMinimum": 0,
+    "title": "Horizon H",
+    "type": "number"
+   },
+   "seed": {
+    "default": 0,
+    "title": "Seed",
+    "type": "integer"
+   },
+   "transport_min": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Fixed transport time; None = derive from AMHS graph",
+    "title": "Transport Min"
+   },
+   "max_batch_wait_min": {
+    "default": 60.0,
+    "description": "Longest a batch tool waits for a full batch",
+    "minimum": 0,
+    "title": "Max Batch Wait Min",
+    "type": "number"
+   },
+   "failures": {
+    "default": true,
+    "description": "Simulate breakdowns from MTBF/MTTR",
+    "title": "Failures",
+    "type": "boolean"
+   },
+   "sensor_period_min": {
+    "default": 5.0,
+    "description": "Default sensor sampling period",
+    "exclusiveMinimum": 0,
+    "title": "Sensor Period Min",
+    "type": "number"
+   }
+  },
+  "required": [
+   "id"
+  ],
+  "title": "Scenario",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/Scenario.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "SimEvent": {
+  "additionalProperties": false,
+  "description": "One event, from simulation or from the real fab (same schema).",
+  "properties": {
+   "t": {
+    "description": "Minutes since scenario start (or epoch for live)",
+    "title": "T",
+    "type": "number"
+   },
+   "kind": {
+    "enum": [
+     "lot_release",
+     "queue",
+     "track_in",
+     "track_out",
+     "move_start",
+     "move_end",
+     "tool_state",
+     "lot_ship",
+     "failure",
+     "repair",
+     "alarm"
+    ],
+    "title": "Kind",
+    "type": "string"
+   },
+   "lot_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Lot Id"
+   },
+   "tool_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Tool Id"
+   },
+   "step_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Step Id"
+   },
+   "location": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Location"
+   },
+   "state": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "State"
+   },
+   "sensor_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "For 'alarm' events",
+    "title": "Sensor Id"
+   },
+   "value": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "For 'alarm' events",
+    "title": "Value"
+   },
+   "source": {
+    "default": "sim",
+    "enum": [
+     "sim",
+     "live"
+    ],
+    "title": "Source",
+    "type": "string"
+   }
+  },
+  "required": [
+   "t",
+   "kind"
+  ],
+  "title": "SimEvent",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/SimEvent.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "SensorSpec": {
+  "additionalProperties": false,
+  "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else ``level[state]``)\n         + precursor drift in the ``degradation_window_h`` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n``gain`` and ``offset`` make each tool of the type a little different\n(``tool_gain_std``, ``tool_offset_std``, plus any ``ToolSetting``);\n``time_constant_min`` makes the value follow setpoint changes gradually.",
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "name": {
+    "title": "Name",
+    "type": "string"
+   },
+   "unit": {
+    "title": "Unit",
+    "type": "string"
+   },
+   "level": {
+    "additionalProperties": {
+     "type": "number"
+    },
+    "description": "Steady value per tool state; 'IDLE' is the fallback",
+    "title": "Level",
+    "type": "object"
+   },
+   "noise_std": {
+    "default": 0.0,
+    "minimum": 0,
+    "title": "Noise Std",
+    "type": "number"
+   },
+   "drift_to_failure": {
+    "default": 0.0,
+    "description": "Change reached at the moment of failure",
+    "title": "Drift To Failure",
+    "type": "number"
+   },
+   "drift_states": {
+    "description": "States in which the precursor drift shows and limits are checked",
+    "items": {
+     "type": "string"
+    },
+    "title": "Drift States",
+    "type": "array"
+   },
+   "low_limit": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Low Limit"
+   },
+   "high_limit": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "High Limit"
+   },
+   "period_min": {
+    "anyOf": [
+     {
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Sampling period; default from Scenario",
+    "title": "Period Min"
+   },
+   "tool_offset_std": {
+    "default": 0.0,
+    "description": "Tool-to-tool offset spread (same unit)",
+    "minimum": 0,
+    "title": "Tool Offset Std",
+    "type": "number"
+   },
+   "tool_gain_std": {
+    "default": 0.0,
+    "description": "Tool-to-tool gain spread (0.01 = 1 %)",
+    "minimum": 0,
+    "title": "Tool Gain Std",
+    "type": "number"
+   },
+   "time_constant_min": {
+    "default": 0.0,
+    "description": "First-order response to setpoint changes",
+    "minimum": 0,
+    "title": "Time Constant Min",
+    "type": "number"
+   }
+  },
+  "required": [
+   "id",
+   "name",
+   "unit",
+   "level"
+  ],
+  "title": "SensorSpec",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "SensorReading": {
+  "additionalProperties": false,
+  "description": "One sample of one sensor on one tool (sim or live).\n\n``minutes_to_failure`` is a training label for predictive maintenance:\nthe time until this tool's next failure, or None if none follows.",
+  "properties": {
+   "t": {
+    "title": "T",
+    "type": "number"
+   },
+   "tool_id": {
+    "title": "Tool Id",
+    "type": "string"
+   },
+   "sensor_id": {
+    "title": "Sensor Id",
+    "type": "string"
+   },
+   "value": {
+    "title": "Value",
+    "type": "number"
+   },
+   "state": {
+    "title": "State",
+    "type": "string"
+   },
+   "recipe_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Recipe Id"
+   },
+   "phase": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Phase"
+   },
+   "target": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Nominal setpoint or level, before tool effects",
+    "title": "Target"
+   },
+   "minutes_to_failure": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Minutes To Failure"
+   },
+   "source": {
+    "default": "sim",
+    "enum": [
+     "sim",
+     "live"
+    ],
+    "title": "Source",
+    "type": "string"
+   }
+  },
+  "required": [
+   "t",
+   "tool_id",
+   "sensor_id",
+   "value",
+   "state"
+  ],
+  "title": "SensorReading",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/SensorReading.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "Recipe": {
+  "$defs": {
+   "RecipePhase": {
+    "additionalProperties": false,
+    "description": "One phase of a recipe, e.g. stabilise, main etch, over-etch.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "duration": {
+      "description": "Relative length; phases are scaled to the step's process time",
+      "exclusiveMinimum": 0,
+      "title": "Duration",
+      "type": "number"
+     },
+     "setpoints": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "description": "Sensor id -> target value during this phase",
+      "title": "Setpoints",
+      "type": "object"
+     },
+     "tolerance": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "description": "Sensor id -> allowed +/- deviation from the setpoint (FDC band)",
+      "title": "Tolerance",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name",
+     "duration"
+    ],
+    "title": "RecipePhase",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "description": "Process settings for one equipment type. Sensors not set here keep their ``level['PROD']``.",
+  "properties": {
+   "id": {
+    "title": "Id",
+    "type": "string"
+   },
+   "equipment_type": {
+    "title": "Equipment Type",
+    "type": "string"
+   },
+   "phases": {
+    "items": {
+     "$ref": "#/$defs/RecipePhase"
+    },
+    "minItems": 1,
+    "title": "Phases",
+    "type": "array"
+   }
+  },
+  "required": [
+   "id",
+   "equipment_type",
+   "phases"
+  ],
+  "title": "Recipe",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/Recipe.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ },
+ "ToolSetting": {
+  "additionalProperties": false,
+  "description": "Settings of one physical tool from a point in time (calibration, matching, a setpoint change).\n\nSeveral entries for the same tool form its setting history; the latest\n``from_h`` at or before a sample applies.",
+  "properties": {
+   "tool_id": {
+    "title": "Tool Id",
+    "type": "string"
+   },
+   "from_h": {
+    "default": 0.0,
+    "description": "Effective from this simulation hour",
+    "minimum": 0,
+    "title": "From H",
+    "type": "number"
+   },
+   "offsets": {
+    "additionalProperties": {
+     "type": "number"
+    },
+    "description": "Sensor id -> added offset",
+    "title": "Offsets",
+    "type": "object"
+   },
+   "gains": {
+    "additionalProperties": {
+     "type": "number"
+    },
+    "description": "Sensor id -> multiplier",
+    "title": "Gains",
+    "type": "object"
+   },
+   "note": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Note"
+   }
+  },
+  "required": [
+   "tool_id"
+  ],
+  "title": "ToolSetting",
+  "type": "object",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.3.1/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.3.1"
+ }
+}

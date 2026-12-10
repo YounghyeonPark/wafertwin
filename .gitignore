@@ -6,6 +6,9 @@ __pycache__/
 dist/
 build/
 target/
+# the engine, built in place by maturin develop / uv sync
+python/wafertwin/_engine*.pyd
+python/wafertwin/_engine*.so
 *.egg-info/
 site/
 .DS_Store

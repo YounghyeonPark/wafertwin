@@ -5,7 +5,7 @@
 
 ## Context
 
-fabtwin began as a Python prototype: about 2,100 lines in 12 packages, 20
+wafertwin began as a Python prototype: about 2,100 lines in 12 packages, 20
 pydantic models, 5 plugin protocols and 24 tests. It runs end to end on
 `examples/minifab`.
 
@@ -40,13 +40,13 @@ Python stays where its ecosystem cannot be replaced:
 ## Decision
 
 - **Rust is the language of the core.** A Cargo workspace under `crates/`
-  holds one crate per module (M0–M10), named as today (`fabtwin-core`,
-  `fabtwin-sim`, ...). A `fabtwin` binary runs the pipeline:
-  `fabtwin run examples/minifab/fabspec.json`.
-- **Schema.** The Rust types in `fabtwin-core` (serde) are the source of
+  holds one crate per module (M0–M10), named as today (`wafertwin-core`,
+  `wafertwin-sim`, ...). A `wafertwin` binary runs the pipeline:
+  `wafertwin run examples/minifab/fabspec.json`.
+- **Schema.** The Rust types in `wafertwin-core` (serde) are the source of
   truth. JSON Schema is generated from them with `schemars` into
   `spec/schemas/`. `SCHEMA_VERSION` and the bump rules stay as they are.
-- **Dependency rule.** A crate depends only on `fabtwin-core` and the crates
+- **Dependency rule.** A crate depends only on `wafertwin-core` and the crates
   in its own `Cargo.toml`, as before. Cargo enforces this. Layers pass
   closures or traits instead of importing upward.
 - **Plugins** are Rust traits registered at compile time. Third-party
@@ -56,14 +56,14 @@ Python stays where its ecosystem cannot be replaced:
   Per-event policies (dispatchers) are not called across that boundary in
   production runs. Runtime-loaded WASM plugins may come later in another
   ADR.
-- **Python bindings.** A PyO3/maturin package `fabtwin` exposes the
+- **Python bindings.** A PyO3/maturin package `wafertwin` exposes the
   pipeline, the schema types and results (Arrow/Parquet, readable with
   pandas or polars). M1 image ingest is written in Python on top of these
   bindings and produces `FabInputs` JSON.
 - **Output.** Sensor data and events are written as Parquet (Arrow). CSV
   and JSONL stay as options for small runs. `scene.json` and the web
   viewer do not change.
-- **Numerics match Python bit for bit.** `fabtwin-numeric` reimplements
+- **Numerics match Python bit for bit.** `wafertwin-numeric` reimplements
   what the reference depends on: CPython's `random.Random` (MT19937 and the
   distributions in `random.py`), `math.gamma` (CPython's Lanczos code),
   float `round` and `sum`, and `zlib.crc32`. Per-tool streams are seeded as
@@ -94,7 +94,7 @@ Python stays where its ecosystem cannot be replaced:
 ## Consequences
 
 - Contributors need a Rust toolchain. Users who only analyse output keep
-  Python, through `pip install fabtwin` (wheels per platform).
+  Python, through `pip install wafertwin` (wheels per platform).
 - CI builds and tests the Cargo workspace (fmt, clippy, test) and the
   wheels for each platform. release-please has a Rust strategy for
   versioning each crate.

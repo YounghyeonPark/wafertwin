@@ -11,6 +11,6 @@
 ## Checklist
 
 - [ ] Tests added or updated
-- [ ] `cargo run -p fabtwin-cli -- schema` run if `fabtwin-core` models changed
+- [ ] `cargo run -p wafertwin-cli -- schema` run if `wafertwin-core` models changed
 - [ ] No customer, fab or production data (synthetic examples only)
 - [ ] Commits follow Conventional Commits and are signed off (`git commit -s`)

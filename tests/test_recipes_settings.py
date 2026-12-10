@@ -2,8 +2,9 @@ import statistics as st
 from pathlib import Path
 
 import pytest
-from fabtwin import amhs, capacity, ingest, layout, sensors, sim
-from fabtwin.core import EquipmentType, Recipe, RecipePhase, Scenario, SensorSpec, SimEvent, Step, ToolSetting
+
+from wafertwin import amhs, capacity, ingest, layout, sensors, sim
+from wafertwin.core import EquipmentType, Recipe, RecipePhase, Scenario, SensorSpec, SimEvent, Step, ToolSetting
 
 SPEC = Path(__file__).parents[1] / "examples" / "minifab" / "fabspec.json"
 

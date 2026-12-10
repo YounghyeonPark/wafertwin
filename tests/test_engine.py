@@ -12,8 +12,9 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from fabtwin import amhs, analytics, capacity, ingest, layout, sensors, sim
-from fabtwin.core import AmhsGraph, EquipmentType, Layout, Scenario, ToolGroup, engine, registry
+
+from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
+from wafertwin.core import AmhsGraph, EquipmentType, Layout, Scenario, ToolGroup, engine, registry
 
 ROOT = Path(__file__).parents[1]
 SPEC = ROOT / "examples" / "minifab" / "fabspec.json"
@@ -29,13 +30,13 @@ def fab():
 
 
 def test_capacity_plans_match_the_reference(fab):
-    for case in fixture("fabtwin-capacity"):
+    for case in fixture("wafertwin-capacity"):
         groups = capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=case["target"])
         assert groups == [ToolGroup.model_validate(g) for g in case["groups"]], case["target"]
 
 
 def test_amhs_matches_the_reference():
-    fx = fixture("fabtwin-amhs")
+    fx = fixture("wafertwin-amhs")
     graph = AmhsGraph.model_validate(fx["graph"])
     assert amhs.build_loop(Layout.model_validate(fx["layout"])) == graph
     for src, dst, want in fx["travel"]:
@@ -45,10 +46,10 @@ def test_amhs_matches_the_reference():
 def test_simulations_match_the_reference(fab):
     """The reference's event counts and kinds exactly; the bytes against the engine's golden hashes.
 
-    Since libm (ADR 0005) some times differ from Python's in the last bit: see crates/fabtwin-sim/tests/parity.rs.
+    Since libm (ADR 0005) some times differ from Python's in the last bit: see crates/wafertwin-sim/tests/parity.rs.
     """
-    fx = fixture("fabtwin-sim")
-    golden = json.loads((ROOT / "crates/fabtwin-sim/tests/fixtures/golden.json").read_text(encoding="utf-8"))
+    fx = fixture("wafertwin-sim")
+    golden = json.loads((ROOT / "crates/wafertwin-sim/tests/fixtures/golden.json").read_text(encoding="utf-8"))
     groups = [ToolGroup.model_validate(g) for g in fx["groups"]]
     empty = Layout(id="empty", site_id="s", bays=[], placements=[])
     rails = AmhsGraph.model_validate(fx["amhs"])

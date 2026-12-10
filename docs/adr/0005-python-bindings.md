@@ -1,4 +1,4 @@
-# 0005. Python bindings: `fabtwin._engine` first, then the public API
+# 0005. Python bindings: `wafertwin._engine` first, then the public API
 
 - Status: accepted (stages 8a, 8b and 8c done)
 - Date: 2026-12-10
@@ -7,7 +7,7 @@
 
 ADR 0004 makes Rust the main language and keeps Python as bindings. By
 2026-12-10 every module is ported to `crates/` and matches the frozen Python
-reference exactly. Given Python's layout, the Rust pipeline (`fabtwin run`)
+reference exactly. Given Python's layout, the Rust pipeline (`wafertwin run`)
 writes all nine example outputs identical to `examples/minifab/run.py`.
 
 Two questions were open:
@@ -17,13 +17,13 @@ Two questions were open:
 
 Options for the name:
 
-- **A. Replace in place.** `fabtwin.sim` and the others call Rust at once.
+- **A. Replace in place.** `wafertwin.sim` and the others call Rust at once.
   User code does not change, but the reference leaves the import path in the
   same step, so nothing is left to compare against.
-- **B. A separate name** such as `fabtwin_rs`. The reference stays, but the
+- **B. A separate name** such as `wafertwin_rs`. The reference stays, but the
   name is temporary and user code changes twice.
-- **C. Staged.** Add a private extension module `fabtwin._engine` next to the
-  reference, then move the public `fabtwin.*` functions onto it.
+- **C. Staged.** Add a private extension module `wafertwin._engine` next to the
+  reference, then move the public `wafertwin.*` functions onto it.
 
 ## Decision
 
@@ -31,11 +31,11 @@ Option C, in three stages.
 
 **8a. Engine next to the reference (done).**
 
-- `crates/fabtwin-py` (PyO3 0.30, abi3 for Python ≥ 3.11) is built with
-  maturin into the distribution `fabtwin-engine`. It installs the module
-  `fabtwin._engine`.
-- `fabtwin` stays an implicit namespace package. The wheel holds
-  `fabtwin/_engine.pyd` (or `.so`) and `_engine.pyi`, with no `__init__.py`.
+- `crates/wafertwin-py` (PyO3 0.30, abi3 for Python ≥ 3.11) is built with
+  maturin into the distribution `wafertwin-engine`. It installs the module
+  `wafertwin._engine`.
+- `wafertwin` stays an implicit namespace package. The wheel holds
+  `wafertwin/_engine.pyd` (or `.so`) and `_engine.pyi`, with no `__init__.py`.
   To get this layout, maturin needs `python-source = "python"`: with
   `module-name` alone it builds a top-level `_engine` package.
 - The functions are low level and take and return JSON text. Objects are
@@ -51,20 +51,20 @@ Option C, in three stages.
 
 **8b. Public API onto the engine (done).**
 
-- Each public function in `fabtwin.*` keeps its signature and its pydantic
-  models and delegates to `_engine` through `fabtwin.core.engine`. The
+- Each public function in `wafertwin.*` keeps its signature and its pydantic
+  models and delegates to `_engine` through `wafertwin.core.engine`. The
   delegating functions are `capacity.plan`, `layout.generate` (`bay-grid`),
   `layout.export_usda`, `amhs.build_loop`, `sim.run`, `sensors.write_csv`,
   `sensors.iter_readings`, `sensors.sensor_catalog`, `analytics.compute` and
   `WebViewer.export`.
 - The engine is used when it is installed and built for the same
-  `SCHEMA_VERSION`. `FABTWIN_ENGINE=0` (read on every call) or
-  `fabtwin.core.engine.reference()` selects the Python reference.
+  `SCHEMA_VERSION`. `WAFERTWIN_ENGINE=0` (read on every call) or
+  `wafertwin.core.engine.reference()` selects the Python reference.
   `scripts/parity/dump_fixtures.py` always uses the reference, and so does
   `run.py` in the CI step that makes the parity fixtures.
 - A call falls back to the reference when the engine cannot express it:
   a solver or dispatcher registered from Python, `sensors_of` other than
-  `fabtwin.sensors.sensors_for`, extra solver keywords, or a dict whose key
+  `wafertwin.sensors.sensors_for`, extra solver keywords, or a dict whose key
   is not its model's `id`.
 - Errors keep the reference's types: `KeyError` for unknown ids, tools and
   sensor templates, `ValueError` for bad parameters.
@@ -72,9 +72,9 @@ Option C, in three stages.
   the fixed layout (one row where two facing rows don't fit). Events and KPIs
   do not change, because AMHS travel depends only on the bays' x positions.
   `layout.json`, `fab.usda` and `scene.json` from `run.py` now equal
-  `fabtwin run`'s.
+  `wafertwin run`'s.
 - Gate met (2026-12-10): the existing 24 tests pass unchanged, with the engine
-  and with `FABTWIN_ENGINE=0`. `tests/test_engine.py` (10 tests) runs the
+  and with `WAFERTWIN_ENGINE=0`. `tests/test_engine.py` (10 tests) runs the
   reference inside `reference()` and checks that the public functions give
   the same results on the engine.
 - Measured on the minifab: `run.py` takes 0.87 s on the engine and 2.3 s on
@@ -88,7 +88,7 @@ Option C, in three stages.
   `connect.ReplaySource`. These are small, so they are cheaper in Python than
   through JSON. 8c either keeps them as thin Python code or adds engine
   functions for them.
-- `fabtwin.core` stays Python: the pydantic schema, plus the registry for
+- `wafertwin.core` stays Python: the pydantic schema, plus the registry for
   Python plugins.
 - Image ingest (M1) stays Python. It hands a fabspec-shaped dict to the
   engine.
@@ -99,8 +99,8 @@ Option C, in three stages.
 
 1. 8b is done and pytest plus the Rust e2e test pass on the engine.
 2. CI is green on Linux and Windows, parity included.
-3. `spec/schemas/` is generated from Rust (`fabtwin_core::schema::all()`),
-   not by `scripts/gen_schema.py`. Done 2026-12-10: `fabtwin schema` writes
+3. `spec/schemas/` is generated from Rust (`wafertwin_core::schema::all()`),
+   not by `scripts/gen_schema.py`. Done 2026-12-10: `wafertwin schema` writes
    them, `cargo test` and CI check them. pydantic's schemas became the parity
    fixture `python_schemas.json`, and `gen_schema.py` is gone.
 4. The last reference state is tagged (e.g. `python-reference-final`) and
@@ -112,8 +112,8 @@ All four held on 2026-12-10 (CI green on ubuntu and windows, tag
 - The heavy Python code is gone: capacity, the `bay-grid` solver, USD
   export, the AMHS loop and paths, the simulator, sensor synthesis and its
   templates, KPIs and the scene export. The public functions marshal to the
-  engine; `fabtwin.core.engine.get()` raises ImportError without it, and
-  `fabtwin-core` depends on `fabtwin-engine`. `FABTWIN_ENGINE=0` and
+  engine; `wafertwin.core.engine.get()` raises ImportError without it, and
+  `wafertwin-core` depends on `wafertwin-engine`. `WAFERTWIN_ENGINE=0` and
   `reference()` are gone.
 - Calls the engine could not take before now go through: `export_usda`
   resolves any `sensors_of` in Python and hands the engine resolved sensor
@@ -139,7 +139,7 @@ results against Python, so it comes only after the reference is gone.
 
 Done on 2026-12-10, right after 8c, because the first CI run with frozen
 fixtures failed on Linux: glibc's `log`/`pow` gave a reliability draw one bit
-off the fixtures made with the Windows CRT. `fabtwin_numeric::math` wraps
+off the fixtures made with the Windows CRT. `wafertwin_numeric::math` wraps
 `libm` (`ln`, `exp`, `pow`, `sin`, `cos`, `hypot`) and every call site uses it.
 Measured against the Python reference: random distributions and `gamma`
 within 4 ulp (MT19937 `random()` still exact), and on all 8 simulation runs
@@ -147,8 +147,8 @@ the same events in the same order, with at most 2 ulp on some times (none
 on the runs without failures). Sensor CSVs, alarms, KPIs, USD and scenes
 were unchanged. The parity tests now allow those ulps where libm is
 involved, check each run's event count and kinds against the reference
-exactly, and pin the stream bytes with `fabtwin-sim/tests/fixtures/golden.json`
-(rewritten with `FABTWIN_BLESS=1`). The MSVC toolchain is no longer needed.
+exactly, and pin the stream bytes with `wafertwin-sim/tests/fixtures/golden.json`
+(rewritten with `WAFERTWIN_BLESS=1`). The MSVC toolchain is no longer needed.
 
 ## Consequences
 
@@ -159,10 +159,9 @@ exactly, and pin the stream bytes with `fabtwin-sim/tests/fixtures/golden.json`
   Rust work itself. An events handle that stays in Rust between `sim.run`,
   sensors and KPIs, or an Arrow boundary, can replace it (ADR 0004 already
   names Parquet for sensor output).
-- release-please gets one Python distribution, `fabtwin` (plus
-  `fabtwin-engine` until 8b merges it), which ends the name clash with the
-  Rust crates.
-- The `fabtwin-layout[rl]` extra, which pulled the unbuildable `gym==0.21`,
+- release-please gets one Python distribution, `wafertwin`, with the
+  engine inside (done 2026-12-10, ADR 0006).
+- The `wafertwin-layout[rl]` extra, which pulled the unbuildable `gym==0.21`,
   was dropped on 2026-12-10, when CI first ran: it broke `uv sync`.
-- The repository is `github.com/YounghyeonPark/fabtwin` (2026-12-10). The
+- The repository is `github.com/YounghyeonPark/wafertwin` (2026-12-10). The
   tag in 8c waits for gates 1 and 2.

@@ -1,5 +1,5 @@
-site_name: fabtwin
-repo_url: https://github.com/YounghyeonPark/fabtwin
+site_name: wafertwin
+repo_url: https://github.com/YounghyeonPark/wafertwin
 theme:
   name: material
 nav:
@@ -10,3 +10,4 @@ nav:
       - 0003 Recipes and tool settings: adr/0003-recipes-and-tool-settings.md
       - 0004 Rust as the main language: adr/0004-rust-main-language.md
       - 0005 Python bindings: adr/0005-python-bindings.md
+      - 0006 Name and distribution: adr/0006-name-and-distribution.md

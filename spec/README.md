@@ -1,7 +1,7 @@
-# fabtwin spec
+# wafertwin spec
 
 JSON Schemas for the canonical model, generated from the Rust types in
-`crates/fabtwin-core` by `cargo run -p fabtwin-cli -- schema` (`--check` in CI).
+`crates/wafertwin-core` by `cargo run -p wafertwin-cli -- schema` (`--check` in CI).
 Do not edit the files in `schemas/` by hand. During the migration (ADR 0004,
 0005) the parity tests check them against the Python reference's pydantic
 schemas.
@@ -24,5 +24,5 @@ schemas.
 Ids follow `fab://<type>/<id>[@<version>]` and are shared with USD prims
 (`customData.fabId`) and AAS assets.
 
-This folder can become its own repository (`fabtwin-spec`) once
+This folder can become its own repository (`wafertwin-spec`) once
 implementations in other languages exist.

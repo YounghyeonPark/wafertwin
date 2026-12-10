@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
-from fabtwin import amhs, analytics, capacity, ingest, layout, sensors, sim
-from fabtwin.core import EquipmentType, Scenario, SensorSpec
+
+from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
+from wafertwin.core import EquipmentType, Scenario, SensorSpec
 
 SPEC = Path(__file__).parents[1] / "examples" / "minifab" / "fabspec.json"
 

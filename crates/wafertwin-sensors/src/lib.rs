@@ -1,0 +1,616 @@
+//! wafertwin-sensors: sensor data designed into each equipment type.
+//!
+//! Sensors are part of the equipment design (`EquipmentType::sensor_template`
+//! and `EquipmentType::sensors`). Their readings are synthesised from any
+//! [`SimEvent`] stream, so they follow what each tool was doing (ADR 0002):
+//!
+//! ```text
+//! target = recipe-phase setpoint while processing, else level[state]
+//!        + precursor drift in the degradation window before a failure
+//! value  = gain * first_order(target) + offset + noise
+//! ```
+//!
+//! - **Recipes**: each step names a recipe; its phases are scaled to the
+//!   step's process time and set sensor targets. Time spent DOWN during a step
+//!   does not advance the recipe.
+//! - **Tool-to-tool variation**: every tool gets its own gain and offset per
+//!   sensor (`tool_gain_std`, `tool_offset_std`), reproducible per seed.
+//! - **Setting history**: [`ToolSetting`] entries add offsets and gains from a
+//!   given hour on.
+//! - **Dynamics**: `time_constant_min` gives a first-order response.
+//! - **Alarms**: while a recipe sets a sensor, limits follow the setpoint;
+//!   otherwise the sensor's absolute limits apply. Edge-triggered, and not
+//!   checked for [`SETTLE_TAUS`] time constants after a target change.
+//! - **Labels**: `minutes_to_failure` for remaining-useful-life models, and
+//!   `target` (the nominal value) so residuals can be computed.
+//!
+//! Port of the Python reference `wafertwin.sensors`; outputs are identical
+//! (CSV bytes, alarms, catalog), checked by `tests/parity.rs`.
+
+pub mod templates;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
+
+use serde::Serialize;
+use wafertwin_core::{
+    EquipmentType, EventKind, Layout, Recipe, RecipePhase, Route, SensorReading, SensorSpec, SimEvent, Source, Step,
+    ToolGroup, ToolSetting,
+};
+use wafertwin_equipment::tool_rng;
+use wafertwin_numeric::{math, py_repr, py_round, py_sum};
+
+/// Alarms are not checked until a sensor has settled for this many time constants after a target change.
+pub const SETTLE_TAUS: f64 = 3.0;
+
+/// Columns of [`write_csv`], in order.
+pub const CSV_FIELDS: [&str; 10] =
+    ["t", "tool_id", "sensor_id", "value", "state", "recipe_id", "phase", "target", "minutes_to_failure", "source"];
+
+/// Errors of sensor synthesis.
+#[derive(Debug, thiserror::Error)]
+pub enum SensorError {
+    /// An equipment type names a template that does not exist.
+    #[error("{equipment}: unknown sensor_template {template:?}; have {:?}", templates::NAMES)]
+    UnknownTemplate {
+        /// Equipment type id.
+        equipment: String,
+        /// The unknown template name.
+        template: String,
+    },
+    /// The sampling period is not positive.
+    #[error("period_min must be positive, got {0}")]
+    Period(f64),
+    /// Writing the CSV failed.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+/// Everything beyond the events that shapes the readings.
+#[derive(Debug, Clone, Default)]
+pub struct Context {
+    /// Steps by id (they name the recipe).
+    pub steps: BTreeMap<String, Step>,
+    /// Recipes by id.
+    pub recipes: BTreeMap<String, Recipe>,
+    /// Setting history of the physical tools.
+    pub settings: Vec<ToolSetting>,
+}
+
+impl Context {
+    /// Steps of all routes by id; a later route's step replaces an earlier one with the same id
+    /// (Python's `FabInputs.steps`).
+    pub fn new<'a>(
+        routes: impl IntoIterator<Item = &'a Route>,
+        recipes: BTreeMap<String, Recipe>,
+        settings: Vec<ToolSetting>,
+    ) -> Self {
+        let steps = routes.into_iter().flat_map(|r| &r.steps).map(|s| (s.id.clone(), s.clone())).collect();
+        Self { steps, recipes, settings }
+    }
+}
+
+/// Which samples to produce.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sampling {
+    /// Sampling period, unless a sensor sets its own `period_min`.
+    pub period_min: f64,
+    /// Seed of the tool variation and noise streams.
+    pub seed: u64,
+    /// First sample time (labels still see all failures).
+    pub start_min: f64,
+    /// Last sample time; the end of the events when `None`.
+    pub end_min: Option<f64>,
+}
+
+impl Default for Sampling {
+    fn default() -> Self {
+        Self { period_min: 5.0, seed: 0, start_min: 0.0, end_min: None }
+    }
+}
+
+/// One reading, borrowing its strings from the inputs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reading<'a> {
+    /// Sample time (min), rounded to 3 decimals.
+    pub t: f64,
+    /// Tool id.
+    pub tool_id: &'a str,
+    /// Sensor id.
+    pub sensor_id: &'a str,
+    /// Measured value, rounded to 6 decimals.
+    pub value: f64,
+    /// Tool state at `t`.
+    pub state: &'a str,
+    /// Recipe being run, if any.
+    pub recipe_id: Option<&'a str>,
+    /// Recipe phase, if any.
+    pub phase: Option<&'a str>,
+    /// Nominal value (before drift, dynamics, variation and noise).
+    pub target: f64,
+    /// Minutes to the tool's next failure.
+    pub minutes_to_failure: Option<f64>,
+}
+
+impl Reading<'_> {
+    /// The reading as the canonical schema type.
+    pub fn to_reading(&self) -> SensorReading {
+        SensorReading {
+            t: self.t,
+            tool_id: self.tool_id.into(),
+            sensor_id: self.sensor_id.into(),
+            value: self.value,
+            state: self.state.into(),
+            recipe_id: self.recipe_id.map(Into::into),
+            phase: self.phase.map(Into::into),
+            target: Some(self.target),
+            minutes_to_failure: self.minutes_to_failure,
+            source: Source::Sim,
+        }
+    }
+
+    /// The reading as one CSV line (with `\r\n`), as Python's `csv.DictWriter` writes it.
+    pub fn write_csv_line(&self, w: &mut impl Write) -> io::Result<()> {
+        let opt = |x: Option<f64>| x.map(py_repr).unwrap_or_default();
+        writeln_crlf(
+            w,
+            &[
+                &py_repr(self.t),
+                self.tool_id,
+                self.sensor_id,
+                &py_repr(self.value),
+                self.state,
+                self.recipe_id.unwrap_or(""),
+                self.phase.unwrap_or(""),
+                &py_repr(self.target),
+                &opt(self.minutes_to_failure),
+                "sim",
+            ],
+        )
+    }
+}
+
+/// One row of [`sensor_catalog`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CatalogEntry {
+    /// Tool id.
+    pub tool_id: String,
+    /// Sensor id.
+    pub sensor_id: String,
+    /// Sensor name.
+    pub name: String,
+    /// Unit.
+    pub unit: String,
+    /// Lower alarm limit.
+    pub low_limit: Option<f64>,
+    /// Upper alarm limit.
+    pub high_limit: Option<f64>,
+    /// This tool's gain, rounded to 6 decimals.
+    pub tool_gain: f64,
+    /// This tool's offset, rounded to 6 decimals.
+    pub tool_offset: f64,
+}
+
+// ------------------------------------------------------------------ public
+
+/// The template's sensors, overridden or extended by the type's own list (matched by id).
+pub fn sensors_for(eq: Option<&EquipmentType>) -> Result<Vec<SensorSpec>, SensorError> {
+    let Some(eq) = eq else { return Ok(Vec::new()) };
+    let mut merged = match eq.sensor_template.as_deref().filter(|t| !t.is_empty()) {
+        Some(name) => templates::template(name)
+            .ok_or_else(|| SensorError::UnknownTemplate { equipment: eq.id.clone(), template: name.into() })?,
+        None => Vec::new(),
+    };
+    for s in &eq.sensors {
+        match merged.iter_mut().find(|m| m.id == s.id) {
+            Some(m) => *m = s.clone(),
+            None => merged.push(s.clone()),
+        }
+    }
+    Ok(merged)
+}
+
+/// The equipment type of every placed tool whose group's type is known.
+pub fn tool_equipment<'e>(
+    layout: &Layout,
+    tool_groups: &[ToolGroup],
+    equipment: &'e BTreeMap<String, EquipmentType>,
+) -> BTreeMap<String, &'e EquipmentType> {
+    let eq_type: HashMap<&str, &str> = tool_groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
+    layout
+        .placements
+        .iter()
+        .filter_map(|p| {
+            let eq = equipment.get(*eq_type.get(p.tool_group.as_str())?)?;
+            Some((p.tool_id.clone(), eq))
+        })
+        .collect()
+}
+
+/// Consistency problems between steps, recipes, sensors and tool settings.
+///
+/// Steps and recipes are visited in id order (Python: insertion order).
+pub fn check<'a>(
+    ctx: &Context,
+    equipment: &BTreeMap<String, EquipmentType>,
+    tools: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<String>, SensorError> {
+    let mut issues = Vec::new();
+    for s in ctx.steps.values() {
+        let Some(rid) = s.recipe_id.as_deref().filter(|r| !r.is_empty()) else { continue };
+        match ctx.recipes.get(rid) {
+            None => issues.push(format!("step {}: unknown recipe {rid}", s.id)),
+            Some(r) if r.equipment_type != s.tool_group => issues.push(format!(
+                "step {}: recipe {} is for {}, step runs on {}",
+                s.id, r.id, r.equipment_type, s.tool_group
+            )),
+            Some(_) => {}
+        }
+    }
+    for r in ctx.recipes.values() {
+        let known: HashSet<String> = sensors_for(equipment.get(&r.equipment_type))?.into_iter().map(|x| x.id).collect();
+        for ph in &r.phases {
+            for sid in ph.setpoints.keys().chain(ph.tolerance.keys()) {
+                if !known.contains(sid) {
+                    issues.push(format!("recipe {} phase {}: {} has no sensor {sid}", r.id, ph.name, r.equipment_type));
+                }
+            }
+        }
+    }
+    let tools: HashSet<&str> = tools.into_iter().collect();
+    for st in &ctx.settings {
+        if !tools.is_empty() && !tools.contains(st.tool_id.as_str()) {
+            issues.push(format!("tool setting for unknown tool {}", st.tool_id));
+        }
+    }
+    Ok(issues)
+}
+
+/// Call `f` with every reading, tool by tool (sorted), sensor by sensor, in time order.
+/// Returns the `alarm` events.
+pub fn for_each_reading<F>(
+    events: &[SimEvent],
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
+    mut f: F,
+) -> Result<Vec<SimEvent>, SensorError>
+where
+    F: FnMut(&Reading<'_>) -> Result<(), SensorError>,
+{
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN is rejected, as in Python
+    if !(sampling.period_min > 0.0) {
+        return Err(SensorError::Period(sampling.period_min));
+    }
+    let index = Index::new(events, tools);
+    let end = sampling.end_min.map_or(index.horizon, |e| e.min(index.horizon));
+    let mut settings: HashMap<&str, Vec<&ToolSetting>> = HashMap::new();
+    let mut sorted: Vec<&ToolSetting> = ctx.settings.iter().collect();
+    sorted.sort_by(|a, b| a.from_h.total_cmp(&b.from_h)); // stable, like sorted()
+    for s in sorted {
+        settings.entry(s.tool_id.as_str()).or_default().push(s);
+    }
+    let mut phase_tables: HashMap<&str, Option<PhaseTable<'_>>> = HashMap::new();
+    let mut alarms = Vec::new();
+    let idle = [(0.0, "IDLE")];
+
+    for (tool_id, eq) in tools {
+        let tl: &[(f64, &str)] = index.changes.get(tool_id.as_str()).map_or(&idle, Vec::as_slice);
+        let tl_t: Vec<f64> = tl.iter().map(|c| c.0).collect();
+        let segs: &[Segment<'_>] = index.segments.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let seg_t: Vec<f64> = segs.iter().map(|s| s.t0).collect();
+        let fails: &[f64] = index.failures.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let hist: &[&ToolSetting] = settings.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let hist_t: Vec<f64> = hist.iter().map(|s| s.from_h * 60.0).collect();
+        let window = eq.degradation_window_h * 60.0;
+
+        for spec in sensors_for(Some(eq))? {
+            let step_min = spec.period_min.unwrap_or(sampling.period_min);
+            let mut noise = tool_rng(sampling.seed, tool_id, &format!("sensor:{}", spec.id));
+            let (base_gain, base_offset) = tool_variation(sampling.seed, tool_id, &spec);
+            let mut y: Option<f64> = None;
+            let mut prev_t = 0.0;
+            let mut last_target: Option<f64> = None;
+            let mut changed_at = f64::NEG_INFINITY;
+            let mut out_of_limits = false;
+            let mut k = (sampling.start_min / step_min - 1e-9).ceil() as i64;
+            loop {
+                let t = k as f64 * step_min;
+                #[allow(clippy::neg_cmp_op_on_partial_ord)] // `while t <= end` in Python
+                if !(t <= end) {
+                    break;
+                }
+                k += 1;
+                let i = tl_t.partition_point(|&x| x <= t);
+                let state = if i > 0 { tl[i - 1].1 } else { "IDLE" };
+
+                // recipe phase, if the tool is processing a step with a recipe
+                let (mut recipe_id, mut phase_name, mut setpoint) = (None, None, None);
+                let (mut lo, mut hi) = (spec.low_limit, spec.high_limit);
+                let j = seg_t.partition_point(|&x| x <= t);
+                if state == "PROD" && j > 0 && segs[j - 1].t0 <= t && t < segs[j - 1].t1 {
+                    let seg = &segs[j - 1];
+                    let table = phase_tables.entry(seg.step_id).or_insert_with(|| PhaseTable::of(ctx, seg.step_id));
+                    if let Some(table) = table {
+                        let elapsed = seg.elapsed0 + (t - seg.t0);
+                        let n = table.phases.len();
+                        let phase = &table.phases[table.ends.partition_point(|&e| e <= elapsed).min(n - 1)];
+                        recipe_id = ctx.steps[seg.step_id].recipe_id.as_deref();
+                        phase_name = Some(phase.name.as_str());
+                        if let Some(&sp) = phase.setpoints.get(&spec.id) {
+                            setpoint = Some(sp);
+                            (lo, hi) = band(&spec, sp, phase);
+                        }
+                    }
+                }
+                let target = setpoint.unwrap_or_else(|| level(&spec, state));
+
+                // precursor drift before the next failure
+                let next = fails.partition_point(|&x| x < t);
+                let mtf = fails.get(next).map(|&ft| ft - t);
+                let mut goal = target;
+                if let Some(m) = mtf {
+                    if window > 0.0 && m <= window && spec.drift_states.iter().any(|s| s == state) {
+                        goal += spec.drift_to_failure * (1.0 - m / window);
+                    }
+                }
+
+                // first-order response
+                let yv = match y {
+                    Some(yv) if spec.time_constant_min != 0.0 => {
+                        yv + (goal - yv) * (1.0 - math::exp(-(t - prev_t) / spec.time_constant_min))
+                    }
+                    _ => goal,
+                };
+                y = Some(yv);
+                prev_t = t;
+                if last_target != Some(target) {
+                    (last_target, changed_at) = (Some(target), t);
+                }
+                let settled = t - changed_at >= SETTLE_TAUS * spec.time_constant_min;
+
+                // this tool's own gain/offset, then its setting history
+                let (mut gain, mut offset) = (base_gain, base_offset);
+                let h = hist_t.partition_point(|&x| x <= t);
+                if h > 0 {
+                    gain *= hist[h - 1].gains.get(&spec.id).copied().unwrap_or(1.0);
+                    offset += hist[h - 1].offsets.get(&spec.id).copied().unwrap_or(0.0);
+                }
+                let mut value = gain * yv + offset;
+                if spec.noise_std != 0.0 {
+                    value += noise.gauss(0.0, spec.noise_std);
+                }
+                let value = py_round(value, 6);
+
+                if spec.drift_states.iter().any(|s| s == state) && settled {
+                    let bad = lo.is_some_and(|l| value < l) || hi.is_some_and(|h| value > h);
+                    if bad && !out_of_limits {
+                        let mut e = SimEvent::new(t, EventKind::Alarm);
+                        e.tool_id = Some(tool_id.clone());
+                        e.sensor_id = Some(spec.id.clone());
+                        e.value = Some(value);
+                        e.state = Some(state.into());
+                        alarms.push(e);
+                    }
+                    out_of_limits = bad;
+                }
+                f(&Reading {
+                    t: py_round(t, 3),
+                    tool_id,
+                    sensor_id: &spec.id,
+                    value,
+                    state,
+                    recipe_id,
+                    phase: phase_name,
+                    target: py_round(target, 6),
+                    minutes_to_failure: mtf.map(|m| py_round(m, 3)),
+                })?;
+            }
+        }
+    }
+    Ok(alarms)
+}
+
+/// All readings and the alarm events, collected.
+pub fn readings(
+    events: &[SimEvent],
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
+) -> Result<(Vec<SensorReading>, Vec<SimEvent>), SensorError> {
+    let mut rows = Vec::new();
+    let alarms = for_each_reading(events, tools, sampling, ctx, |r| {
+        rows.push(r.to_reading());
+        Ok(())
+    })?;
+    Ok((rows, alarms))
+}
+
+/// Stream readings as long-format CSV (header first); return (rows written, alarm events).
+pub fn write_csv_to(
+    w: &mut impl Write,
+    events: &[SimEvent],
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
+) -> Result<(usize, Vec<SimEvent>), SensorError> {
+    writeln_crlf(w, &CSV_FIELDS)?;
+    let mut n = 0;
+    let alarms = for_each_reading(events, tools, sampling, ctx, |r| {
+        n += 1;
+        Ok(r.write_csv_line(w)?)
+    })?;
+    Ok((n, alarms))
+}
+
+/// [`write_csv_to`] a file, creating its directory.
+pub fn write_csv(
+    path: &Path,
+    events: &[SimEvent],
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
+) -> Result<(usize, Vec<SimEvent>), SensorError> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut w = BufWriter::new(std::fs::File::create(path)?);
+    let res = write_csv_to(&mut w, events, tools, sampling, ctx)?;
+    w.flush()?;
+    Ok(res)
+}
+
+/// One row per (tool, sensor): name, unit, limits and that tool's own gain and offset.
+pub fn sensor_catalog(tools: &BTreeMap<String, &EquipmentType>, seed: u64) -> Result<Vec<CatalogEntry>, SensorError> {
+    let mut rows = Vec::new();
+    for (tid, eq) in tools {
+        for s in sensors_for(Some(eq))? {
+            let (gain, offset) = tool_variation(seed, tid, &s);
+            rows.push(CatalogEntry {
+                tool_id: tid.clone(),
+                sensor_id: s.id,
+                name: s.name,
+                unit: s.unit,
+                low_limit: s.low_limit,
+                high_limit: s.high_limit,
+                tool_gain: py_round(gain, 6),
+                tool_offset: py_round(offset, 6),
+            });
+        }
+    }
+    Ok(rows)
+}
+
+// ---------------------------------------------------------------- internals
+
+/// A field as `csv.writer` writes it with `QUOTE_MINIMAL`.
+fn csv_field(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains([',', '"', '\r', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")).into() } else { s.into() }
+}
+
+fn writeln_crlf(w: &mut impl Write, fields: &[&str]) -> io::Result<()> {
+    for (i, f) in fields.iter().enumerate() {
+        if i > 0 {
+            w.write_all(b",")?;
+        }
+        w.write_all(csv_field(f).as_bytes())?;
+    }
+    w.write_all(b"\r\n")
+}
+
+fn tool_variation(seed: u64, tool_id: &str, spec: &SensorSpec) -> (f64, f64) {
+    let mut rng = tool_rng(seed, tool_id, &format!("variation:{}", spec.id));
+    let gain = 1.0 + if spec.tool_gain_std != 0.0 { rng.gauss(0.0, spec.tool_gain_std) } else { 0.0 };
+    let offset = if spec.tool_offset_std != 0.0 { rng.gauss(0.0, spec.tool_offset_std) } else { 0.0 };
+    (gain, offset)
+}
+
+/// `level.get(state, level.get("IDLE", 0.0))`
+fn level(spec: &SensorSpec, state: &str) -> f64 {
+    spec.level.get(state).or_else(|| spec.level.get("IDLE")).copied().unwrap_or(0.0)
+}
+
+fn band(spec: &SensorSpec, setpoint: f64, phase: &RecipePhase) -> (Option<f64>, Option<f64>) {
+    if let Some(&tol) = phase.tolerance.get(&spec.id) {
+        return (Some(setpoint - tol), Some(setpoint + tol));
+    }
+    let r = spec.level.get("PROD").copied().unwrap_or_else(|| level(spec, "IDLE"));
+    (spec.low_limit.map(|lo| setpoint - (r - lo)), spec.high_limit.map(|hi| setpoint + (hi - r)))
+}
+
+/// Phase end times (min of processing) of a step's recipe.
+struct PhaseTable<'c> {
+    ends: Vec<f64>,
+    phases: &'c [RecipePhase],
+}
+
+impl<'c> PhaseTable<'c> {
+    fn of(ctx: &'c Context, step_id: &str) -> Option<Self> {
+        let step = ctx.steps.get(step_id)?;
+        let recipe = ctx.recipes.get(step.recipe_id.as_deref().filter(|r| !r.is_empty())?)?;
+        let total = py_sum(recipe.phases.iter().map(|p| p.duration));
+        let mut acc = 0.0;
+        let ends = recipe
+            .phases
+            .iter()
+            .map(|p| {
+                acc += p.duration / total * step.process_time_min;
+                acc
+            })
+            .collect();
+        Some(Self { ends, phases: &recipe.phases })
+    }
+}
+
+/// A stretch of processing time on one tool (DOWN splits a job into segments).
+struct Segment<'e> {
+    t0: f64,
+    t1: f64,
+    step_id: &'e str,
+    /// processing minutes already done in this job at `t0`
+    elapsed0: f64,
+}
+
+/// What the readings need from the events, per tool.
+struct Index<'e> {
+    changes: HashMap<&'e str, Vec<(f64, &'e str)>>,
+    failures: HashMap<&'e str, Vec<f64>>,
+    segments: HashMap<&'e str, Vec<Segment<'e>>>,
+    horizon: f64,
+}
+
+impl<'e> Index<'e> {
+    fn new(events: &'e [SimEvent], tools: &BTreeMap<String, &EquipmentType>) -> Self {
+        let mut ix =
+            Index { changes: HashMap::new(), failures: HashMap::new(), segments: HashMap::new(), horizon: 0.0 };
+        let mut job: HashMap<&str, (&str, f64)> = HashMap::new(); // tool -> (step_id, elapsed)
+        let mut prod_since: HashMap<&str, f64> = HashMap::new();
+        for e in events {
+            ix.horizon = ix.horizon.max(e.t);
+            let Some(tool) = e.tool_id.as_deref().filter(|t| tools.contains_key(*t)) else { continue };
+            match e.kind {
+                EventKind::ToolState => {
+                    let state = e.state.as_deref().unwrap_or("");
+                    ix.changes.entry(tool).or_default().push((e.t, state));
+                    if state == "PROD" {
+                        prod_since.insert(tool, e.t);
+                    } else {
+                        ix.close(&mut prod_since, &mut job, tool, e.t);
+                        if state == "IDLE" {
+                            job.remove(tool);
+                        }
+                    }
+                }
+                EventKind::TrackIn => {
+                    if let Some(step) = e.step_id.as_deref().filter(|s| !s.is_empty()) {
+                        job.entry(tool).or_insert((step, 0.0)); // first lot of a batch starts the job
+                    }
+                }
+                EventKind::Failure => ix.failures.entry(tool).or_default().push(e.t),
+                _ => {}
+            }
+        }
+        let open: Vec<&str> = prod_since.keys().copied().collect();
+        for tool in open {
+            ix.close(&mut prod_since, &mut job, tool, ix.horizon);
+        }
+        ix
+    }
+
+    fn close(
+        &mut self,
+        prod_since: &mut HashMap<&str, f64>,
+        job: &mut HashMap<&'e str, (&'e str, f64)>,
+        tool: &'e str,
+        t: f64,
+    ) {
+        let Some(t0) = prod_since.remove(tool) else { return };
+        if let Some(&(step_id, elapsed)) = job.get(tool) {
+            if t > t0 {
+                self.segments.entry(tool).or_default().push(Segment { t0, t1: t, step_id, elapsed0: elapsed });
+            }
+            job.insert(tool, (step_id, elapsed + (t - t0)));
+        }
+    }
+}

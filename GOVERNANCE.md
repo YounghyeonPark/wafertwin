@@ -3,10 +3,10 @@
 ## Roles
 
 - **Contributors**: anyone who opens an issue or PR.
-- **Module maintainers**: own one or more packages (see `.github/CODEOWNERS`),
+- **Module maintainers**: own one or more crates or modules (see `.github/CODEOWNERS`),
   review and merge PRs there.
-- **Core maintainers**: own `fabtwin-core`, `spec/` and releases; decide
-  disputes. Listed in `MAINTAINERS.md` (to be added).
+- **Core maintainers**: own `wafertwin-core`, `spec/` and releases; decide
+  disputes. Listed in [MAINTAINERS.md](MAINTAINERS.md).
 
 ## Decisions
 
@@ -21,5 +21,7 @@ maintainer and approved by the core maintainers.
 
 ## Releases
 
-Each package is versioned and published to PyPI independently from `main`
-by the release workflow. `SCHEMA_VERSION` is released with `fabtwin-core`.
+One distribution, `wafertwin` (the Python API and the Rust engine as prebuilt
+wheels), is versioned by release-please from Conventional Commits on `main`
+and published by the release workflow. The crates share the workspace
+version. `SCHEMA_VERSION` is versioned on its own (semver of the data model).

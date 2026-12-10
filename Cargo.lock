@@ -69,189 +69,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fabtwin-amhs"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-numeric",
- "serde_json",
-]
-
-[[package]]
-name = "fabtwin-analytics"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-numeric",
- "fabtwin-sensors",
- "fabtwin-sim",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-capacity"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-equipment",
- "fabtwin-numeric",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-cli"
-version = "0.1.0"
-dependencies = [
- "fabtwin-amhs",
- "fabtwin-analytics",
- "fabtwin-capacity",
- "fabtwin-core",
- "fabtwin-ingest",
- "fabtwin-layout",
- "fabtwin-numeric",
- "fabtwin-sensors",
- "fabtwin-sim",
- "fabtwin-viewer",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "fabtwin-connect"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "fabtwin-core"
-version = "0.1.0"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-equipment"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-numeric",
- "serde_json",
-]
-
-[[package]]
-name = "fabtwin-ingest"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-layout"
-version = "0.1.0"
-dependencies = [
- "fabtwin-amhs",
- "fabtwin-core",
- "fabtwin-numeric",
- "fabtwin-sensors",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-numeric"
-version = "0.1.0"
-dependencies = [
- "libm",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "fabtwin-process"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-numeric",
- "serde_json",
-]
-
-[[package]]
-name = "fabtwin-py"
-version = "0.1.0"
-dependencies = [
- "fabtwin-amhs",
- "fabtwin-analytics",
- "fabtwin-capacity",
- "fabtwin-cli",
- "fabtwin-core",
- "fabtwin-ingest",
- "fabtwin-layout",
- "fabtwin-sensors",
- "fabtwin-sim",
- "fabtwin-viewer",
- "pyo3",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "fabtwin-sensors"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-equipment",
- "fabtwin-numeric",
- "fabtwin-sim",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-sim"
-version = "0.1.0"
-dependencies = [
- "fabtwin-amhs",
- "fabtwin-capacity",
- "fabtwin-core",
- "fabtwin-equipment",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "fabtwin-viewer"
-version = "0.1.0"
-dependencies = [
- "fabtwin-core",
- "fabtwin-numeric",
- "fabtwin-sim",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -597,6 +414,189 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "wafertwin-amhs"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wafertwin-core",
+ "wafertwin-numeric",
+]
+
+[[package]]
+name = "wafertwin-analytics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wafertwin-core",
+ "wafertwin-numeric",
+ "wafertwin-sensors",
+ "wafertwin-sim",
+]
+
+[[package]]
+name = "wafertwin-capacity"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wafertwin-core",
+ "wafertwin-equipment",
+ "wafertwin-numeric",
+]
+
+[[package]]
+name = "wafertwin-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "wafertwin-amhs",
+ "wafertwin-analytics",
+ "wafertwin-capacity",
+ "wafertwin-core",
+ "wafertwin-ingest",
+ "wafertwin-layout",
+ "wafertwin-numeric",
+ "wafertwin-sensors",
+ "wafertwin-sim",
+ "wafertwin-viewer",
+]
+
+[[package]]
+name = "wafertwin-connect"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "wafertwin-core",
+]
+
+[[package]]
+name = "wafertwin-core"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "wafertwin-equipment"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wafertwin-core",
+ "wafertwin-numeric",
+]
+
+[[package]]
+name = "wafertwin-ingest"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "wafertwin-core",
+]
+
+[[package]]
+name = "wafertwin-layout"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wafertwin-amhs",
+ "wafertwin-core",
+ "wafertwin-numeric",
+ "wafertwin-sensors",
+]
+
+[[package]]
+name = "wafertwin-numeric"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "wafertwin-process"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wafertwin-core",
+ "wafertwin-numeric",
+]
+
+[[package]]
+name = "wafertwin-py"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
+ "serde",
+ "serde_json",
+ "wafertwin-amhs",
+ "wafertwin-analytics",
+ "wafertwin-capacity",
+ "wafertwin-cli",
+ "wafertwin-core",
+ "wafertwin-ingest",
+ "wafertwin-layout",
+ "wafertwin-sensors",
+ "wafertwin-sim",
+ "wafertwin-viewer",
+]
+
+[[package]]
+name = "wafertwin-sensors"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wafertwin-core",
+ "wafertwin-equipment",
+ "wafertwin-numeric",
+ "wafertwin-sim",
+]
+
+[[package]]
+name = "wafertwin-sim"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wafertwin-amhs",
+ "wafertwin-capacity",
+ "wafertwin-core",
+ "wafertwin-equipment",
+]
+
+[[package]]
+name = "wafertwin-viewer"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "wafertwin-core",
+ "wafertwin-numeric",
+ "wafertwin-sim",
+]
 
 [[package]]
 name = "windows-link"

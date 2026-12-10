@@ -1,0 +1,22 @@
+[package]
+name = "wafertwin-analytics"
+description = "wafertwin M9: KPIs from a SimEvent stream (sim or live)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wafertwin-core.workspace = true
+wafertwin-numeric.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+wafertwin-sensors.workspace = true
+wafertwin-sim.workspace = true
+
+[lints]
+workspace = true

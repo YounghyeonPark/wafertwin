@@ -1,4 +1,4 @@
-# fabtwin
+# wafertwin
 
 Open-source 3D digital twin of a semiconductor fab: from customer requirements
 and drawings to a generated production line, a release-to-ship simulation and
@@ -17,21 +17,23 @@ drawings                    M3 equipment ┴► M4 capacity ─► M5 layout ─
                                   M8 viewer (3D)   M9 analytics ─► back to M4/M5
 ```
 
-All modules depend only on **M0 `fabtwin-core`**: the canonical schema, ids,
+All modules depend only on **M0 `wafertwin-core`**: the canonical schema, ids,
 plugin registry and event bus. The schema is published as JSON Schema in
 [`spec/`](spec/) so tools in other languages can use the same contract.
 
 ## Quick start
 
-The engine is written in Rust (`crates/`); the Python API (`packages/`) calls
-it through the extension module `fabtwin._engine`. Building it needs a Rust
-toolchain (<https://rustup.rs>).
+One distribution, `wafertwin`: the Python API (`python/wafertwin`) and the
+Rust engine (`crates/`) as the extension module `wafertwin._engine`.
+Releases will ship prebuilt wheels (`pip install wafertwin`; not on PyPI yet).
+From a checkout, building the engine needs a Rust toolchain
+(<https://rustup.rs>).
 
 ```bash
-uv sync --all-packages                    # installs every package in editable mode, builds the engine
+uv sync                                   # builds the engine and installs wafertwin (or: pip install .)
 uv run python examples/minifab/run.py     # writes examples/minifab/out/
 uv run pytest
-cargo run --release -p fabtwin-cli -- run examples/minifab/fabspec.json   # the same without Python
+cargo run --release -p wafertwin-cli -- run examples/minifab/fabspec.json   # the same without Python
 python -m http.server                     # then open:
 # http://localhost:8000/apps/viewer/?scene=../../examples/minifab/out/scene.json
 ```
@@ -56,7 +58,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
 - The simulator breaks tools down at random (calendar-time MTBF, sampled per
   tool from a reproducible seed); a batch in process resumes after repair.
-- `fabtwin.sensors` turns the event stream into `sensors.csv`
+- `wafertwin.sensors` turns the event stream into `sensors.csv`
   (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
   state, a drift ramp in the window before each failure, Gaussian noise.
   Leaving a limit raises an `alarm` event.
@@ -93,43 +95,44 @@ the individual tool:
   run at 5 min) the long-term trends. Both carry `recipe_id`, `phase` and the
   nominal `target`, so residuals (value - target) are one subtraction.
 
-## Packages
+## Modules
 
-| Package | Module | What it does now | Next |
+| Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
-| `fabtwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `fabtwin-ingest` | M1 | `fabspec-json` reader | DWG/IFC, drawing-image recognition, requirement documents |
-| `fabtwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
-| `fabtwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
-| `fabtwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |
-| `fabtwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup and PM losses |
-| `fabtwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
-| `fabtwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `fabtwin-sim` | M7 | Heap-based DES, batching, FIFO/LIFO dispatchers, breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
-| `fabtwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
-| `fabtwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
-| `fabtwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
+| `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader | DWG/IFC, drawing-image recognition, requirement documents |
+| `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
+| `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
+| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |
+| `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup and PM losses |
+| `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, FIFO/LIFO dispatchers, breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
+| `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
+| `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
+| `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
 
 ## Extending
 
 Every swappable part is a plugin found through Python entry points:
 
 ```toml
-[project.entry-points."fabtwin.layout_solvers"]
+[project.entry-points."wafertwin.layout_solvers"]
 my-solver = "my_package.solver:MySolver"
 ```
 
-Groups: `fabtwin.ingest`, `fabtwin.layout_solvers`, `fabtwin.dispatchers`,
-`fabtwin.viewers`, `fabtwin.live_sources`. The protocols are in
-`fabtwin.core.plugins`; the Rust crates have the same plugin points as traits
-(`fabtwin_core::plugins`). The simulator runs only the built-in dispatchers
+Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
+`wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
+`wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
+(`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
 (`fifo`, `lifo`) so far: a Python dispatcher raises `NotImplementedError`.
 
 ## Repository layout
 
 ```text
-crates/     the Rust engine: one crate per module, the `fabtwin` CLI, the PyO3 bindings
-packages/   the Python API, one PyPI package per module (namespace package `fabtwin.*`)
+crates/     the Rust engine: one crate per module, the `wafertwin` CLI, the PyO3 bindings
+python/     the Python API, namespace package `wafertwin.*` (built with crates/wafertwin-py by maturin)
+tests/      Python tests against the engine and the frozen fixtures
 apps/       viewer (static web app), api (planned)
 spec/       generated JSON Schemas, the cross-language contract
 examples/   runnable end-to-end examples on synthetic data

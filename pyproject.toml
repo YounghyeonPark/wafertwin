@@ -1,54 +1,72 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
 [project]
-name = "fabtwin-workspace"
-version = "0.0.0"
-description = "Workspace root for the fabtwin monorepo (not published)"
+name = "wafertwin"
+description = "Open-source 3D digital twin of a semiconductor fab: requirements to production line, simulation, sensor data, 3D view"
+readme = "README.md"
 requires-python = ">=3.11"
-dependencies = [
-    "fabtwin-core",
-    "fabtwin-ingest",
-    "fabtwin-process",
-    "fabtwin-equipment",
-    "fabtwin-capacity",
-    "fabtwin-layout",
-    "fabtwin-amhs",
-    "fabtwin-sim",
-    "fabtwin-analytics",
-    "fabtwin-connect",
-    "fabtwin-viewer",
-    "fabtwin-sensors",
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dynamic = ["version"]
+keywords = ["digital twin", "semiconductor", "fab", "discrete-event simulation", "OpenUSD"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Manufacturing",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
 ]
+dependencies = ["pydantic>=2.6"]
+
+[project.optional-dependencies]
+aas = ["basyx-python-sdk>=1.0"]
+cad = ["ezdxf>=1.3", "ifcopenshell>=0.8"]
+opcua = ["asyncua>=1.1"]
+usd = ["usd-core>=24.0"]
+
+[project.urls]
+Repository = "https://github.com/YounghyeonPark/wafertwin"
+Documentation = "https://younghyeonpark.github.io/wafertwin/"
+
+# built-in plugins; third-party packages register theirs under the same groups
+[project.entry-points."wafertwin.ingest"]
+fabspec-json = "wafertwin.ingest:FabSpecJson"
+
+[project.entry-points."wafertwin.layout_solvers"]
+bay-grid = "wafertwin.layout:BayGridSolver"
+
+[project.entry-points."wafertwin.dispatchers"]
+fifo = "wafertwin.sim.dispatch:Fifo"
+lifo = "wafertwin.sim.dispatch:Lifo"
+
+[project.entry-points."wafertwin.viewers"]
+web = "wafertwin.viewer:WebViewer"
+
+[project.entry-points."wafertwin.live_sources"]
+replay = "wafertwin.connect:ReplaySource"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3.7", "mkdocs-material>=9.5"]
 
-[tool.uv]
-package = false
-
-[tool.uv.workspace]
-members = ["packages/*", "crates/fabtwin-py"]
-
-[tool.uv.sources]
-fabtwin-engine = { workspace = true }
-fabtwin-core = { workspace = true }
-fabtwin-ingest = { workspace = true }
-fabtwin-process = { workspace = true }
-fabtwin-equipment = { workspace = true }
-fabtwin-capacity = { workspace = true }
-fabtwin-layout = { workspace = true }
-fabtwin-amhs = { workspace = true }
-fabtwin-sim = { workspace = true }
-fabtwin-analytics = { workspace = true }
-fabtwin-connect = { workspace = true }
-fabtwin-viewer = { workspace = true }
-fabtwin-sensors = { workspace = true }
+[tool.maturin]
+# one distribution: the Python API in python/wafertwin (a namespace package, no
+# __init__.py) plus the engine crate as the extension module wafertwin._engine
+manifest-path = "crates/wafertwin-py/Cargo.toml"
+python-source = "python"
+module-name = "wafertwin._engine"
+include = [{ path = "LICENSE", format = "sdist" }, { path = "NOTICE", format = "sdist" }]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages"]
+testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+src = ["python", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

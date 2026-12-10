@@ -17,12 +17,11 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
-for src in sorted(ROOT.glob("packages/*/src")):  # run without installing
-    sys.path.insert(0, str(src))
+sys.path.insert(0, str(ROOT / "python"))  # run from source; the engine must be built (pip install .)
 
-from fabtwin import amhs, analytics, capacity, ingest, layout, sensors, sim  # noqa: E402
-from fabtwin.core import Scenario, write_jsonl  # noqa: E402
-from fabtwin.viewer import WebViewer  # noqa: E402
+from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim  # noqa: E402
+from wafertwin.core import Scenario, write_jsonl  # noqa: E402
+from wafertwin.viewer import WebViewer  # noqa: E402
 
 
 def main(

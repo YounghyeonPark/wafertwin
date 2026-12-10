@@ -1,0 +1,33 @@
+[package]
+name = "wafertwin-py"
+description = "wafertwin engine for Python: the Rust crates as the extension module wafertwin._engine (PyO3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "wafertwin_engine"
+crate-type = ["cdylib"]
+# tested from Python (tests/test_engine.py); a Rust test binary would need libpython
+test = false
+doctest = false
+
+[dependencies]
+wafertwin-amhs.workspace = true
+wafertwin-analytics.workspace = true
+wafertwin-capacity.workspace = true
+wafertwin-cli.workspace = true
+wafertwin-core.workspace = true
+wafertwin-ingest.workspace = true
+wafertwin-layout.workspace = true
+wafertwin-sensors.workspace = true
+wafertwin-sim.workspace = true
+wafertwin-viewer.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py311", "extension-module", "generate-import-lib"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -15,11 +15,11 @@ was doing: idle, processing, down, and degrading before a failure.
   built-in template) as part of the fab spec.
 - The simulator only decides *when* tools fail and repair (`failure`,
   `repair`, `tool_state` events). It knows nothing about sensors.
-- `fabtwin-sensors` derives readings from those events afterwards:
+- `wafertwin-sensors` derives readings from those events afterwards:
   level by state, a linear precursor drift in `degradation_window_h` before
   each failure, Gaussian noise, edge-triggered `alarm` events, and a
   `minutes_to_failure` label.
-- Live readings from `fabtwin-connect` use the same `SensorReading` schema.
+- Live readings from `wafertwin-connect` use the same `SensorReading` schema.
 
 ## Consequences
 

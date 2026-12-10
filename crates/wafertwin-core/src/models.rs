@@ -1,0 +1,789 @@
+//! Canonical data model shared by every wafertwin module.
+//!
+//! Modules talk to each other only through these types. Keep changes
+//! backwards compatible and bump [`SCHEMA_VERSION`] (semver) when they are not.
+//! Every type rejects unknown fields; value constraints are checked by
+//! [`Validate`](crate::Validate).
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::validate::{Checker, Issue, Validate};
+
+/// Version of the canonical schema (semver). Must match the Python reference.
+pub const SCHEMA_VERSION: &str = "0.3.1";
+
+/// A string-valued enum with the exact wire names of the Python `Literal`.
+macro_rules! string_enum {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $wire:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+        pub enum $name {
+            $($(#[$vmeta])* #[serde(rename = $wire)] $variant),+
+        }
+
+        impl $name {
+            /// Every variant, in declaration order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            /// The wire name.
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $wire),+ }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    $($wire => Ok(Self::$variant),)+
+                    _ => Err(format!(concat!("unknown ", stringify!($name), " {:?}"), s)),
+                }
+            }
+        }
+    };
+}
+
+string_enum! {
+    /// State of a tool.
+    ToolState {
+        /// Waiting for work.
+        Idle = "IDLE",
+        /// Processing.
+        Prod = "PROD",
+        /// Broken down.
+        Down = "DOWN",
+        /// Being set up.
+        Setup = "SETUP",
+        /// Preventive maintenance.
+        Pm = "PM",
+    }
+}
+
+string_enum! {
+    /// Distribution of time to failure.
+    #[derive(Default)]
+    FailureDist {
+        /// Constant failure rate.
+        #[default]
+        Exponential = "exponential",
+        /// Shape `weibull_shape`; > 1 means wear-out.
+        Weibull = "weibull",
+    }
+}
+
+string_enum! {
+    /// Distribution of time to repair.
+    #[derive(Default)]
+    RepairDist {
+        /// Exponential with mean `mttr_h`.
+        Exponential = "exponential",
+        /// Lognormal with mean `mttr_h` and CV `repair_cv`.
+        #[default]
+        Lognormal = "lognormal",
+        /// Always `mttr_h`.
+        Fixed = "fixed",
+    }
+}
+
+string_enum! {
+    /// Role of an AMHS node.
+    #[derive(Default)]
+    NodeKind {
+        /// A tool's load port.
+        Port = "port",
+        /// A rail junction.
+        #[default]
+        Junction = "junction",
+        /// A stocker.
+        Stocker = "stocker",
+    }
+}
+
+string_enum! {
+    /// Where an event or reading came from.
+    #[derive(Default)]
+    Source {
+        /// The simulator.
+        #[default]
+        Sim = "sim",
+        /// A real fab.
+        Live = "live",
+    }
+}
+
+string_enum! {
+    /// Kind of a [`SimEvent`].
+    EventKind {
+        /// A lot enters the line.
+        LotRelease = "lot_release",
+        /// A lot joins a tool group's queue.
+        Queue = "queue",
+        /// A lot starts processing.
+        TrackIn = "track_in",
+        /// A lot finishes processing.
+        TrackOut = "track_out",
+        /// A lot starts moving.
+        MoveStart = "move_start",
+        /// A lot arrives.
+        MoveEnd = "move_end",
+        /// A tool changes state.
+        ToolState = "tool_state",
+        /// A lot leaves the line.
+        LotShip = "lot_ship",
+        /// A tool breaks down.
+        Failure = "failure",
+        /// A tool is repaired.
+        Repair = "repair",
+        /// A sensor breaks a limit.
+        Alarm = "alarm",
+    }
+}
+
+/// serde `default = "..."` needs a function per value.
+macro_rules! defaults {
+    ($($name:ident: $ty:ty = $value:expr;)+) => {
+        $(fn $name() -> $ty { $value })+
+    };
+}
+
+defaults! {
+    d_lot_size: u32 = 25;
+    d_bay_width: f64 = 6.0;
+    d_aisle_width: f64 = 3.0;
+    d_one_u32: u32 = 1;
+    d_drift_states: Vec<String> = vec!["PROD".into(), "IDLE".into()];
+    d_height: f64 = 2.5;
+    d_weibull_shape: f64 = 1.5;
+    d_repair_cv: f64 = 0.5;
+    d_degradation_window: f64 = 12.0;
+    d_dispatch_rule: String = "fifo".into();
+    d_vehicle_speed: f64 = 3.0;
+    d_vehicles: u32 = 10;
+    d_horizon: f64 = 24.0 * 7.0;
+    d_max_batch_wait: f64 = 60.0;
+    d_true: bool = true;
+    d_sensor_period: f64 = 5.0;
+}
+
+// ---------------------------------------------------------------- inputs (M1)
+
+/// What the customer wants to build.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProductSpec {
+    /// Product id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Route the product follows.
+    pub route_id: String,
+    /// Target WSPM
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub wafer_starts_per_month: f64,
+    /// Wafers per lot
+    #[serde(default = "d_lot_size")]
+    #[schemars(range(min = 1))]
+    pub lot_size: u32,
+}
+
+impl Validate for ProductSpec {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("wafer_starts_per_month", self.wafer_starts_per_month, 0.0).gt(
+            "lot_size",
+            f64::from(self.lot_size),
+            0.0,
+        );
+    }
+}
+
+/// Building / cleanroom envelope the line must fit into (metres).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SiteSpec {
+    /// Site id.
+    pub id: String,
+    /// Cleanroom width.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub cleanroom_width_m: f64,
+    /// Cleanroom length.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub cleanroom_length_m: f64,
+    /// Width of one bay.
+    #[serde(default = "d_bay_width")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub bay_width_m: f64,
+    /// Width of the aisle between bays.
+    #[serde(default = "d_aisle_width")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub aisle_width_m: f64,
+}
+
+impl Validate for SiteSpec {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .gt("cleanroom_width_m", self.cleanroom_width_m, 0.0)
+            .gt("cleanroom_length_m", self.cleanroom_length_m, 0.0)
+            .gt("bay_width_m", self.bay_width_m, 0.0)
+            .gt("aisle_width_m", self.aisle_width_m, 0.0);
+    }
+}
+
+// ----------------------------------------------------------- process (M2)
+
+/// One step of a route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    /// Step id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// ToolGroup / EquipmentType id that runs this step
+    pub tool_group: String,
+    /// Minutes per batch
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub process_time_min: f64,
+    /// Lots per batch.
+    #[serde(default = "d_one_u32")]
+    #[schemars(range(min = 1))]
+    pub batch_size_lots: u32,
+    /// Recipe the tool runs for this step
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_id: Option<String>,
+}
+
+impl Validate for Step {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("process_time_min", self.process_time_min, 0.0).gt(
+            "batch_size_lots",
+            f64::from(self.batch_size_lots),
+            0.0,
+        );
+    }
+}
+
+/// One phase of a recipe, e.g. stabilise, main etch, over-etch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecipePhase {
+    /// Phase name.
+    pub name: String,
+    /// Relative length; phases are scaled to the step's process time
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub duration: f64,
+    /// Sensor id -> target value during this phase
+    #[serde(default)]
+    pub setpoints: BTreeMap<String, f64>,
+    /// Sensor id -> allowed +/- deviation from the setpoint (FDC band)
+    #[serde(default)]
+    pub tolerance: BTreeMap<String, f64>,
+}
+
+impl Validate for RecipePhase {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("duration", self.duration, 0.0);
+    }
+}
+
+/// Process settings for one equipment type. Sensors not set here keep their `level['PROD']`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    /// Recipe id.
+    pub id: String,
+    /// Equipment type the recipe runs on.
+    pub equipment_type: String,
+    /// Phases in order.
+    #[schemars(length(min = 1))]
+    pub phases: Vec<RecipePhase>,
+}
+
+impl Validate for Recipe {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).min_len("phases", &self.phases, 1).each("phases", &self.phases);
+    }
+}
+
+/// The ordered steps a product goes through.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    /// Route id.
+    pub id: String,
+    /// Steps in order.
+    pub steps: Vec<Step>,
+}
+
+impl Validate for Route {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).each("steps", &self.steps);
+    }
+}
+
+// --------------------------------------------------------- equipment (M3)
+
+/// One sensor designed into an equipment type.
+///
+/// target = recipe setpoint while processing (else `level[state]`)
+///          + precursor drift in the `degradation_window_h` before a failure
+/// value  = gain * first-order-response(target) + offset + noise
+///
+/// `gain` and `offset` make each tool of the type a little different
+/// (`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);
+/// `time_constant_min` makes the value follow setpoint changes gradually.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SensorSpec {
+    /// Sensor id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Unit of the value.
+    pub unit: String,
+    /// Steady value per tool state; 'IDLE' is the fallback
+    pub level: BTreeMap<String, f64>,
+    /// Measurement noise (standard deviation).
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub noise_std: f64,
+    /// Change reached at the moment of failure
+    #[serde(default)]
+    pub drift_to_failure: f64,
+    /// States in which the precursor drift shows and limits are checked
+    #[serde(default = "d_drift_states")]
+    pub drift_states: Vec<String>,
+    /// Lower alarm limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_limit: Option<f64>,
+    /// Upper alarm limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_limit: Option<f64>,
+    /// Sampling period; default from Scenario
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub period_min: Option<f64>,
+    /// Tool-to-tool offset spread (same unit)
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub tool_offset_std: f64,
+    /// Tool-to-tool gain spread (0.01 = 1 %)
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub tool_gain_std: f64,
+    /// First-order response to setpoint changes
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub time_constant_min: f64,
+}
+
+impl Validate for SensorSpec {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .ge("noise_std", self.noise_std, 0.0)
+            .gt_opt("period_min", self.period_min, 0.0)
+            .ge("tool_offset_std", self.tool_offset_std, 0.0)
+            .ge("tool_gain_std", self.tool_gain_std, 0.0)
+            .ge("time_constant_min", self.time_constant_min, 0.0);
+    }
+}
+
+/// Settings of one physical tool from a point in time (calibration, matching, a setpoint change).
+///
+/// Several entries for the same tool form its setting history; the latest
+/// `from_h` at or before a sample applies.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolSetting {
+    /// The physical tool.
+    pub tool_id: String,
+    /// Effective from this simulation hour
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub from_h: f64,
+    /// Sensor id -> added offset
+    #[serde(default)]
+    pub offsets: BTreeMap<String, f64>,
+    /// Sensor id -> multiplier
+    #[serde(default)]
+    pub gains: BTreeMap<String, f64>,
+    /// Free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl Validate for ToolSetting {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).ge("from_h", self.from_h, 0.0);
+    }
+}
+
+/// A kind of tool: footprint, reliability, sensors and asset links.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EquipmentType {
+    /// Equipment type id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// (width, depth) in metres
+    pub footprint_m: (f64, f64),
+    /// Height in metres.
+    #[serde(default = "d_height")]
+    pub height_m: f64,
+    /// Mean time between failures (calendar hours)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub mtbf_h: Option<f64>,
+    /// Mean time to repair (hours)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub mttr_h: Option<f64>,
+    /// Distribution of time to failure.
+    #[serde(default)]
+    pub failure_dist: FailureDist,
+    /// Shape k; k > 1 means wear-out
+    #[serde(default = "d_weibull_shape")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub weibull_shape: f64,
+    /// Distribution of time to repair.
+    #[serde(default)]
+    pub repair_dist: RepairDist,
+    /// Coefficient of variation of repair time
+    #[serde(default = "d_repair_cv")]
+    #[schemars(range(min = 0))]
+    pub repair_cv: f64,
+    /// Precursor window before a failure
+    #[serde(default = "d_degradation_window")]
+    #[schemars(range(min = 0))]
+    pub degradation_window_h: f64,
+    /// Name of a built-in sensor set, e.g. 'etch'
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_template: Option<String>,
+    /// Extra or overriding sensors
+    #[serde(default)]
+    pub sensors: Vec<SensorSpec>,
+    /// Path/URI of the USD asset
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd_asset: Option<String>,
+    /// Asset Administration Shell id
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aas_id: Option<String>,
+}
+
+impl Validate for EquipmentType {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .gt_opt("mtbf_h", self.mtbf_h, 0.0)
+            .gt_opt("mttr_h", self.mttr_h, 0.0)
+            .gt("weibull_shape", self.weibull_shape, 0.0)
+            .ge("repair_cv", self.repair_cv, 0.0)
+            .ge("degradation_window_h", self.degradation_window_h, 0.0)
+            .each("sensors", &self.sensors);
+    }
+}
+
+// ---------------------------------------------------------- capacity (M4)
+
+/// A set of identical tools that share one queue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolGroup {
+    /// Tool group id.
+    pub id: String,
+    /// Equipment type of every tool in the group.
+    pub equipment_type: String,
+    /// Number of tools.
+    #[schemars(range(min = 1))]
+    pub count: u32,
+    /// Name of a registered dispatcher.
+    #[serde(default = "d_dispatch_rule")]
+    pub dispatch_rule: String,
+    /// Planned utilisation from the capacity model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utilization_planned: Option<f64>,
+}
+
+impl Validate for ToolGroup {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).ge("count", f64::from(self.count), 1.0);
+    }
+}
+
+// ------------------------------------------------------------ layout (M5)
+
+/// Where one tool stands.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    /// The tool.
+    pub tool_id: String,
+    /// Its tool group.
+    pub tool_group: String,
+    /// The bay it stands in.
+    pub bay: String,
+    /// Centre x (metres).
+    pub x_m: f64,
+    /// Centre y (metres).
+    pub y_m: f64,
+    /// Rotation about the vertical axis.
+    #[serde(default)]
+    pub rotation_deg: f64,
+}
+
+/// A rectangular bay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Bay {
+    /// Bay id.
+    pub id: String,
+    /// Corner x (metres).
+    pub x_m: f64,
+    /// Corner y (metres).
+    pub y_m: f64,
+    /// Extent along x.
+    pub width_m: f64,
+    /// Extent along y.
+    pub length_m: f64,
+}
+
+/// Bays and tool placements of one site.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    /// Layout id.
+    pub id: String,
+    /// The site.
+    pub site_id: String,
+    /// Bays.
+    pub bays: Vec<Bay>,
+    /// Tool placements.
+    pub placements: Vec<Placement>,
+    /// Constraint violations
+    #[serde(default)]
+    pub issues: Vec<String>,
+}
+
+impl Validate for Layout {
+    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
+}
+
+// -------------------------------------------------------------- AMHS (M6)
+
+/// A point of the transport network.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AmhsNode {
+    /// Node id.
+    pub id: String,
+    /// x (metres).
+    pub x_m: f64,
+    /// y (metres).
+    pub y_m: f64,
+    /// Role of the node.
+    #[serde(default)]
+    pub kind: NodeKind,
+    /// The tool, for a port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_id: Option<String>,
+}
+
+/// A directed rail segment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AmhsEdge {
+    /// From node.
+    pub src: String,
+    /// To node.
+    pub dst: String,
+    /// Length in metres.
+    pub length_m: f64,
+}
+
+/// The transport network and its vehicles.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AmhsGraph {
+    /// Graph id.
+    pub id: String,
+    /// Nodes.
+    pub nodes: Vec<AmhsNode>,
+    /// Directed edges.
+    pub edges: Vec<AmhsEdge>,
+    /// Vehicle speed.
+    #[serde(default = "d_vehicle_speed")]
+    pub vehicle_speed_m_s: f64,
+    /// Number of vehicles.
+    #[serde(default = "d_vehicles")]
+    pub vehicles: u32,
+}
+
+impl Validate for AmhsGraph {
+    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
+}
+
+// ---------------------------------------------------------- scenario (M7)
+
+/// Settings of one simulation run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    /// Scenario id.
+    pub id: String,
+    /// Simulated hours.
+    #[serde(default = "d_horizon")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub horizon_h: f64,
+    /// Random seed.
+    #[serde(default)]
+    pub seed: u64,
+    /// Fixed transport time; None = derive from AMHS graph
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport_min: Option<f64>,
+    /// Longest a batch tool waits for a full batch
+    #[serde(default = "d_max_batch_wait")]
+    #[schemars(range(min = 0))]
+    pub max_batch_wait_min: f64,
+    /// Simulate breakdowns from MTBF/MTTR
+    #[serde(default = "d_true")]
+    pub failures: bool,
+    /// Default sensor sampling period
+    #[serde(default = "d_sensor_period")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub sensor_period_min: f64,
+}
+
+impl Scenario {
+    /// A scenario with every setting at its default.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            horizon_h: d_horizon(),
+            seed: 0,
+            transport_min: None,
+            max_batch_wait_min: d_max_batch_wait(),
+            failures: true,
+            sensor_period_min: d_sensor_period(),
+        }
+    }
+}
+
+impl Validate for Scenario {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .gt("horizon_h", self.horizon_h, 0.0)
+            .ge("max_batch_wait_min", self.max_batch_wait_min, 0.0)
+            .gt("sensor_period_min", self.sensor_period_min, 0.0);
+    }
+}
+
+// ------------------------------------------------------------- events
+
+/// One event, from simulation or from the real fab (same schema).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SimEvent {
+    /// Minutes since scenario start (or epoch for live)
+    pub t: f64,
+    /// What happened.
+    pub kind: EventKind,
+    /// The lot, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lot_id: Option<String>,
+    /// The tool, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_id: Option<String>,
+    /// The route step, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
+    /// Where it happened (bay, port, stocker).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// New tool state, for 'tool_state' events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// For 'alarm' events
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_id: Option<String>,
+    /// For 'alarm' events
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// Simulated or live.
+    #[serde(default)]
+    pub source: Source,
+}
+
+impl SimEvent {
+    /// An event with only time and kind set.
+    pub fn new(t: f64, kind: EventKind) -> Self {
+        Self {
+            t,
+            kind,
+            lot_id: None,
+            tool_id: None,
+            step_id: None,
+            location: None,
+            state: None,
+            sensor_id: None,
+            value: None,
+            source: Source::Sim,
+        }
+    }
+}
+
+impl Validate for SimEvent {
+    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
+}
+
+/// One sample of one sensor on one tool (sim or live).
+///
+/// `minutes_to_failure` is a training label for predictive maintenance:
+/// the time until this tool's next failure, or None if none follows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SensorReading {
+    /// Minutes since scenario start.
+    pub t: f64,
+    /// The tool.
+    pub tool_id: String,
+    /// The sensor.
+    pub sensor_id: String,
+    /// Measured value.
+    pub value: f64,
+    /// Tool state at the sample.
+    pub state: String,
+    /// Recipe running, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_id: Option<String>,
+    /// Recipe phase, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// Nominal setpoint or level, before tool effects
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<f64>,
+    /// Minutes until this tool's next failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes_to_failure: Option<f64>,
+    /// Simulated or live.
+    #[serde(default)]
+    pub source: Source,
+}
+
+impl Validate for SensorReading {
+    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
+}
+
+/// Objects without constraints of their own.
+macro_rules! no_constraints {
+    ($($t:ty),+) => { $(impl Validate for $t { fn check(&self, _: &str, _: &mut Vec<Issue>) {} })+ };
+}
+
+no_constraints!(Placement, Bay, AmhsNode, AmhsEdge);

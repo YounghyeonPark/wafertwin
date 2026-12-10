@@ -1,0 +1,18 @@
+[package]
+name = "wafertwin-connect"
+description = "wafertwin M10: live sources that bring real fab data in as SimEvents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wafertwin-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

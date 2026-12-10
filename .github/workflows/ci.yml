@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - run: uv sync --all-packages
+      - run: uv sync
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
@@ -29,7 +29,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --all-packages
+      - run: uv sync
       - run: uv run pytest
 
   example:
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - run: uv sync --all-packages
+      - run: uv sync
       - run: uv run python examples/minifab/run.py
       - uses: actions/upload-artifact@v4
         with:
@@ -67,12 +67,12 @@ jobs:
       # against the same committed files, made from the Python reference.
       - name: Build the engine wheel and run the example on it (for the e2e test)
         run: |
-          uv venv --python 3.14 && uv pip install pydantic pytest ./crates/fabtwin-py
+          uv venv --python 3.14 && uv pip install pytest .
           $PY examples/minifab/run.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - name: Schema in spec/ matches the Rust types
-        run: cargo run -q -p fabtwin-cli -- schema --check
+        run: cargo run -q -p wafertwin-cli -- schema --check
       - name: Python API on the engine, against the frozen fixtures
         run: $PY -m pytest -q

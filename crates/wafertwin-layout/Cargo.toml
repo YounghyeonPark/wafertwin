@@ -1,0 +1,23 @@
+[package]
+name = "wafertwin-layout"
+description = "wafertwin M5: line layout generation and USD scene export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wafertwin-core.workspace = true
+wafertwin-numeric.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+wafertwin-amhs.workspace = true
+wafertwin-sensors.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

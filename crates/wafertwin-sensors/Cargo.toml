@@ -1,0 +1,23 @@
+[package]
+name = "wafertwin-sensors"
+description = "wafertwin M3: sensor data synthesised from the simulation event stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wafertwin-core.workspace = true
+wafertwin-equipment.workspace = true
+wafertwin-numeric.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+wafertwin-sim.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -2,8 +2,9 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from fabtwin import amhs, analytics, capacity, ingest, layout, sim
-from fabtwin.core import Scenario, SimEvent, registry
+
+from wafertwin import amhs, analytics, capacity, ingest, layout, sim
+from wafertwin.core import Scenario, SimEvent, registry
 
 ROOT = Path(__file__).parents[1]
 SPEC = ROOT / "examples" / "minifab" / "fabspec.json"

@@ -9,7 +9,7 @@ repos:
     rev: v5.0.0
     hooks:
       - id: check-added-large-files
-        args: [--maxkb=1024]   # 3D assets go to fabtwin-assets (Git LFS)
+        args: [--maxkb=1024]   # 3D assets go to wafertwin-assets (Git LFS)
       - id: check-json
       - id: check-toml
       - id: end-of-file-fixer
@@ -21,8 +21,8 @@ repos:
   - repo: local
     hooks:
       - id: schema-up-to-date
-        name: spec/ matches the fabtwin-core Rust types
-        entry: cargo run -q -p fabtwin-cli -- schema --check
+        name: spec/ matches the wafertwin-core Rust types
+        entry: cargo run -q -p wafertwin-cli -- schema --check
         language: system
         pass_filenames: false
-        files: ^(crates/fabtwin-core/|spec/schemas/)
+        files: ^(crates/wafertwin-core/|spec/schemas/)

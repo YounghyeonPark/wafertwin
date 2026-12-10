@@ -1,20 +1,26 @@
 name: Release
 
 # Manual until releases are set up: release-please needs "Allow GitHub Actions to
-# create pull requests", and publishing needs PyPI trusted publishing (see CLAUDE.md).
+# create pull requests", and publishing needs PyPI trusted publishing for the
+# project `wafertwin` (environment `pypi`). One distribution: the Python API in
+# python/ plus the engine crate, as abi3 wheels (Python >= 3.11) and an sdist.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the built wheels to PyPI"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   pull-requests: write
-  id-token: write   # PyPI trusted publishing
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
     outputs:
-      paths_released: ${{ steps.rp.outputs.paths_released }}
+      released: ${{ steps.rp.outputs.release_created }}
     steps:
       - id: rp
         uses: googleapis/release-please-action@v4
@@ -22,16 +28,52 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  publish:
-    needs: release-please
-    if: needs.release-please.outputs.paths_released != '[]'
-    runs-on: ubuntu-latest
+  wheels:
     strategy:
+      fail-fast: false
       matrix:
-        path: ${{ fromJson(needs.release-please.outputs.paths_released) }}
-    environment: pypi
+        include:
+          - { os: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { os: ubuntu-latest, target: aarch64, manylinux: auto }
+          - { os: windows-latest, target: x64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-13, target: x86_64 }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: uv build --directory ${{ matrix.path }} --out-dir dist
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist/
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/
+
+  publish:
+    needs: [release-please, wheels, sdist]
+    if: inputs.publish && needs.release-please.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/
+          merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1

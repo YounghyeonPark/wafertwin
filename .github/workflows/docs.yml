@@ -1,0 +1,47 @@
+name: Docs
+
+# Builds the documentation site and serves the JSON Schemas at the `$id`s they
+# declare: https://younghyeonpark.github.io/wafertwin/schemas/<version>/<name>.json.
+# Deploying needs GitHub Pages enabled (source: GitHub Actions), which on a free
+# plan needs a public repository; until then run it by hand to check the build.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "spec/**", "mkdocs.yml", "README.md", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uvx --with mkdocs-material mkdocs build --strict
+      - name: Copy the schemas to their $id paths
+        run: |
+          version=$(python -c "import json; print(json.load(open('spec/schemas/Scenario.json'))['x-wafertwin-schema-version'])")
+          mkdir -p "site/schemas/$version"
+          cp spec/schemas/*.json "site/schemas/$version/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/
+
+  deploy:
+    needs: build
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

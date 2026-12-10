@@ -1,0 +1,21 @@
+[package]
+name = "wafertwin-capacity"
+description = "wafertwin M4: static capacity model -> tool counts per group"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wafertwin-core.workspace = true
+wafertwin-equipment.workspace = true
+wafertwin-numeric.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

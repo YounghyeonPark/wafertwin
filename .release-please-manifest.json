@@ -1,14 +1,3 @@
 {
-  "packages/fabtwin-core": "0.1.0",
-  "packages/fabtwin-ingest": "0.1.0",
-  "packages/fabtwin-process": "0.1.0",
-  "packages/fabtwin-equipment": "0.1.0",
-  "packages/fabtwin-capacity": "0.1.0",
-  "packages/fabtwin-layout": "0.1.0",
-  "packages/fabtwin-amhs": "0.1.0",
-  "packages/fabtwin-sim": "0.1.0",
-  "packages/fabtwin-analytics": "0.1.0",
-  "packages/fabtwin-connect": "0.1.0",
-  "packages/fabtwin-viewer": "0.1.0",
-  "packages/fabtwin-sensors": "0.1.0"
+  ".": "0.1.0"
 }
