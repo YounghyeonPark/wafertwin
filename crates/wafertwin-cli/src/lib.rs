@@ -1,5 +1,5 @@
 //! The end-to-end run of `examples/minifab/run.py`, in Rust:
-//! requirements -> capacity -> layout -> AMHS -> simulation (with breakdowns)
+//! requirements -> capacity (unless the spec fixes `tool_groups`) -> layout -> AMHS -> simulation (with breakdowns)
 //! -> sensor data -> KPIs -> 3D.
 //!
 //! Outputs in the output directory: `tool_groups.json`, `layout.json`,
@@ -106,10 +106,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         seed: opts.seed,
         ..Scenario::new("base")
     };
-    let groups = step(
-        "capacity",
-        wafertwin_capacity::plan(&fab.products, &fab.routes, &fab.equipment, opts.target_utilization),
-    )?;
+    // fixed tool counts (e.g. SMT2020) replace the capacity plan
+    let groups = if fab.tool_groups.is_empty() {
+        step("capacity", wafertwin_capacity::plan(&fab.products, &fab.routes, &fab.equipment, opts.target_utilization))?
+    } else {
+        fab.tool_groups.clone()
+    };
     let line = match &opts.layout {
         Some(l) => l.clone(),
         None => step(

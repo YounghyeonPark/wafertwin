@@ -1,6 +1,6 @@
 [package]
 name = "wafertwin-ingest"
-description = "wafertwin M1: customer inputs (fabspec-json) to canonical objects"
+description = "wafertwin M1: customer inputs (fabspec-json, SMT2020 workbooks) to canonical objects"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,14 @@ repository.workspace = true
 
 [dependencies]
 wafertwin-core.workspace = true
+calamine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+wafertwin-capacity.workspace = true
 
 [lints]
 workspace = true

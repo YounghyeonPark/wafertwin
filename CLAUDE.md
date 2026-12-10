@@ -38,13 +38,13 @@ runs), plus wafertwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
 `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`; `math.gamma` and the
 random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
-which writes `spec/schemas/`) and wafertwin-py (the bindings). `run.py` takes
+which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec) and wafertwin-py (the bindings). `run.py` takes
 ~0.9 s, `wafertwin run` ~0.7 s; the Python reference took ~2.7 s.
 
 | Python / crate | Module | Role |
 | --- | --- | --- |
 | wafertwin-core | M0 | Pydantic canonical schema (`SCHEMA_VERSION` semver), `fab://` ids, plugin registry (entry points), event bus, JSONL |
-| wafertwin-ingest | M1 | `fabspec-json` → `FabInputs` (products, site, routes, equipment, recipes, tool_settings) |
+| wafertwin-ingest | M1 | `fabspec-json` → `FabInputs` (products, site, routes, equipment, recipes, tool_settings, fixed tool_groups); `smt2020-xlsx` (calamine): SMT2020 workbooks |
 | wafertwin-process | M2 | route analysis |
 | wafertwin-equipment | M3 | catalog, reliability sampling (exp/Weibull TTF, lognormal TTR), per-tool RNG |
 | wafertwin-sensors | M3 | sensor templates, synthesis from events: recipe phases, tool offsets/gains, setting history, first-order dynamics, precursor drift, alarms, RUL labels |
@@ -99,7 +99,8 @@ Key decisions (see `docs/adr/`):
   the pydantic models; the parity test against `python_schemas.json` (frozen
   pydantic schemas) then needs that fixture updated too.
 - A Python module imports only `wafertwin.core` and modules below it; never
-  "upward" (sim must not import viewer, layout must not import sensors — pass callables instead, as `export_usda(sensors_of=...)`).
+  "upward" (sim must not import viewer, layout must not import sensors — pass
+  callables instead, as `export_usda(sensors_of=...)`).
 - New algorithms are plugins: traits in `wafertwin_core::plugins` (Rust) and
   protocols in `wafertwin.core.plugins` (Python). Python dispatchers are not
   run by the engine yet (`NotImplementedError`); Python layout solvers are.
@@ -190,11 +191,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
 
 ## Next steps discussed
 
-1. SMT2020 / SMAT2022 dataset import (M2/M4/M7) for realistic routes.
-   Done 2026-12-11 before it: dispatchers spt/edd/cr (schema 0.4.0). On the
-   example (10 days, due 1.5 x raw) EDD/CR cut the worst lateness to 389 min
-   (FIFO 426, LIFO 1425); delivery KPIs (lateness, on-time share) are not in
-   kpis.json yet.
+1. SMT2020 import done 2026-12-11 (`smt2020-xlsx`, `wafertwin import`; the
+   workbooks have no license: never commit them, the tests use the synthetic
+   `crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx` and, with
+   `WAFERTWIN_SMT2020=<file or dir>`, the real ones). HVLM 180 days: 10,298
+   lots released, 8,910 shipped, CT 578 h, ~40 s (mostly writing 3.9 GB of
+   events). Missing in the sim: PM, setups, rework, critical queue times,
+   priorities, per-lot sampling (now time x probability), random times.
+   SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
+   spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
+   cut the worst lateness to 389 min (FIFO 426, LIFO 1425); delivery KPIs
+   (lateness, on-time share) are not in kpis.json yet.
 2. Recipes drive process times in the simulator (today only sensors use them).
 3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.

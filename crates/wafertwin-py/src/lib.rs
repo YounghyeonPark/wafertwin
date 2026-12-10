@@ -81,14 +81,15 @@ fn registry() -> Registry {
     r
 }
 
-/// Reads a fab spec. Returns JSON with `products`, `site`, `routes`,
-/// `equipment`, `recipes`, `tool_settings` (lists in the spec's order).
+/// Reads a fab spec (or an SMT2020 workbook). Returns JSON with `products`,
+/// `site`, `routes`, `equipment`, `recipes`, `tool_settings`, `tool_groups`
+/// (lists in the spec's order) and the reader's `notes`.
 #[pyfunction]
 #[pyo3(signature = (path, plugin=None))]
 fn load(path: &str, plugin: Option<&str>) -> PyResult<String> {
-    let fab = wafertwin_ingest::load(Path::new(path), plugin, &registry()).map_err(|e| err("ingest", e))?;
+    let raw = wafertwin_ingest::read_raw(Path::new(path), plugin, &registry()).map_err(|e| err("ingest", e))?;
+    let fab = wafertwin_ingest::FabInputs::from_raw(&raw).map_err(|e| err("ingest", e))?;
     // recipes and equipment are keyed by id in Rust; give them back in the spec's order
-    let raw: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let order = |section: &str| -> Vec<String> {
         raw[section].as_array().map_or_else(Vec::new, |a| {
             let mut seen = Vec::new();
@@ -110,8 +111,19 @@ fn load(path: &str, plugin: Option<&str>) -> PyResult<String> {
         "equipment": in_order("equipment", &|id| fab.equipment.get(id).map(|e| serde_json::to_value(e).unwrap())),
         "recipes": in_order("recipes", &|id| fab.recipes.get(id).map(|r| serde_json::to_value(r).unwrap())),
         "tool_settings": fab.tool_settings,
+        "tool_groups": fab.tool_groups,
+        "notes": raw.get("notes").cloned().unwrap_or_else(|| json!([])),
     });
     Ok(out.to_string())
+}
+
+/// Converts an SMT2020 workbook: the `fabspec-json` document with
+/// `tool_groups`, plus `notes` on what is not modelled.
+#[pyfunction]
+fn read_smt2020(path: &str) -> PyResult<String> {
+    let mut import = wafertwin_ingest::smt2020::read(Path::new(path)).map_err(|e| err("smt2020", e))?;
+    import.spec["notes"] = json!(import.notes);
+    Ok(import.spec.to_string())
 }
 
 /// Static capacity plan: tool groups (JSON array) for the planned utilization.
@@ -357,6 +369,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SCHEMA_VERSION", wafertwin_core::SCHEMA_VERSION)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_function(wrap_pyfunction!(read_smt2020, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(generate_layout, m)?)?;
     m.add_function(wrap_pyfunction!(build_loop, m)?)?;

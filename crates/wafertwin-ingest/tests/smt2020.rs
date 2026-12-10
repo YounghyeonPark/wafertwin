@@ -1,0 +1,123 @@
+//! The SMT2020 reader on a small synthetic workbook in the SMT2020 layout
+//! (`tests/fixtures/smt2020_mini.xlsx`, made by `tests/fixtures/make_smt2020_mini.py`),
+//! and on the real workbooks when `WAFERTWIN_SMT2020` names one or a folder of
+//! them (they are not in the repository: no license).
+
+use std::path::{Path, PathBuf};
+
+use wafertwin_core::Registry;
+use wafertwin_ingest::smt2020::{self, MINUTES_PER_MONTH};
+use wafertwin_ingest::{FabInputs, load};
+
+fn mini() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/smt2020_mini.xlsx")
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * b.abs().max(1.0)
+}
+
+#[test]
+fn minutes_per_month_matches_capacity() {
+    assert_eq!(MINUTES_PER_MONTH, f64::from(wafertwin_capacity::MINUTES_PER_MONTH));
+}
+
+#[test]
+fn mini_workbook_converts() {
+    let import = smt2020::read(&mini()).unwrap();
+    let fab = FabInputs::from_raw(&import.spec).unwrap();
+
+    // tool groups with fixed counts, one equipment type each
+    let ids: Vec<&str> = fab.tool_groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ids, ["Diff_1", "Etch_1", "Litho_1", "Delay_1"]);
+    assert_eq!(fab.tool_groups.iter().map(|g| g.count).collect::<Vec<_>>(), [2, 3, 2, 50]);
+    assert!(fab.tool_groups.iter().all(|g| g.dispatch_rule == "fifo"));
+
+    // breakdowns: Etch area event (MTTF 1 week, MTTR 60 min) and a tool-group event
+    // on Litho_1 (MTTF 2 weeks, MTTR 2 h) merged with the Litho area one (1 week, 30 min)
+    let etch = &fab.equipment["Etch_1"];
+    assert!(close(etch.mtbf_h.unwrap(), 168.0) && close(etch.mttr_h.unwrap(), 1.0));
+    let litho = &fab.equipment["Litho_1"];
+    let rate = 1.0 / 10080.0 + 1.0 / 20160.0;
+    assert!(close(litho.mtbf_h.unwrap(), 1.0 / rate / 60.0));
+    assert!(close(litho.mttr_h.unwrap(), (30.0 / 10080.0 + 120.0 / 20160.0) / rate / 60.0));
+    assert_eq!(fab.equipment["Delay_1"].mtbf_h, None);
+    assert_eq!(fab.equipment["Delay_1"].footprint_m, smt2020::DELAY_FOOTPRINT_M);
+
+    // steps: Batch (max 100 wafers / 25 = 4 lots), Wafer with and without cascading, Lot, hours
+    let steps = &fab.routes["Route_A"].steps;
+    let got: Vec<(&str, f64, u32)> =
+        steps.iter().map(|s| (s.id.as_str(), s.process_time_min, s.batch_size_lots)).collect();
+    let want = [
+        ("Route_A-001", 300.0 + 2.0, 4),        // batch, +1 min loading +1 unloading
+        ("Route_A-002", 2.0 + 24.0 * 0.5, 1),   // cascading: first wafer + 24 intervals (no handling)
+        ("Route_A-003", 25.0 * 1.5 + 2.0, 1),   // wafer by wafer
+        ("Route_A-004", (90.0 + 2.0) * 0.4, 1), // lot, sampled at 40 %
+        ("Route_A-005", 2.0 * 60.0, 1),         // delay, in hours
+    ];
+    assert_eq!(got.len(), want.len());
+    for ((id, t, b), (wid, wt, wb)) in got.iter().zip(want) {
+        assert_eq!((*id, *b), (wid, wb));
+        assert!(close(*t, wt), "{id}: {t} vs {wt}");
+    }
+    assert_eq!(steps[0].name, "001_Diffusion");
+
+    // products per lot type: WSPM from the interval, due flow factor from the due date
+    let raw: f64 = want.iter().map(|w| w.1).sum();
+    let p = &fab.products;
+    assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["Regular_A", "Hot_A"]);
+    assert!(close(p[0].wafer_starts_per_month, 25.0 * MINUTES_PER_MONTH / 60.0));
+    assert!(close(p[1].wafer_starts_per_month, 25.0 * MINUTES_PER_MONTH / (2.0 * 1440.0)));
+    assert!(close(p[0].due_flow_factor, 10.0 * 1440.0 / raw), "{}", p[0].due_flow_factor);
+    assert!(close(p[1].due_flow_factor, 2.0 * 1440.0 / raw));
+
+    // the cleanroom fits the bay grid
+    assert!(fab.site.cleanroom_width_m >= 4.0 * 9.0);
+
+    let notes = import.notes.join("\n");
+    for want in [
+        "4 tool groups, 57 tools, 1 routes, 2 lot types",
+        "preventive maintenance",
+        "setups",
+        "rework",
+        "priorities",
+        "SMT2020's mean is 7.5 min",
+        "random process times",
+        "1 sampled steps",
+        "1 steps start critical queue times",
+    ] {
+        assert!(notes.contains(want), "missing {want:?} in notes:\n{notes}");
+    }
+}
+
+#[test]
+fn load_picks_the_reader_by_extension() {
+    let mut registry = Registry::new();
+    wafertwin_ingest::register(&mut registry);
+    let fab = load(&mini(), None, &registry).unwrap();
+    assert_eq!(fab.tool_groups.len(), 4);
+    let err = smt2020::read(Path::new("no/such.xlsx")).unwrap_err().to_string();
+    assert!(err.contains("such.xlsx"), "{err}");
+}
+
+/// `WAFERTWIN_SMT2020=path/to/SMT_2020_Model_Data_-_HVLM.xlsx` (or a folder).
+#[test]
+fn real_workbooks_convert_when_given() {
+    let Some(path) = std::env::var_os("WAFERTWIN_SMT2020").map(PathBuf::from) else { return };
+    let files: Vec<PathBuf> = if path.is_dir() {
+        std::fs::read_dir(&path)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("SMT_2020")))
+            .collect()
+    } else {
+        vec![path]
+    };
+    assert!(!files.is_empty());
+    for f in files {
+        let import = smt2020::read(&f).unwrap_or_else(|e| panic!("{e}"));
+        let fab = FabInputs::from_raw(&import.spec).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        println!("{}:\n  {}", f.display(), import.notes.join("\n  "));
+        assert!(fab.tool_groups.len() > 100 && !fab.products.is_empty(), "{}", f.display());
+    }
+}

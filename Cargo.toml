@@ -12,6 +12,7 @@ license = "Apache-2.0"
 repository = "https://github.com/YounghyeonPark/wafertwin"
 
 [workspace.dependencies]
+calamine = { version = "0.40", default-features = false }
 libm = "0.2"
 wafertwin-amhs = { path = "crates/wafertwin-amhs" }
 wafertwin-analytics = { path = "crates/wafertwin-analytics" }

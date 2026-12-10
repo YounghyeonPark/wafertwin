@@ -34,6 +34,7 @@ Documentation = "https://younghyeonpark.github.io/wafertwin/"
 # built-in plugins; third-party packages register theirs under the same groups
 [project.entry-points."wafertwin.ingest"]
 fabspec-json = "wafertwin.ingest:FabSpecJson"
+smt2020-xlsx = "wafertwin.ingest:Smt2020Xlsx"
 
 [project.entry-points."wafertwin.layout_solvers"]
 bay-grid = "wafertwin.layout:BayGridSolver"

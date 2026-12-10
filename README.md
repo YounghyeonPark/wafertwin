@@ -40,6 +40,40 @@ python -m http.server                     # then open:
 
 `examples/minifab/out/fab.usda` opens in usdview, NVIDIA Omniverse or Blender.
 
+## A realistic fab: SMT2020
+
+The SMT2020 testbed (Kopp, Hassoun, Kalir and Mönch, IEEE Trans. Semicond.
+Manuf. 33(4), 2020) describes four fabs at production scale, e.g. HVLM: 106
+tool groups, 1,443 tools, two routes of 583 and 343 steps. Its workbooks
+carry no license, so they are not in this repository. Download them from
+the authors (FernUni Hagen) or the
+[SMAT2022 repository](https://github.com/kwoo-lee/SMAT2022) and run one
+directly:
+
+```bash
+wafertwin run SMT_2020_Model_Data_-_HVLM.xlsx --horizon-h 4320 --out out-smt
+wafertwin import SMT_2020_Model_Data_-_HVLM.xlsx   # or: convert to a fab spec and list what is not modelled
+```
+
+In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
+`capacity.plan`, and `ingest.read_smt2020(path)` also returns the notes.
+
+**What is modelled:**
+- tool counts, batching, loading times and cascading tools;
+- exponential breakdowns;
+- one product per lot type, with SMT2020's release rate and due date
+  (`due_flow_factor`);
+- sampled metrology steps, which every lot visits with its time scaled by
+  the sampling rate.
+
+**Not modelled yet** (listed by `import`): preventive maintenance, setups,
+rework, critical queue times, lot priorities, and random process and release
+times (their means are used).
+
+On HVLM, 180 days take about 40 s, mostly for writing 31 million events
+(3.9 GB of JSONL). Mean cycle time is 578 h and the bottleneck is
+`Diffusion_FE_100`, with FIFO everywhere.
+
 ## Equipment failures and sensor data
 
 Reliability and sensors are part of each equipment type in the fab spec:
@@ -100,7 +134,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader | DWG/IFC, drawing-image recognition, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`) | DWG/IFC, drawing-image recognition, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |

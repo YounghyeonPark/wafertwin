@@ -1,0 +1,469 @@
+//! `smt2020-xlsx`: the SMT2020 semiconductor manufacturing testbed (Kopp,
+//! Hassoun, Kalir and Mönch, IEEE Trans. Semicond. Manuf. 33(4), 2020).
+//!
+//! Reads one model workbook (`SMT_2020_Model_Data_-_HVLM.xlsx` and its
+//! siblings LVHM, HVLM_E, LVHM_E) into a `fabspec-json` document. The
+//! workbooks carry no license, so wafertwin does not ship them: download them
+//! from the authors (FernUni Hagen) or the SMAT2022 repository.
+//!
+//! | sheet | becomes |
+//! | --- | --- |
+//! | `Toolgroups` | one equipment type and one tool group (fixed `count`) per tool group |
+//! | `Breakdown` | `mtbf_h`, `mttr_h` (exponential); area and tool-group events on one group are merged by rate |
+//! | `Route_*` | a route; per step `process_time_min` and `batch_size_lots` (below) |
+//! | `Lotrelease` | one product per lot type, with WSPM from the release interval and `due_flow_factor` from the due date |
+//!
+//! Process time per job: the mean (the uniform offsets are dropped), as a
+//! `Lot`, `n` x mean per `Wafer` (n = wafers per lot), or mean + (n - 1) x the
+//! cascading interval on cascading tools; `Batch` steps run up to
+//! `batch max / n` lots. The tool group's loading and unloading times are added.
+//! Sampled steps (`PROCESSING PROBABILITY in % (Sampling)`, mostly metrology)
+//! are visited by every lot with the time scaled by the probability, so the
+//! tools carry their expected load; without that, several metrology groups
+//! would need 100-360 % of their capacity.
+//!
+//! Not modelled yet, and reported in [`Import::notes`]: preventive maintenance
+//! (`PM`), setups (`Setups`, `Setup_Matrix_*`), rework, critical queue times,
+//! lot priorities and super hot lots, LTL dedication, and the `Transport` sheet (the AMHS model
+//! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
+//! Equipment footprints are not part of SMT2020: every tool gets a generic
+//! 2 m x 3 m (1 m x 1 m for `Delay` groups, which stand for waiting, not tools).
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use calamine::{Data, Range, Reader, Xlsx, open_workbook};
+use serde_json::{Value, json};
+use wafertwin_core::CoreError;
+use wafertwin_core::plugins::IngestPlugin;
+
+/// Minutes in a month, as in wafertwin-capacity (WSPM <-> release interval).
+pub const MINUTES_PER_MONTH: f64 = 30.0 * 24.0 * 60.0;
+
+/// Footprint of a tool (m); SMT2020 has none.
+pub const TOOL_FOOTPRINT_M: (f64, f64) = (2.0, 3.0);
+
+/// Footprint of a place in a `Delay` group (m).
+pub const DELAY_FOOTPRINT_M: (f64, f64) = (1.0, 1.0);
+
+/// A converted workbook.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Import {
+    /// The `fabspec-json` document, with `tool_groups`.
+    pub spec: Value,
+    /// What the workbook has that wafertwin does not model, one line each.
+    pub notes: Vec<String>,
+}
+
+/// The `smt2020-xlsx` reader.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Smt2020Xlsx;
+
+impl Smt2020Xlsx {
+    /// Registry name.
+    pub const NAME: &'static str = "smt2020-xlsx";
+}
+
+impl IngestPlugin for Smt2020Xlsx {
+    fn can_read(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx"))
+    }
+
+    fn read(&self, path: &Path) -> Result<Value, CoreError> {
+        let mut import = read(path)?;
+        import.spec["notes"] = json!(import.notes);
+        Ok(import.spec)
+    }
+}
+
+fn err(msg: impl Into<String>) -> CoreError {
+    CoreError::Plugin(msg.into())
+}
+
+/// Reads an SMT2020 model workbook.
+pub fn read(path: &Path) -> Result<Import, CoreError> {
+    let mut wb: Xlsx<BufReader<File>> = open_workbook(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let mut sheets = BTreeMap::new();
+    for name in wb.sheet_names() {
+        let range = wb.worksheet_range(&name).map_err(|e| err(format!("{}: sheet {name}: {e}", path.display())))?;
+        sheets.insert(name, range);
+    }
+    convert(&sheets).map_err(|e| err(format!("{}: {e}", path.display())))
+}
+
+/// One sheet with a header row.
+struct Table<'a> {
+    name: &'a str,
+    cols: HashMap<String, usize>,
+    rows: Vec<&'a [Data]>,
+}
+
+impl<'a> Table<'a> {
+    fn new(name: &'a str, range: &'a Range<Data>) -> Self {
+        let mut rows = range.rows().filter(|r| r.iter().any(|c| !matches!(c, Data::Empty)));
+        let mut cols = HashMap::new();
+        if let Some(header) = rows.next() {
+            for (i, c) in header.iter().enumerate() {
+                // the first of equal headers wins (routes have two OFFSET columns)
+                cols.entry(text(c).unwrap_or_default().to_uppercase()).or_insert(i);
+            }
+        }
+        Self { name, cols, rows: rows.collect() }
+    }
+
+    fn col(&self, header: &str) -> Result<usize, String> {
+        self.cols.get(header).copied().ok_or_else(|| format!("sheet {}: no column {header:?}", self.name))
+    }
+
+    fn text(&self, row: &[Data], header: &str) -> Option<String> {
+        row.get(*self.cols.get(header)?).and_then(text)
+    }
+
+    fn num(&self, row: &[Data], header: &str) -> Option<f64> {
+        row.get(*self.cols.get(header)?).and_then(num)
+    }
+
+    fn need_text(&self, row: &[Data], header: &str) -> Result<String, String> {
+        self.col(header)?;
+        self.text(row, header).ok_or_else(|| format!("sheet {}: empty {header:?} in a row", self.name))
+    }
+
+    fn need_num(&self, row: &[Data], header: &str) -> Result<f64, String> {
+        self.col(header)?;
+        self.num(row, header).ok_or_else(|| format!("sheet {}: {header:?} is not a number in a row", self.name))
+    }
+
+    /// `value` in `value_col` converted to minutes with the unit in `unit_col`.
+    fn minutes(&self, row: &[Data], value_col: &str, unit_col: &str) -> Result<Option<f64>, String> {
+        let Some(v) = self.num(row, value_col) else { return Ok(None) };
+        let unit = self.text(row, unit_col).unwrap_or_else(|| "min".into());
+        Ok(Some(v * minutes_per(&unit).ok_or_else(|| format!("sheet {}: unknown unit {unit:?}", self.name))?))
+    }
+}
+
+fn text(c: &Data) -> Option<String> {
+    match c {
+        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
+            let s = s.trim();
+            (!s.is_empty()).then(|| s.to_string())
+        }
+        Data::Int(i) => Some(i.to_string()),
+        Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => Some(format!("{}", *f as i64)),
+        Data::Float(f) => Some(f.to_string()),
+        Data::Bool(b) => Some(b.to_string()),
+        Data::DateTime(d) => Some(d.as_f64().to_string()),
+        Data::Error(_) | Data::Empty => None,
+    }
+}
+
+fn num(c: &Data) -> Option<f64> {
+    match c {
+        Data::Int(i) => Some(*i as f64),
+        Data::Float(f) => Some(*f),
+        Data::DateTime(d) => Some(d.as_f64()), // days since 1899-12-30
+        Data::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn minutes_per(unit: &str) -> Option<f64> {
+    Some(match unit.trim().to_lowercase().as_str() {
+        "s" | "sec" | "second" | "seconds" => 1.0 / 60.0,
+        "min" | "minute" | "minutes" => 1.0,
+        "h" | "hr" | "hour" | "hours" => 60.0,
+        "d" | "day" | "days" => 24.0 * 60.0,
+        "week" | "weeks" | "wk" => 7.0 * 24.0 * 60.0,
+        _ => return None,
+    })
+}
+
+struct Group {
+    area: String,
+    count: u32,
+    handling_min: f64,
+    delay: bool,
+    /// failure rates (1/min) and their mean repair times (min)
+    downs: Vec<(f64, f64)>,
+}
+
+/// Converts the sheets of a workbook; see the module docs.
+fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
+    let sheet = |name: &str| sheets.get(name).ok_or_else(|| format!("no sheet {name:?}"));
+    let mut notes = Vec::new();
+
+    // ---- tool groups
+    let tg = Table::new("Toolgroups", sheet("Toolgroups")?);
+    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    let mut group_order = Vec::new();
+    let mut rules = BTreeMap::<String, usize>::new();
+    for row in &tg.rows {
+        let id = tg.need_text(row, "TOOLGROUP")?;
+        let count = tg.need_num(row, "NUMBER OF TOOLS")?;
+        let handling = tg.minutes(row, "LOADINGTIME", "LT UNITS")?.unwrap_or(0.0)
+            + tg.minutes(row, "UNLOADINGTIME", "ULT UNITS")?.unwrap_or(0.0);
+        if let Some(rule) = tg.text(row, "DISPATCHING") {
+            *rules.entry(rule).or_default() += 1;
+        }
+        let group = Group {
+            area: tg.text(row, "AREA").unwrap_or_else(|| id.clone()),
+            count: count.max(1.0) as u32,
+            handling_min: handling,
+            delay: tg.text(row, "TOOLGROUPLOCATION").is_some_and(|l| l.eq_ignore_ascii_case("delay")),
+            downs: Vec::new(),
+        };
+        if groups.insert(id.clone(), group).is_none() {
+            group_order.push(id);
+        }
+    }
+    if !rules.is_empty() {
+        let list: Vec<String> = rules.iter().map(|(r, n)| format!("{r} ({n})")).collect();
+        notes.push(format!(
+            "dispatching rules not modelled, tool groups use fifo: {}; set dispatch_rule (e.g. cr) to change",
+            list.join(", ")
+        ));
+    }
+
+    // ---- breakdowns
+    if let Some(range) = sheets.get("Breakdown") {
+        let bd = Table::new("Breakdown", range);
+        let mut other_dists = 0;
+        for row in &bd.rows {
+            let (Some(kind), Some(name)) = (bd.text(row, "DOWN EVENT VALID FOR TYPE"), bd.text(row, "TYPE NAME"))
+            else {
+                continue;
+            };
+            let mttf = bd.minutes(row, "MTTF", "MTTF UNITS")?;
+            let mttr = bd.minutes(row, "MTTR", "MTTR UNITS")?;
+            let (Some(mttf), Some(mttr)) = (mttf, mttr) else { continue };
+            for dist in ["TTF DISTRIBUTION", "TTR DISTRIBUTION"] {
+                if bd.text(row, dist).is_some_and(|d| !d.eq_ignore_ascii_case("exponential")) {
+                    other_dists += 1;
+                }
+            }
+            let by_area = kind.eq_ignore_ascii_case("area");
+            let mut hit = false;
+            for (id, g) in groups.iter_mut() {
+                if (by_area && g.area == name) || (!by_area && *id == name) {
+                    g.downs.push((1.0 / mttf, mttr));
+                    hit = true;
+                }
+            }
+            if !hit {
+                notes.push(format!("breakdown {name:?} ({kind}) matches no tool group"));
+            }
+        }
+        if other_dists > 0 {
+            notes.push(format!("{other_dists} non-exponential breakdown distributions read as exponential"));
+        }
+    }
+
+    // ---- lot releases (needed first: wafers per lot of each route)
+    let lr = Table::new("Lotrelease", sheet("Lotrelease")?);
+    let mut lot_size: HashMap<String, f64> = HashMap::new();
+    for row in &lr.rows {
+        if let (Some(route), Some(n)) = (lr.text(row, "ROUTE NAME"), lr.num(row, "WAFERS PER LOT")) {
+            lot_size.entry(route).or_insert(n);
+        }
+    }
+
+    // ---- routes
+    let mut routes = Vec::new();
+    let mut raw_min: HashMap<String, f64> = HashMap::new();
+    let (mut setups, mut rework, mut ltl, mut offsets, mut sampled, mut cqt) = (0, 0, 0, 0, 0, 0);
+    for (name, range) in sheets.iter().filter(|(n, _)| n.starts_with("Route")) {
+        let rt = Table::new(name, range);
+        let mut route_id: Option<String> = None;
+        let mut steps = Vec::new();
+        for row in &rt.rows {
+            let rid = rt.need_text(row, "ROUTE")?;
+            let route = route_id.get_or_insert_with(|| rid.clone());
+            if *route != rid {
+                return Err(format!("sheet {name}: several routes ({route}, {rid})"));
+            }
+            let step = rt.need_text(row, "STEP")?;
+            let group_id = rt.need_text(row, "TOOLGROUP")?;
+            let group = groups
+                .get(&group_id)
+                .ok_or_else(|| format!("sheet {name}: step {step}: unknown tool group {group_id}"))?;
+            let n = lot_size.get(&rid).copied().unwrap_or(25.0);
+            let mean =
+                rt.minutes(row, "MEAN", "PT UNITS")?.ok_or_else(|| format!("sheet {name}: step {step}: no MEAN"))?;
+            let unit = rt.text(row, "PROCESSING UNIT").unwrap_or_else(|| "Lot".into()).to_lowercase();
+            let cascade = rt.minutes(row, "CASCADING INTERVAL", "C UNITS")?;
+            let (time, batch) = match unit.as_str() {
+                "wafer" => (cascade.map_or(n * mean, |ci| mean + (n - 1.0) * ci), 1),
+                "batch" => (mean, rt.num(row, "BATCH MAXIMUM").map_or(1, |max| ((max / n).floor() as u32).max(1))),
+                _ => (mean, 1),
+            };
+            let share = match rt.num(row, "PROCESSING PROBABILITY IN % (SAMPLING)") {
+                Some(p) if p < 100.0 => {
+                    sampled += 1;
+                    p.max(0.0) / 100.0
+                }
+                _ => 1.0,
+            };
+            cqt += usize::from(rt.num(row, "CQT").is_some());
+            if rt.num(row, "OFFSET").is_some_and(|o| o != 0.0) {
+                offsets += 1;
+            }
+            setups += usize::from(rt.text(row, "SETUP").is_some());
+            rework += usize::from(rt.num(row, "REWORK PROBABILITY IN %").is_some_and(|p| p > 0.0));
+            ltl += usize::from(rt.text(row, "STEP FOR LTL DEDICATION").is_some());
+            let id = match step.parse::<u32>() {
+                Ok(k) => format!("{rid}-{k:03}"),
+                Err(_) => format!("{rid}-{step}"),
+            };
+            steps.push(json!({
+                "id": id,
+                "name": rt.text(row, "STEP DESCRIPTION").unwrap_or_else(|| step.clone()),
+                "tool_group": group_id,
+                "process_time_min": (time + group.handling_min) * share,
+                "batch_size_lots": batch,
+            }));
+        }
+        let Some(rid) = route_id else { continue };
+        let raw: f64 = steps.iter().map(|s| s["process_time_min"].as_f64().unwrap_or(0.0)).sum();
+        raw_min.insert(rid.clone(), raw);
+        routes.push(json!({"id": rid, "steps": steps}));
+    }
+    if routes.is_empty() {
+        return Err("no Route_* sheets".into());
+    }
+    if offsets > 0 {
+        notes.push(format!("{offsets} steps have random process times; their means are used"));
+    }
+    if sampled > 0 {
+        notes.push(format!("{sampled} sampled steps: every lot visits them, for the time x the sampling probability"));
+    }
+    for (n, what) in [
+        (setups, "need setups"),
+        (rework, "have rework"),
+        (ltl, "have LTL dedication"),
+        (cqt, "start critical queue times"),
+    ] {
+        if n > 0 {
+            notes.push(format!("{n} steps {what}, not modelled"));
+        }
+    }
+
+    // ---- products, one per lot type
+    let mut products = Vec::new();
+    let (mut prioritized, mut other_release) = (0, 0);
+    for row in &lr.rows {
+        let route = lr.need_text(row, "ROUTE NAME")?;
+        let Some(&raw) = raw_min.get(&route) else {
+            return Err(format!("sheet Lotrelease: unknown route {route}"));
+        };
+        let wafers = lr.num(row, "WAFERS PER LOT").unwrap_or(25.0);
+        let interval = lr
+            .minutes(row, "RELEASE INTERVAL", "R UNITS")?
+            .ok_or_else(|| format!("sheet Lotrelease: {route}: no RELEASE INTERVAL"))?;
+        let per_release = lr.num(row, "LOTS PER RELEASE").unwrap_or(1.0);
+        let product = lr.text(row, "PRODUCT NAME").unwrap_or_else(|| route.clone());
+        let mut id = lr.text(row, "LOT NAME/TYPE").unwrap_or_else(|| product.clone());
+        if products.iter().any(|p: &Value| p["id"] == id.as_str()) {
+            id = format!("{id}-{}", products.len() + 1);
+        }
+        let mut p = json!({
+            "id": id,
+            "name": product,
+            "route_id": route,
+            "wafer_starts_per_month": wafers * per_release * MINUTES_PER_MONTH / interval,
+            "lot_size": wafers.round() as u32,
+        });
+        if let (Some(start), Some(due)) = (lr.num(row, "START DATE"), lr.num(row, "DUE DATE")) {
+            let allowance = (due - start) * 24.0 * 60.0;
+            if allowance > 0.0 && raw > 0.0 {
+                p["due_flow_factor"] = json!(allowance / raw);
+            }
+        }
+        if lr.num(row, "PRIORITY").is_some()
+            || lr.text(row, "SUPERHOTLOT").is_some_and(|s| s.eq_ignore_ascii_case("yes"))
+        {
+            prioritized += 1;
+        }
+        if lr.text(row, "RELEASE DISTRIBUTION").is_some_and(|d| !d.eq_ignore_ascii_case("constant")) {
+            other_release += 1;
+        }
+        products.push(p);
+    }
+    if prioritized > 0 {
+        notes.push(format!(
+            "lot priorities and super hot lots not modelled ({prioritized} lot types); their due dates are kept"
+        ));
+    }
+    if other_release > 0 {
+        notes.push(format!("{other_release} lot types with random release intervals are released at the mean"));
+    }
+
+    // ---- what else is in the workbook
+    if let Some(range) = sheets.get("PM") {
+        let n = Table::new("PM", range).rows.len();
+        if n > 0 {
+            notes.push(format!("{n} preventive maintenance events (sheet PM) not modelled"));
+        }
+    }
+    if let Some(range) = sheets.get("Transport") {
+        let t = Table::new("Transport", range);
+        if let Some(row) = t.rows.first() {
+            if let Some(mean) = t.minutes(row, "MEAN", "TT UNITS")? {
+                notes.push(format!(
+                    "transport times come from the AMHS model; SMT2020's mean is {mean} min (Scenario.transport_min)"
+                ));
+            }
+        }
+    }
+
+    // ---- equipment and tool groups
+    let mut equipment = Vec::new();
+    let mut tool_groups = Vec::new();
+    let mut tools = 0u32;
+    let mut length = 0f64;
+    for id in &group_order {
+        let g = &groups[id];
+        let (w, d) = if g.delay { DELAY_FOOTPRINT_M } else { TOOL_FOOTPRINT_M };
+        let mut eq = json!({"id": id, "name": g.area, "footprint_m": [w, d]});
+        if !g.downs.is_empty() {
+            let rate: f64 = g.downs.iter().map(|(r, _)| r).sum();
+            let mttr = g.downs.iter().map(|(r, m)| r * m).sum::<f64>() / rate;
+            eq["mtbf_h"] = json!(1.0 / rate / 60.0);
+            eq["mttr_h"] = json!(mttr / 60.0);
+            eq["failure_dist"] = json!("exponential");
+            eq["repair_dist"] = json!("exponential");
+        }
+        equipment.push(eq);
+        tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count}));
+        tools += g.count;
+        // bay-grid: two facing rows of tools 3 m deep in a 6 m bay
+        length = length.max(f64::from(g.count.div_ceil(2)) * (w + 1.0) + 1.0);
+    }
+    let site = json!({
+        "id": "smt2020",
+        "cleanroom_width_m": (group_order.len() as f64 * 9.0).max(9.0),
+        "cleanroom_length_m": length.max(10.0),
+        "bay_width_m": 6.0,
+        "aisle_width_m": 3.0,
+    });
+    notes.insert(
+        0,
+        format!(
+            "{} tool groups, {tools} tools, {} routes, {} lot types",
+            group_order.len(),
+            routes.len(),
+            products.len()
+        ),
+    );
+
+    Ok(Import {
+        spec: json!({
+            "products": products,
+            "site": site,
+            "routes": routes,
+            "equipment": equipment,
+            "tool_groups": tool_groups,
+        }),
+        notes,
+    })
+}

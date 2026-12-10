@@ -148,3 +148,22 @@ def test_low_level_errors_and_the_whole_run(tmp_path):
     assert lines[0].startswith("tools: 14 in 8 groups; layout issues: none")
     for name in ("events.jsonl", "sensors.csv", "kpis.json", "fab.usda", "scene.json", "layout.json"):
         assert (tmp_path / name).stat().st_size > 0
+
+
+SMT_MINI = ROOT / "crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx"
+
+
+def test_smt2020_workbook_loads_and_simulates():
+    raw, notes = ingest.read_smt2020(SMT_MINI)
+    assert any("preventive maintenance" in n for n in notes) and "notes" not in raw
+    fab = ingest.load(SMT_MINI)
+    assert [g.id for g in fab.tool_groups] == ["Diff_1", "Etch_1", "Litho_1", "Delay_1"]
+    assert [p.id for p in fab.products] == ["Regular_A", "Hot_A"]
+    assert json.loads(engine.get().load(str(SMT_MINI)))["tool_groups"][0]["count"] == 2
+    line = layout.generate(fab.tool_groups, fab.site, equipment=fab.equipment)
+    assert not line.issues
+    events = sim.run(fab.products, fab.routes, fab.tool_groups, line, Scenario(id="smt", horizon_h=72), None,
+                     fab.equipment)  # fmt: skip
+    assert sum(e.kind == "lot_ship" for e in events) > 0
+    with pytest.raises(ValueError, match="nope.xlsx"):
+        ingest.read_smt2020(ROOT / "nope.xlsx")

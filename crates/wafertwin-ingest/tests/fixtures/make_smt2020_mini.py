@@ -1,0 +1,93 @@
+"""Writes smt2020_mini.xlsx: a tiny synthetic workbook in the SMT2020 layout
+(sheet and column names as in SMT_2020_Model_Data_-_HVLM.xlsx; the numbers are
+made up). Needs openpyxl: ``python make_smt2020_mini.py``.
+
+The expected values are in ../smt2020.rs.
+"""
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from openpyxl import Workbook
+
+START = datetime(2018, 1, 1)
+
+# rows as in the workbook
+# fmt: off
+SHEETS = {
+    "Toolgroups": [
+        ["AREA", "TOOLGROUP", "NUMBER OF TOOLS", "CASCADINGTOOL", "BACTHINGTOOL", "BATCHCRITERION",
+         "BATCHING UNIT", "LOADINGTIME", "LT UNITS", "UNLOADINGTIME", "ULT UNITS", "TOOLGROUPLOCATION",
+         "DISPATCHING", "Ranking 1", "Ranking 2", "Ranking 3"],
+        ["Diffusion", "Diff_1", 2, None, "YES", "Same Product and Same Step", "Wafer", 1, "min", 1, "min", "Fab",
+         "SuperHotLotFIRST_and_Reservation", "Highest Lotpriority", "Least Setuptime", "FIFO"],
+        ["Etch", "Etch_1", 3, "YES", None, None, None, 0, "min", 0, "min", "Fab",
+         "SuperHotLotFIRST_and_Reservation", "Highest Lotpriority", "Least Setuptime", "FIFO"],
+        ["Litho", "Litho_1", 2, None, None, None, None, 1, "min", 1, "min", "Fab",
+         "Setupavoidancerule", "Highest Lotpriority", "Least Setuptime", "FIFO"],
+        ["Delay_1", "Delay_1", 50, None, None, None, None, 0, "min", 0, "min", "Delay",
+         "SuperHotLotFIRST_and_Reservation", "Highest Lotpriority", "Least Setuptime", "FIFO"],
+    ],
+    "PM": [
+        ["PM EVENT NAME", "PM EVENT VALID FOR TYPE", "TYPE NAME", "PM TYPE", "MTBeforePM", "MTBPM UNITS",
+         "TTR DISTRIBUTION", "MEAN", "OFFSET", "TTR UNITS", "FIRST ONE AT DISTRIBUTION", "FOA", "FOA UNITS"],
+        ["Etch_1_MN", "toolgroup", "Etch_1", "time based (calendar)", 30, "day", "uniform", 12, 2, "hr",
+         "constant", 20, "day"],
+    ],
+    "Breakdown": [
+        ["DOWN EVENT NAME", "DOWN EVENT VALID FOR TYPE", "TYPE NAME", "DOWN TYPE", "TTF DISTRIBUTION", "MTTF",
+         "MTTF UNITS", "TTR DISTRIBUTION", "MTTR", "MTTR UNITS", "FIRST ONE AT DISTRIBUTION", "FOA", "FOA UNITS"],
+        ["BREAK_Etch", "area", "Etch", "time based (calendar)", "exponential", 10080, "min", "exponential", 60, "min",
+         "exponential", 10080, "min"],
+        ["BREAK_Litho", "area", "Litho", "time based (calendar)", "exponential", 7, "day", "exponential", 30, "min",
+         "exponential", 10080, "min"],
+        ["BREAK_Litho_1", "toolgroup", "Litho_1", "time based (calendar)", "exponential", 336, "hr", "exponential", 2,
+         "hr", "exponential", 10080, "min"],
+    ],
+    "Route_A": [
+        ["ROUTE", "STEP", "STEP DESCRIPTION", "AREA", "TOOLGROUP", "PROCESSING UNIT", "PROCESSINGTIME DISTRIBUTION",
+         "MEAN", "OFFSET", "PT UNITS", "CASCADING INTERVAL", "C Units", "BATCH MINIMUM", "BATCH MAXIMUM", "SETUP",
+         "WHEN", "SETUP DISTRIBUTION", "SETUP TIME", "OFFSET", "ST UNITS", "STEP FOR LTL DEDICATION",
+         "REWORK PROBABILITY in %", "R UNIT", "STEP FOR REWORK", "PROCESSING PROBABILITY in % (Sampling)",
+         "STEP FOR CRITICAL QUEUE TIME", "CQT", "CQTUNITS"],
+        ["Route_A", "1", "001_Diffusion", "Diffusion", "Diff_1", "Batch", "uniform", 300, 15, "min", None, None,
+         75, 100, None, None, None, None, None, None, None, None],
+        ["Route_A", "2", "002_Etch", "Etch", "Etch_1", "Wafer", "uniform", 2, 0, "min", 0.5, "min", None, None,
+         None, None, None, None, None, None, None, None],
+        ["Route_A", "3", "003_Litho", "Litho", "Litho_1", "Wafer", "uniform", 1.5, 0, "min", None, None, None, None,
+         None, None, None, None, None, None, None, None, None, None, 100, "4", 2, "hr"],
+        ["Route_A", "4", "004_Litho", "Litho", "Litho_1", "Lot", "uniform", 90, 0, "min", None, None, None, None,
+         "SU1", "always", "constant", 10, None, "min", "3", 1.5, "Lot", "3", 40],
+        ["Route_A", "5", "005_Delay", "Delay_1", "Delay_1", "Lot", "uniform", 2, 0, "hr", None, None, None, None,
+         None, None, None, None, None, None, None, None],
+    ],
+    "Lotrelease": [
+        ["PRODUCT NAME", "ROUTE NAME", "LOT NAME/TYPE", "PRIORITY", "SUPERHOTLOT", "WAFERS PER LOT", "START DATE",
+         "RELEASE DISTRIBUTION", "RELEASE INTERVAL", "R UNITS", "LOTS PER RELEASE", "DUE DATE", "Release Scenario"],
+        ["Product_A", "Route_A", "Regular_A", 10, "no", 25, START, "constant", 60, "min", 1,
+         START + timedelta(days=10), None],
+        ["Product_A", "Route_A", "Hot_A", 20, "no", 25, START, "constant", 2, "day", 1, START + timedelta(days=2),
+         None],
+    ],
+    "Transport": [
+        ["FROM LOCATION", "TO LOCATION", "TRANSPORTTIME DISTRIBUTION", "MEAN", "OFFSET", "TT UNITS"],
+        ["Fab", "Fab", "uniform", 7.5, 2.5, "min"],
+    ],
+}
+# fmt: on
+
+
+def main() -> None:
+    wb = Workbook()
+    wb.remove(wb.active)
+    for name, rows in SHEETS.items():
+        ws = wb.create_sheet(name)
+        for row in rows:
+            ws.append(row)
+    out = Path(__file__).with_name("smt2020_mini.xlsx")
+    wb.save(out)
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

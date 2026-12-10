@@ -2,6 +2,8 @@
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
+//!
+//! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,7 +15,14 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
+SPEC is a fab spec (.json) or an SMT2020 workbook (.xlsx). Tool groups fixed in
+the spec replace the capacity plan.
 --layout uses a given layout (e.g. the Python reference's) instead of solving one.
+
+       wafertwin import WORKBOOK.xlsx [--out SPEC.json]
+
+Converts an SMT2020 testbed workbook into a fab spec (default: WORKBOOK.json)
+and prints what it does not model yet.
 
        wafertwin schema [--out DIR] [--check]
 
@@ -53,6 +62,49 @@ fn schema(args: &[String]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("wafertwin: {}: {e}", dir.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `wafertwin import`: an SMT2020 workbook to a fab spec.
+fn import(args: &[String]) -> ExitCode {
+    let (mut book, mut out) = (None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => match it.next() {
+                Some(d) => out = Some(PathBuf::from(d)),
+                None => return usage_error("--out needs a value"),
+            },
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            s if s.starts_with('-') => return usage_error(&format!("unknown option {s}")),
+            s if book.is_none() => book = Some(PathBuf::from(s)),
+            s => return usage_error(&format!("unexpected argument {s:?}")),
+        }
+    }
+    let Some(book) = book else { return usage_error("missing WORKBOOK") };
+    let out = out.unwrap_or_else(|| book.with_extension("json"));
+    let result = wafertwin_ingest::smt2020::read(&book).and_then(|import| {
+        let text = serde_json::to_string_pretty(&import.spec)?
+            + "
+";
+        std::fs::write(&out, text).map_err(|e| wafertwin_core::CoreError::io(&out, e))?;
+        Ok(import.notes)
+    });
+    match result {
+        Ok(notes) => {
+            for n in notes {
+                println!("{n}");
+            }
+            println!("wrote {}", out.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
             ExitCode::FAILURE
         }
     }
@@ -100,8 +152,10 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "schema") {
-        return schema(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("schema") => return schema(&args[1..]),
+        Some("import") => return import(&args[1..]),
+        _ => {}
     }
     let (spec, out, opts) = match parse(&args) {
         Ok(p) => p,

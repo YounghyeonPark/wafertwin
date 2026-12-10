@@ -12,6 +12,9 @@ below record schema and project milestones.
   `cr` (critical ratio) next to `fifo` and `lifo`. The Rust `QueueEntry` now
   carries release and due times and the step's and remaining process time
   (`#[non_exhaustive]`, build it with `QueueEntry::new`).
+- SMT2020 workbooks: ingest plugin `smt2020-xlsx`, `wafertwin import`,
+  `ingest.read_smt2020`. Fab specs may fix `tool_groups`, which then replace
+  the capacity plan (`wafertwin run`).
 
 ## Schema 0.3.1
 

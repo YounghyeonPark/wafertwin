@@ -1,7 +1,16 @@
 """wafertwin-ingest (M1): turn customer inputs into canonical objects.
 
-Built-in: ``fabspec-json`` (a single JSON file with product, site, route and
-equipment). Add DWG/IFC/drawing-image parsers as ``wafertwin.ingest`` plugins.
+Built-in readers:
+
+- ``fabspec-json``: a single JSON file with products, site, routes and
+  equipment, optionally recipes, tool settings and fixed tool groups.
+- ``smt2020-xlsx``: a workbook of the SMT2020 semiconductor manufacturing
+  testbed (Kopp et al., 2020), converted by the engine (crate
+  ``wafertwin-ingest``, module ``smt2020``). It fixes the tool counts
+  (``FabInputs.tool_groups``), so use those instead of ``capacity.plan``.
+  :func:`read_smt2020` also returns notes on what is not modelled yet.
+
+Add DWG/IFC/drawing-image parsers as ``wafertwin.ingest`` plugins.
 """
 
 from __future__ import annotations
@@ -11,7 +20,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from wafertwin.core import EquipmentType, ProductSpec, Recipe, Route, SiteSpec, Step, ToolSetting, registry
+from wafertwin.core import (
+    EquipmentType,
+    ProductSpec,
+    Recipe,
+    Route,
+    SiteSpec,
+    Step,
+    ToolGroup,
+    ToolSetting,
+    engine,
+    registry,
+)
 
 
 @dataclass
@@ -22,6 +42,8 @@ class FabInputs:
     equipment: dict[str, EquipmentType]
     recipes: dict[str, Recipe] = field(default_factory=dict)
     tool_settings: list[ToolSetting] = field(default_factory=list)
+    #: Fixed tool counts (e.g. from SMT2020); empty when ``capacity.plan`` decides them.
+    tool_groups: list[ToolGroup] = field(default_factory=list)
 
     @property
     def steps(self) -> dict[str, Step]:
@@ -38,7 +60,25 @@ class FabSpecJson:
         return json.loads(path.read_text(encoding="utf-8"))
 
 
+def read_smt2020(path: str | Path) -> tuple[dict[str, Any], list[str]]:
+    """An SMT2020 workbook as a fab spec document, and notes on what it has
+    that wafertwin does not model yet (PM, setups, rework, priorities, ...)."""
+    raw = json.loads(engine.call(engine.get().read_smt2020, str(path)))
+    return raw, raw.pop("notes", [])
+
+
+class Smt2020Xlsx:
+    name = "smt2020-xlsx"
+
+    def can_read(self, path: Path) -> bool:
+        return path.suffix.lower() == ".xlsx"
+
+    def read(self, path: Path) -> dict[str, Any]:
+        return read_smt2020(path)[0]
+
+
 registry.register("ingest", FabSpecJson.name, FabSpecJson)
+registry.register("ingest", Smt2020Xlsx.name, Smt2020Xlsx)
 
 
 def load(path: str | Path, plugin: str | None = None) -> FabInputs:
@@ -52,6 +92,7 @@ def load(path: str | Path, plugin: str | None = None) -> FabInputs:
         equipment={e["id"]: EquipmentType.model_validate(e) for e in raw["equipment"]},
         recipes={r["id"]: Recipe.model_validate(r) for r in raw.get("recipes", [])},
         tool_settings=[ToolSetting.model_validate(t) for t in raw.get("tool_settings", [])],
+        tool_groups=[ToolGroup.model_validate(g) for g in raw.get("tool_groups", [])],
     )
 
 
@@ -63,4 +104,4 @@ def _auto(path: Path):
     raise ValueError(f"no ingest plugin can read {path}")
 
 
-__all__ = ["FabInputs", "FabSpecJson", "load"]
+__all__ = ["FabInputs", "FabSpecJson", "Smt2020Xlsx", "load", "read_smt2020"]

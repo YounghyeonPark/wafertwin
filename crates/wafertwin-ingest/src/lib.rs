@@ -1,13 +1,16 @@
 //! wafertwin-ingest (M1): turn customer inputs into canonical objects.
 //!
 //! Built-in: `fabspec-json` (a single JSON file with products, site, routes,
-//! equipment, and optionally recipes and tool settings). Add DWG/IFC/drawing
+//! equipment, and optionally recipes, tool settings and fixed tool groups) and
+//! `smt2020-xlsx` (an SMT2020 testbed workbook, see [`smt2020`]). Add DWG/IFC/drawing
 //! parsers as [`IngestPlugin`]s in `Registry::ingest`; image-based ingest stays
 //! in Python (ADR 0004).
 //!
 //! Port of the Python reference `wafertwin.ingest`. Every object is validated
 //! with [`wafertwin_core::from_value`] (unknown fields and broken constraints are
 //! errors, as with pydantic).
+
+pub mod smt2020;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +19,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use wafertwin_core::plugins::{IngestPlugin, PluginError};
 use wafertwin_core::{
-    CoreError, EquipmentType, ProductSpec, Recipe, Registry, Route, SiteSpec, Step, ToolSetting, Validate, from_value,
+    CoreError, EquipmentType, ProductSpec, Recipe, Registry, Route, SiteSpec, Step, ToolGroup, ToolSetting, Validate,
+    from_value,
 };
 
 /// Errors of [`load`].
@@ -63,6 +67,9 @@ pub struct FabInputs {
     pub recipes: BTreeMap<String, Recipe>,
     /// Setting history of physical tools.
     pub tool_settings: Vec<ToolSetting>,
+    /// Tool groups with fixed counts (e.g. from SMT2020); when given, they
+    /// replace the capacity plan. Empty in most specs.
+    pub tool_groups: Vec<ToolGroup>,
 }
 
 impl FabInputs {
@@ -98,6 +105,7 @@ impl FabInputs {
             equipment: by_id(section(raw, "equipment", true)?),
             recipes: section::<Recipe>(raw, "recipes", false)?.into_iter().map(|r| (r.id.clone(), r)).collect(),
             tool_settings: section(raw, "tool_settings", false)?,
+            tool_groups: section(raw, "tool_groups", false)?,
         })
     }
 }
@@ -139,13 +147,19 @@ impl IngestPlugin for FabSpecJson {
     }
 }
 
-/// Registers the built-in reader.
+/// Registers the built-in readers.
 pub fn register(registry: &mut Registry) {
     registry.ingest.register(FabSpecJson::NAME, |_| Ok(Box::new(FabSpecJson)));
+    registry.ingest.register(smt2020::Smt2020Xlsx::NAME, |_| Ok(Box::new(smt2020::Smt2020Xlsx)));
 }
 
 /// Reads a fab spec with the named plugin, or the first (by name) that can read `path`.
 pub fn load(path: &Path, plugin: Option<&str>, registry: &Registry) -> Result<FabInputs, IngestError> {
+    FabInputs::from_raw(&read_raw(path, plugin, registry)?)
+}
+
+/// The `fabspec-json` document a plugin makes of `path`, before validation.
+pub fn read_raw(path: &Path, plugin: Option<&str>, registry: &Registry) -> Result<Value, IngestError> {
     let reader = match plugin {
         Some(name) => registry.ingest.get(name)?,
         None => registry
@@ -157,5 +171,5 @@ pub fn load(path: &Path, plugin: Option<&str>, registry: &Registry) -> Result<Fa
             .find(|r| r.can_read(path))
             .ok_or_else(|| IngestError::NoReader(path.to_owned()))?,
     };
-    FabInputs::from_raw(&reader.read(path)?)
+    Ok(reader.read(path)?)
 }
