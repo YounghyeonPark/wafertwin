@@ -1,4 +1,10 @@
-//! Bit-for-bit parity with CPython (frozen fixtures, tag `python-reference-final`).
+//! Parity with CPython (frozen fixtures, tag `python-reference-final`).
+//!
+//! Bit for bit where no transcendental function is involved (MT19937,
+//! `round`, `sum`, `crc32`, `repr`, `json.dumps`). Values that go through
+//! `ln`, `exp`, `pow`, `sin` or `cos` use the pure-Rust `libm` crate since
+//! stage 8c (ADR 0005), so they are the same on every platform and within
+//! [`LIBM_ULPS`] of CPython on the machine that made the fixtures.
 
 use fabtwin_numeric::*;
 use serde_json::Value;
@@ -10,6 +16,20 @@ fn fixture() -> Value {
 
 fn f(v: &Value) -> f64 {
     v.as_f64().unwrap()
+}
+
+/// Largest distance from CPython, in units in the last place, of a value that
+/// goes through libm (measured 2026-12-10: at most 3, in `gauss`).
+const LIBM_ULPS: i64 = 4;
+
+fn ulps(got: f64, want: f64) -> i64 {
+    (got.to_bits() as i64 - want.to_bits() as i64).abs()
+}
+
+/// Within [`LIBM_ULPS`] of CPython.
+fn assert_close(what: &str, got: f64, want: f64) {
+    let d = ulps(got, want);
+    assert!(d <= LIBM_ULPS, "{what}: got {got:?}, python {want:?} ({d} ulp)");
 }
 
 /// Exact equality, reported with the difference in units in the last place.
@@ -40,7 +60,8 @@ fn random_streams_match_cpython() {
                 "weibullvariate" => rng.weibullvariate(a(0), a(1)),
                 other => panic!("unknown op {other}"),
             };
-            assert_bits(&format!("seed {seed} op #{i} {name}"), got, want);
+            let what = format!("seed {seed} op #{i} {name}");
+            if name == "random" { assert_bits(&what, got, want) } else { assert_close(&what, got, want) }
         }
     }
 }
@@ -49,7 +70,7 @@ fn random_streams_match_cpython() {
 fn gamma_matches_cpython() {
     for case in fixture()["gamma"].as_array().unwrap() {
         let x = f(&case[0]);
-        assert_bits(&format!("gamma({x})"), gamma(x), f(&case[1]));
+        assert_close(&format!("gamma({x})"), gamma(x), f(&case[1]));
     }
 }
 

@@ -28,12 +28,13 @@ Still Python: `fabtwin.core` (pydantic schema, registry, events, ids),
 (`Context`, `tool_equipment`, `check`). Crates: fabtwin-core, fabtwin-ingest,
 fabtwin-connect (`replay`), fabtwin-equipment, fabtwin-process,
 fabtwin-capacity, fabtwin-amhs, fabtwin-sim (event streams identical to the
-reference on 8 scenarios), fabtwin-sensors (CSV bytes and alarms identical on
+reference on 8 scenarios up to the last bit of some times), fabtwin-sensors (CSV bytes and alarms identical on
 6 runs), fabtwin-analytics (kpis.json text identical on 13 cases),
 fabtwin-layout (`.usda` text identical on 6 cases; layouts identical except
 the overlap fix below), fabtwin-viewer (scene.json bytes identical on 4
-runs), plus fabtwin-numeric (CPython-exact MT19937 random, `math.gamma`,
-`round`, `sum`, `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`),
+runs), plus fabtwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
+`zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`; `math.gamma` and the
+random distributions within 4 ulp of CPython through `libm`),
 fabtwin-cli (binary `fabtwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`) and fabtwin-py (the bindings). `run.py` takes
 ~0.9 s, `fabtwin run` ~0.7 s; the Python reference took ~2.7 s.
@@ -63,8 +64,9 @@ Key decisions (see `docs/adr/`):
   image ingest.
 - 0005: bindings in stages: private `fabtwin._engine` next to the reference
   (8a), public `fabtwin.*` delegating to it with unchanged signatures (8b),
-  removal of the Python implementations (8c, 2026-12-10). Next: libm moves to
-  the pure-Rust `libm` crate for platform-identical bits.
+  removal of the Python implementations (8c, 2026-12-10), then libm moved to
+  the pure-Rust `libm` crate for platform-identical bits (same events as the
+  reference, times within 2 ulp; random draws within 4 ulp).
 
 ## Rules
 
@@ -81,12 +83,15 @@ Key decisions (see `docs/adr/`):
   each crate's `register(&mut Registry)`. Parse external JSON with
   `fabtwin_core::from_json`/`from_value` (rejects unknown fields, checks
   constraints). Keep serde_json's `float_roundtrip` feature.
-- Port numerics literally: use `fabtwin_numeric` for random draws, gamma,
-  `round` and `sum`, and keep Python's order of operations (`x ** 2` is
-  `powf(2.0)`, not `x * x`). Otherwise parity breaks in the last bit.
-- On Windows build Rust with the MSVC toolchain (`rustup override set
-  stable-x86_64-pc-windows-msvc`, already set on the dev machine): MinGW's
-  `pow` differs from the CRT's that Python uses.
+- Numerics: use `fabtwin_numeric` for random draws, gamma, `round` and
+  `sum`, and `fabtwin_numeric::math` (pure-Rust `libm`) for `ln`, `exp`,
+  `pow`, `sin`, `cos`, `hypot`, never the `f64` methods: those call the C
+  library and differ in the last bit between platforms. `sqrt` is fine. Keep
+  the order of operations (`x ** 2` is `math::pow(x, 2.0)`, not `x * x`).
+- Golden files: the sim event streams are pinned by
+  `crates/fabtwin-sim/tests/fixtures/golden.json` (SHA-256 per run), rewritten
+  with `FABTWIN_BLESS=1 cargo test -p fabtwin-sim` after an intended change;
+  their event counts and kinds must still equal the Python reference's.
 - `spec/schemas/` is generated from the Rust types (`fabtwin schema`; checked
   by `cargo test` and CI). A model change goes into both the Rust types and
   the pydantic models; the parity test against `python_schemas.json` (frozen

@@ -1,6 +1,13 @@
-//! fabtwin-sim against the Python reference: identical event streams
-//! (frozen fixtures, tag `python-reference-final`), plus the behaviour
+//! fabtwin-sim against the Python reference (frozen fixtures, tag
+//! `python-reference-final`) and its own golden streams, plus the behaviour
 //! checks of tests/test_e2e.py and tests/test_failures_sensors.py.
+//!
+//! Until stage 8c the streams were identical to Python's bit for bit. Since
+//! the switch to the pure-Rust `libm` (ADR 0005) some times differ in the last
+//! bit (measured 2026-12-10 on all 8 runs: same events in the same order, times
+//! within 2 ulp). So each run keeps the reference's event count and kinds
+//! exactly, and its bytes are pinned by `tests/fixtures/golden.json`
+//! (SHA-256 of the JSONL; rewrite with `FABTWIN_BLESS=1 cargo test -p fabtwin-sim`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -8,7 +15,7 @@ use std::path::PathBuf;
 use fabtwin_core::*;
 use fabtwin_sim::{SimError, SimInput, run};
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 fn root() -> PathBuf {
@@ -101,9 +108,13 @@ fn explain_mismatch(name: &str, ours: &str) -> String {
 }
 
 #[test]
-fn event_streams_match_python() {
+fn event_streams_keep_python_structure_and_match_golden() {
     let w = world();
     let reg = registry();
+    let golden_path = root().join("crates/fabtwin-sim/tests/fixtures/golden.json");
+    let bless = std::env::var_os("FABTWIN_BLESS").is_some();
+    let golden = if bless { json!({}) } else { read(golden_path.clone()) };
+    let mut blessed = serde_json::Map::new();
     let empty = Layout { id: "empty".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
     for case in w.fixture["runs"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -122,11 +133,21 @@ fn event_streams_match_python() {
             equipment: &w.equipment,
         };
         let events = run(input, &reg).unwrap();
+        let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
+        for e in &events {
+            *kinds.entry(e.kind.to_string()).or_default() += 1;
+        }
+        let want: BTreeMap<String, u64> = serde_json::from_value(case["kinds"].clone()).unwrap();
+        assert_eq!((events.len() as u64, &kinds), (case["events"].as_u64().unwrap(), &want), "{name}: event counts");
         let text = jsonl(&events);
         let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
-        if digest != case["sha256"].as_str().unwrap() {
-            panic!("{name}: {} events vs python {}; {}", events.len(), case["events"], explain_mismatch(name, &text));
+        if !bless && golden[name] != digest.as_str() {
+            panic!("{name}: stream differs from golden.json; vs python: {}", explain_mismatch(name, &text));
         }
+        blessed.insert(name.into(), json!(digest));
+    }
+    if bless {
+        std::fs::write(&golden_path, serde_json::to_string_pretty(&blessed).unwrap() + "\n").unwrap();
     }
 }
 

@@ -38,7 +38,7 @@ use fabtwin_core::{
     ToolGroup, ToolSetting,
 };
 use fabtwin_equipment::tool_rng;
-use fabtwin_numeric::{py_repr, py_round, py_sum};
+use fabtwin_numeric::{math, py_repr, py_round, py_sum};
 use serde::Serialize;
 
 /// Alarms are not checked until a sensor has settled for this many time constants after a target change.
@@ -359,7 +359,7 @@ where
                 // first-order response
                 let yv = match y {
                     Some(yv) if spec.time_constant_min != 0.0 => {
-                        yv + (goal - yv) * (1.0 - (-(t - prev_t) / spec.time_constant_min).exp())
+                        yv + (goal - yv) * (1.0 - math::exp(-(t - prev_t) / spec.time_constant_min))
                     }
                     _ => goal,
                 };

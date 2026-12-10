@@ -8,6 +8,7 @@ JSON round trip between pydantic and the engine is checked too.
 
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,12 @@ def test_amhs_matches_the_reference():
 
 
 def test_simulations_match_the_reference(fab):
+    """The reference's event counts and kinds exactly; the bytes against the engine's golden hashes.
+
+    Since libm (ADR 0005) some times differ from Python's in the last bit: see crates/fabtwin-sim/tests/parity.rs.
+    """
     fx = fixture("fabtwin-sim")
+    golden = json.loads((ROOT / "crates/fabtwin-sim/tests/fixtures/golden.json").read_text(encoding="utf-8"))
     groups = [ToolGroup.model_validate(g) for g in fx["groups"]]
     empty = Layout(id="empty", site_id="s", bays=[], placements=[])
     rails = AmhsGraph.model_validate(fx["amhs"])
@@ -54,9 +60,9 @@ def test_simulations_match_the_reference(fab):
             fab.products, fab.routes, tgs, line, Scenario(**case["scenario"]), rails if case["amhs"] else None,
             fab.equipment,
         )  # fmt: skip
+        assert (len(events), dict(Counter(e.kind for e in events))) == (case["events"], case["kinds"]), case["name"]
         text = "".join(e.model_dump_json(exclude_none=True) + "\n" for e in events)
-        got = (len(events), hashlib.sha256(text.encode()).hexdigest())
-        assert got == (case["events"], case["sha256"]), case["name"]
+        assert hashlib.sha256(text.encode()).hexdigest() == golden[case["name"]], case["name"]
 
 
 @pytest.fixture(scope="module")

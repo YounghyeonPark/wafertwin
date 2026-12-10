@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use fabtwin_core::{EquipmentType, FailureDist, RepairDist};
 pub use fabtwin_numeric::PyRandom;
-use fabtwin_numeric::{crc32, gamma};
+use fabtwin_numeric::{crc32, gamma, math};
 
 /// Equipment types by id, in insertion order.
 #[derive(Debug, Clone, Default)]
@@ -102,8 +102,8 @@ pub fn sample_ttr_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
         RepairDist::Exponential => rng.expovariate(1.0 / mttr),
         _ => {
             // Python: sqrt(log(1 + cv**2)), log(mttr) - sigma**2 / 2; `**` is C pow().
-            let sigma = (1.0 + eq.repair_cv.powf(2.0)).ln().sqrt();
-            let mu = mttr.ln() - sigma.powf(2.0) / 2.0;
+            let sigma = math::ln(1.0 + math::pow(eq.repair_cv, 2.0)).sqrt();
+            let mu = math::ln(mttr) - math::pow(sigma, 2.0) / 2.0;
             rng.lognormvariate(mu, sigma)
         }
     })

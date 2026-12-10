@@ -1,6 +1,6 @@
 [package]
 name = "fabtwin-numeric"
-description = "fabtwin: numerics that match the Python reference bit for bit (MT19937 random, gamma, round, sum, crc32)"
+description = "fabtwin: CPython-compatible numerics (MT19937 random, gamma, round, sum, crc32, repr, json.dumps) and platform-identical libm"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

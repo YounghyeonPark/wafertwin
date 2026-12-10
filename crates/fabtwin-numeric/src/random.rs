@@ -3,6 +3,8 @@
 
 use std::f64::consts::PI;
 
+use crate::math;
+
 const N: usize = 624;
 const M: usize = 397;
 const MATRIX_A: u32 = 0x9908_b0df;
@@ -98,13 +100,13 @@ impl PyRandom {
 
     /// `normalvariate(mu, sigma)` (Kinderman and Monahan).
     pub fn normalvariate(&mut self, mu: f64, sigma: f64) -> f64 {
-        let nv_magicconst = 4.0 * (-0.5f64).exp() / 2.0f64.sqrt();
+        let nv_magicconst = 4.0 * math::exp(-0.5) / 2.0f64.sqrt();
         loop {
             let u1 = self.random();
             let u2 = 1.0 - self.random();
             let z = nv_magicconst * (u1 - 0.5) / u2;
             let zz = z * z / 4.0;
-            if zz <= -u2.ln() {
+            if zz <= -math::ln(u2) {
                 return mu + z * sigma;
             }
         }
@@ -116,9 +118,9 @@ impl PyRandom {
             Some(z) => z,
             None => {
                 let x2pi = self.random() * (2.0 * PI);
-                let g2rad = (-2.0 * (1.0 - self.random()).ln()).sqrt();
-                self.gauss_next = Some(x2pi.sin() * g2rad);
-                x2pi.cos() * g2rad
+                let g2rad = (-2.0 * math::ln(1.0 - self.random())).sqrt();
+                self.gauss_next = Some(math::sin(x2pi) * g2rad);
+                math::cos(x2pi) * g2rad
             }
         };
         mu + z * sigma
@@ -126,18 +128,18 @@ impl PyRandom {
 
     /// `lognormvariate(mu, sigma)`.
     pub fn lognormvariate(&mut self, mu: f64, sigma: f64) -> f64 {
-        self.normalvariate(mu, sigma).exp()
+        math::exp(self.normalvariate(mu, sigma))
     }
 
     /// `expovariate(lambd)`: mean `1 / lambd`.
     pub fn expovariate(&mut self, lambd: f64) -> f64 {
-        -(1.0 - self.random()).ln() / lambd
+        -math::ln(1.0 - self.random()) / lambd
     }
 
     /// `weibullvariate(alpha, beta)`: scale `alpha`, shape `beta`.
     pub fn weibullvariate(&mut self, alpha: f64, beta: f64) -> f64 {
         let u = 1.0 - self.random();
-        alpha * (-u.ln()).powf(1.0 / beta)
+        alpha * math::pow(-math::ln(u), 1.0 / beta)
     }
 }
 

@@ -12,6 +12,7 @@ license = "Apache-2.0"
 repository = "https://github.com/YounghyeonPark/fabtwin"
 
 [workspace.dependencies]
+libm = "0.2"
 fabtwin-amhs = { path = "crates/fabtwin-amhs" }
 fabtwin-analytics = { path = "crates/fabtwin-analytics" }
 fabtwin-capacity = { path = "crates/fabtwin-capacity" }

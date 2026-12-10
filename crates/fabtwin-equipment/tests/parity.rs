@@ -13,6 +13,15 @@ fn same_bits(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits()
 }
 
+/// Draws go through `ln` and `pow` (pure-Rust `libm` since stage 8c, ADR 0005):
+/// the same on every platform, and this close to CPython in ulps (measured
+/// 2026-12-10: at most 4, in lognormal repair times).
+const LIBM_ULPS: i64 = 4;
+
+fn ulps(a: f64, b: f64) -> i64 {
+    (a.to_bits() as i64 - b.to_bits() as i64).abs()
+}
+
 #[test]
 fn reliability_draws_match_python() {
     let fx = fixture();
@@ -27,8 +36,9 @@ fn reliability_draws_match_python() {
             let ttf = sample_ttf_h(&eq, &mut rng).unwrap();
             let ttr = sample_ttr_h(&eq, &mut rng).unwrap();
             let (want_f, want_r) = (d[0].as_f64().unwrap(), d[1].as_f64().unwrap());
-            assert!(same_bits(ttf, want_f), "{tool} seed {seed} draw {i}: ttf {ttf:?} vs python {want_f:?}");
-            assert!(same_bits(ttr, want_r), "{tool} seed {seed} draw {i}: ttr {ttr:?} vs python {want_r:?}");
+            let (df, dr) = (ulps(ttf, want_f), ulps(ttr, want_r));
+            assert!(df <= LIBM_ULPS, "{tool} seed {seed} draw {i}: ttf {ttf:?} vs python {want_f:?} ({df} ulp)");
+            assert!(dr <= LIBM_ULPS, "{tool} seed {seed} draw {i}: ttr {ttr:?} vs python {want_r:?} ({dr} ulp)");
             checked += 1;
         }
     }

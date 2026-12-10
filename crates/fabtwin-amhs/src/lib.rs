@@ -8,7 +8,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
 
 use fabtwin_core::{AmhsEdge, AmhsGraph, AmhsNode, Layout, NodeKind};
-use fabtwin_numeric::py_round;
+use fabtwin_numeric::{math, py_round};
 
 /// y of the loop's front leg (metres; bays start at y = 0).
 pub const FRONT_Y: f64 = -2.0;
@@ -29,7 +29,7 @@ fn edge(src: &AmhsNode, dst: &AmhsNode, length_m: f64) -> AmhsEdge {
 fn dist(a: &AmhsNode, b: &AmhsNode) -> f64 {
     // CPython's math.hypot is not libm's hypot; on this axis-aligned loop
     // one of the two terms is always 0 and both return |other| exactly.
-    py_round((a.x_m - b.x_m).hypot(a.y_m - b.y_m), 3)
+    py_round(math::hypot(a.x_m - b.x_m, a.y_m - b.y_m), 3)
 }
 
 /// One-way loop along the bay fronts with a spur to each bay's port.

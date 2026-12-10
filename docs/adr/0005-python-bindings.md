@@ -137,6 +137,19 @@ regenerate fixtures per runner and to require the MSVC toolchain. It changes
 results against Python, so it comes only after the reference is gone.
 `py_repr` and `py_json` stay, because they define the output formats.
 
+Done on 2026-12-10, right after 8c, because the first CI run with frozen
+fixtures failed on Linux: glibc's `log`/`pow` gave a reliability draw one bit
+off the fixtures made with the Windows CRT. `fabtwin_numeric::math` wraps
+`libm` (`ln`, `exp`, `pow`, `sin`, `cos`, `hypot`) and every call site uses it.
+Measured against the Python reference: random distributions and `gamma`
+within 4 ulp (MT19937 `random()` still exact), and on all 8 simulation runs
+the same events in the same order, with at most 2 ulp on some times (none
+on the runs without failures). Sensor CSVs, alarms, KPIs, USD and scenes
+were unchanged. The parity tests now allow those ulps where libm is
+involved, check each run's event count and kinds against the reference
+exactly, and pin the stream bytes with `fabtwin-sim/tests/fixtures/golden.json`
+(rewritten with `FABTWIN_BLESS=1`). The MSVC toolchain is no longer needed.
+
 ## Consequences
 
 - Users see no change until 8b. After 8b they get Rust speed through the same

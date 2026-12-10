@@ -1,4 +1,4 @@
-//! Numerics that give the same bits as the Python reference (ADR 0004).
+//! Numerics compatible with CPython, the same on every platform (ADR 0004, 0005).
 //!
 //! Porting module by module is checked by comparing outputs with the Python
 //! packages exactly. That only works if random streams, `math.gamma`, `round`
@@ -14,12 +14,14 @@
 //! - `repr(float)` / `str(float)` is [`py_repr`] (CSV and text outputs).
 //! - `json.dumps` is [`py_json::to_string`] (field order kept, Python float and ASCII escapes).
 //!
-//! `log`, `exp`, `pow`, `sin` and `cos` come from the platform's C library in
-//! both Python and Rust, so results match only when both use the same one:
-//! glibc on Linux, and on Windows the MSVC CRT, i.e. Rust's `*-windows-msvc`
-//! toolchain (MinGW's `pow` differs from the CRT's in the last bit).
+//! `log`, `exp`, `pow`, `sin`, `cos` and `hypot` are [`math`]: the pure-Rust
+//! `libm` crate, so a run has the same bits on every platform (ADR 0005). The
+//! C libraries differ in the last bit (glibc, the MSVC CRT, macOS), and so do
+//! they from `libm`: values that go through them are within a few ulp of
+//! CPython's, everything else above is exact.
 
 mod gamma;
+pub mod math;
 pub mod py_json;
 mod random;
 
