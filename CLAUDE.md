@@ -120,9 +120,9 @@ python -m http.server                  # viewer: /apps/viewer/?scene=../../examp
 ```
 
 Without uv, everything runs with only `pydantic` installed (the example and
-conftest put `packages/*/src` on `sys.path`). `uv sync --all-packages` fails
-today: the unused `fabtwin-layout[rl]` extra pulls `gym==0.21`, which no longer
-builds; use `uv venv` + `uv pip install pydantic pytest ruff`.
+conftest put `packages/*/src` on `sys.path`). The unused `fabtwin-layout[rl]`
+extra (`gym==0.21`, no longer builds) was removed so `uv sync --all-packages`
+works.
 
 ## Current state (2026-12-09)
 
@@ -165,7 +165,8 @@ holds the copyright. Security reports go through GitHub private advisories.
 
 Open before going public: a contact address for conduct reports
 (CODE_OF_CONDUCT.md); `$id`s in `spec/schemas/` use `fabtwin.dev`, a domain
-we don't own; release-please lists only the Python packages.
+we don't own; release-please lists only the Python packages, and the Release
+workflow is manual (`workflow_dispatch`) until that and PyPI publishing are set up.
 
 ## Next steps discussed
 

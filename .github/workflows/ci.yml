@@ -45,7 +45,17 @@ jobs:
           path: examples/minifab/out/
 
   rust:
-    runs-on: ubuntu-latest
+    # ADR 0005, gate 2 of stage 8c: parity on Linux and Windows (MSVC, the runner's default)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && '.venv/Scripts/python' || '.venv/bin/python' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -58,8 +68,8 @@ jobs:
       - name: Regenerate parity fixtures with the Python reference
         run: |
           uv venv --python 3.14 && uv pip install pydantic
-          FABTWIN_ENGINE=0 .venv/bin/python examples/minifab/run.py
-          .venv/bin/python scripts/parity/dump_fixtures.py
+          FABTWIN_ENGINE=0 $PY examples/minifab/run.py
+          $PY scripts/parity/dump_fixtures.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -70,4 +80,4 @@ jobs:
       - name: fabtwin._engine against the Python reference
         run: |
           uv pip install pytest ./crates/fabtwin-py
-          .venv/bin/python -m pytest -q
+          $PY -m pytest -q

@@ -1,8 +1,9 @@
 name: Release
 
+# Manual until releases are set up: release-please needs "Allow GitHub Actions to
+# create pull requests", and publishing needs PyPI trusted publishing (see CLAUDE.md).
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write

@@ -45,7 +45,7 @@ FABSPEC = ROOT / "examples" / "minifab" / "fabspec.json"
 def write(crate: str, name: str, text: str) -> None:
     out = CRATES / crate / "tests" / "fixtures"
     out.mkdir(parents=True, exist_ok=True)
-    (out / name).write_text(text, encoding="utf-8")
+    (out / name).write_text(text, encoding="utf-8", newline="\n")  # LF on every platform
 
 
 def write_json(crate: str, name: str, obj) -> None:

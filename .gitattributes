@@ -1,0 +1,4 @@
+# LF everywhere, also in Windows checkouts: fixtures and spec/ are compared as text
+* text=auto eol=lf
+*.png binary
+*.zip binary

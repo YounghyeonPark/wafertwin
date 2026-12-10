@@ -125,7 +125,7 @@ results against Python, so it comes only after the reference is gone.
 - release-please gets one Python distribution, `fabtwin` (plus
   `fabtwin-engine` until 8b merges it), which ends the name clash with the
   Rust crates.
-- The `fabtwin-layout[rl]` extra, which pulls the unbuildable `gym==0.21`, is
-  dropped at 8c.
-- The git repository and the GitHub organisation name are not decided yet.
-  The tag in 8c and the CI gates wait for them.
+- The `fabtwin-layout[rl]` extra, which pulled the unbuildable `gym==0.21`,
+  was dropped on 2026-12-10, when CI first ran: it broke `uv sync`.
+- The repository is `github.com/YounghyeonPark/fabtwin` (2026-12-10). The
+  tag in 8c waits for gates 1 and 2.
