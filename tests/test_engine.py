@@ -14,7 +14,17 @@ from pathlib import Path
 import pytest
 
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
-from wafertwin.core import AmhsGraph, EquipmentType, EventLog, Layout, Scenario, ToolGroup, engine, registry
+from wafertwin.core import (
+    AmhsGraph,
+    EquipmentType,
+    EventLog,
+    Layout,
+    Maintenance,
+    Scenario,
+    ToolGroup,
+    engine,
+    registry,
+)
 
 ROOT = Path(__file__).parents[1]
 SPEC = ROOT / "examples" / "minifab" / "fabspec.json"
@@ -149,6 +159,33 @@ def test_delivery_kpis_from_due_allowances(fab, run2):
     d = analytics.compute(events, due_allowance_min=allowance).delivery
     assert d.lots_due == d.lots_on_time + d.lots_late and d.lots_late > 0
     assert d.on_time_share == round(d.lots_on_time / d.lots_due, 3) and d.max_lateness_h > 0
+
+
+def test_pm_and_sampling_shape_the_run(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValueError, match="exactly one"):
+        Maintenance(name="x", duration_h=1.0)
+    with pytest.raises(ValueError, match="every_h"):
+        Maintenance(name="x", every_h=1.0, duration_h=2.0)
+    pm = Maintenance(name="daily", every_h=24.0, duration_h=2.0, first_h=6.0)
+    eq = {k: (e.model_copy(update={"pm": [pm]}) if k == "LITHO" else e) for k, e in fab.equipment.items()}
+    route = fab.routes[fab.products[0].route_id]
+    steps = [
+        s.model_copy(update={"sampling_probability": 0.5}) if s.id == route.steps[-1].id else s for s in route.steps
+    ]
+    routes = {**fab.routes, route.id: route.model_copy(update={"steps": steps})}
+    events = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=48), rails, eq)
+    pms = [e for e in events if e.kind == "tool_state" and e.state == "PM"]
+    assert pms and {e.tool_id.rsplit("-", 1)[0] for e in pms} == {"LITHO"} and min(e.t for e in pms) >= 360
+    last = [e for e in events if e.kind == "track_in" and e.step_id == steps[-1].id]
+    before = [e for e in events if e.kind == "track_in" and e.step_id == steps[-2].id]
+    assert 0.3 < len(last) / len(before) < 0.7
+    kpis = analytics.compute(events)
+    assert next(g for g in kpis.groups if g.tool_group == "LITHO").availability < 1.0
+    assert (
+        sim.due_allowances(fab.products, routes)[fab.products[0].id]
+        < sim.due_allowances(fab.products, fab.routes)[fab.products[0].id]
+    )
 
 
 def test_low_level_errors_and_the_whole_run(tmp_path):

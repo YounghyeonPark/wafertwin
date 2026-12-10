@@ -46,24 +46,24 @@ fn mini_workbook_converts() {
 
     // steps: Batch (max 100 wafers / 25 = 4 lots), Wafer with and without cascading, Lot, hours
     let steps = &fab.routes["Route_A"].steps;
-    let got: Vec<(&str, f64, u32)> =
-        steps.iter().map(|s| (s.id.as_str(), s.process_time_min, s.batch_size_lots)).collect();
+    let got: Vec<(&str, f64, u32, f64)> =
+        steps.iter().map(|s| (s.id.as_str(), s.process_time_min, s.batch_size_lots, s.sampling_probability)).collect();
     let want = [
-        ("Route_A-001", 300.0 + 2.0, 4),        // batch, +1 min loading +1 unloading
-        ("Route_A-002", 2.0 + 24.0 * 0.5, 1),   // cascading: first wafer + 24 intervals (no handling)
-        ("Route_A-003", 25.0 * 1.5 + 2.0, 1),   // wafer by wafer
-        ("Route_A-004", (90.0 + 2.0) * 0.4, 1), // lot, sampled at 40 %
-        ("Route_A-005", 2.0 * 60.0, 1),         // delay, in hours
+        ("Route_A-001", 300.0 + 2.0, 4, 1.0),      // batch, +1 min loading +1 unloading
+        ("Route_A-002", 2.0 + 24.0 * 0.5, 1, 1.0), // cascading: first wafer + 24 intervals (no handling)
+        ("Route_A-003", 25.0 * 1.5 + 2.0, 1, 1.0), // wafer by wafer
+        ("Route_A-004", 90.0 + 2.0, 1, 0.4),       // lot, sampled at 40 %
+        ("Route_A-005", 2.0 * 60.0, 1, 1.0),       // delay, in hours
     ];
     assert_eq!(got.len(), want.len());
-    for ((id, t, b), (wid, wt, wb)) in got.iter().zip(want) {
-        assert_eq!((*id, *b), (wid, wb));
+    for ((id, t, b, p), (wid, wt, wb, wp)) in got.iter().zip(want) {
+        assert_eq!((*id, *b, *p), (wid, wb, wp));
         assert!(close(*t, wt), "{id}: {t} vs {wt}");
     }
     assert_eq!(steps[0].name, "001_Diffusion");
 
     // products per lot type: WSPM from the interval, due flow factor from the due date
-    let raw: f64 = want.iter().map(|w| w.1).sum();
+    let raw: f64 = want.iter().map(|w| w.1 * w.3).sum();
     let p = &fab.products;
     assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["Regular_A", "Hot_A"]);
     assert!(close(p[0].wafer_starts_per_month, 25.0 * MINUTES_PER_MONTH / 60.0));
@@ -71,13 +71,21 @@ fn mini_workbook_converts() {
     assert!(close(p[0].due_flow_factor, 10.0 * 1440.0 / raw), "{}", p[0].due_flow_factor);
     assert!(close(p[1].due_flow_factor, 2.0 * 1440.0 / raw));
 
+    // PM: Etch_1 every 30 days for 12 h, first after 20 days; Litho_1 every 40 lots for 30 min
+    let pm = &fab.equipment["Etch_1"].pm;
+    assert_eq!(pm.len(), 1);
+    assert_eq!((pm[0].every_h, pm[0].duration_h, pm[0].first_h), (Some(720.0), 12.0, Some(480.0)));
+    let pm = &fab.equipment["Litho_1"].pm;
+    assert_eq!((pm[0].every_wafers, pm[0].every_h, pm[0].duration_h), (Some(1000), None, 0.5));
+    assert!(fab.equipment["Diff_1"].pm.is_empty());
+
     // the cleanroom fits the bay grid
     assert!(fab.site.cleanroom_width_m >= 4.0 * 9.0);
 
     let notes = import.notes.join("\n");
     for want in [
         "4 tool groups, 57 tools, 1 routes, 2 lot types",
-        "preventive maintenance",
+        "2 preventive maintenance plans",
         "setups",
         "rework",
         "priorities",

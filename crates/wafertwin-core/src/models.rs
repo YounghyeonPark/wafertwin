@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.4.0";
+pub const SCHEMA_VERSION: &str = "0.5.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -173,6 +173,11 @@ defaults! {
     d_max_batch_wait: f64 = 60.0;
     d_true: bool = true;
     d_sensor_period: f64 = 5.0;
+    d_one_f64: f64 = 1.0;
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
 }
 
 // ---------------------------------------------------------------- inputs (M1)
@@ -263,15 +268,26 @@ pub struct Step {
     /// Recipe the tool runs for this step
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe_id: Option<String>,
+    /// Share of lots that run this step (sampling, e.g. metrology); the others skip it
+    #[serde(default = "d_one_f64", skip_serializing_if = "is_one")]
+    #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1, "default" = 1.0))]
+    pub sampling_probability: f64,
+}
+
+impl Step {
+    /// Expected minutes per batch: `process_time_min` x `sampling_probability`.
+    pub fn expected_min(&self) -> f64 {
+        self.process_time_min * self.sampling_probability
+    }
 }
 
 impl Validate for Step {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).gt("process_time_min", self.process_time_min, 0.0).gt(
-            "batch_size_lots",
-            f64::from(self.batch_size_lots),
-            0.0,
-        );
+        Checker::new(path, issues)
+            .gt("process_time_min", self.process_time_min, 0.0)
+            .gt("batch_size_lots", f64::from(self.batch_size_lots), 0.0)
+            .gt("sampling_probability", self.sampling_probability, 0.0)
+            .le("sampling_probability", self.sampling_probability, 1.0);
     }
 }
 
@@ -475,6 +491,9 @@ pub struct EquipmentType {
     /// Extra or overriding sensors
     #[serde(default)]
     pub sensors: Vec<SensorSpec>,
+    /// Preventive maintenance plans
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pm: Vec<Maintenance>,
     /// Path/URI of the USD asset
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd_asset: Option<String>,
@@ -491,7 +510,50 @@ impl Validate for EquipmentType {
             .gt("weibull_shape", self.weibull_shape, 0.0)
             .ge("repair_cv", self.repair_cv, 0.0)
             .ge("degradation_window_h", self.degradation_window_h, 0.0)
-            .each("sensors", &self.sensors);
+            .each("sensors", &self.sensors)
+            .each("pm", &self.pm);
+    }
+}
+
+/// A preventive maintenance plan: every `every_h` calendar hours (time based)
+/// or every `every_wafers` wafers processed (counter based), the tool stops
+/// for `duration_h`. A PM that falls due while the tool is busy or down
+/// starts when it would turn idle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Maintenance {
+    /// PM name.
+    pub name: String,
+    /// Calendar hours between PMs (time based)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub every_h: Option<f64>,
+    /// Wafers processed between PMs (counter based)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub every_wafers: Option<u32>,
+    /// Hours the tool is down for the PM
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub duration_h: f64,
+    /// Hours to the first time-based PM; default every_h
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0))]
+    pub first_h: Option<f64>,
+}
+
+impl Validate for Maintenance {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        let mut c = Checker::new(path, issues);
+        c.gt_opt("every_h", self.every_h, 0.0)
+            .gt_opt("every_wafers", self.every_wafers.map(f64::from), 0.0)
+            .gt("duration_h", self.duration_h, 0.0)
+            .ge_opt("first_h", self.first_h, 0.0);
+        if self.every_h.is_some() == self.every_wafers.is_some() {
+            c.fail("every_h", "give exactly one of every_h and every_wafers".into());
+        }
+        if let Some(every) = self.every_h.filter(|&e| self.duration_h >= e) {
+            c.fail("duration_h", format!("must be < every_h ({every}), got {}", self.duration_h));
+        }
     }
 }
 

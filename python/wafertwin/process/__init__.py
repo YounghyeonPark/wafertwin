@@ -24,7 +24,8 @@ def reentrancy(route: Route) -> dict[str, int]:
 
 
 def raw_process_time_min(route: Route) -> float:
-    return sum(s.process_time_min for s in route.steps)
+    """Expected process time of a lot in minutes: sampled steps count with their probability."""
+    return sum(s.expected_min() for s in route.steps)
 
 
 __all__ = ["raw_process_time_min", "reentrancy", "tool_groups_used"]

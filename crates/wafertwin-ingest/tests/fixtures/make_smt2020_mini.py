@@ -33,6 +33,8 @@ SHEETS = {
          "TTR DISTRIBUTION", "MEAN", "OFFSET", "TTR UNITS", "FIRST ONE AT DISTRIBUTION", "FOA", "FOA UNITS"],
         ["Etch_1_MN", "toolgroup", "Etch_1", "time based (calendar)", 30, "day", "uniform", 12, 2, "hr",
          "constant", 20, "day"],
+        ["Litho_1_CNT", "toolgroup", "Litho_1", "counter based", 40, "lots", "constant", 30, 0, "min",
+         None, None, None],
     ],
     "Breakdown": [
         ["DOWN EVENT NAME", "DOWN EVENT VALID FOR TYPE", "TYPE NAME", "DOWN TYPE", "TTF DISTRIBUTION", "MTTF",

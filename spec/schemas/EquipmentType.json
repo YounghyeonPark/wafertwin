@@ -15,6 +15,54 @@
         }
       ]
     },
+    "Maintenance": {
+      "additionalProperties": false,
+      "description": "A preventive maintenance plan: every `every_h` calendar hours (time based)\nor every `every_wafers` wafers processed (counter based), the tool stops\nfor `duration_h`. A PM that falls due while the tool is busy or down\nstarts when it would turn idle.",
+      "properties": {
+        "duration_h": {
+          "description": "Hours the tool is down for the PM",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "every_h": {
+          "description": "Calendar hours between PMs (time based)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "every_wafers": {
+          "description": "Wafers processed between PMs (counter based)",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_h": {
+          "description": "Hours to the first time-based PM; default every_h",
+          "format": "double",
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "PM name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "duration_h"
+      ],
+      "type": "object"
+    },
     "RepairDist": {
       "description": "Distribution of time to repair.",
       "oneOf": [
@@ -139,7 +187,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.4.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.5.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -211,6 +259,13 @@
       "description": "Display name.",
       "type": "string"
     },
+    "pm": {
+      "description": "Preventive maintenance plans",
+      "items": {
+        "$ref": "#/$defs/Maintenance"
+      },
+      "type": "array"
+    },
     "repair_cv": {
       "default": 0.5,
       "description": "Coefficient of variation of repair time",
@@ -260,5 +315,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.4.0"
+  "x-wafertwin-schema-version": "0.5.0"
 }

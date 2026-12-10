@@ -4,7 +4,15 @@
 //! at a steady rate, re-entrant routes, batching with a maximum wait
 //! (`Scenario::max_batch_wait_min`), a pluggable dispatcher (built-ins:
 //! [`dispatch::BUILT_IN`]; due dates from `ProductSpec::due_flow_factor`), AMHS transport
-//! time, and tool breakdowns. Not yet: setups, PM, hot lots.
+//! time, tool breakdowns, preventive maintenance (`EquipmentType::pm`, time or
+//! wafer-counter based) and per-lot sampling (`Step::sampling_probability`).
+//! Not yet: setups, hot lots.
+//!
+//! A PM that falls due while its tool is processing or down waits until the
+//! tool would turn idle; a failure that falls during a PM starts when the PM
+//! ends. A lot skips a sampled step with probability 1 - p (one random stream
+//! per run, `tool_rng(seed, "lots", "sampling")`), so its due date and
+//! remaining process time use the expected times (`Step::expected_min`).
 //!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
@@ -20,13 +28,14 @@
 pub mod dispatch;
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 
 use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{Dispatcher, PluginError, QueueEntry};
 use wafertwin_core::{
-    AmhsGraph, EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, ToolGroup,
+    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, Route, Scenario, SimEvent,
+    ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -88,6 +97,8 @@ enum Action {
     Done { tool: usize, epoch: u64 },
     Fail { tool: usize },
     Repair { tool: usize },
+    PmDue { tool: usize, plan: usize },
+    PmEnd { tool: usize },
 }
 
 /// A scheduled event; ordered like Python's `(t, seq, ...)` heap tuples.
@@ -123,6 +134,7 @@ struct Lot {
     bay: Option<usize>,
     release_t: f64,
     due_t: f64,
+    wafers: u32,
 }
 
 struct Group<'a> {
@@ -148,6 +160,15 @@ struct Tool<'a> {
     /// Bumps when a job is preempted; stale `Done` events are ignored.
     epoch: u64,
     job: Option<Job>,
+    /// PM plans of the equipment type.
+    pm: &'a [Maintenance],
+    /// Plans due and not started, oldest first.
+    pm_due: VecDeque<usize>,
+    in_pm: bool,
+    /// A failure that fell during a PM; it starts when the PM ends.
+    fail_after_pm: bool,
+    /// Wafers processed since each plan's last PM (counter-based plans).
+    wafers_since_pm: Vec<u64>,
 }
 
 struct Sim<'a> {
@@ -167,6 +188,8 @@ struct Sim<'a> {
     heap: BinaryHeap<Reverse<Pending>>,
     seq: u64,
     events: Vec<SimEvent>,
+    /// Decides which lots run sampled steps.
+    sampling: PyRandom,
 }
 
 /// Runs the scenario and returns its events in time order.
@@ -184,7 +207,7 @@ pub fn due_allowances(products: &[ProductSpec], routes: &BTreeMap<String, Route>
         .iter()
         .filter_map(|p| {
             let route = routes.get(&p.route_id)?;
-            Some((p.id.clone(), p.due_flow_factor * py_sum(route.steps.iter().map(|s| s.process_time_min))))
+            Some((p.id.clone(), p.due_flow_factor * py_sum(route.steps.iter().map(|s| s.expected_min()))))
         })
         .collect()
 }
@@ -245,7 +268,7 @@ impl<'a> Sim<'a> {
             input,
             remaining: routes
                 .iter()
-                .map(|r| (0..r.steps.len()).map(|i| py_sum(r.steps[i..].iter().map(|s| s.process_time_min))).collect())
+                .map(|r| (0..r.steps.len()).map(|i| py_sum(r.steps[i..].iter().map(|s| s.expected_min()))).collect())
                 .collect(),
             routes,
             product_route,
@@ -258,6 +281,7 @@ impl<'a> Sim<'a> {
             heap: BinaryHeap::new(),
             seq: 0,
             events: Vec::new(),
+            sampling: tool_rng(input.scenario.seed, "lots", "sampling"),
         };
         let seed = input.scenario.seed;
         let mut group_tools: Vec<Vec<usize>> = Vec::new();
@@ -279,7 +303,20 @@ impl<'a> Sim<'a> {
             for name in names {
                 ids.push(sim.tools.len());
                 let rng = tool_rng(seed, &name, "reliability");
-                sim.tools.push(Tool { id: name, group: gi, eq, rng, epoch: 0, job: None });
+                let pm = eq.map_or(&[][..], |e| e.pm.as_slice());
+                sim.tools.push(Tool {
+                    id: name,
+                    group: gi,
+                    eq,
+                    rng,
+                    epoch: 0,
+                    job: None,
+                    pm,
+                    pm_due: VecDeque::new(),
+                    in_pm: false,
+                    fail_after_pm: false,
+                    wafers_since_pm: vec![0; pm.len()],
+                });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
             sim.groups.push(Group { tg, bay, free: Vec::new(), queue: Vec::new(), queue_lots: Vec::new(), dispatcher });
@@ -297,6 +334,11 @@ impl<'a> Sim<'a> {
                 if input.scenario.failures && can_fail(sim.tools[tool].eq) {
                     let t = sim.sample_ttf_min(tool);
                     sim.at(t, Action::Fail { tool });
+                }
+                for (plan, m) in sim.tools[tool].pm.iter().enumerate() {
+                    if let Some(every) = m.every_h {
+                        sim.at(m.first_h.unwrap_or(every) * 60.0, Action::PmDue { tool, plan });
+                    }
                 }
             }
         }
@@ -418,6 +460,71 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Moves a lot to its current step, skipping sampled steps it does not
+    /// run, or ships it after its last step.
+    fn next_step(&mut self, lot: usize, now: f64) {
+        let steps = &self.routes[self.lots[lot].route].steps;
+        while let Some(s) = steps.get(self.lots[lot].step) {
+            if s.sampling_probability >= 1.0 || self.sampling.random() < s.sampling_probability {
+                break;
+            }
+            self.lots[lot].step += 1;
+        }
+        if self.lots[lot].step >= steps.len() {
+            self.emit_lot(now, EventKind::LotShip, lot, None, false);
+        } else {
+            self.transport(lot, now);
+        }
+    }
+
+    /// Counts processed wafers towards counter-based PM plans.
+    fn count_wafers(&mut self, tool: usize, wafers: u64) {
+        let tl = &mut self.tools[tool];
+        let mut due = Vec::new();
+        for (plan, m) in tl.pm.iter().enumerate() {
+            if let Some(every) = m.every_wafers {
+                tl.wafers_since_pm[plan] += wafers;
+                if tl.wafers_since_pm[plan] >= u64::from(every) {
+                    due.push(plan);
+                }
+            }
+        }
+        for plan in due {
+            self.pm_due(tool, plan);
+        }
+    }
+
+    fn pm_due(&mut self, tool: usize, plan: usize) {
+        let tl = &mut self.tools[tool];
+        if !tl.pm_due.contains(&plan) {
+            tl.pm_due.push_back(plan);
+        }
+    }
+
+    /// Starts the oldest due PM on a tool that is neither free nor busy.
+    fn start_pm(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        let plan = tl.pm_due.pop_front().expect("a PM is due");
+        tl.in_pm = true;
+        tl.wafers_since_pm[plan] = 0;
+        let end = now + tl.pm[plan].duration_h * 60.0;
+        self.emit_tool_state(now, tool, "PM");
+        self.at(end, Action::PmEnd { tool });
+    }
+
+    /// A tool that has nothing left to do: it starts a due PM, or turns idle
+    /// and takes the next job.
+    fn release_tool(&mut self, tool: usize, now: f64) {
+        if !self.tools[tool].pm_due.is_empty() {
+            self.start_pm(tool, now);
+            return;
+        }
+        let gi = self.tools[tool].group;
+        self.groups[gi].free.push(tool);
+        self.emit_tool_state(now, tool, "IDLE");
+        self.try_start(gi, now);
+    }
+
     fn run(&mut self) {
         let horizon = self.horizon();
         while let Some(Reverse(Pending { t: now, action, .. })) = self.heap.pop() {
@@ -430,10 +537,11 @@ impl<'a> Sim<'a> {
                     let route = self.product_route[product];
                     let id = format!("{}-L{n:05}", prod.id);
                     let due_t = now + prod.due_flow_factor * self.remaining[route][0];
-                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t });
+                    let wafers = prod.lot_size;
+                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
-                    self.transport(lot, now);
+                    self.next_step(lot, now);
                 }
                 Action::Arrive { lot, group } => {
                     let bay = self.groups[group].bay;
@@ -464,21 +572,17 @@ impl<'a> Sim<'a> {
                         continue; // preempted by a failure; a later Done replaces this one
                     }
                     let job = self.tools[tool].job.take().expect("a current Done has a job");
+                    let mut wafers = 0u64;
                     for &lot in &job.batch {
                         self.emit_lot(now, EventKind::TrackOut, lot, Some(tool), true);
-                        let l = &mut self.lots[lot];
-                        l.step += 1;
-                        if l.step >= self.routes[l.route].steps.len() {
-                            self.emit_lot(now, EventKind::LotShip, lot, None, false);
-                        } else {
-                            self.transport(lot, now);
-                        }
+                        self.lots[lot].step += 1;
+                        wafers += u64::from(self.lots[lot].wafers);
+                        self.next_step(lot, now);
                     }
-                    let gi = self.tools[tool].group;
-                    self.groups[gi].free.push(tool);
-                    self.emit_tool_state(now, tool, "IDLE");
-                    self.try_start(gi, now);
+                    self.count_wafers(tool, wafers);
+                    self.release_tool(tool, now);
                 }
+                Action::Fail { tool } if self.tools[tool].in_pm => self.tools[tool].fail_after_pm = true,
                 Action::Fail { tool } => {
                     let ttr = self.sample_ttr_min(tool);
                     let mut e = event(now, EventKind::Failure);
@@ -494,9 +598,11 @@ impl<'a> Sim<'a> {
                         let (end, epoch) = (job.end, tl.epoch);
                         self.at(end, Action::Done { tool, epoch });
                     } else {
+                        // an idle tool is free; one whose failure waited for a PM is not
                         let g = &mut self.groups[tl.group];
-                        let pos = g.free.iter().position(|&t| t == tool).expect("an idle tool is free");
-                        g.free.remove(pos);
+                        if let Some(pos) = g.free.iter().position(|&t| t == tool) {
+                            g.free.remove(pos);
+                        }
                     }
                     self.at(now + ttr, Action::Repair { tool });
                 }
@@ -507,13 +613,28 @@ impl<'a> Sim<'a> {
                     if self.tools[tool].job.is_some() {
                         self.emit_tool_state(now, tool, "PROD");
                     } else {
-                        self.emit_tool_state(now, tool, "IDLE");
-                        let gi = self.tools[tool].group;
-                        self.groups[gi].free.push(tool);
-                        self.try_start(gi, now);
+                        self.release_tool(tool, now);
                     }
                     let t = now + self.sample_ttf_min(tool);
                     self.at(t, Action::Fail { tool });
+                }
+                Action::PmDue { tool, plan } => {
+                    let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
+                    self.at(now + every * 60.0, Action::PmDue { tool, plan });
+                    self.pm_due(tool, plan);
+                    let g = &mut self.groups[self.tools[tool].group];
+                    if let Some(pos) = g.free.iter().position(|&t| t == tool) {
+                        g.free.remove(pos);
+                        self.start_pm(tool, now);
+                    }
+                }
+                Action::PmEnd { tool } => {
+                    self.tools[tool].in_pm = false;
+                    if std::mem::take(&mut self.tools[tool].fail_after_pm) {
+                        self.at(now, Action::Fail { tool });
+                    } else {
+                        self.release_tool(tool, now);
+                    }
                 }
             }
         }

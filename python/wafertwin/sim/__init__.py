@@ -5,7 +5,8 @@ now: lot release at a steady rate, re-entrant routes, batching with a maximum
 wait (``Scenario.max_batch_wait_min``), the built-in dispatchers ``fifo``,
 ``lifo``, ``spt``, ``edd`` and ``cr`` (see :mod:`wafertwin.sim.dispatch`; due
 dates from ``ProductSpec.due_flow_factor``), AMHS transport time, and tool
-breakdowns. Not yet: setups, PM, hot lots.
+breakdowns, preventive maintenance (``EquipmentType.pm``) and per-lot
+sampling (``Step.sampling_probability``). Not yet: setups, hot lots.
 
 Breakdowns follow each equipment type's reliability model (``mtbf_h``,
 ``mttr_h``, ``failure_dist``, ``repair_dist``) in calendar time. A tool that

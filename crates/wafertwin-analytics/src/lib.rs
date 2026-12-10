@@ -20,7 +20,7 @@ pub struct GroupKpi {
     pub tools: usize,
     /// Share of tool time in PROD (3 decimals).
     pub utilization: f64,
-    /// 1 - share of tool time DOWN (3 decimals).
+    /// 1 - share of tool time DOWN or in PM (3 decimals).
     pub availability: f64,
     /// Failures.
     pub failures: usize,
@@ -256,7 +256,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                 tool_group: g.clone(),
                 tools: n,
                 utilization: share(g, "PROD", n),
-                availability: py_round(1.0 - share(g, "DOWN", n), 3),
+                availability: py_round(1.0 - share(g, "DOWN", n) - share(g, "PM", n), 3),
                 failures: failures.get(g).copied().unwrap_or(0),
                 mean_repair_h: repairs.get(g).filter(|r| !r.is_empty()).map(|r| py_round(mean(r) / 60.0, 2)),
                 alarms: alarms.get(g).copied().unwrap_or(0),

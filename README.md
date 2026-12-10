@@ -63,12 +63,14 @@ In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 - exponential breakdowns;
 - one product per lot type, with SMT2020's release rate and due date
   (`due_flow_factor`);
-- sampled metrology steps, which every lot visits with its time scaled by
-  the sampling rate.
+- sampled metrology steps (`sampling_probability`: that share of lots runs
+  them, the others skip them);
+- preventive maintenance (sheet `PM`), time based or by wafer count, at the
+  mean duration.
 
-**Not modelled yet** (listed by `import`): preventive maintenance, setups,
-rework, critical queue times, lot priorities, and random process and release
-times (their means are used).
+**Not modelled yet** (listed by `import`): setups, rework, critical queue
+times, lot priorities, and random process and release times (their means are
+used).
 
 At this scale, write Parquet and keep the 3D scene short:
 
@@ -110,6 +112,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
 - The simulator breaks tools down at random (calendar-time MTBF, sampled per
   tool from a reproducible seed); a batch in process resumes after repair.
+- Preventive maintenance: an equipment type's `pm` plans stop each tool for
+  `duration_h`, every `every_h` calendar hours (first after `first_h`) or
+  every `every_wafers` wafers. A PM that falls due during processing or a
+  breakdown starts when the tool would turn idle, and a failure that falls
+  during a PM waits for its end. The tool state is `PM`, and KPI
+  availability counts it as down time.
+
+  ```json
+  "pm": [{"name": "weekly", "every_h": 168, "duration_h": 4, "first_h": 24},
+         {"name": "chamber clean", "every_wafers": 2000, "duration_h": 1}]
+  ```
+- A step with `sampling_probability` p < 1 runs for that share of lots
+  (metrology sampling); the others skip it. Capacity planning and due dates
+  use the expected time.
 - `wafertwin.sensors` turns the event stream into `sensors.csv`
   (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
   state, a drift ramp in the window before each failure, Gaussian noise.
@@ -156,10 +172,10 @@ the individual tool:
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |
-| `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup and PM losses |
+| `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), breakdowns (preempt-resume) | Setups, PM, hot lots, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), breakdowns (preempt-resume) | Setups, hot lots, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |

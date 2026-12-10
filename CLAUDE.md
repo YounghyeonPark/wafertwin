@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr; due = release + `due_flow_factor` x raw process time), AMHS transport, breakdowns (preempt-resume) |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -202,8 +202,12 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    lots released, 8,910 shipped, CT 578 h; with `--format parquet
    --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
    200 MB vs 3.9 GB JSONL). Memory: all events are held (31 M SimEvents,
-   several GB); interning ids or streaming would cut that. Missing in the sim: PM, setups, rework, critical queue times,
-   priorities, per-lot sampling (now time x probability), random times.
+   several GB); interning ids or streaming would cut that. PM
+   (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
+   during a PM waits for its end, state `PM` counts against availability) and
+   per-lot sampling (`Step.sampling_probability`, one RNG stream per run) done
+   2026-12-11, schema 0.5.0. Missing in the sim: setups, rework, critical
+   queue times, priorities, random times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs
@@ -214,5 +218,5 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
 2. Recipes drive process times in the simulator (today only sensors use them).
 3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.
-5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, PM, hot lots.
+5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

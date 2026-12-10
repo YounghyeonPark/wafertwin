@@ -28,7 +28,8 @@ pub fn reentrancy(route: &Route) -> Vec<(&str, usize)> {
     counts
 }
 
-/// Sum of all step process times, in minutes.
+/// Expected process time of a lot in minutes: the sum of all step process
+/// times, sampled steps weighted by their probability (`Step::expected_min`).
 pub fn raw_process_time_min(route: &Route) -> f64 {
-    py_sum(route.steps.iter().map(|s| s.process_time_min))
+    py_sum(route.steps.iter().map(|s| s.expected_min()))
 }

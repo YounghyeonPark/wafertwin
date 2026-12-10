@@ -32,6 +32,14 @@
             "null"
           ]
         },
+        "sampling_probability": {
+          "default": 1.0,
+          "description": "Share of lots that run this step (sampling, e.g. metrology); the others skip it",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "maximum": 1,
+          "type": "number"
+        },
         "tool_group": {
           "description": "ToolGroup / EquipmentType id that runs this step",
           "type": "string"
@@ -46,7 +54,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.4.0/Route.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.5.0/Route.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The ordered steps a product goes through.",
@@ -69,5 +77,5 @@
   ],
   "title": "Route",
   "type": "object",
-  "x-wafertwin-schema-version": "0.4.0"
+  "x-wafertwin-schema-version": "0.5.0"
 }

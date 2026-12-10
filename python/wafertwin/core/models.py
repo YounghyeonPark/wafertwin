@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.4.0"
+SCHEMA_VERSION = "0.5.0"
 
 
 class _Model(BaseModel):
@@ -56,6 +56,16 @@ class Step(_Model):
     process_time_min: float = Field(gt=0, description="Minutes per batch")
     batch_size_lots: int = Field(default=1, gt=0)
     recipe_id: str | None = Field(default=None, description="Recipe the tool runs for this step")
+    sampling_probability: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        description="Share of lots that run this step (sampling, e.g. metrology); the others skip it",
+    )
+
+    def expected_min(self) -> float:
+        """Expected minutes per batch: ``process_time_min`` x ``sampling_probability``."""
+        return self.process_time_min * self.sampling_probability
 
 
 class RecipePhase(_Model):
@@ -131,6 +141,27 @@ class ToolSetting(_Model):
     note: str | None = None
 
 
+class Maintenance(_Model):
+    """A preventive maintenance plan: every ``every_h`` calendar hours (time
+    based) or every ``every_wafers`` wafers processed (counter based), the tool
+    stops for ``duration_h``. A PM that falls due while the tool is busy or
+    down starts when it would turn idle."""
+
+    name: str
+    every_h: float | None = Field(default=None, gt=0, description="Calendar hours between PMs (time based)")
+    every_wafers: int | None = Field(default=None, ge=1, description="Wafers processed between PMs (counter based)")
+    duration_h: float = Field(gt=0, description="Hours the tool is down for the PM")
+    first_h: float | None = Field(default=None, ge=0, description="Hours to the first time-based PM; default every_h")
+
+    @model_validator(mode="after")
+    def _one_interval(self) -> Maintenance:
+        if (self.every_h is None) == (self.every_wafers is None):
+            raise ValueError("give exactly one of every_h and every_wafers")
+        if self.every_h is not None and self.duration_h >= self.every_h:
+            raise ValueError(f"duration_h must be < every_h ({self.every_h}), got {self.duration_h}")
+        return self
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -147,6 +178,7 @@ class EquipmentType(_Model):
     # sensors
     sensor_template: str | None = Field(default=None, description="Name of a built-in sensor set, e.g. 'etch'")
     sensors: list[SensorSpec] = Field(default_factory=list, description="Extra or overriding sensors")
+    pm: list[Maintenance] = Field(default_factory=list, description="Preventive maintenance plans")
     # assets
     usd_asset: str | None = Field(default=None, description="Path/URI of the USD asset")
     aas_id: str | None = Field(default=None, description="Asset Administration Shell id")

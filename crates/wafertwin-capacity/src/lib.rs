@@ -1,6 +1,6 @@
 //! wafertwin-capacity (M4): static capacity model -> tool counts per group.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use wafertwin_core::{EquipmentType, ProductSpec, Route, ToolGroup};
 use wafertwin_equipment::availability;
@@ -28,6 +28,18 @@ pub enum CapacityError {
     },
 }
 
+/// Share of calendar time left by time-based PM plans (1.0 without any).
+pub fn pm_uptime(eq: &EquipmentType) -> f64 {
+    let lost: f64 = eq.pm.iter().filter_map(|m| m.every_h.map(|every| m.duration_h / every)).sum();
+    (1.0 - lost).max(f64::MIN_POSITIVE)
+}
+
+/// Minutes per tool group and month that counter-based PM plans take, for
+/// `wafers` processed per month.
+fn pm_load_min(eq: &EquipmentType, wafers: f64) -> f64 {
+    eq.pm.iter().filter_map(|m| m.every_wafers.map(|n| wafers / f64::from(n) * m.duration_h * 60.0)).sum()
+}
+
 /// Tools needed so planned utilisation stays at or under `target_utilization`.
 ///
 /// Groups come in order of first use across the products' routes; each group
@@ -41,15 +53,18 @@ pub fn plan(
     if !(target_utilization > 0.0 && target_utilization <= 1.0) {
         return Err(CapacityError::Target(target_utilization));
     }
-    // Load per tool group in minutes per month, in order of first use.
+    // Load per tool group in minutes per month, in order of first use, and
+    // the wafers each group processes per month (for counter-based PM).
     let mut load_min: Vec<(&str, f64)> = Vec::new();
+    let mut wafers: HashMap<&str, f64> = HashMap::new();
     for p in products {
         let route = routes
             .get(&p.route_id)
             .ok_or_else(|| CapacityError::UnknownRoute { product: p.id.clone(), route: p.route_id.clone() })?;
         let lots_per_month = p.wafer_starts_per_month / f64::from(p.lot_size);
         for s in &route.steps {
-            let add = lots_per_month * s.process_time_min / f64::from(s.batch_size_lots);
+            *wafers.entry(&s.tool_group).or_insert(0.0) += p.wafer_starts_per_month * s.sampling_probability;
+            let add = lots_per_month * s.expected_min() / f64::from(s.batch_size_lots);
             match load_min.iter_mut().find(|(g, _)| *g == s.tool_group) {
                 Some((_, load)) => *load += add,
                 None => load_min.push((&s.tool_group, 0.0 + add)),
@@ -61,7 +76,9 @@ pub fn plan(
     Ok(load_min
         .into_iter()
         .map(|(tg, load)| {
-            let avail = equipment.get(tg).map_or(1.0, availability);
+            let eq = equipment.get(tg);
+            let avail = eq.map_or(1.0, availability) * eq.map_or(1.0, pm_uptime);
+            let load = load + eq.map_or(0.0, |e| pm_load_min(e, wafers[tg]));
             let capacity_per_tool = month * avail * target_utilization;
             let count = (load / capacity_per_tool).ceil().max(1.0) as u32;
             let util = load / (f64::from(count) * month * avail);

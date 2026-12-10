@@ -12,18 +12,18 @@
 //! | `Breakdown` | `mtbf_h`, `mttr_h` (exponential); area and tool-group events on one group are merged by rate |
 //! | `Route_*` | a route; per step `process_time_min` and `batch_size_lots` (below) |
 //! | `Lotrelease` | one product per lot type, with WSPM from the release interval and `due_flow_factor` from the due date |
+//! | `PM` | `pm` plans of the equipment types: time based (`every_h`, `first_h`) or counter based (`every_wafers`), with the mean duration |
 //!
 //! Process time per job: the mean (the uniform offsets are dropped), as a
 //! `Lot`, `n` x mean per `Wafer` (n = wafers per lot), or mean + (n - 1) x the
 //! cascading interval on cascading tools; `Batch` steps run up to
 //! `batch max / n` lots. The tool group's loading and unloading times are added.
 //! Sampled steps (`PROCESSING PROBABILITY in % (Sampling)`, mostly metrology)
-//! are visited by every lot with the time scaled by the probability, so the
-//! tools carry their expected load; without that, several metrology groups
-//! would need 100-360 % of their capacity.
+//! keep their full time and get `sampling_probability`: the simulator lets
+//! that share of lots run them.
 //!
-//! Not modelled yet, and reported in [`Import::notes`]: preventive maintenance
-//! (`PM`), setups (`Setups`, `Setup_Matrix_*`), rework, critical queue times,
+//! Not modelled yet, and reported in [`Import::notes`]: setups (`Setups`,
+//! `Setup_Matrix_*`), rework, critical queue times,
 //! lot priorities and super hot lots, LTL dedication, and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
@@ -186,6 +186,8 @@ struct Group {
     delay: bool,
     /// failure rates (1/min) and their mean repair times (min)
     downs: Vec<(f64, f64)>,
+    /// `Maintenance` plans as JSON
+    pm: Vec<Value>,
 }
 
 /// Converts the sheets of a workbook; see the module docs.
@@ -212,6 +214,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             handling_min: handling,
             delay: tg.text(row, "TOOLGROUPLOCATION").is_some_and(|l| l.eq_ignore_ascii_case("delay")),
             downs: Vec::new(),
+            pm: Vec::new(),
         };
         if groups.insert(id.clone(), group).is_none() {
             group_order.push(id);
@@ -259,6 +262,75 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         }
     }
 
+    // ---- preventive maintenance
+    if let Some(range) = sheets.get("PM") {
+        let pm = Table::new("PM", range);
+        let (mut plans, mut skipped) = (0, Vec::new());
+        for row in &pm.rows {
+            let (Some(kind), Some(name)) = (pm.text(row, "PM EVENT VALID FOR TYPE"), pm.text(row, "TYPE NAME")) else {
+                continue;
+            };
+            let event = pm.text(row, "PM EVENT NAME").unwrap_or_else(|| name.clone());
+            let Some(duration) = pm.minutes(row, "MEAN", "TTR UNITS")? else {
+                skipped.push(event);
+                continue;
+            };
+            let mut plan = json!({"name": event, "duration_h": duration / 60.0});
+            let pm_type = pm.text(row, "PM TYPE").unwrap_or_default().to_lowercase();
+            if pm_type.starts_with("time") {
+                let Some(every) = pm.minutes(row, "MTBEFOREPM", "MTBPM UNITS")? else {
+                    skipped.push(event);
+                    continue;
+                };
+                if duration >= every {
+                    skipped.push(event);
+                    continue;
+                }
+                plan["every_h"] = json!(every / 60.0);
+                if let Some(first) = pm.minutes(row, "FOA", "FOA UNITS")? {
+                    plan["first_h"] = json!(first / 60.0);
+                }
+            } else {
+                let unit = pm.text(row, "MTBPM UNITS").unwrap_or_default().to_lowercase();
+                let per = match unit.trim_end_matches('s') {
+                    "wafer" => 1.0,
+                    "lot" => 25.0,
+                    _ => {
+                        skipped.push(event);
+                        continue;
+                    }
+                };
+                let Some(n) = pm.num(row, "MTBEFOREPM").filter(|&n| n * per >= 1.0) else {
+                    skipped.push(event);
+                    continue;
+                };
+                plan["every_wafers"] = json!((n * per).round() as u32);
+            }
+            let by_area = kind.eq_ignore_ascii_case("area");
+            let mut hit = false;
+            for (id, g) in groups.iter_mut() {
+                if (by_area && g.area == name) || (!by_area && *id == name) {
+                    g.pm.push(plan.clone());
+                    hit = true;
+                }
+            }
+            if hit {
+                plans += 1;
+            } else {
+                notes.push(format!("preventive maintenance {name:?} ({kind}) matches no tool group"));
+            }
+        }
+        if plans > 0 {
+            notes.push(format!(
+                "{plans} preventive maintenance plans (sheet PM): durations at their mean, \
+                 counters in lots at 25 wafers per lot"
+            ));
+        }
+        if !skipped.is_empty() {
+            notes.push(format!("preventive maintenance events not read: {}", skipped.join(", ")));
+        }
+    }
+
     // ---- lot releases (needed first: wafers per lot of each route)
     let lr = Table::new("Lotrelease", sheet("Lotrelease")?);
     let mut lot_size: HashMap<String, f64> = HashMap::new();
@@ -298,9 +370,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 _ => (mean, 1),
             };
             let share = match rt.num(row, "PROCESSING PROBABILITY IN % (SAMPLING)") {
-                Some(p) if p < 100.0 => {
+                Some(p) if p < 100.0 && p > 0.0 => {
                     sampled += 1;
-                    p.max(0.0) / 100.0
+                    p / 100.0
                 }
                 _ => 1.0,
             };
@@ -315,16 +387,24 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 Ok(k) => format!("{rid}-{k:03}"),
                 Err(_) => format!("{rid}-{step}"),
             };
-            steps.push(json!({
+            let mut s = json!({
                 "id": id,
                 "name": rt.text(row, "STEP DESCRIPTION").unwrap_or_else(|| step.clone()),
                 "tool_group": group_id,
-                "process_time_min": (time + group.handling_min) * share,
+                "process_time_min": time + group.handling_min,
                 "batch_size_lots": batch,
-            }));
+            });
+            if share < 1.0 {
+                s["sampling_probability"] = json!(share);
+            }
+            steps.push(s);
         }
         let Some(rid) = route_id else { continue };
-        let raw: f64 = steps.iter().map(|s| s["process_time_min"].as_f64().unwrap_or(0.0)).sum();
+        let expected = |s: &Value| {
+            s["process_time_min"].as_f64().unwrap_or(0.0)
+                * s.get("sampling_probability").and_then(Value::as_f64).unwrap_or(1.0)
+        };
+        let raw: f64 = steps.iter().map(expected).sum();
         raw_min.insert(rid.clone(), raw);
         routes.push(json!({"id": rid, "steps": steps}));
     }
@@ -335,7 +415,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         notes.push(format!("{offsets} steps have random process times; their means are used"));
     }
     if sampled > 0 {
-        notes.push(format!("{sampled} sampled steps: every lot visits them, for the time x the sampling probability"));
+        notes.push(format!("{sampled} sampled steps (sampling_probability)"));
     }
     for (n, what) in [
         (setups, "need setups"),
@@ -399,12 +479,6 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     }
 
     // ---- what else is in the workbook
-    if let Some(range) = sheets.get("PM") {
-        let n = Table::new("PM", range).rows.len();
-        if n > 0 {
-            notes.push(format!("{n} preventive maintenance events (sheet PM) not modelled"));
-        }
-    }
     if let Some(range) = sheets.get("Transport") {
         let t = Table::new("Transport", range);
         if let Some(row) = t.rows.first() {
@@ -432,6 +506,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             eq["mttr_h"] = json!(mttr / 60.0);
             eq["failure_dist"] = json!("exponential");
             eq["repair_dist"] = json!("exponential");
+        }
+        if !g.pm.is_empty() {
+            eq["pm"] = json!(g.pm);
         }
         equipment.push(eq);
         tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count}));

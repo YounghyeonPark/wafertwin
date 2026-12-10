@@ -4,7 +4,21 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.4.0 (unreleased)
+## Schema 0.5.0 (unreleased)
+
+- `EquipmentType.pm`: preventive maintenance plans (`Maintenance`: `every_h`
+  and `first_h`, or `every_wafers`, plus `duration_h`). The simulator stops
+  the tool (state `PM`) when it would turn idle; KPI availability counts PM
+  time as down. Capacity planning takes the lost time or the extra load into
+  account.
+- `Step.sampling_probability`: that share of lots runs the step, the others
+  skip it. Capacity, due dates and dispatching use the expected time
+  (`Step.expected_min`), and so does `process.raw_process_time_min`.
+- SMT2020 import reads the `PM` sheet and writes sampled steps with their
+  full time and `sampling_probability` (before: every lot, time x
+  probability).
+
+## Schema 0.4.0
 
 - `ProductSpec.due_flow_factor` (default 3.0): a lot is due at release + this
   x the route's raw process time.
