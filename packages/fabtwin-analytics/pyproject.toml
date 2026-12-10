@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-analytics"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M9: KPIs (cycle time, throughput, utilization, bottleneck)"
 requires-python = ">=3.11"
 license = "Apache-2.0"

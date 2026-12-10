@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-layout"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M5: line layout generation and USD scene export"
 requires-python = ">=3.11"
 license = "Apache-2.0"

@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-ingest"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M1: parse customer requirements, drawings and equipment specs"
 requires-python = ">=3.11"
 license = "Apache-2.0"

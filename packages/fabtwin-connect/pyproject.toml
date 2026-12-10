@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-connect"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M10: live fab data (MES, SECS/GEM, OPC UA) as SimEvents"
 requires-python = ">=3.11"
 license = "Apache-2.0"

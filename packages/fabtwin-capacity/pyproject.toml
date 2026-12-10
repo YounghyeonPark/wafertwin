@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-capacity"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M4: static capacity model, tool counts per group"
 requires-python = ">=3.11"
 license = "Apache-2.0"

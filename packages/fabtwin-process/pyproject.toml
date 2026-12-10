@@ -1,6 +1,6 @@
 [project]
 name = "fabtwin-process"
-version = "0.1.0"
+version = "0.2.0"
 description = "fabtwin M2: process routes, steps and route analysis"
 requires-python = ">=3.11"
 license = "Apache-2.0"
