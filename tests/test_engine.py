@@ -137,6 +137,20 @@ def test_every_built_in_dispatcher_runs(fab, run2):
         registry.get("dispatchers", "edd").pick([("L1", 0.0)], 0.0)
 
 
+def test_delivery_kpis_from_due_allowances(fab, run2):
+    groups, line, rails, _ = run2
+    tight = [p.model_copy(update={"due_flow_factor": 1.2}) for p in fab.products]
+    allowance = sim.due_allowances(tight, fab.routes)
+    raw = sum(s.process_time_min for s in fab.routes[tight[0].route_id].steps)
+    assert allowance[tight[0].id] == pytest.approx(1.2 * raw)
+    events = sim.run(tight, fab.routes, groups, line, Scenario(id="t", horizon_h=96), rails, fab.equipment)
+    plain = analytics.compute(events)
+    assert plain.delivery is None and "delivery" not in plain.model_dump_json()
+    d = analytics.compute(events, due_allowance_min=allowance).delivery
+    assert d.lots_due == d.lots_on_time + d.lots_late and d.lots_late > 0
+    assert d.on_time_share == round(d.lots_on_time / d.lots_due, 3) and d.max_lateness_h > 0
+
+
 def test_low_level_errors_and_the_whole_run(tmp_path):
     e = engine.get()
     with pytest.raises(ValueError, match="scenario"):

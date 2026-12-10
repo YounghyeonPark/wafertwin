@@ -10,6 +10,7 @@
 //! line ends are `\n` on every platform (the CSVs use `\r\n`, as Python's
 //! `csv` module does) and the layout has the overlap fix of wafertwin-layout.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
@@ -174,7 +175,8 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     let n_alarms = alarms.len();
     let events = merge_alarms(events, alarms);
     let tool_group = line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    let kpis = step("KPIs", wafertwin_analytics::compute(&events, Some(&tool_group)))?;
+    let allowance = wafertwin_sim::due_allowances(&fab.products, &fab.routes);
+    let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
 
     write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
     write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
@@ -207,6 +209,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         kpis,
         out: out.to_owned(),
     })
+}
+
+/// A lot's due time from its product's flow allowance
+/// ([`wafertwin_sim::due_allowances`]), for [`wafertwin_analytics::delivery`].
+pub fn due_of(allowance: &BTreeMap<String, f64>) -> impl Fn(&str, f64) -> Option<f64> + '_ {
+    |lot, release| wafertwin_sim::product_of_lot(lot).and_then(|p| allowance.get(p)).map(|a| release + a)
 }
 
 /// `events` (in time order, as the simulator returns them) with `alarms`
@@ -282,6 +290,16 @@ pub fn report(s: &Summary) -> Vec<String> {
         opt_repr(k.mean_cycle_time_h),
         k.bottleneck.as_deref().unwrap_or("None")
     ));
+    if let Some(d) = &k.delivery {
+        lines.push(format!(
+            "on time {} of {} lots due ({} unshipped late), mean tardiness {} h, max lateness {} h",
+            d.lots_on_time,
+            d.lots_due,
+            d.lots_late_unshipped,
+            opt_repr(d.mean_tardiness_h),
+            opt_repr(d.max_lateness_h)
+        ));
+    }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",
         thousands(s.readings),

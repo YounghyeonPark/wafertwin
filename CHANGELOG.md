@@ -19,6 +19,11 @@ below record schema and project milestones.
   analytics, sensors and the viewer accept it.
 - Faster at scale: KPIs resolve each tool's group once, sensors skip tools
   without sensors, alarms are merged instead of sorting all events.
+- Delivery KPIs: `kpis.json` gains a `delivery` section (lots due, on time,
+  late, late and unshipped, on-time share, mean tardiness, max lateness) when
+  due dates are given: `wafertwin run` always, Python with
+  `analytics.compute(due_allowance_min=sim.due_allowances(products, routes))`.
+  Without them `kpis.json` is unchanged.
 - SMT2020 workbooks: ingest plugin `smt2020-xlsx`, `wafertwin import`,
   `ingest.read_smt2020`. Fab specs may fix `tool_groups`, which then replace
   the capacity plan (`wafertwin run`).

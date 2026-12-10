@@ -51,6 +51,31 @@ pub struct Kpis {
     pub groups: Vec<GroupKpi>,
     /// Group with the highest utilization (the first one on a tie).
     pub bottleneck: Option<String>,
+    /// Due-date performance; only when due dates are given ([`with_delivery`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+}
+
+/// Due-date performance of the lots whose outcome is known at the end of the
+/// run: shipped lots, and unshipped lots already past their due date.
+/// Unshipped lots count, so a dispatcher cannot look punctual by starving old
+/// lots; their lateness runs to the end of the run, a lower bound.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    /// Lots shipped or past their due date at the end of the run.
+    pub lots_due: usize,
+    /// Of those, lots shipped by their due date.
+    pub lots_on_time: usize,
+    /// Of those, lots shipped late or not shipped.
+    pub lots_late: usize,
+    /// Late lots not shipped by the end of the run.
+    pub lots_late_unshipped: usize,
+    /// `lots_on_time / lots_due` (3 decimals).
+    pub on_time_share: Option<f64>,
+    /// Mean of max(0, lateness) in hours (2 decimals).
+    pub mean_tardiness_h: Option<f64>,
+    /// Largest lateness in hours, negative when every lot was early (2 decimals).
+    pub max_lateness_h: Option<f64>,
 }
 
 /// Errors of [`compute`].
@@ -254,7 +279,68 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
         throughput_lots_per_day: if days != 0.0 { py_round(ship.items.len() as f64 / days, 2) } else { 0.0 },
         bottleneck: bottleneck.map(|b| b.tool_group.clone()),
         groups,
+        delivery: None,
     })
+}
+
+/// [`Delivery`] of an event stream. `due_of(lot, release_t)` gives a lot's due
+/// time; lots it returns `None` for are left out. Lots are taken in release
+/// order and sums run in that order.
+pub fn delivery(events: &[SimEvent], due_of: impl Fn(&str, f64) -> Option<f64>) -> Delivery {
+    let horizon = events.iter().map(|e| e.t).reduce(f64::max).unwrap_or(0.0);
+    let mut released: Vec<(&str, f64)> = Vec::new();
+    let mut shipped: HashMap<&str, f64> = HashMap::new();
+    for e in events {
+        let Some(lot) = e.lot_id.as_deref() else { continue };
+        match e.kind {
+            EventKind::LotRelease => released.push((lot, e.t)),
+            EventKind::LotShip => {
+                shipped.insert(lot, e.t);
+            }
+            _ => {}
+        }
+    }
+    let (mut on_time, mut late_unshipped) = (0usize, 0usize);
+    let mut lateness: Vec<f64> = Vec::new();
+    for (lot, release) in released {
+        let Some(due) = due_of(lot, release) else { continue };
+        let done = match shipped.get(lot) {
+            Some(&t) => {
+                if t <= due {
+                    on_time += 1;
+                }
+                t
+            }
+            None if horizon > due => {
+                late_unshipped += 1;
+                horizon
+            }
+            None => continue,
+        };
+        lateness.push(done - due);
+    }
+    let n = lateness.len();
+    let hours = |min: f64| py_round(min / 60.0, 2);
+    Delivery {
+        lots_due: n,
+        lots_on_time: on_time,
+        lots_late: n - on_time,
+        lots_late_unshipped: late_unshipped,
+        on_time_share: (n > 0).then(|| py_round(on_time as f64 / n as f64, 3)),
+        mean_tardiness_h: (n > 0).then(|| hours(py_sum(lateness.iter().map(|&l| l.max(0.0))) / n as f64)),
+        max_lateness_h: lateness.iter().copied().reduce(f64::max).map(hours),
+    }
+}
+
+/// [`compute`] plus [`delivery`].
+pub fn with_delivery(
+    events: &[SimEvent],
+    tool_group_of: Option<&BTreeMap<String, String>>,
+    due_of: impl Fn(&str, f64) -> Option<f64>,
+) -> Result<Kpis, AnalyticsError> {
+    let mut kpis = compute(events, tool_group_of)?;
+    kpis.delivery = Some(delivery(events, due_of));
+    Ok(kpis)
 }
 
 /// `kpis.json` as the Python reference writes it (`model_dump_json(indent=2)`).

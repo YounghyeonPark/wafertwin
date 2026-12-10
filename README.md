@@ -182,6 +182,15 @@ Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 3) x the route's raw process time.
 
+`kpis.json` then reports how well due dates were met, in a `delivery`
+section: lots on time and late, the on-time share, mean tardiness and the
+largest lateness. Lots still in the fab but past their due date count as
+late. `wafertwin run` always writes it. In Python, pass the due allowances:
+
+```python
+kpis = analytics.compute(events, due_allowance_min=sim.due_allowances(fab.products, fab.routes))
+```
+
 ## Repository layout
 
 ```text

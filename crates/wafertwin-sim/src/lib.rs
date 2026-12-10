@@ -176,6 +176,25 @@ pub fn run(input: SimInput<'_>, registry: &Registry) -> Result<Vec<SimEvent>, Si
     Ok(sim.events)
 }
 
+/// Each product's flow allowance in minutes: a lot released at `t` is due at
+/// `t + allowance`, with `due_flow_factor` x the route's raw process time
+/// summed as the simulator does. Products with an unknown route are left out.
+pub fn due_allowances(products: &[ProductSpec], routes: &BTreeMap<String, Route>) -> BTreeMap<String, f64> {
+    products
+        .iter()
+        .filter_map(|p| {
+            let route = routes.get(&p.route_id)?;
+            Some((p.id.clone(), p.due_flow_factor * py_sum(route.steps.iter().map(|s| s.process_time_min))))
+        })
+        .collect()
+}
+
+/// The product of a lot id as the simulator writes it (`{product}-L{n:05}`).
+pub fn product_of_lot(lot_id: &str) -> Option<&str> {
+    let (product, n) = lot_id.rsplit_once("-L")?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(product)
+}
+
 fn event(t: f64, kind: EventKind) -> SimEvent {
     SimEvent::new(t, kind)
 }

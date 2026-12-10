@@ -24,6 +24,19 @@ class GroupKpi(BaseModel):
     mean_queue_min: float
 
 
+class Delivery(BaseModel):
+    """Due-date performance of the lots shipped or past their due date at the
+    end of the run (unshipped late lots count, their lateness runs to the end)."""
+
+    lots_due: int
+    lots_on_time: int
+    lots_late: int
+    lots_late_unshipped: int
+    on_time_share: float | None
+    mean_tardiness_h: float | None
+    max_lateness_h: float | None
+
+
 class Kpis(BaseModel):
     horizon_min: float
     lots_released: int
@@ -33,15 +46,30 @@ class Kpis(BaseModel):
     throughput_lots_per_day: float
     groups: list[GroupKpi]
     bottleneck: str | None
+    delivery: Delivery | None = None
+
+    def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
+        # as the engine writes kpis.json: no "delivery" key without due dates
+        if self.delivery is None:
+            kwargs.setdefault("exclude", {"delivery"})
+        return super().model_dump_json(**kwargs)
 
 
-def compute(events: Iterable[SimEvent], tool_group_of: dict[str, str] | None = None) -> Kpis:
+def compute(
+    events: Iterable[SimEvent],
+    tool_group_of: dict[str, str] | None = None,
+    *,
+    due_allowance_min: dict[str, float] | None = None,
+) -> Kpis:
     """``tool_group_of`` maps tool id -> group; by default the id up to its last ``-``.
+    ``due_allowance_min`` (product -> minutes, see ``sim.due_allowances``) adds
+    ``Kpis.delivery``; a lot is due at its release plus its product's allowance.
 
     Raises ``KeyError`` for a tool that ``tool_group_of`` does not map."""
     mapping = json.dumps(tool_group_of) if tool_group_of else None
+    due = json.dumps(due_allowance_min) if due_allowance_min is not None else None
     e = engine.get()
-    return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, error=KeyError))
+    return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, due, error=KeyError))
 
 
-__all__ = ["GroupKpi", "Kpis", "compute"]
+__all__ = ["Delivery", "GroupKpi", "Kpis", "compute"]

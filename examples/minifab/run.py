@@ -57,7 +57,11 @@ def main(
     )  # fmt: skip
     (out / "sensor_catalog.json").write_text(json.dumps(sensors.sensor_catalog(tools, scenario.seed), indent=2))
     events = sorted(events + alarms, key=lambda e: e.t)  # stable: alarms after same-time events
-    kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in line.placements})
+    kpis = analytics.compute(
+        events,
+        {p.tool_id: p.tool_group for p in line.placements},
+        due_allowance_min=sim.due_allowances(fab.products, fab.routes),
+    )
 
     (out / "tool_groups.json").write_text(json.dumps([g.model_dump() for g in groups], indent=2))
     (out / "layout.json").write_text(line.model_dump_json(indent=2))
@@ -70,6 +74,11 @@ def main(
     print(
         f"lots released {kpis.lots_released}, shipped {kpis.lots_shipped}, "
         f"mean cycle time {kpis.mean_cycle_time_h} h, bottleneck {kpis.bottleneck}"
+    )
+    d = kpis.delivery
+    print(
+        f"on time {d.lots_on_time} of {d.lots_due} lots due ({d.lots_late_unshipped} unshipped late), "
+        f"mean tardiness {d.mean_tardiness_h} h, max lateness {d.max_lateness_h} h"
     )
     print(f"sensor readings {n_readings:,} (+ {n_trace:,} in the 6 h trace), alarms {len(alarms)}")
     print("  group    tools  util  avail  fails  mttr_h  alarms  queue_min")

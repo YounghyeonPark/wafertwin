@@ -442,15 +442,36 @@ fn sensor_catalog(tools_: &str, seed: u64) -> PyResult<String> {
 }
 
 /// KPIs of an event stream (JSONL); `tool_group_of` is a JSON object tool id -> group.
-/// Returns `kpis.json` text.
+/// `due_allowance_min` (JSON object product -> minutes, from [`due_allowances`])
+/// adds the delivery KPIs. Returns `kpis.json` text.
 #[pyfunction]
-#[pyo3(signature = (events_, tool_group_of=None))]
-fn kpis(py: Python<'_>, events_: &Bound<'_, PyAny>, tool_group_of: Option<&str>) -> PyResult<String> {
+#[pyo3(signature = (events_, tool_group_of=None, due_allowance_min=None))]
+fn kpis(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    tool_group_of: Option<&str>,
+    due_allowance_min: Option<&str>,
+) -> PyResult<String> {
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         tool_group_of.map(serde_json::from_str).transpose().map_err(|e| err("tool_group_of", e))?;
-    let k = py.detach(|| wafertwin_analytics::compute(&events, map.as_ref())).map_err(|e| err("analytics", e))?;
+    let allowance: Option<BTreeMap<String, f64>> =
+        due_allowance_min.map(serde_json::from_str).transpose().map_err(|e| err("due_allowance_min", e))?;
+    let k = py
+        .detach(|| match &allowance {
+            Some(a) => wafertwin_analytics::with_delivery(&events, map.as_ref(), wafertwin_cli::due_of(a)),
+            None => wafertwin_analytics::compute(&events, map.as_ref()),
+        })
+        .map_err(|e| err("analytics", e))?;
     Ok(wafertwin_analytics::to_json(&k))
+}
+
+/// Each product's flow allowance in minutes (due = release + allowance), as
+/// the simulator computes it. Returns a JSON object product -> minutes.
+#[pyfunction]
+fn due_allowances(products: &str, routes_: &str) -> PyResult<String> {
+    let products: Vec<ProductSpec> = list("products", products)?;
+    Ok(to_json(&wafertwin_sim::due_allowances(&products, &routes(routes_)?)))
 }
 
 /// The `.usda` text of a layout. `templates` adds the built-in sensor sets
@@ -536,6 +557,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
+    m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;
     m.add_function(wrap_pyfunction!(scene, m)?)?;
     m.add_function(wrap_pyfunction!(run, m)?)?;

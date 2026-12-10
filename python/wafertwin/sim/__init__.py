@@ -21,6 +21,7 @@ engine) freely.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 
 from wafertwin.core import (
@@ -95,4 +96,11 @@ def run_log(
     return EventLog(handle)
 
 
-__all__ = ["BUILT_IN_DISPATCHERS", "run", "run_log"]
+def due_allowances(products: Sequence[ProductSpec], routes: dict[str, Route]) -> dict[str, float]:
+    """Each product's flow allowance in minutes: a lot released at ``t`` is due
+    at ``t + allowance`` (``due_flow_factor`` x raw process time, as the
+    simulator computes it). For ``analytics.compute(due_allowance_min=...)``."""
+    return json.loads(engine.get().due_allowances(engine.js(products), engine.keyed(routes)))
+
+
+__all__ = ["BUILT_IN_DISPATCHERS", "due_allowances", "run", "run_log"]

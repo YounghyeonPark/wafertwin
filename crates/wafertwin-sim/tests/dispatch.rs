@@ -93,7 +93,7 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
 
-    let raw: f64 = routes[&products[0].route_id].steps.iter().map(|s| s.process_time_min).sum();
+    let allowance = wafertwin_sim::due_allowances(&products, &routes);
     let mut result = BTreeMap::new();
     for rule in BUILT_IN {
         let tgs: Vec<ToolGroup> =
@@ -111,7 +111,11 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
         let due: HashMap<String, f64> = events
             .iter()
             .filter(|e| e.kind == EventKind::LotRelease)
-            .map(|e| (e.lot_id.clone().unwrap(), e.t + products[0].due_flow_factor * raw))
+            .map(|e| {
+                let lot = e.lot_id.clone().unwrap();
+                let product = wafertwin_sim::product_of_lot(&lot).unwrap();
+                (lot.clone(), e.t + allowance[product])
+            })
             .collect();
         let shipped = events.iter().filter(|e| e.kind == EventKind::LotShip).count();
         assert!(shipped > 100, "{rule}: {shipped} lots shipped");
@@ -126,4 +130,12 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
     for rule in ["edd", "cr"] {
         assert!(worst(rule) < worst("fifo") && worst("fifo") < worst("lifo"), "{result:?}");
     }
+}
+
+#[test]
+fn lot_ids_name_their_product() {
+    assert_eq!(wafertwin_sim::product_of_lot("LOGIC-A-L00012"), Some("LOGIC-A"));
+    assert_eq!(wafertwin_sim::product_of_lot("X-LONG-L00001"), Some("X-LONG"));
+    assert_eq!(wafertwin_sim::product_of_lot("X-LONG"), None);
+    assert_eq!(wafertwin_sim::product_of_lot("lot-L"), None);
 }
