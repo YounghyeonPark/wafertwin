@@ -1,4 +1,4 @@
-//! Parity with fabtwin.process (fixtures from scripts/parity/dump_fixtures.py).
+//! Parity with fabtwin.process (frozen fixtures, tag `python-reference-final`).
 
 use fabtwin_core::{Route, from_value};
 use fabtwin_process::*;

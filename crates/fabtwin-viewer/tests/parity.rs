@@ -1,5 +1,5 @@
 //! fabtwin-viewer against the Python reference: `scene.json` identical byte
-//! for byte (fixtures from scripts/parity/dump_fixtures.py).
+//! for byte (frozen fixtures, tag `python-reference-final`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use fabtwin_core::plugins::ExportContext;
 use fabtwin_core::*;
 use fabtwin_sim::{SimInput, run};
-use fabtwin_viewer::{WebViewer, register, scene, scene_json};
+use fabtwin_viewer::{scene, scene_json};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -98,24 +98,6 @@ fn scene_json_matches_python() {
             panic!("{name}: scene differs at byte {at}\n  python: {}\n  rust:   {}", ctx(&py), ctx(&text));
         }
     }
-}
-
-#[test]
-fn the_example_scene_json_is_reproduced() {
-    let w = world();
-    let path = root().join("examples/minifab/out/scene.json");
-    let Ok(want) = std::fs::read_to_string(&path) else {
-        eprintln!("skipped: run examples/minifab/run.py for {}", path.display());
-        return;
-    };
-    let (events, layout) = w.sim("minifab-14d");
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = ExportContext { equipment: &w.equipment, amhs: Some(&w.amhs) };
-    let mut registry = Registry::new();
-    register(&mut registry);
-    let viewer = registry.viewers.get(WebViewer::NAME).unwrap();
-    let out = viewer.export(layout, &events, &dir.path().join("out"), &ctx).unwrap();
-    assert_eq!(std::fs::read_to_string(out).unwrap(), want);
 }
 
 #[test]

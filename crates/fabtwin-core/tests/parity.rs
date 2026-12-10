@@ -1,9 +1,11 @@
 //! Parity with the Python reference implementation (ADR 0004).
 //!
-//! Fixtures come from `scripts/parity/dump_fixtures.py`, pydantic's schemas
-//! included (`python_schemas.json`). `spec/schemas/` is written from the Rust
-//! types (`fabtwin schema`) and checked here against pydantic's. Regenerate
-//! the fixtures when the Python models change.
+//! The fixtures under `crates/*/tests/fixtures/` were made by
+//! `scripts/parity/dump_fixtures.py` from the Python reference and are frozen
+//! since stage 8c (ADR 0005); both live on at the git tag
+//! `python-reference-final`. pydantic's schemas are included
+//! (`python_schemas.json`); `spec/schemas/` is written from the Rust types
+//! (`fabtwin schema`) and checked here against them.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

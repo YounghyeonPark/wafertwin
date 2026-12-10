@@ -2,7 +2,6 @@
 breakdowns) -> sensor data -> KPIs -> 3D.
 
 uv run python examples/minifab/run.py          # writes examples/minifab/out/
-FABTWIN_ENGINE=0 python examples/minifab/run.py  # the same on the Python reference
 python -m http.server -d .                     # then open
 http://localhost:8000/apps/viewer/?scene=../../examples/minifab/out/scene.json
 

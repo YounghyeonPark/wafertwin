@@ -1,6 +1,6 @@
 # 0005. Python bindings: `fabtwin._engine` first, then the public API
 
-- Status: accepted (stages 8a and 8b done; 8c open, gate 3 met)
+- Status: accepted (stages 8a, 8b and 8c done)
 - Date: 2026-12-10
 
 ## Context
@@ -95,7 +95,7 @@ Option C, in three stages.
 - A bridge for Python layout solvers comes when one exists. Python
   dispatchers would be called per decision and are slow, so they come last.
 
-**8c. Remove the Python implementations (open).** Only when all of these hold:
+**8c. Remove the Python implementations (done 2026-12-10).** Only when all of these hold:
 
 1. 8b is done and pytest plus the Rust e2e test pass on the engine.
 2. CI is green on Linux and Windows, parity included.
@@ -105,6 +105,30 @@ Option C, in three stages.
    fixture `python_schemas.json`, and `gen_schema.py` is gone.
 4. The last reference state is tagged (e.g. `python-reference-final`) and
    its fixtures are committed, so they can be regenerated from the tag.
+
+All four held on 2026-12-10 (CI green on ubuntu and windows, tag
+`python-reference-final` on commit 96703c7). What 8c did:
+
+- The heavy Python code is gone: capacity, the `bay-grid` solver, USD
+  export, the AMHS loop and paths, the simulator, sensor synthesis and its
+  templates, KPIs and the scene export. The public functions marshal to the
+  engine; `fabtwin.core.engine.get()` raises ImportError without it, and
+  `fabtwin-core` depends on `fabtwin-engine`. `FABTWIN_ENGINE=0` and
+  `reference()` are gone.
+- Calls the engine could not take before now go through: `export_usda`
+  resolves any `sensors_of` in Python and hands the engine resolved sensor
+  lists, and a dict filed under a key other than its model's id gets the key
+  as id. A Python dispatcher raises `NotImplementedError`; Python layout
+  solvers still run, because `generate` only looks them up.
+- Still Python, because they are small or take Python objects: `ingest`,
+  `process`, `equipment` (its sampling takes a `random.Random`),
+  `connect.ReplaySource`, and `sensors.Context`, `tool_equipment`, `check`.
+- `scripts/parity/dump_fixtures.py` is gone (it needs the reference); the
+  fixtures are frozen and CI no longer regenerates them per runner.
+  `tests/test_engine.py` checks the public API against the same fixtures
+  (capacity plans, AMHS graph and travel times, the SHA-256 of all 8 event
+  streams). Three Rust tests that compared against the reference's
+  `examples/minifab/out/` were dropped: the fixtures hold the same cases.
 
 After 8c the parity tests compare Rust against committed golden files. libm
 calls (`log`, `exp`, `pow`, `sin`, `cos`) then move to the pure-Rust `libm`

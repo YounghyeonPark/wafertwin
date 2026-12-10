@@ -15,27 +15,28 @@ ingest (M1) is a deliberate differentiator for later.
 
 ## Architecture (modules talk only through fabtwin-core)
 
-Python reference in `packages/`; Rust port in `crates/` (ADR 0004). All
-modules are ported. Bindings (ADR 0005): stages 8a and 8b are done.
-`crates/fabtwin-py` builds the wheel `fabtwin-engine` with module
-`fabtwin._engine` (JSON in and out). The public `fabtwin.*` functions (plan,
-layout, USD, AMHS loop, sim, sensors, KPIs, scene) delegate to it through
-`fabtwin.core.engine` when it is installed. `FABTWIN_ENGINE=0` or
-`with fabtwin.core.engine.reference():` runs the Python reference instead.
-`tests/test_engine.py` checks one against the other. 8c (remove the
-`packages/` implementations) is open: it needs the git/CI decisions. Crates:
-fabtwin-core, fabtwin-ingest (loads the minifab spec like Python),
-fabtwin-connect (`replay`), fabtwin-equipment, fabtwin-process, fabtwin-capacity,
-fabtwin-amhs, fabtwin-sim (event streams identical to Python on 8 scenarios),
-fabtwin-sensors (CSV bytes and alarms identical on 6 runs),
-fabtwin-analytics (kpis.json text identical on 13 cases),
+The implementation is Rust (`crates/`, ADR 0004); `packages/` is the Python
+API on top of it (ADR 0005, stages 8a-8c done). `crates/fabtwin-py` builds the
+wheel `fabtwin-engine` with module `fabtwin._engine` (JSON in and out); the
+public `fabtwin.*` functions call it through `fabtwin.core.engine`, which
+raises ImportError when it is missing. The Python reference implementation was
+removed in 8c; it lives on at the git tag `python-reference-final`, and its
+results are frozen in `crates/*/tests/fixtures/` (the parity fixtures).
+Still Python: `fabtwin.core` (pydantic schema, registry, events, ids),
+`ingest` (M1, image ingest later), `process`, `equipment` (sampling takes a
+`random.Random`), `connect.ReplaySource` and the glue in `sensors`
+(`Context`, `tool_equipment`, `check`). Crates: fabtwin-core, fabtwin-ingest,
+fabtwin-connect (`replay`), fabtwin-equipment, fabtwin-process,
+fabtwin-capacity, fabtwin-amhs, fabtwin-sim (event streams identical to the
+reference on 8 scenarios), fabtwin-sensors (CSV bytes and alarms identical on
+6 runs), fabtwin-analytics (kpis.json text identical on 13 cases),
 fabtwin-layout (`.usda` text identical on 6 cases; layouts identical except
-the overlap fix below), fabtwin-viewer (scene.json bytes identical on 4 runs),
-plus fabtwin-numeric (Rust only: CPython-exact MT19937 random, `math.gamma`,
-`round`, `sum`, `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`) and
-fabtwin-cli (binary `fabtwin`: `run`, the Rust `run.py`; `schema`, which writes `spec/schemas/`). Given Python's layout
-(`--layout`), `fabtwin run` writes all 9 example outputs identical to run.py's
-(line ends aside; test `crates/fabtwin-cli/tests/e2e.rs`) in ~0.7 s vs ~2.7 s.
+the overlap fix below), fabtwin-viewer (scene.json bytes identical on 4
+runs), plus fabtwin-numeric (CPython-exact MT19937 random, `math.gamma`,
+`round`, `sum`, `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`),
+fabtwin-cli (binary `fabtwin`: `run`, the pipeline of `run.py`; `schema`,
+which writes `spec/schemas/`) and fabtwin-py (the bindings). `run.py` takes
+~0.9 s, `fabtwin run` ~0.7 s; the Python reference took ~2.7 s.
 
 | Package | Module | Role |
 | --- | --- | --- |
@@ -57,20 +58,24 @@ Key decisions (see `docs/adr/`):
 - 0002: sensor data is synthesised from the SimEvent stream after simulation;
   the simulator knows nothing about sensors.
 - 0003: recipes (phased setpoints) and per-tool settings shape sensor values.
-- 0004 (proposed): Rust is the main language (Cargo workspace `crates/`,
-  serde types → JSON Schema, Parquet output); Python survives as PyO3
-  bindings and for M1 image ingest. The Python `packages/` are a frozen
-  reference until each crate matches its KPIs; then they are removed.
+- 0004: Rust is the main language (Cargo workspace `crates/`, serde types →
+  JSON Schema, Parquet output); Python survives as PyO3 bindings and for M1
+  image ingest.
 - 0005: bindings in stages: private `fabtwin._engine` next to the reference
   (8a), public `fabtwin.*` delegating to it with unchanged signatures (8b),
-  then removal of the Python implementations behind four gates (8c), after
-  which libm moves to the pure-Rust `libm` crate for platform-identical bits.
+  removal of the Python implementations (8c, 2026-12-10). Next: libm moves to
+  the pure-Rust `libm` crate for platform-identical bits.
 
 ## Rules
 
-- Migration (ADR 0004): the Python `packages/` are frozen. New work and bug
-  fixes go into `crates/`. A crate is done when its module's tests are ported
-  and its outputs equal the Python reference exactly (parity tests).
+- New work and bug fixes go into `crates/`; `packages/` only marshals
+  pydantic models to the engine (`fabtwin.core.engine`: `js`, `keyed`,
+  `events_js`, `events_of`, `call` for error types) and keeps the signatures.
+  A new engine function goes into `crates/fabtwin-py/src/lib.rs` and
+  `_engine.pyi`.
+- Parity fixtures are frozen: a change that alters a fixture's result changes
+  behaviour. Do it on purpose, update the fixture from the Rust output and say
+  why in the commit.
 - Rust crates: depend only on `fabtwin-core` and what their `Cargo.toml`
   lists; plugins are traits in `fabtwin_core::plugins`, registered through
   each crate's `register(&mut Registry)`. Parse external JSON with
@@ -82,17 +87,16 @@ Key decisions (see `docs/adr/`):
 - On Windows build Rust with the MSVC toolchain (`rustup override set
   stable-x86_64-pc-windows-msvc`, already set on the dev machine): MinGW's
   `pow` differs from the CRT's that Python uses.
-- Parity fixtures and `examples/minifab/out/` for the Rust parity tests come
-  from the reference: `dump_fixtures.py` forces `FABTWIN_ENGINE=0`; run
-  `run.py` with `FABTWIN_ENGINE=0` before it.
 - `spec/schemas/` is generated from the Rust types (`fabtwin schema`; checked
-  by `cargo test` and CI). If the Python models change, update the Rust types,
-  regenerate the parity fixtures (`scripts/parity/dump_fixtures.py`, which
-  also writes pydantic's schemas to `python_schemas.json`) and `spec/`.
+  by `cargo test` and CI). A model change goes into both the Rust types and
+  the pydantic models; the parity test against `python_schemas.json` (frozen
+  pydantic schemas) then needs that fixture updated too.
 - A package imports only `fabtwin.core` and the packages in its own
   `pyproject.toml`; never "upward" (sim must not import viewer, layout must not
   import sensors — pass callables instead, as `export_usda(sensors_of=...)`).
-- New algorithms are plugins (protocols in `fabtwin.core.plugins`).
+- New algorithms are plugins: traits in `fabtwin_core::plugins` (Rust) and
+  protocols in `fabtwin.core.plugins` (Python). Python dispatchers are not
+  run by the engine yet (`NotImplementedError`); Python layout solvers are.
 - Schema changes: bump `SCHEMA_VERSION`, run `cargo run -p fabtwin-cli --
   schema`, commit `spec/schemas/`. Breaking changes need an ADR.
 - Never commit real fab/customer data; examples are synthetic.
@@ -102,27 +106,24 @@ Key decisions (see `docs/adr/`):
 ## Commands
 
 ```bash
-uv sync --all-packages                 # or: pip install pydantic pytest ruff
-uv run pytest                          # 24 tests (+10 in test_engine.py if the engine is installed); conftest.py adds packages/*/src to sys.path
-FABTWIN_ENGINE=0 uv run pytest         # the same on the Python reference
-pip install ./crates/fabtwin-py        # builds the engine wheel with maturin: fabtwin._engine
-uv run python examples/minifab/run.py  # writes examples/minifab/out/ (on the engine if installed)
-FABTWIN_ENGINE=0 python examples/minifab/run.py   # reference outputs, for parity fixtures and the Rust parity tests
+uv sync --all-packages                 # installs the packages and builds the engine (needs Rust)
+pip install ./crates/fabtwin-py        # or: build only the engine wheel (maturin): fabtwin._engine
+uv run pytest                          # 32 tests; conftest.py adds packages/*/src to sys.path
+uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
+cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
+cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 cargo run -p fabtwin-cli -- schema --check   # spec/schemas/ vs. the Rust types (without --check: rewrite it)
-python scripts/parity/dump_fixtures.py   # after run.py: Rust parity fixtures (+ full Python sim output in target/parity/)
+cargo run --release -p fabtwin-cli -- run examples/minifab/fabspec.json --out examples/minifab/out-rs
 cargo run --release -p fabtwin-sim --example bench   # simulator timing
 cargo run --release -p fabtwin-sensors --example bench   # sensor CSV timing
-cargo test --workspace                 # Rust crates incl. parity tests vs. Python (e2e needs run.py's out/)
-cargo run --release -p fabtwin-cli -- run examples/minifab/fabspec.json --out examples/minifab/out-rs
-cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check
 python -m http.server                  # viewer: /apps/viewer/?scene=../../examples/minifab/out/scene.json (or out-rs/)
+git checkout python-reference-final    # the Python reference, scripts/parity/dump_fixtures.py and FABTWIN_ENGINE=0
 ```
 
-Without uv, everything runs with only `pydantic` installed (the example and
-conftest put `packages/*/src` on `sys.path`). The unused `fabtwin-layout[rl]`
-extra (`gym==0.21`, no longer builds) was removed so `uv sync --all-packages`
-works.
+Without uv: `pip install pydantic pytest ruff ./crates/fabtwin-py`; the
+example and conftest put `packages/*/src` on `sys.path`. The engine must be
+rebuilt after a Rust change (`pip install ./crates/fabtwin-py`).
 
 ## Current state (2026-12-09)
 
@@ -139,17 +140,17 @@ states and lots on the rail. Checked again 2026-12-10 with the Rust output
 layout.json, fab.usda and scene.json; events and KPIs stay the same, because
 AMHS travel depends only on bay x positions.
 
-Known Python bug (fixed in Rust only, 2026-12-10): the Python `bay-grid` solver
+Known reference bug (fixed in Rust, 2026-12-10): the Python `bay-grid` solver
 places two facing rows without checking 2 x tool depth <= bay width, so tools
 overlap in FURNACE, LITHO, ETCH, CVD and CMP while `layout.issues` stays empty.
 fabtwin-layout uses one row (a longer bay) when two rows don't fit, and reports
-a tool deeper than the bay. Since stage 8b, `layout.generate` returns the
-fixed layout when the engine is installed; the reference outputs
-(`FABTWIN_ENGINE=0 run.py`) still overlap. Kept as in Python for parity: USD
+a tool deeper than the bay. `layout.generate` returns the fixed layout; the
+layout fixtures still hold the reference's overlapping one (the Rust tests
+compare per group where they agree). Kept as in Python for parity: USD
 and scene export look up a tool's equipment by its tool group id, not the
 group's `equipment_type` (equal in the examples).
 
-Known Python bug (fixed in Rust only, 2026-12-10): the Python simulator hangs
+Known reference bug (fixed in Rust, 2026-12-10): the Python simulator hung
 for horizons past 2^19 min (~364.1 days). A batch timeout `now + max_wait -
 oldest_wait` rounds back onto `now` and repeats forever. fabtwin-sim treats a
 timeout that cannot advance time as expired. Its parity fixtures stay below
@@ -167,6 +168,8 @@ Open before going public: a contact address for conduct reports
 (CODE_OF_CONDUCT.md); `$id`s in `spec/schemas/` use `fabtwin.dev`, a domain
 we don't own; release-please lists only the Python packages, and the Release
 workflow is manual (`workflow_dispatch`) until that and PyPI publishing are set up.
+ADR 0005 also plans one Python distribution `fabtwin` (the 12 packages plus
+the engine); today they are still separate.
 
 ## Next steps discussed
 

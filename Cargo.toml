@@ -1,5 +1,5 @@
-# Rust workspace (ADR 0004). The Python packages under packages/ are the frozen
-# reference implementation until every crate here matches them.
+# Rust workspace (ADR 0004): the implementation. packages/ holds the Python API
+# on top of it (ADR 0005); the Python reference is at tag python-reference-final.
 [workspace]
 resolver = "3"
 members = ["crates/*"]

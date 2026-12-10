@@ -23,10 +23,15 @@ plugin registry and event bus. The schema is published as JSON Schema in
 
 ## Quick start
 
+The engine is written in Rust (`crates/`); the Python API (`packages/`) calls
+it through the extension module `fabtwin._engine`. Building it needs a Rust
+toolchain (<https://rustup.rs>).
+
 ```bash
-uv sync                                   # installs every package in editable mode
+uv sync --all-packages                    # installs every package in editable mode, builds the engine
 uv run python examples/minifab/run.py     # writes examples/minifab/out/
 uv run pytest
+cargo run --release -p fabtwin-cli -- run examples/minifab/fabspec.json   # the same without Python
 python -m http.server                     # then open:
 # http://localhost:8000/apps/viewer/?scene=../../examples/minifab/out/scene.json
 ```
@@ -116,17 +121,19 @@ my-solver = "my_package.solver:MySolver"
 
 Groups: `fabtwin.ingest`, `fabtwin.layout_solvers`, `fabtwin.dispatchers`,
 `fabtwin.viewers`, `fabtwin.live_sources`. The protocols are in
-`fabtwin.core.plugins`.
+`fabtwin.core.plugins`; the Rust crates have the same plugin points as traits
+(`fabtwin_core::plugins`). The simulator runs only the built-in dispatchers
+(`fifo`, `lifo`) so far: a Python dispatcher raises `NotImplementedError`.
 
 ## Repository layout
 
 ```text
-packages/   one PyPI package per module (namespace package `fabtwin.*`)
+crates/     the Rust engine: one crate per module, the `fabtwin` CLI, the PyO3 bindings
+packages/   the Python API, one PyPI package per module (namespace package `fabtwin.*`)
 apps/       viewer (static web app), api (planned)
 spec/       generated JSON Schemas, the cross-language contract
 examples/   runnable end-to-end examples on synthetic data
 docs/       mkdocs site and architecture decision records (docs/adr)
-scripts/    maintenance scripts (schema generation)
 ```
 
 ## Data policy

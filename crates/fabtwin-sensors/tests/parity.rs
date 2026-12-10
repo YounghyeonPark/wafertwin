@@ -1,5 +1,5 @@
 //! fabtwin-sensors against the Python reference: identical CSV bytes and alarm
-//! events (fixtures from scripts/parity/dump_fixtures.py), plus the behaviour
+//! events (frozen fixtures, tag `python-reference-final`), plus the behaviour
 //! checks of tests/test_recipes_settings.py and tests/test_failures_sensors.py.
 
 use std::collections::{BTreeMap, HashMap};
@@ -134,7 +134,7 @@ fn explain(name: &str, ours: &str) -> String {
             Some((i, (a, b))) => format!("line {}:\n  python: {a}\n  rust:   {b}", i + 1),
             None => format!("line counts differ: python {}, rust {}", py.lines().count(), ours.lines().count()),
         },
-        Err(_) => format!("run scripts/parity/dump_fixtures.py for {}", theirs.display()),
+        Err(_) => format!("run dump_fixtures.py at tag python-reference-final for {}", theirs.display()),
     }
 }
 

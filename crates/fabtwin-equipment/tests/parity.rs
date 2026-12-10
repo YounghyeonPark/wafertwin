@@ -1,4 +1,4 @@
-//! Parity with fabtwin.equipment (fixtures from scripts/parity/dump_fixtures.py).
+//! Parity with fabtwin.equipment (frozen fixtures, tag `python-reference-final`).
 
 use fabtwin_core::{EquipmentType, from_value};
 use fabtwin_equipment::*;

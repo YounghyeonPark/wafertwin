@@ -144,6 +144,38 @@ fn build_loop(layout: &str, speed_m_s: f64, vehicles: u32) -> PyResult<String> {
     Ok(to_json(&fabtwin_amhs::build_loop(&layout, speed_m_s, vehicles)))
 }
 
+/// Shortest rail distance in metres between two nodes (`inf` if unreachable).
+#[pyfunction]
+fn shortest_path_m(graph: &str, src: &str, dst: &str) -> PyResult<f64> {
+    let graph: AmhsGraph = one("amhs", graph)?;
+    Ok(fabtwin_amhs::shortest_path_m(&graph, src, dst))
+}
+
+/// Minutes to move a lot from one bay's port to another's, handling included.
+#[pyfunction]
+#[pyo3(signature = (graph, src_bay, dst_bay, handling_min=1.0))]
+fn travel_time_min(graph: &str, src_bay: &str, dst_bay: &str, handling_min: f64) -> PyResult<f64> {
+    let graph: AmhsGraph = one("amhs", graph)?;
+    Ok(fabtwin_amhs::travel_time_min(&graph, src_bay, dst_bay, handling_min))
+}
+
+/// An equipment type's sensors: its template's, overridden or extended by its own (JSON array).
+#[pyfunction]
+fn sensors_for(equipment_type: &str) -> PyResult<String> {
+    let eq: EquipmentType = one("equipment", equipment_type)?;
+    Ok(to_json(&fabtwin_sensors::sensors_for(Some(&eq)).map_err(|e| err("sensors", e))?))
+}
+
+/// The built-in sensor templates as a JSON object `{name: [sensor, ...]}`.
+#[pyfunction]
+fn templates() -> String {
+    let all: BTreeMap<&str, Vec<fabtwin_core::SensorSpec>> = fabtwin_sensors::templates::NAMES
+        .iter()
+        .map(|&n| (n, fabtwin_sensors::templates::template(n).expect("listed template exists")))
+        .collect();
+    to_json(&all)
+}
+
 /// Runs the discrete-event simulation. Returns the events as JSONL.
 #[pyfunction]
 #[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
@@ -328,6 +360,10 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(generate_layout, m)?)?;
     m.add_function(wrap_pyfunction!(build_loop, m)?)?;
+    m.add_function(wrap_pyfunction!(shortest_path_m, m)?)?;
+    m.add_function(wrap_pyfunction!(travel_time_min, m)?)?;
+    m.add_function(wrap_pyfunction!(sensors_for, m)?)?;
+    m.add_function(wrap_pyfunction!(templates, m)?)?;
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
     m.add_function(wrap_pyfunction!(write_sensors_csv, m)?)?;
     m.add_function(wrap_pyfunction!(readings, m)?)?;

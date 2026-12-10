@@ -1,62 +1,56 @@
-"""The Rust engine behind the public functions (ADR 0005, stage 8b).
+"""The Rust engine behind the public functions (ADR 0004, 0005).
 
-``fabtwin._engine`` (wheel ``fabtwin-engine``, ``pip install ./crates/fabtwin-py``)
-runs the Rust crates. Public functions call :func:`get` and use the engine when
-it returns one; otherwise they run the Python reference. The engine is used
-when it is installed, built for this ``SCHEMA_VERSION``, not switched off with
-``FABTWIN_ENGINE=0`` (read on every call), and not inside :func:`reference`.
+``fabtwin._engine`` (wheel ``fabtwin-engine``) runs the Rust crates; the
+public ``fabtwin.*`` functions call it through :func:`get`. Since stage 8c it
+is the only implementation: the Python reference lives on in the git tag
+``python-reference-final``.
 
 The boundary is JSON text: models as ``model_dump_json(exclude_none=True)``,
-lists as JSON arrays, events as a JSON array or JSONL.
+lists as JSON arrays, events as a JSON array or JSONL. The engine raises
+``ValueError``; :func:`call` turns that into the error type the public
+function documents.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
-import os
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from functools import cache
 from types import ModuleType
+from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
 
 from .models import SCHEMA_VERSION, SimEvent
 
 _EVENTS = TypeAdapter(list[SimEvent])
-_off = 0
+
+INSTALL = "pip install ./crates/fabtwin-py (needs a Rust toolchain), or install the fabtwin-engine wheel"
 
 
 @cache
-def _load() -> ModuleType | None:
+def get() -> ModuleType:
+    """The engine module; ImportError if it is missing or built for another ``SCHEMA_VERSION``."""
     try:
         from fabtwin import _engine  # type: ignore[attr-defined]
-    except ImportError:
-        return None
-    return _engine if getattr(_engine, "SCHEMA_VERSION", None) == SCHEMA_VERSION else None
+    except ImportError as e:
+        raise ImportError(f"fabtwin needs its engine, fabtwin._engine: {INSTALL}") from e
+    if _engine.SCHEMA_VERSION != SCHEMA_VERSION:
+        raise ImportError(
+            f"fabtwin._engine is built for schema {_engine.SCHEMA_VERSION}, fabtwin.core has {SCHEMA_VERSION}: "
+            f"rebuild it ({INSTALL})"
+        )
+    return _engine
 
 
-def get() -> ModuleType | None:
-    """The engine module, or None when the Python reference should run."""
-    if _off or os.environ.get("FABTWIN_ENGINE") == "0":
-        return None
-    return _load()
-
-
-def installed() -> bool:
-    """Whether a matching engine is installed (whether or not it is switched off)."""
-    return _load() is not None
-
-
-@contextlib.contextmanager
-def reference() -> Iterator[None]:
-    """Run the Python reference inside this block (parity tests, fixtures)."""
-    global _off
-    _off += 1
+def call(f: Callable[..., Any], *args: Any, error: type[Exception] = ValueError, **kw: Any) -> Any:
+    """Call an engine function; its ``ValueError`` becomes ``error``, without the engine's ``what:`` prefix."""
     try:
-        yield
-    finally:
-        _off -= 1
+        return f(*args, **kw)
+    except ValueError as e:
+        msg = str(e)
+        head, sep, rest = msg.partition(": ")
+        raise error(rest if sep and " " not in head else msg) from None
 
 
 def js(models: BaseModel | Iterable[BaseModel]) -> str:
@@ -66,11 +60,9 @@ def js(models: BaseModel | Iterable[BaseModel]) -> str:
     return "[" + ",".join(m.model_dump_json(exclude_none=True) for m in models) + "]"
 
 
-def by_id(models: Mapping[str, BaseModel]) -> str | None:
-    """A dict of models keyed by their ``id`` as a JSON array, or None when a key is not its model's id."""
-    if any(getattr(m, "id", None) != k for k, m in models.items()):
-        return None
-    return js(models.values())
+def keyed(models: Mapping[str, BaseModel]) -> str:
+    """A dict of models as a JSON array; a model filed under another key than its ``id`` takes the key as id."""
+    return js(m if getattr(m, "id", k) == k else m.model_copy(update={"id": k}) for k, m in models.items())
 
 
 def js_map(models: Mapping[str, BaseModel]) -> str:
@@ -88,4 +80,4 @@ def events_of(jsonl: str) -> list[SimEvent]:
     return _EVENTS.validate_json("[" + jsonl.rstrip("\n").replace("\n", ",") + "]")
 
 
-__all__ = ["by_id", "events_js", "events_of", "get", "installed", "js", "js_map", "reference"]
+__all__ = ["call", "events_js", "events_of", "get", "js", "js_map", "keyed"]

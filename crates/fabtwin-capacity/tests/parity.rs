@@ -1,4 +1,4 @@
-//! Parity with fabtwin.capacity (fixtures from scripts/parity/dump_fixtures.py),
+//! Parity with fabtwin.capacity (frozen fixtures, tag `python-reference-final`),
 //! plus the capacity checks of tests/test_e2e.py.
 
 use std::collections::BTreeMap;

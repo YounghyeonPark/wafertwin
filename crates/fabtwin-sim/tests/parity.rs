@@ -1,5 +1,5 @@
 //! fabtwin-sim against the Python reference: identical event streams
-//! (fixtures from scripts/parity/dump_fixtures.py), plus the behaviour
+//! (frozen fixtures, tag `python-reference-final`), plus the behaviour
 //! checks of tests/test_e2e.py and tests/test_failures_sensors.py.
 
 use std::collections::{BTreeMap, HashMap};
@@ -94,7 +94,9 @@ fn explain_mismatch(name: &str, ours: &str) -> String {
                 ),
             }
         }
-        Err(_) => format!("run scripts/parity/dump_fixtures.py to get {} for a line diff", theirs.display()),
+        Err(_) => {
+            format!("run dump_fixtures.py at tag python-reference-final to get {} for a line diff", theirs.display())
+        }
     }
 }
 

@@ -25,9 +25,10 @@ dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3.7", "mkdocs-material>=9.5"]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*"]
+members = ["packages/*", "crates/fabtwin-py"]
 
 [tool.uv.sources]
+fabtwin-engine = { workspace = true }
 fabtwin-core = { workspace = true }
 fabtwin-ingest = { workspace = true }
 fabtwin-process = { workspace = true }

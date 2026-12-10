@@ -1,4 +1,4 @@
-//! Parity with fabtwin.amhs (fixtures from scripts/parity/dump_fixtures.py),
+//! Parity with fabtwin.amhs (frozen fixtures, tag `python-reference-final`),
 //! plus the connectivity check of tests/test_e2e.py.
 
 use fabtwin_amhs::*;

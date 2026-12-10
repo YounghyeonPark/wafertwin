@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "fabtwin M7: discrete-event fab simulation, release to ship"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["fabtwin-core", "fabtwin-amhs", "fabtwin-capacity", "fabtwin-equipment"]
+dependencies = ["fabtwin-core"]
 
 [project.entry-points."fabtwin.dispatchers"]
 fifo = "fabtwin.sim.dispatch:Fifo"
@@ -19,6 +19,3 @@ packages = ["src/fabtwin"]
 
 [tool.uv.sources]
 fabtwin-core = { workspace = true }
-fabtwin-amhs = { workspace = true }
-fabtwin-capacity = { workspace = true }
-fabtwin-equipment = { workspace = true }

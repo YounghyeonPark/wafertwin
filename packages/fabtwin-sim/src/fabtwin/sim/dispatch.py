@@ -1,4 +1,5 @@
-"""Built-in dispatching rules. Add your own as ``fabtwin.dispatchers`` plugins."""
+"""Built-in dispatching rules, run by the engine. Python dispatchers registered
+as ``fabtwin.dispatchers`` plugins are not supported by the engine yet (ADR 0005)."""
 
 from __future__ import annotations
 

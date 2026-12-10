@@ -1,5 +1,7 @@
-//! The Rust pipeline against `examples/minifab/run.py`: given Python's layout,
-//! every output file equals the Python reference's (run.py must have run).
+//! `fabtwin run` against `examples/minifab/run.py` (run.py must have run): given
+//! run.py's layout, every output file is the same. Before stage 8c (ADR 0005)
+//! run.py was the Python reference; now it runs the public Python API on the
+//! engine, so this checks that API against the CLI.
 
 use std::path::PathBuf;
 

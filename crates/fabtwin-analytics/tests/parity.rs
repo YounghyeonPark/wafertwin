@@ -1,5 +1,5 @@
 //! fabtwin-analytics against the Python reference: `kpis.json` text identical
-//! on every case of scripts/parity/dump_fixtures.py, plus the KPI checks of
+//! on every case of the frozen fixtures (tag `python-reference-final`), plus the KPI checks of
 //! tests/test_e2e.py and tests/test_failures_sensors.py.
 
 use std::collections::BTreeMap;
@@ -118,19 +118,6 @@ fn kpis_json_matches_python() {
         let kpis = compute(&events, map.as_ref()).unwrap();
         assert_eq!(to_json(&kpis), case["kpis"].as_str().unwrap(), "{name}");
     }
-}
-
-#[test]
-fn the_example_kpis_json_is_reproduced() {
-    let w = world();
-    let path = root().join("examples/minifab/out/kpis.json");
-    let Ok(want) = std::fs::read_to_string(&path) else {
-        eprintln!("skipped: run examples/minifab/run.py for {}", path.display());
-        return;
-    };
-    let want = want.replace("\r\n", "\n"); // Path.write_text translates newlines on Windows
-    let events = w.with_alarms(w.sim("minifab-14d").0);
-    assert_eq!(to_json(&compute(&events, Some(&group_map(&w.layout))).unwrap()), want);
 }
 
 #[test]

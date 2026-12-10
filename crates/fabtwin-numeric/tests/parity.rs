@@ -1,4 +1,4 @@
-//! Bit-for-bit parity with CPython (fixtures from scripts/parity/dump_fixtures.py).
+//! Bit-for-bit parity with CPython (frozen fixtures, tag `python-reference-final`).
 
 use fabtwin_numeric::*;
 use serde_json::Value;

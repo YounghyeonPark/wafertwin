@@ -1,5 +1,5 @@
 //! fabtwin-layout against the Python reference: identical layouts (positions,
-//! issues) and `.usda` text (fixtures from scripts/parity/dump_fixtures.py).
+//! issues) and `.usda` text (frozen fixtures, tag `python-reference-final`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use fabtwin_core::plugins::{PluginError, SolveContext};
 use fabtwin_core::*;
-use fabtwin_layout::{BayGridSolver, DEFAULT_FOOTPRINT_M, TOOL_GAP_M, export_usda, generate, register, usda_text};
+use fabtwin_layout::{BayGridSolver, DEFAULT_FOOTPRINT_M, TOOL_GAP_M, generate, register, usda_text};
 use fabtwin_numeric::py_round;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -190,26 +190,12 @@ fn usda_matches_python() {
                     .map(|(i, (a, b))| format!("line {}:\n  python: {a}\n  rust:   {b}", i + 1))
             });
             let _ = std::fs::write(root().join(format!("target/parity/usd-{name}.rust.usda")), &text);
-            panic!("{name}: usda differs, {}", first.unwrap_or_else(|| "run scripts/parity/dump_fixtures.py".into()));
+            panic!(
+                "{name}: usda differs, {}",
+                first.unwrap_or_else(|| "run dump_fixtures.py at tag python-reference-final".into())
+            );
         }
     }
-}
-
-#[test]
-fn the_example_fab_usda_is_reproduced() {
-    let w = world();
-    let path = root().join("examples/minifab/out/fab.usda");
-    let Ok(want) = std::fs::read_to_string(&path) else {
-        eprintln!("skipped: run examples/minifab/run.py for {}", path.display());
-        return;
-    };
-    let want = want.replace("\r\n", "\n"); // Path.write_text translates newlines on Windows
-    let layout = w.layout("minifab");
-    let graph = fabtwin_amhs::build_loop(&layout, 3.0, 10);
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("sub/fab.usda");
-    export_usda(&layout, &out, &w.equipment, Some(&graph), Some(&sensors_for)).unwrap();
-    assert_eq!(std::fs::read_to_string(out).unwrap(), want);
 }
 
 #[test]
