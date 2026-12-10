@@ -1,5 +1,6 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
-//! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]`
+//! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
+//! [--format text|parquet] [--scene-hours H]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -8,16 +9,20 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use wafertwin_cli::{Options, report, run_example};
+use wafertwin_cli::{Format, Options, report, run_example};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
+                   [--format text|parquet] [--scene-hours H]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
 SPEC is a fab spec (.json) or an SMT2020 workbook (.xlsx). Tool groups fixed in
 the spec replace the capacity plan.
 --layout uses a given layout (e.g. the Python reference's) instead of solving one.
+--format parquet writes events.parquet and sensors*.parquet instead of
+events.jsonl and sensors*.csv (much smaller for large fabs).
+--scene-hours puts only the first H hours into scene.json for the 3D viewer.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -134,6 +139,14 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--target-utilization" => opts.target_utilization = num(a, value(a)?)?,
             "--seed" => opts.seed = value(a)?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--no-failures" => opts.failures = false,
+            "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
+            "--format" => {
+                opts.format = match value(a)?.as_str() {
+                    "text" | "jsonl" | "csv" => Format::Text,
+                    "parquet" => Format::Parquet,
+                    other => return Err(format!("--format: expected text or parquet, got {other:?}")),
+                }
+            }
             "--layout" => {
                 let path = value(a)?;
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;

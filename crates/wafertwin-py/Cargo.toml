@@ -22,6 +22,7 @@ wafertwin-cli.workspace = true
 wafertwin-core.workspace = true
 wafertwin-ingest.workspace = true
 wafertwin-layout.workspace = true
+wafertwin-parquet.workspace = true
 wafertwin-sensors.workspace = true
 wafertwin-sim.workspace = true
 wafertwin-viewer.workspace = true

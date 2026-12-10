@@ -70,8 +70,12 @@ def js_map(models: Mapping[str, BaseModel]) -> str:
     return "{" + ",".join(f"{json.dumps(k)}:{m.model_dump_json(exclude_none=True)}" for k, m in models.items()) + "}"
 
 
-def events_js(events: Iterable[SimEvent]) -> str:
-    """Events as a JSON array (one bulk dump)."""
+def events_js(events: Iterable[SimEvent]) -> Any:
+    """Events as the engine takes them: an ``EventLog``'s handle as is, models
+    as a JSON array (one bulk dump)."""
+    handle = getattr(events, "handle", None)
+    if handle is not None and type(handle).__name__ == "Events":
+        return handle
     return _EVENTS.dump_json(list(events), exclude_none=True).decode()
 
 

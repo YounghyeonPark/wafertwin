@@ -13,6 +13,7 @@ repository = "https://github.com/YounghyeonPark/wafertwin"
 
 [workspace.dependencies]
 calamine = { version = "0.40", default-features = false }
+parquet = { version = "60", default-features = false, features = ["snap"] }
 libm = "0.2"
 wafertwin-amhs = { path = "crates/wafertwin-amhs" }
 wafertwin-analytics = { path = "crates/wafertwin-analytics" }
@@ -23,6 +24,7 @@ wafertwin-equipment = { path = "crates/wafertwin-equipment" }
 wafertwin-ingest = { path = "crates/wafertwin-ingest" }
 wafertwin-layout = { path = "crates/wafertwin-layout" }
 wafertwin-numeric = { path = "crates/wafertwin-numeric" }
+wafertwin-parquet = { path = "crates/wafertwin-parquet" }
 wafertwin-sensors = { path = "crates/wafertwin-sensors" }
 wafertwin-sim = { path = "crates/wafertwin-sim" }
 wafertwin-viewer = { path = "crates/wafertwin-viewer" }

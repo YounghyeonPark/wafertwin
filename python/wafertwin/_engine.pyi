@@ -1,13 +1,29 @@
 """Type stubs of wafertwin._engine (crates/wafertwin-py/src/lib.rs).
 
 JSON text in and out: objects as ``model_dump_json(exclude_none=True)``, lists
-of objects as JSON arrays, events as JSONL (inputs also as one JSON array).
-Errors raise ``ValueError``. The public ``wafertwin.*`` functions call these
-through ``wafertwin.core.engine``.
+of objects as JSON arrays, events as JSONL (inputs also as one JSON array, or
+an ``Events`` handle that keeps them in Rust). Errors raise ``ValueError``.
+The public ``wafertwin.*`` functions call these through ``wafertwin.core.engine``.
 """
 
 SCHEMA_VERSION: str
 __version__: str
+
+class Events:
+    """Events held in Rust (``wafertwin.core.EventLog`` wraps it)."""
+
+    def __init__(self, text: str = "") -> None: ...
+    @staticmethod
+    def from_parquet(path: str) -> Events: ...
+    def __len__(self) -> int: ...
+    def jsonl(self, start: int = 0, stop: int | None = None) -> str: ...
+    def kinds(self) -> dict[str, int]: ...
+    def to_jsonl(self, path: str) -> int: ...
+    def to_parquet(self, path: str) -> int: ...
+    def with_alarms(self, alarms: str) -> Events: ...
+    def until(self, end_min: float) -> Events: ...
+
+EventsArg = str | Events
 
 def load(path: str, plugin: str | None = None) -> str: ...
 def read_smt2020(path: str) -> str: ...
@@ -27,8 +43,29 @@ def simulate(
     amhs: str | None = None,
     equipment_: str = "[]",
 ) -> str: ...
+def simulate_events(
+    products: str,
+    routes_: str,
+    tool_groups: str,
+    layout: str,
+    scenario: str,
+    amhs: str | None = None,
+    equipment_: str = "[]",
+) -> Events: ...
 def write_sensors_csv(
-    events_: str,
+    events_: EventsArg,
+    tools_: str,
+    path: str,
+    period_min: float = 5.0,
+    seed: int = 0,
+    steps: str = "[]",
+    recipes: str = "[]",
+    settings: str = "[]",
+    start_min: float = 0.0,
+    end_min: float | None = None,
+) -> tuple[int, str]: ...
+def write_sensors_parquet(
+    events_: EventsArg,
     tools_: str,
     path: str,
     period_min: float = 5.0,
@@ -40,7 +77,7 @@ def write_sensors_csv(
     end_min: float | None = None,
 ) -> tuple[int, str]: ...
 def readings(
-    events_: str,
+    events_: EventsArg,
     tools_: str,
     period_min: float = 5.0,
     seed: int = 0,
@@ -51,9 +88,9 @@ def readings(
     end_min: float | None = None,
 ) -> tuple[str, str]: ...
 def sensor_catalog(tools_: str, seed: int = 0) -> str: ...
-def kpis(events_: str, tool_group_of: str | None = None) -> str: ...
+def kpis(events_: EventsArg, tool_group_of: str | None = None) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...
-def scene(layout: str, events_: str, equipment_: str = "[]", amhs: str | None = None) -> str: ...
+def scene(layout: str, events_: EventsArg, equipment_: str = "[]", amhs: str | None = None) -> str: ...
 def run(
     spec: str,
     out: str,
@@ -63,4 +100,6 @@ def run(
     seed: int = 0,
     target_utilization: float = 0.85,
     layout: str | None = None,
+    parquet: bool = False,
+    scene_hours: float | None = None,
 ) -> list[str]: ...

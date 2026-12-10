@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
-from wafertwin.core import AmhsGraph, EquipmentType, Layout, Scenario, ToolGroup, engine, registry
+from wafertwin.core import AmhsGraph, EquipmentType, EventLog, Layout, Scenario, ToolGroup, engine, registry
 
 ROOT = Path(__file__).parents[1]
 SPEC = ROOT / "examples" / "minifab" / "fabspec.json"
@@ -167,3 +167,41 @@ def test_smt2020_workbook_loads_and_simulates():
     assert sum(e.kind == "lot_ship" for e in events) > 0
     with pytest.raises(ValueError, match="nope.xlsx"):
         ingest.read_smt2020(ROOT / "nope.xlsx")
+
+
+def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
+    groups, line, rails, events = run2
+    scenario = Scenario(id="t", horizon_h=48)
+    log = sim.run_log(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    assert isinstance(log, EventLog) and len(log) == len(events)
+    assert log[0] == events[0] and log[-1] == events[-1] and log[10:13] == events[10:13]
+    assert list(log) == events and log.kinds() == dict(Counter(e.kind for e in events))
+
+    # the consumers take the log as they take the list
+    tools = sensors.tool_equipment(line, groups, fab.equipment)
+    mapping = {p.tool_id: p.tool_group for p in line.placements}
+    assert analytics.compute(log, mapping) == analytics.compute(events, mapping)
+    n, alarms = sensors.write_csv(log, tools, tmp_path / "a.csv", period_min=10.0)
+    assert (n, alarms) == sensors.write_csv(events, tools, tmp_path / "b.csv", period_min=10.0)
+    assert (tmp_path / "a.csv").read_bytes() == (tmp_path / "b.csv").read_bytes()
+    from wafertwin.viewer import WebViewer
+
+    a = WebViewer().export(line, log, tmp_path / "va", fab.equipment, rails).read_text(encoding="utf-8")
+    assert a == WebViewer().export(line, events, tmp_path / "vb", fab.equipment, rails).read_text(encoding="utf-8")
+
+    # files
+    assert log.write_parquet(tmp_path / "e.parquet") == len(log)
+    assert list(EventLog.read_parquet(tmp_path / "e.parquet")) == events
+    log.write_jsonl(tmp_path / "e.jsonl")
+    assert list(EventLog.read_jsonl(tmp_path / "e.jsonl")) == events
+    m, more = sensors.write_parquet(log, tools, tmp_path / "s.parquet", period_min=10.0)
+    assert (m, more) == (n, alarms) and (tmp_path / "s.parquet").stat().st_size > 0
+
+    # alarms merge in after same-time events; a window for the viewer
+    merged = log.with_alarms(alarms)
+    assert len(merged) == len(log) + len(alarms)
+    assert [e.t for e in merged] == sorted(e.t for e in [*events, *alarms])
+    assert all(e.t <= 600 for e in log.until(600)) and len(log.until(600)) < len(log)
+    assert EventLog.of(events[:5]).to_list() == events[:5] and len(EventLog()) == 0
+    with pytest.raises(IndexError):
+        log[len(log)]

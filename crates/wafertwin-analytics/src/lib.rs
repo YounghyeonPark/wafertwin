@@ -87,6 +87,50 @@ impl<K: Hash + Eq + Copy, V> Ordered<K, V> {
     }
 }
 
+/// Group names by index, and each tool's group.
+#[derive(Default)]
+struct Groups<'e> {
+    names: Vec<String>,
+    index: HashMap<String, usize>,
+    of_tool: HashMap<&'e str, usize>,
+}
+
+impl<'e> Groups<'e> {
+    fn of(
+        &mut self,
+        tool: Option<&'e str>,
+        group: &impl Fn(Option<&str>) -> Result<String, AnalyticsError>,
+    ) -> Result<usize, AnalyticsError> {
+        let tid = tool.unwrap_or("");
+        if let Some(&g) = self.of_tool.get(tid) {
+            return Ok(g);
+        }
+        let name = group(tool)?;
+        let g = match self.index.get(&name) {
+            Some(&g) => g,
+            None => {
+                self.index.insert(name.clone(), self.names.len());
+                self.names.push(name);
+                self.names.len() - 1
+            }
+        };
+        self.of_tool.insert(tid, g);
+        Ok(g)
+    }
+}
+
+fn slot<T: Default>(v: &mut Vec<T>, g: usize) -> &mut T {
+    if v.len() <= g {
+        v.resize_with(g + 1, T::default);
+    }
+    &mut v[g]
+}
+
+/// Per-group values keyed by group name.
+fn by_name<T>(names: &[String], values: Vec<T>) -> HashMap<String, T> {
+    names.iter().cloned().zip(values).collect()
+}
+
 /// KPIs of an event stream. `tool_group_of` maps tool id -> group; when it is
 /// `None` or empty, a tool's group is its id up to the last `-`.
 pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, String>>) -> Result<Kpis, AnalyticsError> {
@@ -103,16 +147,20 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     type Lot<'a> = Option<&'a str>;
     let mut release: HashMap<Lot<'_>, f64> = HashMap::new();
     let mut ship: Ordered<Lot<'_>, f64> = Ordered::new();
-    let mut in_state: HashMap<String, HashMap<Option<&str>, f64>> = HashMap::new(); // group -> state -> min
     let mut current: Ordered<&str, (Option<&str>, f64)> = Ordered::new(); // tool -> (state, since)
-    let mut tools_in: BTreeMap<String, HashSet<&str>> = BTreeMap::new();
     let mut queued: HashMap<(Lot<'_>, Option<&str>), f64> = HashMap::new();
-    let mut waits: HashMap<String, Vec<f64>> = HashMap::new();
     let mut failed_at: HashMap<&str, f64> = HashMap::new();
-    let mut repairs: HashMap<String, Vec<f64>> = HashMap::new();
-    let mut failures: HashMap<String, usize> = HashMap::new();
-    let mut alarms: HashMap<String, usize> = HashMap::new();
 
+    // Per group, by index: each tool's group is resolved once (large runs
+    // have tens of millions of events).
+    let mut groups = Groups::default();
+    let mut group_of = |tool| groups.of(tool, &group);
+    let mut in_state: Vec<HashMap<Option<&str>, f64>> = Vec::new(); // group -> state -> min
+    let mut tools_in: Vec<Option<HashSet<&str>>> = Vec::new();
+    let mut waits: Vec<Vec<f64>> = Vec::new();
+    let mut repairs: Vec<Vec<f64>> = Vec::new();
+    let mut failures: Vec<usize> = Vec::new();
+    let mut alarms: Vec<usize> = Vec::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -121,11 +169,11 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             }
             EventKind::LotShip => ship.insert(e.lot_id.as_deref(), e.t),
             EventKind::ToolState => {
-                let g = group(tool)?;
+                let g = group_of(tool)?;
                 let tid = tool.unwrap_or("");
-                tools_in.entry(g.clone()).or_default().insert(tid);
+                slot(&mut tools_in, g).get_or_insert_with(HashSet::new).insert(tid);
                 if let Some(&(state, since)) = current.get(&tid) {
-                    *in_state.entry(g).or_default().entry(state).or_insert(0.0) += e.t - since;
+                    *slot(&mut in_state, g).entry(state).or_insert(0.0) += e.t - since;
                 }
                 current.insert(tid, (e.state.as_deref(), e.t));
             }
@@ -134,26 +182,36 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             }
             EventKind::TrackIn => {
                 if let Some(t0) = queued.remove(&(e.lot_id.as_deref(), e.step_id.as_deref())) {
-                    waits.entry(group(tool)?).or_default().push(e.t - t0);
+                    slot(&mut waits, group_of(tool)?).push(e.t - t0);
                 }
             }
             EventKind::Failure => {
-                *failures.entry(group(tool)?).or_default() += 1;
+                *slot(&mut failures, group_of(tool)?) += 1;
                 failed_at.insert(tool.unwrap_or(""), e.t);
             }
             EventKind::Repair => {
                 if let Some(t0) = failed_at.remove(tool.unwrap_or("")) {
-                    repairs.entry(group(tool)?).or_default().push(e.t - t0);
+                    slot(&mut repairs, group_of(tool)?).push(e.t - t0);
                 }
             }
-            EventKind::Alarm => *alarms.entry(group(tool)?).or_default() += 1,
+            EventKind::Alarm => *slot(&mut alarms, group_of(tool)?) += 1,
             _ => {}
         }
     }
     for &(tid, (state, since)) in &current.items {
         // close the last interval of every tool
-        *in_state.entry(group(Some(tid))?).or_default().entry(state).or_insert(0.0) += horizon - since;
+        *slot(&mut in_state, group_of(Some(tid))?).entry(state).or_insert(0.0) += horizon - since;
     }
+
+    // back to maps by group name
+    let names = groups.names;
+    let tools_in: BTreeMap<String, HashSet<&str>> =
+        names.iter().cloned().zip(tools_in).filter_map(|(g, s)| s.map(|s| (g, s))).collect();
+    let in_state: HashMap<String, HashMap<Option<&str>, f64>> = by_name(&names, in_state);
+    let waits: HashMap<String, Vec<f64>> = by_name(&names, waits);
+    let repairs: HashMap<String, Vec<f64>> = by_name(&names, repairs);
+    let failures: HashMap<String, usize> = by_name(&names, failures);
+    let alarms: HashMap<String, usize> = by_name(&names, alarms);
 
     let share = |g: &str, state: &str, n: usize| -> f64 {
         if horizon == 0.0 {

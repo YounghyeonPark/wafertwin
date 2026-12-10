@@ -10,9 +10,14 @@
 //! order of the Python dicts. Every input is validated like
 //! `wafertwin_core::from_json` (unknown fields are errors); errors raise
 //! `ValueError`.
+//!
+//! Large runs keep their events in Rust: [`Events`] (Python
+//! `wafertwin.core.EventLog`) is accepted wherever events are, without the
+//! JSON round trip.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -62,6 +67,81 @@ fn events(text: &str) -> PyResult<Vec<SimEvent>> {
         .filter(|(_, l)| !l.trim().is_empty())
         .map(|(i, l)| from_json(l).map_err(|e| err(&format!("events line {}", i + 1), e)))
         .collect()
+}
+
+/// Events held in Rust, shared without copies.
+#[pyclass(module = "wafertwin._engine", frozen)]
+struct Events(Arc<Vec<SimEvent>>);
+
+#[pymethods]
+impl Events {
+    /// From JSONL or a JSON array (empty by default).
+    #[new]
+    #[pyo3(signature = (text=""))]
+    fn new(text: &str) -> PyResult<Self> {
+        Ok(Self(Arc::new(events(text)?)))
+    }
+
+    /// Reads an `events.parquet` file.
+    #[staticmethod]
+    fn from_parquet(py: Python<'_>, path: &str) -> PyResult<Self> {
+        let events = py.detach(|| wafertwin_parquet::read_events(Path::new(path))).map_err(|e| err("parquet", e))?;
+        Ok(Self(Arc::new(events)))
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Events `start..stop` (clamped) as JSONL.
+    #[pyo3(signature = (start=0, stop=None))]
+    fn jsonl(&self, start: usize, stop: Option<usize>) -> String {
+        let stop = stop.unwrap_or(self.0.len()).min(self.0.len());
+        jsonl(&self.0[start.min(stop)..stop])
+    }
+
+    /// Number of events per kind.
+    fn kinds(&self) -> BTreeMap<String, usize> {
+        let mut m = BTreeMap::new();
+        for e in self.0.iter() {
+            *m.entry(e.kind.to_string()).or_default() += 1;
+        }
+        m
+    }
+
+    /// Writes `events.jsonl` text; returns the number of events.
+    fn to_jsonl(&self, py: Python<'_>, path: &str) -> PyResult<usize> {
+        let events = Arc::clone(&self.0);
+        py.detach(move || wafertwin_core::write_jsonl(events.iter(), Path::new(path))).map_err(|e| err("events", e))
+    }
+
+    /// Writes a Parquet file; returns the number of events.
+    fn to_parquet(&self, py: Python<'_>, path: &str) -> PyResult<usize> {
+        let events = Arc::clone(&self.0);
+        py.detach(move || wafertwin_parquet::write_events(Path::new(path), events.iter()))
+            .map_err(|e| err("parquet", e))
+    }
+
+    /// These events (in time order) with `alarms` (JSONL) merged in after
+    /// events of the same time, as a stable sort would place them.
+    fn with_alarms(&self, alarms: &str) -> PyResult<Self> {
+        let alarms = events(alarms)?;
+        Ok(Self(Arc::new(wafertwin_cli::merge_alarms(self.0.as_ref().clone(), alarms))))
+    }
+
+    /// The events up to `end_min` (inclusive), for a scene of the first hours.
+    fn until(&self, end_min: f64) -> Self {
+        Self(Arc::new(wafertwin_cli::scene_events(&self.0, Some(end_min / 60.0)).to_vec()))
+    }
+}
+
+/// Events from an [`Events`] handle or from JSON text.
+fn events_of(obj: &Bound<'_, PyAny>) -> PyResult<Arc<Vec<SimEvent>>> {
+    if let Ok(h) = obj.cast::<Events>() {
+        return Ok(Arc::clone(&h.get().0));
+    }
+    let text: &str = obj.extract().map_err(|_| err("events", "expected JSONL text or an Events handle"))?;
+    Ok(Arc::new(events(text)?))
 }
 
 fn jsonl(events: &[SimEvent]) -> String {
@@ -188,11 +268,8 @@ fn templates() -> String {
     to_json(&all)
 }
 
-/// Runs the discrete-event simulation. Returns the events as JSONL.
-#[pyfunction]
-#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
 #[allow(clippy::too_many_arguments)]
-fn simulate(
+fn sim_events(
     py: Python<'_>,
     products: &str,
     routes_: &str,
@@ -201,7 +278,7 @@ fn simulate(
     scenario: &str,
     amhs: Option<&str>,
     equipment_: &str,
-) -> PyResult<String> {
+) -> PyResult<Vec<SimEvent>> {
     let products: Vec<ProductSpec> = list("products", products)?;
     let routes = routes(routes_)?;
     let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
@@ -219,8 +296,41 @@ fn simulate(
         amhs: amhs.as_ref(),
         equipment: &eq,
     };
-    let events = py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| err("simulation", e))?;
-    Ok(jsonl(&events))
+    py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| err("simulation", e))
+}
+
+/// Runs the discrete-event simulation. Returns the events as JSONL.
+#[pyfunction]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
+#[allow(clippy::too_many_arguments)]
+fn simulate(
+    py: Python<'_>,
+    products: &str,
+    routes_: &str,
+    tool_groups: &str,
+    layout: &str,
+    scenario: &str,
+    amhs: Option<&str>,
+    equipment_: &str,
+) -> PyResult<String> {
+    Ok(jsonl(&sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_)?))
+}
+
+/// Like [`simulate`], keeping the events in Rust.
+#[pyfunction]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
+#[allow(clippy::too_many_arguments)]
+fn simulate_events(
+    py: Python<'_>,
+    products: &str,
+    routes_: &str,
+    tool_groups: &str,
+    layout: &str,
+    scenario: &str,
+    amhs: Option<&str>,
+    equipment_: &str,
+) -> PyResult<Events> {
+    Ok(Events(Arc::new(sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_)?)))
 }
 
 /// `{tool_id: equipment type}` as JSON object of objects.
@@ -244,7 +354,7 @@ fn context(steps: &str, recipes: &str, settings: &str) -> PyResult<wafertwin_sen
 #[allow(clippy::too_many_arguments)]
 fn write_sensors_csv(
     py: Python<'_>,
-    events_: &str,
+    events_: &Bound<'_, PyAny>,
     tools_: &str,
     path: &str,
     period_min: f64,
@@ -255,13 +365,42 @@ fn write_sensors_csv(
     start_min: f64,
     end_min: Option<f64>,
 ) -> PyResult<(usize, String)> {
-    let events = events(events_)?;
+    let events = events_of(events_)?;
     let owned = tools(tools_)?;
     let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
     let ctx = context(steps, recipes, settings)?;
     let sampling = wafertwin_sensors::Sampling { period_min, seed, start_min, end_min };
     let (n, alarms) = py
         .detach(|| wafertwin_sensors::write_csv(Path::new(path), &events, &tools, &sampling, &ctx))
+        .map_err(|e| err("sensors", e))?;
+    Ok((n, jsonl(&alarms)))
+}
+
+/// Like [`write_sensors_csv`], into a Parquet file.
+#[pyfunction]
+#[pyo3(signature = (events_, tools_, path, period_min=5.0, seed=0, steps="[]", recipes="[]", settings="[]",
+                    start_min=0.0, end_min=None))]
+#[allow(clippy::too_many_arguments)]
+fn write_sensors_parquet(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    tools_: &str,
+    path: &str,
+    period_min: f64,
+    seed: u64,
+    steps: &str,
+    recipes: &str,
+    settings: &str,
+    start_min: f64,
+    end_min: Option<f64>,
+) -> PyResult<(usize, String)> {
+    let events = events_of(events_)?;
+    let owned = tools(tools_)?;
+    let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+    let ctx = context(steps, recipes, settings)?;
+    let sampling = wafertwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let (n, alarms) = py
+        .detach(|| wafertwin_parquet::write_readings(Path::new(path), &events, &tools, &sampling, &ctx))
         .map_err(|e| err("sensors", e))?;
     Ok((n, jsonl(&alarms)))
 }
@@ -273,7 +412,7 @@ fn write_sensors_csv(
 #[allow(clippy::too_many_arguments)]
 fn readings(
     py: Python<'_>,
-    events_: &str,
+    events_: &Bound<'_, PyAny>,
     tools_: &str,
     period_min: f64,
     seed: u64,
@@ -283,7 +422,7 @@ fn readings(
     start_min: f64,
     end_min: Option<f64>,
 ) -> PyResult<(String, String)> {
-    let events = events(events_)?;
+    let events = events_of(events_)?;
     let owned = tools(tools_)?;
     let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
     let ctx = context(steps, recipes, settings)?;
@@ -306,11 +445,11 @@ fn sensor_catalog(tools_: &str, seed: u64) -> PyResult<String> {
 /// Returns `kpis.json` text.
 #[pyfunction]
 #[pyo3(signature = (events_, tool_group_of=None))]
-fn kpis(events_: &str, tool_group_of: Option<&str>) -> PyResult<String> {
-    let events = events(events_)?;
+fn kpis(py: Python<'_>, events_: &Bound<'_, PyAny>, tool_group_of: Option<&str>) -> PyResult<String> {
+    let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         tool_group_of.map(serde_json::from_str).transpose().map_err(|e| err("tool_group_of", e))?;
-    let k = wafertwin_analytics::compute(&events, map.as_ref()).map_err(|e| err("analytics", e))?;
+    let k = py.detach(|| wafertwin_analytics::compute(&events, map.as_ref())).map_err(|e| err("analytics", e))?;
     Ok(wafertwin_analytics::to_json(&k))
 }
 
@@ -330,9 +469,9 @@ fn usda(layout: &str, equipment_: &str, amhs: Option<&str>, templates: bool) -> 
 /// `scene.json` text for the web viewer.
 #[pyfunction]
 #[pyo3(signature = (layout, events_, equipment_="[]", amhs=None))]
-fn scene(layout: &str, events_: &str, equipment_: &str, amhs: Option<&str>) -> PyResult<String> {
+fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Option<&str>) -> PyResult<String> {
     let layout: Layout = one("layout", layout)?;
-    let events = events(events_)?;
+    let events = events_of(events_)?;
     let eq = equipment(equipment_)?;
     let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
     Ok(wafertwin_viewer::scene_json(&layout, &events, &ExportContext { equipment: &eq, amhs: amhs.as_ref() }))
@@ -342,7 +481,7 @@ fn scene(layout: &str, events_: &str, equipment_: &str, amhs: Option<&str>) -> P
 /// returns the report lines.
 #[pyfunction]
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
-                    target_utilization=0.85, layout=None))]
+                    target_utilization=0.85, layout=None, parquet=false, scene_hours=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -354,9 +493,21 @@ fn run(
     seed: u64,
     target_utilization: f64,
     layout: Option<&str>,
+    parquet: bool,
+    scene_hours: Option<f64>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
-    let opts = wafertwin_cli::Options { horizon_h, failures, sensor_period_min, seed, target_utilization, layout };
+    let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
+    let opts = wafertwin_cli::Options {
+        horizon_h,
+        failures,
+        sensor_period_min,
+        seed,
+        target_utilization,
+        layout,
+        format,
+        scene_hours,
+    };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
     Ok(wafertwin_cli::report(&summary))
@@ -378,6 +529,9 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sensors_for, m)?)?;
     m.add_function(wrap_pyfunction!(templates, m)?)?;
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
+    m.add_function(wrap_pyfunction!(simulate_events, m)?)?;
+    m.add_function(wrap_pyfunction!(write_sensors_parquet, m)?)?;
+    m.add_class::<Events>()?;
     m.add_function(wrap_pyfunction!(write_sensors_csv, m)?)?;
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;

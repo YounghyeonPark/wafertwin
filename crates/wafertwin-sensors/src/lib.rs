@@ -283,6 +283,13 @@ where
     if !(sampling.period_min > 0.0) {
         return Err(SensorError::Period(sampling.period_min));
     }
+    // tools without sensors produce nothing: leave them out of the event index
+    let with_sensors: BTreeMap<String, &EquipmentType> = tools
+        .iter()
+        .filter(|(_, eq)| sensors_for(Some(eq)).map_or(true, |s| !s.is_empty()))
+        .map(|(id, eq)| (id.clone(), *eq))
+        .collect();
+    let tools = &with_sensors;
     let index = Index::new(events, tools);
     let end = sampling.end_min.map_or(index.horizon, |e| e.min(index.horizon));
     let mut settings: HashMap<&str, Vec<&ToolSetting>> = HashMap::new();

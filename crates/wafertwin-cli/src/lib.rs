@@ -5,7 +5,8 @@
 //! Outputs in the output directory: `tool_groups.json`, `layout.json`,
 //! `events.jsonl` (incl. failures, repairs, alarms), `sensors.csv`,
 //! `sensors_trace.csv`, `sensor_catalog.json`, `kpis.json`, `fab.usda`,
-//! `scene.json`. Their text is what the Python reference writes, except that
+//! `scene.json`. With [`Format::Parquet`] the events and readings go to
+//! `events.parquet`, `sensors.parquet` and `sensors_trace.parquet` instead. Their text is what the Python reference writes, except that
 //! line ends are `\n` on every platform (the CSVs use `\r\n`, as Python's
 //! `csv` module does) and the layout has the overlap fix of wafertwin-layout.
 
@@ -15,15 +16,26 @@ use std::path::{Path, PathBuf};
 use wafertwin_amhs::build_loop;
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
-use wafertwin_core::{CoreError, Layout, Registry, Scenario, write_jsonl};
+use wafertwin_core::{CoreError, Layout, Registry, Scenario, SimEvent, write_jsonl};
 use wafertwin_layout::{BayGridSolver, export_usda, generate};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
+use wafertwin_parquet::{write_events, write_readings};
 use wafertwin_sensors::{Context, Sampling, check, sensor_catalog, sensors_for, tool_equipment, write_csv};
 use wafertwin_sim::SimInput;
 
 /// Any error of the pipeline, with the step it happened in.
 pub type BoxError = Box<dyn Error + Send + Sync>;
+
+/// File format of the events and sensor readings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    /// `events.jsonl` and `sensors*.csv`, as `run.py` writes them.
+    #[default]
+    Text,
+    /// `events.parquet` and `sensors*.parquet` (wafertwin-parquet).
+    Parquet,
+}
 
 /// Settings of a run (the parameters of `run.py`'s `main`).
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +52,10 @@ pub struct Options {
     pub target_utilization: f64,
     /// Use this layout instead of solving one (e.g. Python's, to compare outputs).
     pub layout: Option<Layout>,
+    /// Format of events and readings.
+    pub format: Format,
+    /// Only the first hours go into `scene.json` (whole run when `None`).
+    pub scene_hours: Option<f64>,
 }
 
 impl Default for Options {
@@ -51,6 +67,8 @@ impl Default for Options {
             seed: 0,
             target_utilization: 0.85,
             layout: None,
+            format: Format::Text,
+            scene_hours: None,
         }
     }
 }
@@ -129,7 +147,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         amhs: Some(&rails),
         equipment: &fab.equipment,
     };
-    let mut events = step("simulation", wafertwin_sim::run(input, &registry))?;
+    let events = step("simulation", wafertwin_sim::run(input, &registry))?;
 
     step("output directory", std::fs::create_dir_all(out))?;
     let tools = tool_equipment(&line, &groups, &fab.equipment);
@@ -137,32 +155,45 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     let spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
     // whole horizon at the scenario period: long-term trends, failures, RUL labels
     let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
-    let (readings, alarms) = step("sensors", write_csv(&out.join("sensors.csv"), &events, &tools, &sampling, &ctx))?;
+    let sensors = |name: &str, sampling: &Sampling| match opts.format {
+        Format::Text => {
+            write_csv(&out.join(format!("{name}.csv")), &events, &tools, sampling, &ctx).map_err(BoxError::from)
+        }
+        Format::Parquet => write_readings(&out.join(format!("{name}.parquet")), &events, &tools, sampling, &ctx)
+            .map_err(BoxError::from),
+    };
+    let (readings, alarms) = step("sensors", sensors("sensors", &sampling))?;
     // a 6-hour window at 6-second sampling: recipe phases and transients within each step
     let trace_start = (96.0 * 60.0f64).min(opts.horizon_h * 60.0 / 2.0);
     let trace =
         Sampling { period_min: 0.1, start_min: trace_start, end_min: Some(trace_start + 6.0 * 60.0), ..sampling };
-    let (trace_readings, _) =
-        step("sensor trace", write_csv(&out.join("sensors_trace.csv"), &events, &tools, &trace, &ctx))?;
+    let (trace_readings, _) = step("sensor trace", sensors("sensors_trace", &trace))?;
     let catalog = step("sensor catalog", sensor_catalog(&tools, scenario.seed))?;
     write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
 
     let n_alarms = alarms.len();
-    events.extend(alarms);
-    events.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable: alarms after same-time events
+    let events = merge_alarms(events, alarms);
     let tool_group = line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
     let kpis = step("KPIs", wafertwin_analytics::compute(&events, Some(&tool_group)))?;
 
     write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
     write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
     write(&out.join("kpis.json"), &wafertwin_analytics::to_json(&kpis))?;
-    step("events", write_jsonl(&events, &out.join("events.jsonl")))?;
+    match opts.format {
+        Format::Text => step("events", write_jsonl(&events, &out.join("events.jsonl")))?,
+        Format::Parquet => step("events", write_events(&out.join("events.parquet"), &events))?,
+    };
     let sensors_of = |eq: &_| sensors_for(Some(eq)).map_err(|e| e.to_string());
     step("USD", export_usda(&line, &out.join("fab.usda"), &fab.equipment, Some(&rails), Some(&sensors_of)))?;
     let viewer = step("viewer", registry.viewers.get(wafertwin_viewer::WebViewer::NAME))?;
     step(
         "viewer",
-        viewer.export(&line, &events, out, &ExportContext { equipment: &fab.equipment, amhs: Some(&rails) }),
+        viewer.export(
+            &line,
+            scene_events(&events, opts.scene_hours),
+            out,
+            &ExportContext { equipment: &fab.equipment, amhs: Some(&rails) },
+        ),
     )?;
 
     Ok(Summary {
@@ -176,6 +207,34 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         kpis,
         out: out.to_owned(),
     })
+}
+
+/// `events` (in time order, as the simulator returns them) with `alarms`
+/// merged in: the same order as Python's stable `sorted(events + alarms)`,
+/// alarms after events of the same time, without sorting millions of events.
+pub fn merge_alarms(events: Vec<SimEvent>, mut alarms: Vec<SimEvent>) -> Vec<SimEvent> {
+    if alarms.is_empty() {
+        return events;
+    }
+    alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable
+    let mut out = Vec::with_capacity(events.len() + alarms.len());
+    let mut alarms = alarms.into_iter().peekable();
+    for e in events {
+        while alarms.peek().is_some_and(|a| a.t.total_cmp(&e.t).is_lt()) {
+            out.extend(alarms.next());
+        }
+        out.push(e);
+    }
+    out.extend(alarms);
+    out
+}
+
+/// The events (sorted by time) up to `hours`, or all of them.
+pub fn scene_events(events: &[SimEvent], hours: Option<f64>) -> &[SimEvent] {
+    match hours {
+        Some(h) => &events[..events.partition_point(|e| e.t <= h * 60.0)],
+        None => events,
+    }
 }
 
 /// Python's `repr` of a list of strings.

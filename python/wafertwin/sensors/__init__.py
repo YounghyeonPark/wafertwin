@@ -165,6 +165,22 @@ def write_csv(
     return n, engine.events_of(found)
 
 
+def write_parquet(
+    events: Iterable[SimEvent],
+    tools: dict[str, EquipmentType],
+    path: Path,
+    period_min: float = 5.0,
+    seed: int = 0,
+    ctx: Context | None = None,
+    start_min: float = 0.0,
+    end_min: float | None = None,
+) -> tuple[int, list[SimEvent]]:
+    """Like :func:`write_csv`, into a Parquet file (columns as ``SensorReading`` fields)."""
+    kw = _engine_args(events, tools, period_min, seed, ctx, start_min, end_min)
+    n, found = _call(engine.get().write_sensors_parquet, {**kw, "path": str(path)})
+    return n, engine.events_of(found)
+
+
 def sensor_catalog(tools: dict[str, EquipmentType], seed: int = 0) -> list[dict]:
     """One row per (tool, sensor): name, unit, limits and that tool's own gain and offset."""
     return json.loads(_call(engine.get().sensor_catalog, {"tools_": engine.js_map(tools), "seed": seed}))
@@ -200,4 +216,5 @@ __all__ = [
     "sensors_for",
     "tool_equipment",
     "write_csv",
+    "write_parquet",
 ]

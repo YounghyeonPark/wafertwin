@@ -12,6 +12,13 @@ below record schema and project milestones.
   `cr` (critical ratio) next to `fifo` and `lifo`. The Rust `QueueEntry` now
   carries release and due times and the step's and remaining process time
   (`#[non_exhaustive]`, build it with `QueueEntry::new`).
+- Parquet output (crate wafertwin-parquet): `wafertwin run --format parquet`,
+  `EventLog.write_parquet`, `sensors.write_parquet`; `--scene-hours` limits
+  `scene.json`.
+- `sim.run_log` returns an `EventLog` that keeps the events in the engine;
+  analytics, sensors and the viewer accept it.
+- Faster at scale: KPIs resolve each tool's group once, sensors skip tools
+  without sensors, alarms are merged instead of sorting all events.
 - SMT2020 workbooks: ingest plugin `smt2020-xlsx`, `wafertwin import`,
   `ingest.read_smt2020`. Fab specs may fix `tool_groups`, which then replace
   the capacity plan (`wafertwin run`).

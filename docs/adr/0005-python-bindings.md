@@ -158,7 +158,9 @@ exactly, and pin the stream bytes with `wafertwin-sim/tests/fixtures/golden.json
   event streams it dominates: in the 8b measurements it takes longer than the
   Rust work itself. An events handle that stays in Rust between `sim.run`,
   sensors and KPIs, or an Arrow boundary, can replace it (ADR 0004 already
-  names Parquet for sensor output).
+  names Parquet for sensor output). Done 2026-12-11: `sim.run_log` returns
+  an `EventLog` (engine `Events`), which every consumer accepts, and events
+  and readings can be written as Parquet (crate wafertwin-parquet).
 - release-please gets one Python distribution, `wafertwin`, with the
   engine inside (done 2026-12-10, ADR 0006).
 - The `wafertwin-layout[rl]` extra, which pulled the unbuildable `gym==0.21`,

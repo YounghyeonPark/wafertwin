@@ -38,7 +38,11 @@ runs), plus wafertwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
 `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`; `math.gamma` and the
 random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
-which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec) and wafertwin-py (the bindings). `run.py` takes
+which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec;
+`--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
+readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
+(the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
+wherever the engine takes events). `run.py` takes
 ~0.9 s, `wafertwin run` ~0.7 s; the Python reference took ~2.7 s.
 
 | Python / crate | Module | Role |
@@ -195,8 +199,10 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    workbooks have no license: never commit them, the tests use the synthetic
    `crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx` and, with
    `WAFERTWIN_SMT2020=<file or dir>`, the real ones). HVLM 180 days: 10,298
-   lots released, 8,910 shipped, CT 578 h, ~40 s (mostly writing 3.9 GB of
-   events). Missing in the sim: PM, setups, rework, critical queue times,
+   lots released, 8,910 shipped, CT 578 h; with `--format parquet
+   --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
+   200 MB vs 3.9 GB JSONL). Memory: all events are held (31 M SimEvents,
+   several GB); interning ids or streaming would cut that. Missing in the sim: PM, setups, rework, critical queue times,
    priorities, per-lot sampling (now time x probability), random times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR

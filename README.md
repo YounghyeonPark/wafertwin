@@ -70,9 +70,27 @@ In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 rework, critical queue times, lot priorities, and random process and release
 times (their means are used).
 
-On HVLM, 180 days take about 40 s, mostly for writing 31 million events
-(3.9 GB of JSONL). Mean cycle time is 578 h and the bottleneck is
-`Diffusion_FE_100`, with FIFO everywhere.
+At this scale, write Parquet and keep the 3D scene short:
+
+```bash
+wafertwin run SMT_2020_Model_Data_-_HVLM.xlsx --horizon-h 4320 --format parquet --scene-hours 24
+```
+
+With these options, 180 days of HVLM take about 20 s. The run makes 31
+million events: 200 MB as `events.parquet` instead of 3.9 GB as JSONL, and
+`scene.json` shrinks from 489 MB to 0.2 MB. Mean cycle time is 578 h and the
+bottleneck is `Diffusion_FE_100`, with FIFO everywhere.
+
+In Python, `sim.run_log(...)` keeps the events in the engine as an
+`EventLog`:
+- `analytics.compute`, `sensors.write_csv` and `sensors.write_parquet`, and
+  the viewer take it like a list;
+- `log.write_parquet(path)` and `EventLog.read_parquet(path)` save and load
+  it;
+- iterating it yields `SimEvent`s.
+
+For HVLM over 90 days (14 million events) that is 3 s of simulation and
+1 s of KPIs.
 
 ## Equipment failures and sensor data
 

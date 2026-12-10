@@ -12,7 +12,9 @@ Breakdowns follow each equipment type's reliability model (``mtbf_h``,
 fails while processing is preempted: its batch resumes after the repair
 (preempt-resume), so no lot is scrapped.
 
-The only output is a list of ``SimEvent``; viewers, analytics and the sensor
+``run`` returns a list of ``SimEvent``; ``run_log`` the same events as an
+``EventLog`` that stays in the engine, for large fabs (SMT2020). Viewers,
+analytics and the sensor
 model read that, so this engine can be replaced (PySCFabSim, a commercial
 engine) freely.
 """
@@ -24,6 +26,7 @@ from collections.abc import Sequence
 from wafertwin.core import (
     AmhsGraph,
     EquipmentType,
+    EventLog,
     Layout,
     ProductSpec,
     Route,
@@ -35,6 +38,31 @@ from wafertwin.core import (
 )
 
 from .dispatch import BUILT_IN as BUILT_IN_DISPATCHERS
+
+
+def _check_dispatchers(tool_groups: Sequence[ToolGroup]) -> None:
+    for tg in tool_groups:
+        rule = registry.get("dispatchers", tg.dispatch_rule)
+        if not isinstance(rule, BUILT_IN_DISPATCHERS):
+            raise NotImplementedError(
+                f"tool group {tg.id}: dispatcher {tg.dispatch_rule!r} is a Python plugin; "
+                f"the engine runs only {[d.name for d in BUILT_IN_DISPATCHERS]} (ADR 0005)"
+            )
+
+
+def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment):
+    _check_dispatchers(tool_groups)
+    return engine.call(
+        f,
+        engine.js(products),
+        engine.keyed(routes),
+        engine.js(tool_groups),
+        engine.js(layout),
+        engine.js(scenario),
+        engine.js(amhs) if amhs else None,
+        engine.keyed(equipment or {}),
+        error=KeyError,
+    )
 
 
 def run(
@@ -49,26 +77,22 @@ def run(
     """Simulate ``scenario``. Raises ``KeyError`` for a route, tool group or
     dispatcher that does not exist, and ``NotImplementedError`` for a
     dispatcher registered from Python (the engine runs only its built-ins)."""
-    for tg in tool_groups:
-        rule = registry.get("dispatchers", tg.dispatch_rule)
-        if not isinstance(rule, BUILT_IN_DISPATCHERS):
-            raise NotImplementedError(
-                f"tool group {tg.id}: dispatcher {tg.dispatch_rule!r} is a Python plugin; "
-                f"the engine runs only {[d.name for d in BUILT_IN_DISPATCHERS]} (ADR 0005)"
-            )
-    e = engine.get()
-    text = engine.call(
-        e.simulate,
-        engine.js(products),
-        engine.keyed(routes),
-        engine.js(tool_groups),
-        engine.js(layout),
-        engine.js(scenario),
-        engine.js(amhs) if amhs else None,
-        engine.keyed(equipment or {}),
-        error=KeyError,
-    )
+    text = _simulate(engine.get().simulate, products, routes, tool_groups, layout, scenario, amhs, equipment)
     return engine.events_of(text)
 
 
-__all__ = ["BUILT_IN_DISPATCHERS", "run"]
+def run_log(
+    products: Sequence[ProductSpec],
+    routes: dict[str, Route],
+    tool_groups: Sequence[ToolGroup],
+    layout: Layout,
+    scenario: Scenario,
+    amhs: AmhsGraph | None = None,
+    equipment: dict[str, EquipmentType] | None = None,
+) -> EventLog:
+    """Like :func:`run`, keeping the events in the engine (see ``EventLog``)."""
+    handle = _simulate(engine.get().simulate_events, products, routes, tool_groups, layout, scenario, amhs, equipment)
+    return EventLog(handle)
+
+
+__all__ = ["BUILT_IN_DISPATCHERS", "run", "run_log"]
