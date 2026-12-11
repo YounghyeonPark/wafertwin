@@ -199,3 +199,44 @@ fn the_setup_matrix_sets_the_time_of_each_change() {
     }
     assert!(changes.len() > 100);
 }
+
+#[test]
+fn a_setup_campaign_keeps_the_state_for_its_minimal_runs() {
+    let matrix = |runs: u32| {
+        json!({"setup_changes": [
+            {"to": "X", "setup_min": 20.0, "min_runs": runs}, {"to": "Y", "setup_min": 20.0, "min_runs": runs}
+        ]})
+    };
+    let single = simulate_on(1, "fifo", json!({}), false, matrix(1));
+    let campaign = simulate_on(1, "fifo", json!({}), false, matrix(3));
+    // FIFO alternates X and Y, a setup before nearly every job; the campaign
+    // keeps the state while lots of it wait, so the tool keeps up
+    assert!(count(&single, "SETUP") >= shipped(&single));
+    assert!(count(&campaign, "SETUP") * 3 < shipped(&campaign) * 2);
+    assert!(shipped(&campaign) > shipped(&single) * 4 / 3);
+    // the state changes before its third job only when no lot of it waits
+    let mut waiting: BTreeMap<String, ()> = BTreeMap::new();
+    let (mut state, mut run) = (String::new(), 0);
+    for e in &campaign {
+        let lot = e.lot_id.clone().unwrap_or_default();
+        match e.kind {
+            EventKind::Queue => {
+                waiting.insert(lot, ());
+            }
+            EventKind::TrackIn => {
+                waiting.remove(&lot);
+                let p = lot[..1].to_string();
+                if p == state {
+                    run += 1;
+                } else {
+                    let left = waiting.keys().any(|l| l.starts_with(state.as_str()) && !state.is_empty());
+                    assert!(run >= 3 || !left, "{} after {run} of {state} at {}", lot, e.t);
+                    (state, run) = (p, 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    // min_runs 1 is the default
+    assert_eq!(single, simulate(1, "fifo", json!({}), false));
+}

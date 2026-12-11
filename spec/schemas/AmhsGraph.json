@@ -84,7 +84,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.10.0/AmhsGraph.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.11.0/AmhsGraph.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The transport network and its vehicles.",
@@ -128,5 +128,5 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "x-wafertwin-schema-version": "0.10.0"
+  "x-wafertwin-schema-version": "0.11.0"
 }

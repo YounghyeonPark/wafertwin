@@ -26,7 +26,8 @@
 //! Setups: a step's `SETUP` becomes `setup`, `SETUP TIME` its `setup_min`
 //! and `WHEN` = always `setup_always`; the `Setups` sheet's changes (from
 //! `CURRENT SETUP`, or from any state when it is empty, to `NEW SETUP`)
-//! become `setup_changes` of the groups that use those states. Groups with
+//! become `setup_changes` of the groups that use those states, with `MINMAL
+//! NUMBER OF RUNS` as their `min_runs` (a setup campaign). Groups with
 //! `Setupavoidancerule` dispatch with `ls`, the others with `fifo`.
 //!
 //! Rework: `REWORK PROBABILITY in %` becomes `rework_probability` and `STEP
@@ -35,7 +36,7 @@
 //! `queue_time_limit` on the earlier of the two steps, ending at the later.
 //!
 //! Not modelled yet, and reported in [`Import::notes`]: the
-//! `Setup_Matrix_*` sheets and minimal numbers of runs,
+//! `Setup_Matrix_*` sheets,
 //! the groups' other dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
@@ -222,8 +223,11 @@ fn read_setups(
             let Some(to) = st.text(row, "NEW SETUP") else { continue };
             let Some(min) = st.minutes(row, "SETUP TIME", "ST UNITS")? else { continue };
             let from = st.text(row, "CURRENT SETUP");
-            campaigns += usize::from(st.num(row, "MINMAL NUMBER OF RUNS").is_some());
             let mut change = json!({"to": to, "setup_min": min});
+            let runs = st.num(row, "MINMAL NUMBER OF RUNS").filter(|&n| n >= 1.0).map(|n| n.round() as u32);
+            if let Some(n) = runs.filter(|&n| n > 1) {
+                change["min_runs"] = json!(n);
+            }
             if let Some(f) = &from {
                 change["from"] = json!(f);
             }
@@ -236,6 +240,7 @@ fn read_setups(
             }
             if hit {
                 read += 1;
+                campaigns += usize::from(runs.is_some_and(|n| n > 1));
             } else {
                 unused.push(to);
             }
@@ -244,7 +249,7 @@ fn read_setups(
             notes.push(format!("{read} sequence-dependent setup times (sheet Setups)"));
         }
         if campaigns > 0 {
-            notes.push(format!("{campaigns} setups with a minimal number of runs (campaigns), not modelled"));
+            notes.push(format!("{campaigns} setup campaigns (MINMAL NUMBER OF RUNS as min_runs)"));
         }
         if !unused.is_empty() {
             notes.push(format!("setups no step needs: {}", unused.join(", ")));

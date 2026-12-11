@@ -204,6 +204,13 @@
             "null"
           ]
         },
+        "min_runs": {
+          "default": 1,
+          "description": "Setup campaign: jobs the tool runs in the new state before it changes again, while lots that need no change wait in the top rank of its queue",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
         "setup_min": {
           "description": "Minutes the change takes",
           "format": "double",
@@ -222,7 +229,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.10.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.11.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -357,5 +364,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.10.0"
+  "x-wafertwin-schema-version": "0.11.0"
 }

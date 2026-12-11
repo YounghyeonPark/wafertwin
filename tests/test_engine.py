@@ -225,7 +225,7 @@ def test_setups_cost_tool_time_and_ls_avoids_them(fab, run2):
         k: (e.model_copy(update={"setup_changes": [change]}) if k == "LITHO" else e) for k, e in fab.equipment.items()
     }
 
-    def setups(rule: str) -> tuple[int, float | None]:
+    def setups(rule: str, eq: dict = eq) -> tuple[int, float | None]:
         tgs = [g.model_copy(update={"dispatch_rule": rule}) for g in groups]
         events = sim.run(fab.products, routes, tgs, line, Scenario(id="t", horizon_h=48), rails, eq)
         n = sum(1 for e in events if e.kind == "tool_state" and e.state == "SETUP")
@@ -234,6 +234,20 @@ def test_setups_cost_tool_time_and_ls_avoids_them(fab, run2):
 
     (fifo, fifo_share), (ls, ls_share) = setups("fifo"), setups("ls")
     assert 0 < ls < fifo and fifo_share > ls_share > 0
+    # setup campaigns: three jobs per change while lots of the state wait
+    with pytest.raises(ValueError, match="min_runs"):
+        SetupChange(to="X", setup_min=1.0, min_runs=0)
+    runs = [SetupChange(to=x, setup_min=30.0, min_runs=3) for x in "XY"]
+    camp = {k: (e.model_copy(update={"setup_changes": runs}) if k == "LITHO" else e) for k, e in fab.equipment.items()}
+    single = {
+        k: (
+            e.model_copy(update={"setup_changes": [r.model_copy(update={"min_runs": 1}) for r in runs]})
+            if k == "LITHO"
+            else e
+        )
+        for k, e in fab.equipment.items()
+    }
+    assert setups("fifo", camp)[0] < setups("fifo", single)[0]
     plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails))
     assert all(g.setup_share is None for g in plain.groups) and "setup_share" not in plain.model_dump_json()
 

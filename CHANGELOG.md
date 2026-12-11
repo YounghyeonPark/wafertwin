@@ -4,7 +4,15 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.10.0 (unreleased)
+## Schema 0.11.0 (unreleased)
+
+- Setup campaigns: `SetupChange.min_runs` (default 1). After that change the
+  tool runs at least that many jobs in the new state, taking only lots that
+  keep it from the top rank of its queue while any wait there; with none
+  waiting it may change early. SMT2020 import reads `MINMAL NUMBER OF RUNS`
+  into it.
+
+## Schema 0.10.0
 
 - Critical queue time start control: `QueueTimeLimit.max_lots`. At most that
   many lots are between joining the queue of the window's start step and

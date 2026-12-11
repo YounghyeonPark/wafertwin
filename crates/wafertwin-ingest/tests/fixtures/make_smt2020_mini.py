@@ -76,7 +76,7 @@ SHEETS = {
     "Setups": [
         ["SETUP GROUP NAME", "CURRENT SETUP", "NEW SETUP", "SETUP TIME", "ST UNITS", "MINMAL NUMBER OF RUNS"],
         [None, "SU2", "SU1", 7, "min", None],
-        [None, "SU1", "SU2", 12, "min", None],
+        [None, "SU1", "SU2", 12, "min", 4],
         ["Litho_Gas", None, "SU9", 72, "min", 7],
     ],
     "Setup_Matrix_Litho_Gas": [

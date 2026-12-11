@@ -81,9 +81,9 @@ fn mini_workbook_converts() {
     );
     // the Setups sheet's changes between SU1 and SU2 go to Litho_1; SU9 is used by no step
     let litho = &fab.equipment["Litho_1"];
-    let changes: Vec<(Option<&str>, &str, f64)> =
-        litho.setup_changes.iter().map(|c| (c.from.as_deref(), c.to.as_str(), c.setup_min)).collect();
-    assert_eq!(changes, [(Some("SU2"), "SU1", 7.0), (Some("SU1"), "SU2", 12.0)]);
+    let changes: Vec<(Option<&str>, &str, f64, u32)> =
+        litho.setup_changes.iter().map(|c| (c.from.as_deref(), c.to.as_str(), c.setup_min, c.min_runs)).collect();
+    assert_eq!(changes, [(Some("SU2"), "SU1", 7.0, 1), (Some("SU1"), "SU2", 12.0, 4)]);
     assert_eq!(litho.setup_min(Some("SU2"), "SU1", 10.0), 7.0);
     assert_eq!(litho.setup_min(None, "SU1", 10.0), 10.0);
     assert!(fab.equipment["Etch_1"].setup_changes.is_empty());
@@ -129,7 +129,7 @@ fn mini_workbook_converts() {
         "2 preventive maintenance plans",
         "2 steps need setups (1 before every job",
         "2 sequence-dependent setup times",
-        "1 setups with a minimal number of runs",
+        "1 setup campaigns (MINMAL NUMBER OF RUNS as min_runs)",
         "setups no step needs: SU9",
         "not read: Setup_Matrix_Litho_Gas",
         "1 tool groups with Setupavoidancerule use ls",

@@ -55,6 +55,13 @@
 //! `QueueEntry::setup_min` for that tool, and the batch runs the step of the
 //! first lot picked. Groups without setups run as before.
 //!
+//! Setup campaigns: a change of state whose matrix entry has
+//! `SetupChange::min_runs` n > 1 counts its job as the campaign's first run;
+//! for the next n - 1 jobs the tool takes only lots that keep its state (or
+//! need none) from the top rank of the queue, while any wait there. When none
+//! wait it may change early (no idling for a campaign); a new change starts a
+//! new campaign. Jobs, not lots, count as runs.
+//!
 //! Random times: a step with `Step::process_time_offset_min` takes a uniform
 //! time within its mean +/- the offset per job, a PM plan with
 //! `Maintenance::duration_offset_h` likewise, and a product with
@@ -277,6 +284,8 @@ struct Tool<'a> {
     process_rng: Option<PyRandom>,
     /// Draws random PM durations, made at the first one.
     pm_rng: Option<PyRandom>,
+    /// Jobs left in the current setup campaign (`SetupChange::min_runs`).
+    campaign_left: u32,
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -498,6 +507,7 @@ impl<'a> Sim<'a> {
                     setup: None,
                     process_rng: None,
                     pm_rng: None,
+                    campaign_left: 0,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -666,8 +676,24 @@ impl<'a> Sim<'a> {
                         q.setup_min = setup_need(step_of(l), setup_state, tools[tool].eq).unwrap_or(0.0);
                     }
                 }
-                let i = g.dispatcher.pick(&g.queue[..n], now);
-                assert!(i < n, "dispatcher {:?} picked {i} of {n}", g.tg.dispatch_rule);
+                // in a setup campaign: only lots that keep the tool's state, if any wait
+                let fits: Vec<usize> = if tools[tool].campaign_left > 0 {
+                    let state = tools[tool].setup;
+                    let keeps = |l: usize| step_of(l).setup.as_deref().is_none_or(|s| Some(s) == state);
+                    (0..n).filter(|&k| keeps(g.queue_lots[k])).collect()
+                } else {
+                    Vec::new()
+                };
+                let i = if fits.is_empty() || fits.len() == n {
+                    let i = g.dispatcher.pick(&g.queue[..n], now);
+                    assert!(i < n, "dispatcher {:?} picked {i} of {n}", g.tg.dispatch_rule);
+                    i
+                } else {
+                    let sub: Vec<QueueEntry> = fits.iter().map(|&k| g.queue[k].clone()).collect();
+                    let j = g.dispatcher.pick(&sub, now);
+                    assert!(j < sub.len(), "dispatcher {:?} picked {j} of {}", g.tg.dispatch_rule, sub.len());
+                    fits[j]
+                };
                 g.queue.remove(i);
                 let lot = g.queue_lots.remove(i);
                 if batch.is_empty() && g.has_setups {
@@ -694,8 +720,15 @@ impl<'a> Sim<'a> {
                 process_time
             };
             let setup_min = setup.map_or(0.0, |(m, _)| m);
-            if let Some((_, state)) = setup {
-                self.tools[tool].setup = state;
+            let tl = &mut self.tools[tool];
+            match setup {
+                Some((_, Some(state))) if tl.setup != Some(state) => {
+                    // a change of state starts a campaign; this job is its first run
+                    let change = tl.eq.and_then(|e| e.setup_change(tl.setup, state));
+                    tl.campaign_left = change.map_or(0, |c| c.min_runs - 1);
+                    tl.setup = Some(state);
+                }
+                _ => tl.campaign_left = tl.campaign_left.saturating_sub(1),
             }
             self.emit_tool_state(now, tool, if setup_min > 0.0 { "SETUP" } else { "PROD" });
             for &lot in &batch {

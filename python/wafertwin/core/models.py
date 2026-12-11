@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.10.0"
+SCHEMA_VERSION = "0.11.0"
 
 
 class _Model(BaseModel):
@@ -275,6 +275,12 @@ class SetupChange(_Model):
     )
     to: str = Field(description="Setup state after")
     setup_min: float = Field(ge=0, description="Minutes the change takes")
+    min_runs: int = Field(
+        default=1,
+        ge=1,
+        description="Setup campaign: jobs the tool runs in the new state before it changes again, while lots"
+        " that need no change wait in the top rank of its queue",
+    )
 
 
 class EquipmentType(_Model):

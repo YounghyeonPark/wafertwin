@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -241,8 +241,13 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    (unseen by dispatchers), admitted by rank then arrival with their arrival
    time kept (test `start_control_holds_lots_before_the_window`: 946 of 1,311
    lots late without it, 0 with `max_lots` 1, same throughput). SMT2020 has
-   no such column. Missing in the sim: setup campaigns, `Setup_Matrix_*`
-   sheets, LTL dedication, random setup/transport times.
+   no such column. Setup campaigns done 2026-12-11, schema 0.11.0:
+   `SetupChange.min_runs` (SMT2020 `MINMAL NUMBER OF RUNS`); soft: the tool
+   takes only lots keeping its state from the queue's top rank while any
+   wait, else changes early; jobs count as runs (test
+   `a_setup_campaign_keeps_the_state_for_its_minimal_runs`: 1 tool, X/Y
+   alternating, 359 vs 239 lots shipped in 5 days). Missing in the sim:
+   `Setup_Matrix_*` sheets, LTL dedication, random setup/transport times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

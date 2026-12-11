@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.10.0";
+pub const SCHEMA_VERSION: &str = "0.11.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -198,6 +198,10 @@ defaults! {
 
 fn is_one(x: &f64) -> bool {
     *x == 1.0
+}
+
+fn is_one_u32(x: &u32) -> bool {
+    *x == 1
 }
 
 fn is_zero_f64(x: &f64) -> bool {
@@ -684,11 +688,15 @@ pub struct SetupChange {
     /// Minutes the change takes
     #[schemars(range(min = 0))]
     pub setup_min: f64,
+    /// Setup campaign: jobs the tool runs in the new state before it changes again, while lots that need no change wait in the top rank of its queue
+    #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
+    #[schemars(range(min = 1), extend("default" = 1))]
+    pub min_runs: u32,
 }
 
 impl Validate for SetupChange {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).ge("setup_min", self.setup_min, 0.0);
+        Checker::new(path, issues).ge("setup_min", self.setup_min, 0.0).gt("min_runs", f64::from(self.min_runs), 0.0);
     }
 }
 
@@ -696,9 +704,14 @@ impl EquipmentType {
     /// Minutes to change a tool from setup state `from` to `to`: the entry for
     /// exactly this change, else the one from any state, else `default`.
     pub fn setup_min(&self, from: Option<&str>, to: &str, default: f64) -> f64 {
+        self.setup_change(from, to).map_or(default, |c| c.setup_min)
+    }
+
+    /// The matrix entry for changing from `from` to `to`: the one for exactly
+    /// this change, else the one from any state.
+    pub fn setup_change(&self, from: Option<&str>, to: &str) -> Option<&SetupChange> {
         let exact = self.setup_changes.iter().find(|c| c.to == to && from.is_some() && c.from.as_deref() == from);
-        let any = || self.setup_changes.iter().find(|c| c.to == to && c.from.is_none());
-        exact.or_else(any).map_or(default, |c| c.setup_min)
+        exact.or_else(|| self.setup_changes.iter().find(|c| c.to == to && c.from.is_none()))
     }
 }
 
