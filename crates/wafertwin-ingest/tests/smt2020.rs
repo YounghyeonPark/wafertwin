@@ -85,6 +85,15 @@ fn mini_workbook_converts() {
     assert_eq!(litho.setup_min(None, "SU1", 10.0), 10.0);
     assert!(fab.equipment["Etch_1"].setup_changes.is_empty());
 
+    // rework: step 4 back to step 3 at 1.5 %; step 2's rework to step 9 names no step
+    let rework: Vec<(f64, Option<&str>)> =
+        steps.iter().map(|s| (s.rework_probability, s.rework_to.as_deref())).collect();
+    assert_eq!(rework, [(0.0, None), (0.0, None), (0.0, None), (0.015, Some("Route_A-003")), (0.0, None)]);
+    // critical queue times: step 3 to 4 (2 h, given at the start), step 4 to 5 (1 day, given at the end)
+    let cqt: Vec<Option<(&str, f64)>> =
+        steps.iter().map(|s| s.queue_time_limit.as_ref().map(|q| (q.to_step.as_str(), q.max_min))).collect();
+    assert_eq!(cqt, [None, None, Some(("Route_A-004", 120.0)), Some(("Route_A-005", 1440.0)), None]);
+
     // products per lot type: WSPM from the interval, due flow factor from the due date
     let raw: f64 = want.iter().map(|w| w.1 * w.3).sum();
     let p = &fab.products;
@@ -118,12 +127,14 @@ fn mini_workbook_converts() {
         "setups no step needs: SU9",
         "not read: Setup_Matrix_Litho_Gas",
         "1 tool groups with Setupavoidancerule use ls",
-        "rework",
+        "1 steps with rework (REWORK PROBABILITY, back to STEP FOR REWORK)",
+        "2 critical queue times (STEP FOR CRITICAL QUEUE TIME, CQT; 1 given at their end step)",
+        "not read (step not found, or rework not back, or 100 %): Route_A 2 rework to 9",
+        "1 steps have LTL dedication, not modelled",
         "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
         "SMT2020's mean is 7.5 min",
         "random process times",
         "1 sampled steps",
-        "1 steps start critical queue times",
     ] {
         assert!(notes.contains(want), "missing {want:?} in notes:\n{notes}");
     }

@@ -28,8 +28,13 @@
 //! become `setup_changes` of the groups that use those states. Groups with
 //! `Setupavoidancerule` dispatch with `ls`, the others with `fifo`.
 //!
+//! Rework: `REWORK PROBABILITY in %` becomes `rework_probability` and `STEP
+//! FOR REWORK` (this or an earlier step) `rework_to`. Critical queue times:
+//! `CQT` (with `CQTUNITS`) and `STEP FOR CRITICAL QUEUE TIME` become a
+//! `queue_time_limit` on the earlier of the two steps, ending at the later.
+//!
 //! Not modelled yet, and reported in [`Import::notes`]: the
-//! `Setup_Matrix_*` sheets and minimal numbers of runs, rework, critical queue times,
+//! `Setup_Matrix_*` sheets and minimal numbers of runs,
 //! the groups' other dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
@@ -413,11 +418,16 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     // ---- routes
     let mut routes = Vec::new();
     let mut raw_min: HashMap<String, f64> = HashMap::new();
-    let (mut setups, mut always, mut rework, mut ltl, mut offsets, mut sampled, mut cqt) = (0, 0, 0, 0, 0, 0, 0);
+    let (mut setups, mut always, mut ltl, mut offsets, mut sampled) = (0, 0, 0, 0, 0);
+    let (mut rework, mut cqt, mut cqt_at_end, mut per_wafer) = (0, 0, 0, 0);
+    let mut unread: Vec<String> = Vec::new();
     for (name, range) in sheets.iter().filter(|(n, _)| n.starts_with("Route")) {
         let rt = Table::new(name, range);
         let mut route_id: Option<String> = None;
         let mut steps = Vec::new();
+        // the workbook's step of each step, rework (step, back to, probability)
+        // and critical queue times (step, other step, minutes)
+        let (mut names, mut reworks, mut windows) = (Vec::new(), Vec::new(), Vec::new());
         for row in &rt.rows {
             let rid = rt.need_text(row, "ROUTE")?;
             let route = route_id.get_or_insert_with(|| rid.clone());
@@ -446,11 +456,22 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 }
                 _ => 1.0,
             };
-            cqt += usize::from(rt.num(row, "CQT").is_some());
             if rt.num(row, "OFFSET").is_some_and(|o| o != 0.0) {
                 offsets += 1;
             }
-            rework += usize::from(rt.num(row, "REWORK PROBABILITY IN %").is_some_and(|p| p > 0.0));
+            if let Some(p) = rt.num(row, "REWORK PROBABILITY IN %").filter(|&p| p > 0.0) {
+                match rt.text(row, "STEP FOR REWORK").filter(|_| p < 100.0) {
+                    Some(to) => reworks.push((steps.len(), to, p / 100.0)),
+                    None => unread.push(format!("{rid} {step} rework")),
+                }
+                per_wafer += usize::from(rt.text(row, "R UNIT").is_some_and(|u| !u.eq_ignore_ascii_case("lot")));
+            }
+            if let Some(min) = rt.minutes(row, "CQT", "CQTUNITS")? {
+                match rt.text(row, "STEP FOR CRITICAL QUEUE TIME").filter(|_| min > 0.0) {
+                    Some(other) => windows.push((steps.len(), other, min)),
+                    None => unread.push(format!("{rid} {step} critical queue time")),
+                }
+            }
             ltl += usize::from(rt.text(row, "STEP FOR LTL DEDICATION").is_some());
             let id = match step.parse::<u32>() {
                 Ok(k) => format!("{rid}-{k:03}"),
@@ -478,9 +499,39 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 }
                 groups.get_mut(&group_id).expect("checked above").setups.insert(setup);
             }
+            names.push(step);
             steps.push(s);
         }
         let Some(rid) = route_id else { continue };
+        let index = |name: &str| names.iter().position(|n| n == name);
+        for (k, to, p) in reworks {
+            match index(&to) {
+                Some(j) if j <= k => {
+                    steps[k]["rework_probability"] = json!(p);
+                    steps[k]["rework_to"] = steps[j]["id"].clone();
+                    rework += 1;
+                }
+                _ => unread.push(format!("{rid} {} rework to {to}", names[k])),
+            }
+        }
+        for (k, other, min) in windows {
+            // given at the start step (pointing forward) or at the end step (back)
+            let (start, end) = match index(&other) {
+                Some(j) if j > k => (k, j),
+                Some(j) if j < k => (j, k),
+                _ => {
+                    unread.push(format!("{rid} {} critical queue time to {other}", names[k]));
+                    continue;
+                }
+            };
+            if steps[start].get("queue_time_limit").is_some() {
+                unread.push(format!("{rid} {} second critical queue time", names[start]));
+                continue;
+            }
+            steps[start]["queue_time_limit"] = json!({"to_step": steps[end]["id"].clone(), "max_min": min});
+            cqt += 1;
+            cqt_at_end += usize::from(start != k);
+        }
         let expected = |s: &Value| {
             s["process_time_min"].as_f64().unwrap_or(0.0)
                 * s.get("sampling_probability").and_then(Value::as_f64).unwrap_or(1.0)
@@ -504,10 +555,23 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         ));
     }
     read_setups(sheets, &mut groups, &mut notes)?;
-    for (n, what) in [(rework, "have rework"), (ltl, "have LTL dedication"), (cqt, "start critical queue times")] {
-        if n > 0 {
-            notes.push(format!("{n} steps {what}, not modelled"));
-        }
+    if rework > 0 {
+        notes.push(format!(
+            "{rework} steps with rework (REWORK PROBABILITY, back to STEP FOR REWORK){}",
+            if per_wafer > 0 { format!("; {per_wafer} given per wafer, read per lot") } else { String::new() }
+        ));
+    }
+    if cqt > 0 {
+        notes.push(format!(
+            "{cqt} critical queue times (STEP FOR CRITICAL QUEUE TIME, CQT; {cqt_at_end} given at their end step): \
+             from track-out to track-in, violations are counted, lots are neither scrapped nor reworked"
+        ));
+    }
+    if !unread.is_empty() {
+        notes.push(format!("not read (step not found, or rework not back, or 100 %): {}", unread.join(", ")));
+    }
+    if ltl > 0 {
+        notes.push(format!("{ltl} steps have LTL dedication, not modelled"));
     }
 
     // ---- products, one per lot type

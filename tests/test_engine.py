@@ -20,6 +20,7 @@ from wafertwin.core import (
     EventLog,
     Layout,
     Maintenance,
+    QueueTimeLimit,
     Scenario,
     SetupChange,
     ToolGroup,
@@ -235,6 +236,36 @@ def test_setups_cost_tool_time_and_ls_avoids_them(fab, run2):
     assert 0 < ls < fifo and fifo_share > ls_share > 0
     plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails))
     assert all(g.setup_share is None for g in plain.groups) and "setup_share" not in plain.model_dump_json()
+
+
+def test_rework_and_critical_queue_times(fab, run2):
+    groups, line, rails, _ = run2
+    route = fab.routes[fab.products[0].route_id]
+    s = route.steps
+    with pytest.raises(ValueError, match="earlier one"):
+        bad = [{**s[0].model_dump(), "rework_to": s[1].id}, s[1].model_dump()]
+        type(route).model_validate({"id": "r", "steps": bad})
+    with pytest.raises(ValueError, match="needs rework_to"):
+        type(s[0]).model_validate({**s[0].model_dump(), "rework_probability": 0.1})
+    # step 3 sends 30 % of lots back to step 1; steps 0 to 2 must take at most 1 min
+    steps = [
+        s[0].model_copy(update={"queue_time_limit": QueueTimeLimit(to_step=s[2].id, max_min=1.0)}),
+        *s[1:3],
+        s[3].model_copy(update={"rework_probability": 0.3, "rework_to": s[1].id}),
+        *s[4:],
+    ]
+    reworked = type(route).model_validate({**route.model_dump(), "steps": [x.model_dump() for x in steps]})
+    assert reworked.visits()[:5] == [1.0, 1 / 0.7, 1 / 0.7, 1 / 0.7, 1.0]
+    routes = {**fab.routes, route.id: reworked}
+    events = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
+    kinds = [e.kind for e in events]
+    kpis = analytics.compute(events)
+    assert kpis.reworks == kinds.count("rework") > 0
+    assert kpis.queue_time_violations == kinds.count("queue_time_violation") > 0
+    assert all(e.value >= 0 for e in events if e.kind == "queue_time_violation")
+    assert '"reworks"' in kpis.model_dump_json()
+    plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails))
+    assert plain.reworks is None and "reworks" not in plain.model_dump_json()
 
 
 def test_low_level_errors_and_the_whole_run(tmp_path):

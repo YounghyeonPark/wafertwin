@@ -1,5 +1,5 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.7.0/ProductSpec.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.8.0/ProductSpec.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "What the customer wants to build.",
@@ -57,5 +57,5 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "x-wafertwin-schema-version": "0.7.0"
+  "x-wafertwin-schema-version": "0.8.0"
 }

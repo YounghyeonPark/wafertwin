@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.7.0"
+SCHEMA_VERSION = "0.8.0"
 
 
 class _Model(BaseModel):
@@ -60,6 +60,15 @@ class SiteSpec(_Model):
 # ----------------------------------------------------------- process (M2)
 
 
+class QueueTimeLimit(_Model):
+    """A critical queue time: a lot that tracks out of the step holding it must
+    track in at `to_step` within `max_min`, else the simulator records a
+    `queue_time_violation`."""
+
+    to_step: str = Field(description="Step that ends the window: a later step of the same route")
+    max_min: float = Field(gt=0, description="Longest allowed time in minutes")
+
+
 class Step(_Model):
     id: str
     name: str
@@ -82,11 +91,22 @@ class Step(_Model):
     setup_always: bool = Field(
         default=False, description="Set up before every job, even on a tool already in this setup state"
     )
+    rework_probability: float = Field(
+        default=0.0, ge=0, lt=1, description="Share of lots sent back for rework after this step"
+    )
+    rework_to: str | None = Field(
+        default=None, description="Step a reworked lot goes back to: this step or an earlier one of the route"
+    )
+    queue_time_limit: QueueTimeLimit | None = Field(
+        default=None, description="Critical queue time from this step's track-out to a later step's track-in"
+    )
 
     @model_validator(mode="after")
     def _setup_named(self) -> Step:
         if self.setup is None and (self.setup_min > 0 or self.setup_always):
             raise ValueError("setup_min and setup_always need a setup state")
+        if self.rework_probability > 0 and self.rework_to is None:
+            raise ValueError("rework_probability needs rework_to")
         return self
 
     def expected_min(self) -> float:
@@ -116,6 +136,29 @@ class Recipe(_Model):
 class Route(_Model):
     id: str
     steps: list[Step]
+
+    @model_validator(mode="after")
+    def _steps_exist(self) -> Route:
+        at = {s.id: i for i, s in reversed(list(enumerate(self.steps)))}
+        for i, s in enumerate(self.steps):
+            if s.rework_to is not None and at.get(s.rework_to, i + 1) > i:
+                raise ValueError(f"steps[{i}].rework_to: {s.rework_to!r} is not this step or an earlier one")
+            q = s.queue_time_limit
+            if q is not None and at.get(q.to_step, -1) <= i:
+                raise ValueError(f"steps[{i}].queue_time_limit.to_step: {q.to_step!r} is not a later step")
+        return self
+
+    def visits(self) -> list[float]:
+        """Expected runs of each step per lot (rework loops run their steps more than once)."""
+        v = [1.0] * len(self.steps)
+        for k, s in enumerate(self.steps):
+            if s.rework_to is None or s.rework_probability <= 0:
+                continue
+            j = next((i for i in range(k + 1) if self.steps[i].id == s.rework_to), None)
+            if j is not None:
+                for i in range(j, k + 1):
+                    v[i] /= 1.0 - s.rework_probability
+        return v
 
 
 # --------------------------------------------------------- equipment (M3)
@@ -321,6 +364,8 @@ EventKind = Literal[
     "failure",
     "repair",
     "alarm",
+    "rework",
+    "queue_time_violation",
 ]
 
 
@@ -335,7 +380,10 @@ class SimEvent(_Model):
     location: str | None = None
     state: str | None = None
     sensor_id: str | None = Field(default=None, description="For 'alarm' events")
-    value: float | None = Field(default=None, description="For 'alarm' events")
+    value: float | None = Field(
+        default=None,
+        description="For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit",
+    )
     source: Literal["sim", "live"] = "sim"
 
 

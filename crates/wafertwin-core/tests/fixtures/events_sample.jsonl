@@ -207,3 +207,5 @@
 {"t":19438.534438393574,"kind":"failure","tool_id":"CVD-01","state":"DOWN","source":"sim"}
 {"t":19537.262007893747,"kind":"repair","tool_id":"CVD-01","source":"sim"}
 {"t":0.0,"kind":"alarm","tool_id":"X","sensor_id":"s","value":-1.25e-7,"source":"live"}
+{"t":612.5,"kind":"rework","lot_id":"P1-L00003","tool_id":"METRO-01","step_id":"s07","source":"sim"}
+{"t":1250.0000000000002,"kind":"queue_time_violation","lot_id":"P1-L00003","tool_id":"ETCH-02","step_id":"s09","value":17.25,"source":"sim"}

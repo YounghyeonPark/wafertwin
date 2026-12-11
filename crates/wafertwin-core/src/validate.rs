@@ -90,6 +90,15 @@ impl<'a> Checker<'a> {
         self
     }
 
+    /// `value < max`. NaN fails.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // written this way so that NaN fails
+    pub(crate) fn lt(&mut self, field: &str, value: f64, max: f64) -> &mut Self {
+        if !(value < max) {
+            self.push(field, format!("must be < {max}, got {value}"));
+        }
+        self
+    }
+
     pub(crate) fn ge_opt(&mut self, field: &str, value: Option<f64>, min: f64) -> &mut Self {
         if let Some(v) = value {
             self.ge(field, v, min);

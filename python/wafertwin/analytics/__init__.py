@@ -24,6 +24,10 @@ class GroupKpi(BaseModel):
     mean_queue_min: float
     setup_share: float | None = None
     """Share of tool time in SETUP; only for groups whose tools were set up."""
+    reworks: int | None = None
+    """Lots sent back for rework after a step run here; only when there were any."""
+    queue_time_violations: int | None = None
+    """Track-ins here after a critical queue time ran out; only when there were any."""
 
 
 class ProductDelivery(BaseModel):
@@ -63,19 +67,26 @@ class Kpis(BaseModel):
     throughput_lots_per_day: float
     groups: list[GroupKpi]
     bottleneck: str | None
+    reworks: int | None = None
+    """Rework events; only when there were any."""
+    queue_time_violations: int | None = None
+    """Critical queue time violations; only when there were any."""
     delivery: Delivery | None = None
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
         # as the engine writes kpis.json: no "delivery" key without due dates,
-        # no "products" key without product ids, no "setup_share" without setups
-        exclude: dict = {}
+        # no "products" key without product ids, and none of the optional counts
+        # and shares (setups, rework, queue times) that did not occur
+        optional = ("setup_share", "reworks", "queue_time_violations")
+        exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
         if self.delivery is None:
             exclude["delivery"] = True
         elif not self.delivery.products:
             exclude["delivery"] = {"products"}
-        no_setup = {i: {"setup_share"} for i, g in enumerate(self.groups) if g.setup_share is None}
-        if no_setup:
-            exclude["groups"] = no_setup
+        absent = {i: {k for k in optional if getattr(g, k) is None} for i, g in enumerate(self.groups)}
+        absent = {i: ks for i, ks in absent.items() if ks}
+        if absent:
+            exclude["groups"] = absent
         if exclude:
             kwargs.setdefault("exclude", exclude)
         return super().model_dump_json(**kwargs)

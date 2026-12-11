@@ -86,6 +86,8 @@ def main(
                 f"  {p.product}: shipped {p.lots_shipped}, mean cycle time {p.mean_cycle_time_h} h, "
                 f"on time {p.lots_on_time} of {p.lots_due}"
             )
+    if kpis.reworks is not None or kpis.queue_time_violations is not None:
+        print(f"reworks {kpis.reworks or 0}, critical queue time violations {kpis.queue_time_violations or 0}")
     print(f"sensor readings {n_readings:,} (+ {n_trace:,} in the 6 h trace), alarms {len(alarms)}")
     print("  group    tools  util  avail  fails  mttr_h  alarms  queue_min")
     for g in kpis.groups:

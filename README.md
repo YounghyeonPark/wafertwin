@@ -69,10 +69,12 @@ In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
   mean duration;
 - lot priorities (`PRIORITY`) and super hot lots (`SUPERHOTLOT`);
 - setups: each step's setup state and time, the sequence-dependent times of
-  sheet `Setups`, and `Setupavoidancerule` as the `ls` dispatcher.
+  sheet `Setups`, and `Setupavoidancerule` as the `ls` dispatcher;
+- rework (`REWORK PROBABILITY`, back to `STEP FOR REWORK`) and critical queue
+  times (`CQT`): a late track-in is recorded as a `queue_time_violation`
+  event and counted in the KPIs; the lot carries on.
 
-**Not modelled yet** (listed by `import`): rework, critical queue times, the
-`Setup_Matrix_*` sheets and setup campaigns (minimal numbers of runs), the
+**Not modelled yet** (listed by `import`): the `Setup_Matrix_*` sheets and setup campaigns (minimal numbers of runs), the
 groups' other dispatching rules, and random process and release times (their
 means are used).
 
@@ -197,7 +199,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), lot priorities and super hot lots, setups, breakdowns (preempt-resume), PM, sampling | Rework, critical queue times, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), lot priorities and super hot lots, setups, rework, critical queue times, breakdowns (preempt-resume), PM, sampling | Random times, setup campaigns, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |

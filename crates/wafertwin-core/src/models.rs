@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.7.0";
+pub const SCHEMA_VERSION: &str = "0.8.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -145,6 +145,10 @@ string_enum! {
         Repair = "repair",
         /// A sensor breaks a limit.
         Alarm = "alarm",
+        /// A lot is sent back to an earlier step after the step it tracked out of.
+        Rework = "rework",
+        /// A lot tracks in after its critical queue time ran out.
+        QueueTimeViolation = "queue_time_violation",
     }
 }
 
@@ -303,6 +307,35 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub setup_always: bool,
+    /// Share of lots sent back for rework after this step
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("exclusiveMaximum" = 1, "default" = 0.0))]
+    pub rework_probability: f64,
+    /// Step a reworked lot goes back to: this step or an earlier one of the route
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_to: Option<String>,
+    /// Critical queue time from this step's track-out to a later step's track-in
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_time_limit: Option<QueueTimeLimit>,
+}
+
+/// A critical queue time: a lot that tracks out of the step holding it must
+/// track in at `to_step` within `max_min`, else the simulator records a
+/// `queue_time_violation`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QueueTimeLimit {
+    /// Step that ends the window: a later step of the same route
+    pub to_step: String,
+    /// Longest allowed time in minutes
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub max_min: f64,
+}
+
+impl Validate for QueueTimeLimit {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("max_min", self.max_min, 0.0);
+    }
 }
 
 impl Step {
@@ -319,9 +352,17 @@ impl Validate for Step {
             .gt("batch_size_lots", f64::from(self.batch_size_lots), 0.0)
             .gt("sampling_probability", self.sampling_probability, 0.0)
             .le("sampling_probability", self.sampling_probability, 1.0)
-            .ge("setup_min", self.setup_min, 0.0);
+            .ge("setup_min", self.setup_min, 0.0)
+            .ge("rework_probability", self.rework_probability, 0.0)
+            .lt("rework_probability", self.rework_probability, 1.0);
         if self.setup.is_none() && (self.setup_min > 0.0 || self.setup_always) {
             Checker::new(path, issues).fail("setup", "setup_min and setup_always need a setup state".into());
+        }
+        if self.rework_probability > 0.0 && self.rework_to.is_none() {
+            Checker::new(path, issues).fail("rework_to", "rework_probability needs rework_to".into());
+        }
+        if let Some(q) = &self.queue_time_limit {
+            q.check(&format!("{path}.queue_time_limit"), issues);
         }
     }
 }
@@ -381,6 +422,41 @@ pub struct Route {
 impl Validate for Route {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
         Checker::new(path, issues).each("steps", &self.steps);
+        let at = |id: &str| self.steps.iter().position(|s| s.id == id);
+        for (i, s) in self.steps.iter().enumerate() {
+            let mut c = Checker::new(path, issues);
+            if let Some(to) = &s.rework_to {
+                if !at(to).is_some_and(|k| k <= i) {
+                    c.fail(&format!("steps[{i}].rework_to"), format!("{to:?} is not this step or an earlier one"));
+                }
+            }
+            if let Some(q) = &s.queue_time_limit {
+                if !at(&q.to_step).is_some_and(|k| k > i) {
+                    c.fail(
+                        &format!("steps[{i}].queue_time_limit.to_step"),
+                        format!("{:?} is not a later step", q.to_step),
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl Route {
+    /// Expected runs of each step per lot: rework sends a lot back from step
+    /// k to step j with probability p, so steps j..=k run 1 / (1 - p) times
+    /// as often (loops multiply). All 1.0 without rework.
+    pub fn visits(&self) -> Vec<f64> {
+        let mut v = vec![1.0; self.steps.len()];
+        for (k, s) in self.steps.iter().enumerate() {
+            let Some(to) = s.rework_to.as_deref().filter(|_| s.rework_probability > 0.0) else { continue };
+            if let Some(j) = self.steps[..=k].iter().position(|t| t.id == to) {
+                for x in &mut v[j..=k] {
+                    *x /= 1.0 - s.rework_probability;
+                }
+            }
+        }
+        v
     }
 }
 
@@ -848,7 +924,7 @@ pub struct SimEvent {
     /// For 'alarm' events
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor_id: Option<String>,
-    /// For 'alarm' events
+    /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     /// Simulated or live.

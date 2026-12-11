@@ -1,0 +1,39 @@
+//! Rework and critical queue time counts on a hand-made event stream.
+
+use wafertwin_analytics::{compute, to_json};
+use wafertwin_core::{EventKind, SimEvent};
+
+fn at(t: f64, kind: EventKind, tool: &str) -> SimEvent {
+    SimEvent { tool_id: Some(tool.into()), lot_id: Some("P-L00000".into()), ..SimEvent::new(t, kind) }
+}
+
+fn state(t: f64, tool: &str, s: &str) -> SimEvent {
+    SimEvent { state: Some(s.into()), ..at(t, EventKind::ToolState, tool) }
+}
+
+#[test]
+fn reworks_and_violations_count_per_group_and_in_all() {
+    let events = vec![
+        state(0.0, "M-01", "IDLE"),
+        state(0.0, "B-01", "IDLE"),
+        state(0.0, "B-02", "IDLE"),
+        at(5.0, EventKind::Rework, "M-01"),
+        at(9.0, EventKind::Rework, "M-01"),
+        at(12.0, EventKind::QueueTimeViolation, "B-02"),
+        state(20.0, "B-01", "IDLE"),
+    ];
+    let k = compute(&events, None).unwrap();
+    assert_eq!((k.reworks, k.queue_time_violations), (Some(2), Some(1)));
+    let by: Vec<_> = k.groups.iter().map(|g| (g.tool_group.as_str(), g.reworks, g.queue_time_violations)).collect();
+    assert_eq!(by, [("B", None, Some(1)), ("M", Some(2), None)]);
+    let json = to_json(&k);
+    assert_eq!(json.matches("\"reworks\"").count(), 2, "{json}");
+}
+
+#[test]
+fn no_keys_without_rework_or_violations() {
+    let k = compute(&[state(0.0, "M-01", "IDLE"), state(9.0, "M-01", "PROD")], None).unwrap();
+    assert_eq!((k.reworks, k.queue_time_violations), (None, None));
+    let json = to_json(&k);
+    assert!(!json.contains("rework") && !json.contains("queue_time"), "{json}");
+}

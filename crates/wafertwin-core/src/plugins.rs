@@ -82,6 +82,9 @@ pub struct QueueEntry {
     /// Setup minutes this lot would need on the tool being loaded (0 in tool
     /// groups without setups).
     pub setup_min: f64,
+    /// When the critical queue time ending at the step it waits for runs out
+    /// (infinity when there is none).
+    pub queue_deadline_t: f64,
 }
 
 impl QueueEntry {
@@ -97,6 +100,7 @@ impl QueueEntry {
             remaining_process_min: 0.0,
             priority: 0,
             setup_min: 0.0,
+            queue_deadline_t: f64::INFINITY,
         }
     }
 }

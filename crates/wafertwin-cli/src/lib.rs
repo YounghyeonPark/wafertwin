@@ -312,6 +312,13 @@ pub fn report(s: &Summary) -> Vec<String> {
             }
         }
     }
+    if k.reworks.is_some() || k.queue_time_violations.is_some() {
+        lines.push(format!(
+            "reworks {}, critical queue time violations {}",
+            k.reworks.unwrap_or(0),
+            k.queue_time_violations.unwrap_or(0)
+        ));
+    }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",
         thousands(s.readings),

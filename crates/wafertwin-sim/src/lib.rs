@@ -7,8 +7,21 @@
 //! time, tool breakdowns, preventive maintenance (`EquipmentType::pm`, time or
 //! wafer-counter based), per-lot sampling (`Step::sampling_probability`) and
 //! lot priorities (`ProductSpec::priority`, `ProductSpec::super_hot`) and
-//! setups (`Step::setup`, `EquipmentType::setup_changes`).
-//! Not yet: rework, critical queue times.
+//! setups (`Step::setup`, `EquipmentType::setup_changes`), rework
+//! (`Step::rework_probability`) and critical queue times
+//! (`Step::queue_time_limit`).
+//!
+//! After a step with rework a lot goes back to `Step::rework_to` with its
+//! probability (one random stream per run, `tool_rng(seed, "lots",
+//! "rework")`, drawn only at such steps) and runs the steps from there again;
+//! the event `rework` names the step it leaves. A critical queue time starts
+//! when a lot tracks out of its step without rework and ends when the lot
+//! tracks in at `QueueTimeLimit::to_step`; tracking in later records a
+//! `queue_time_violation` (value: minutes over the limit), nothing else
+//! changes. Dispatchers see the deadline as `QueueEntry::queue_deadline_t`. A
+//! rework back to or before a window's start step ends the window, which
+//! starts again when the lot repeats that step; a window whose end step the
+//! lot skips (sampling) ends unchecked.
 //!
 //! A PM that falls due while its tool is processing or down waits until the
 //! tool would turn idle; a failure that falls during a PM starts when the PM
@@ -158,6 +171,8 @@ struct Lot {
     wafers: u32,
     /// Queue order: super hot lots first, then by priority.
     rank: (bool, u32),
+    /// Open critical queue times: (start step, end step, deadline).
+    windows: Vec<(usize, usize, f64)>,
 }
 
 struct Group<'a> {
@@ -221,6 +236,12 @@ struct Sim<'a> {
     events: Vec<SimEvent>,
     /// Decides which lots run sampled steps.
     sampling: PyRandom,
+    /// Decides which lots are reworked.
+    rework: PyRandom,
+    /// Per route and step: the step a reworked lot goes back to, with the probability.
+    rework_to: Vec<Vec<Option<(usize, f64)>>>,
+    /// Per route and step: the end step and minutes of its critical queue time.
+    queue_limit: Vec<Vec<Option<(usize, f64)>>>,
 }
 
 /// Runs the scenario and returns its events in time order.
@@ -300,8 +321,38 @@ impl<'a> Sim<'a> {
             bay_by_group.insert(&p.tool_group, &p.bay);
         }
 
+        let index_of = |r: &Route, id: &str| r.steps.iter().position(|s| s.id == id);
+        let rework_to = routes
+            .iter()
+            .map(|r| {
+                r.steps
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| {
+                        let to = index_of(r, s.rework_to.as_deref()?).filter(|&j| j <= k)?;
+                        (s.rework_probability > 0.0).then_some((to, s.rework_probability))
+                    })
+                    .collect()
+            })
+            .collect();
+        let queue_limit = routes
+            .iter()
+            .map(|r| {
+                r.steps
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| {
+                        let q = s.queue_time_limit.as_ref()?;
+                        Some((index_of(r, &q.to_step).filter(|&j| j > k)?, q.max_min))
+                    })
+                    .collect()
+            })
+            .collect();
         let mut sim = Sim {
             input,
+            rework_to,
+            queue_limit,
+            rework: tool_rng(input.scenario.seed, "lots", "rework"),
             remaining: routes
                 .iter()
                 .map(|r| (0..r.steps.len()).map(|i| py_sum(r.steps[i..].iter().map(|s| s.expected_min()))).collect())
@@ -543,6 +594,7 @@ impl<'a> Sim<'a> {
             self.emit_tool_state(now, tool, if setup_min > 0.0 { "SETUP" } else { "PROD" });
             for &lot in &batch {
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
+                self.close_windows(lot, tool, now);
             }
             let prod_at = now + setup_min;
             let end = prod_at + process_time;
@@ -553,6 +605,58 @@ impl<'a> Sim<'a> {
             }
             self.at(end, Action::Done { tool, epoch });
         }
+    }
+
+    /// Ends the lot's critical queue times at the step it tracks in at (and
+    /// any whose end step it skipped), recording a violation for a late one.
+    fn close_windows(&mut self, lot: usize, tool: usize, now: f64) {
+        let l = &mut self.lots[lot];
+        if l.windows.is_empty() {
+            return;
+        }
+        let step = l.step;
+        let mut late = None;
+        l.windows.retain(|&(_, end, deadline)| {
+            if end == step && now > deadline {
+                late = Some(late.map_or(now - deadline, |m: f64| m.max(now - deadline)));
+            }
+            end > step
+        });
+        if let Some(over) = late {
+            let mut e = event(now, EventKind::QueueTimeViolation);
+            e.lot_id = Some(self.lots[lot].id.clone());
+            e.tool_id = Some(self.tools[tool].id.clone());
+            e.step_id = Some(self.step_id(lot));
+            e.value = Some(over);
+            self.events.push(e);
+        }
+    }
+
+    /// After track-out: sends the lot back for rework, or on to the next
+    /// step, opening the step's critical queue time.
+    fn finish_step(&mut self, lot: usize, tool: usize, now: f64) {
+        let (route, step) = (self.lots[lot].route, self.lots[lot].step);
+        if let Some((to, p)) = self.rework_to[route][step] {
+            if self.rework.random() < p {
+                let mut e = event(now, EventKind::Rework);
+                e.lot_id = Some(self.lots[lot].id.clone());
+                e.tool_id = Some(self.tools[tool].id.clone());
+                e.step_id = Some(self.step_id(lot));
+                self.events.push(e);
+                let l = &mut self.lots[lot];
+                l.windows.retain(|&(start, _, _)| start < to);
+                l.step = to;
+                self.next_step(lot, now);
+                return;
+            }
+        }
+        if let Some((end, max_min)) = self.queue_limit[route][step] {
+            let l = &mut self.lots[lot];
+            l.windows.retain(|&(_, e, _)| e != end);
+            l.windows.push((step, end, now + max_min));
+        }
+        self.lots[lot].step += 1;
+        self.next_step(lot, now);
     }
 
     /// Moves a lot to its current step, skipping sampled steps it does not
@@ -633,7 +737,8 @@ impl<'a> Sim<'a> {
                     let id = format!("{}-L{n:05}", prod.id);
                     let due_t = now + prod.due_flow_factor * self.remaining[route][0];
                     let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
-                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers, rank });
+                    let windows = Vec::new();
+                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers, rank, windows });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
                     self.next_step(lot, now);
@@ -660,6 +765,8 @@ impl<'a> Sim<'a> {
                     entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
                     entry.remaining_process_min = self.remaining[l.route][l.step];
                     entry.priority = l.rank.1;
+                    entry.queue_deadline_t =
+                        l.windows.iter().filter(|w| w.1 == l.step).map(|w| w.2).fold(f64::INFINITY, f64::min);
                     let lots = &self.lots;
                     let g = &mut self.groups[group];
                     // behind every lot of the same or a higher rank
@@ -677,9 +784,8 @@ impl<'a> Sim<'a> {
                     let mut wafers = 0u64;
                     for &lot in &job.batch {
                         self.emit_lot(now, EventKind::TrackOut, lot, Some(tool), true);
-                        self.lots[lot].step += 1;
                         wafers += u64::from(self.lots[lot].wafers);
-                        self.next_step(lot, now);
+                        self.finish_step(lot, tool, now);
                     }
                     self.count_wafers(tool, wafers);
                     self.release_tool(tool, now);

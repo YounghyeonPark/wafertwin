@@ -4,7 +4,25 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.7.0 (unreleased)
+## Schema 0.8.0 (unreleased)
+
+- Rework: `Step.rework_probability` (< 1) and `Step.rework_to` (this step or
+  an earlier one). After the step, a lot goes back with that probability and
+  runs the steps from there again; event kind `rework`.
+- Critical queue times: `Step.queue_time_limit` (`QueueTimeLimit`: `to_step`,
+  a later step, and `max_min`), from track-out of the step to track-in at
+  `to_step`. A late track-in adds an event `queue_time_violation` whose
+  `value` is the minutes over the limit; the lot is not scrapped or reworked.
+  The Rust `QueueEntry` gains `queue_deadline_t`.
+- `Route.visits()`; capacity planning loads rework loops by their expected
+  runs.
+- `Kpis.reworks`, `Kpis.queue_time_violations` and the same per group (where
+  the rework was decided, where the late lot tracked in), only when non-zero.
+- SMT2020 import reads `REWORK PROBABILITY in %`, `STEP FOR REWORK`, `CQT`,
+  `CQTUNITS` and `STEP FOR CRITICAL QUEUE TIME` (given at the window's start
+  or end step).
+
+## Schema 0.7.0
 
 - Setups: `Step.setup` (setup state), `Step.setup_min`, `Step.setup_always`,
   and `EquipmentType.setup_changes` (`SetupChange`: sequence-dependent times,

@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`) |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -121,7 +121,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 39 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 40 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -215,8 +215,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `EquipmentType.setup_changes` (matrix; SMT2020 sheet `Setups`), state
    SETUP, dispatcher `ls`, `GroupKpi.setup_share`; the SMT2020 WHEN column's
    values were not seen in the real workbook (read "always" as setup_always).
-   Missing in the sim: rework, critical queue times, random times, setup
-   campaigns, `Setup_Matrix_*` sheets.
+   Rework and critical queue times done 2026-12-11, schema 0.8.0:
+   `Step.rework_probability`/`rework_to` (own RNG stream "rework", drawn only
+   at rework steps), `Step.queue_time_limit` (track-out to track-in; a late
+   lot gets a `queue_time_violation` event, value = minutes over, and carries
+   on; rework to or before the window's start ends it), event kinds `rework`
+   and `queue_time_violation`, `Kpis.reworks`/`queue_time_violations`,
+   `Route.visits()` in capacity. SMT2020 semantics assumed, not confirmed:
+   STEP FOR REWORK is the step to go back to; STEP FOR CRITICAL QUEUE TIME
+   is the window's other end (either direction accepted).
+   Missing in the sim: random times, setup campaigns, `Setup_Matrix_*` sheets,
+   LTL dedication, CQT-aware dispatching.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

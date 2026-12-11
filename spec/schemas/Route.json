@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "QueueTimeLimit": {
+      "additionalProperties": false,
+      "description": "A critical queue time: a lot that tracks out of the step holding it must\ntrack in at `to_step` within `max_min`, else the simulator records a\n`queue_time_violation`.",
+      "properties": {
+        "max_min": {
+          "description": "Longest allowed time in minutes",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "to_step": {
+          "description": "Step that ends the window: a later step of the same route",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to_step",
+        "max_min"
+      ],
+      "type": "object"
+    },
     "Step": {
       "additionalProperties": false,
       "description": "One step of a route.",
@@ -25,8 +46,34 @@
           "format": "double",
           "type": "number"
         },
+        "queue_time_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueTimeLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Critical queue time from this step's track-out to a later step's track-in"
+        },
         "recipe_id": {
           "description": "Recipe the tool runs for this step",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rework_probability": {
+          "default": 0.0,
+          "description": "Share of lots sent back for rework after this step",
+          "exclusiveMaximum": 1,
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "rework_to": {
+          "description": "Step a reworked lot goes back to: this step or an earlier one of the route",
           "type": [
             "string",
             "null"
@@ -73,7 +120,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.7.0/Route.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.8.0/Route.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The ordered steps a product goes through.",
@@ -96,5 +143,5 @@
   ],
   "title": "Route",
   "type": "object",
-  "x-wafertwin-schema-version": "0.7.0"
+  "x-wafertwin-schema-version": "0.8.0"
 }

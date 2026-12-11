@@ -33,6 +33,12 @@ pub struct GroupKpi {
     /// Share of tool time in SETUP (3 decimals); only for groups whose tools were set up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_share: Option<f64>,
+    /// Lots sent back for rework after a step run here; only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reworks: Option<usize>,
+    /// Track-ins here after a critical queue time ran out; only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_time_violations: Option<usize>,
 }
 
 /// Fab KPIs.
@@ -54,6 +60,12 @@ pub struct Kpis {
     pub groups: Vec<GroupKpi>,
     /// Group with the highest utilization (the first one on a tie).
     pub bottleneck: Option<String>,
+    /// Rework events; only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reworks: Option<usize>,
+    /// Critical queue time violations; only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_time_violations: Option<usize>,
     /// Due-date performance; only when due dates are given ([`with_delivery`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
@@ -242,6 +254,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut repairs: Vec<Vec<f64>> = Vec::new();
     let mut failures: Vec<usize> = Vec::new();
     let mut alarms: Vec<usize> = Vec::new();
+    let mut reworks: Vec<usize> = Vec::new();
+    let mut violations: Vec<usize> = Vec::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -276,6 +290,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                 }
             }
             EventKind::Alarm => *slot(&mut alarms, group_of(tool)?) += 1,
+            EventKind::Rework => *slot(&mut reworks, group_of(tool)?) += 1,
+            EventKind::QueueTimeViolation => *slot(&mut violations, group_of(tool)?) += 1,
             _ => {}
         }
     }
@@ -293,6 +309,10 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let repairs: HashMap<String, Vec<f64>> = by_name(&names, repairs);
     let failures: HashMap<String, usize> = by_name(&names, failures);
     let alarms: HashMap<String, usize> = by_name(&names, alarms);
+    let (rework_total, violation_total) = (reworks.iter().sum::<usize>(), violations.iter().sum::<usize>());
+    let reworks: HashMap<String, usize> = by_name(&names, reworks);
+    let violations: HashMap<String, usize> = by_name(&names, violations);
+    let some = |n: usize| (n > 0).then_some(n);
 
     let share = |g: &str, state: &str, n: usize| -> f64 {
         if horizon == 0.0 {
@@ -321,6 +341,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                     .get(g)
                     .is_some_and(|m| m.contains_key(&Some("SETUP")))
                     .then(|| share(g, "SETUP", n)),
+                reworks: reworks.get(g).copied().and_then(some),
+                queue_time_violations: violations.get(g).copied().and_then(some),
             }
         })
         .collect();
@@ -339,6 +361,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
         throughput_lots_per_day: if days != 0.0 { py_round(ship.items.len() as f64 / days, 2) } else { 0.0 },
         bottleneck: bottleneck.map(|b| b.tool_group.clone()),
         groups,
+        reworks: some(rework_total),
+        queue_time_violations: some(violation_total),
         delivery: None,
     })
 }
