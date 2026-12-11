@@ -2,8 +2,17 @@
   "$defs": {
     "QueueTimeLimit": {
       "additionalProperties": false,
-      "description": "A critical queue time: a lot that tracks out of the step holding it must\ntrack in at `to_step` within `max_min`, else the simulator records a\n`queue_time_violation`.",
+      "description": "A critical queue time: a lot that tracks out of the step holding it must\ntrack in at `to_step` within `max_min`, else the simulator records a\n`queue_time_violation`. With `max_lots` the simulator also controls the\nwindow's start.",
       "properties": {
+        "max_lots": {
+          "description": "Start control: at most this many lots between joining the queue of the step holding the limit and tracking in at `to_step`; later lots wait in front of that queue, before the window opens",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "max_min": {
           "description": "Longest allowed time in minutes",
           "exclusiveMinimum": 0,
@@ -127,7 +136,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.9.0/Route.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.10.0/Route.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The ordered steps a product goes through.",
@@ -150,5 +159,5 @@
   ],
   "title": "Route",
   "type": "object",
-  "x-wafertwin-schema-version": "0.9.0"
+  "x-wafertwin-schema-version": "0.10.0"
 }

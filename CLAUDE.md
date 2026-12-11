@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded), random process/PM/release times |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -121,7 +121,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 41 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 42 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -235,9 +235,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `QueueEntry::queue_deadline_t` first, FIFO otherwise; it acts only at a
    window's end step. On a 96 %-busy shared end tool it removes all
    violations (FIFO: 315 of ~480 P lots in 20 days) (test `the_cqt_rule_runs_lots_with_a_running_window_first`).
-   Missing in the sim: setup campaigns, `Setup_Matrix_*` sheets, LTL
-   dedication, CQT start control (holding lots before a window when its end
-   group is congested), random setup/transport times.
+   CQT start control done 2026-12-11, schema 0.10.0:
+   `QueueTimeLimit.max_lots` caps the lots between joining the start step's
+   queue and tracking in at the end step; others wait in front of the queue
+   (unseen by dispatchers), admitted by rank then arrival with their arrival
+   time kept (test `start_control_holds_lots_before_the_window`: 946 of 1,311
+   lots late without it, 0 with `max_lots` 1, same throughput). SMT2020 has
+   no such column. Missing in the sim: setup campaigns, `Setup_Matrix_*`
+   sheets, LTL dedication, random setup/transport times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

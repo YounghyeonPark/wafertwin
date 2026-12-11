@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.9.0"
+SCHEMA_VERSION = "0.10.0"
 
 
 class _Model(BaseModel):
@@ -67,10 +67,18 @@ class SiteSpec(_Model):
 class QueueTimeLimit(_Model):
     """A critical queue time: a lot that tracks out of the step holding it must
     track in at `to_step` within `max_min`, else the simulator records a
-    `queue_time_violation`."""
+    `queue_time_violation`. With `max_lots` the simulator also controls the
+    window's start."""
 
     to_step: str = Field(description="Step that ends the window: a later step of the same route")
     max_min: float = Field(gt=0, description="Longest allowed time in minutes")
+    max_lots: int | None = Field(
+        default=None,
+        ge=1,
+        description="Start control: at most this many lots between joining the queue of the step holding"
+        " the limit and tracking in at `to_step`; later lots wait in front of that queue, before the window"
+        " opens",
+    )
 
 
 class Step(_Model):

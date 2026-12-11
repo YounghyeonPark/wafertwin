@@ -244,3 +244,80 @@ fn the_cqt_rule_runs_lots_with_a_running_window_first() {
     let shipped = |e: &[SimEvent]| of(e, EventKind::LotShip).len();
     assert!(shipped(&events) * 10 >= shipped(&shared_end_step("fifo", Some(30.0))) * 9);
 }
+
+/// P (a lot every 22 min on average, exponential): A on G1 (10 min), then B on
+/// G2 (20 min) within 25 min of A, one tool each; G2 is ~90 % busy, so P lots
+/// queue there. `max_lots` is A's start control.
+fn own_end_step(max_lots: Option<u32>, seed: u64) -> Vec<SimEvent> {
+    let mut p: ProductSpec =
+        from_value(json!({"id": "P", "name": "P", "route_id": "P", "wafer_starts_per_month": 25.0 * MONTH_MIN / 22.0}))
+            .unwrap();
+    p.release_dist = ReleaseDist::Exponential;
+    let products = vec![p];
+    let mut limit = json!({"to_step": "B", "max_min": 25.0});
+    if let Some(n) = max_lots {
+        limit["max_lots"] = json!(n);
+    }
+    let route: Route = from_value(json!({"id": "P", "steps": [
+        {"id": "A", "name": "A", "tool_group": "G1", "process_time_min": 10.0, "queue_time_limit": limit},
+        {"id": "B", "name": "B", "tool_group": "G2", "process_time_min": 20.0}
+    ]}))
+    .unwrap();
+    let routes: BTreeMap<String, Route> = [("P".to_string(), route)].into();
+    let groups = ["G1", "G2"]
+        .iter()
+        .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap())
+        .collect::<Vec<_>>();
+    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
+    let scenario =
+        Scenario { horizon_h: 24.0 * 20.0, seed, failures: false, transport_min: Some(1.0), ..Scenario::new("gate") };
+    let mut registry = Registry::new();
+    wafertwin_sim::dispatch::register(&mut registry);
+    let equipment = BTreeMap::new();
+    let input = SimInput {
+        products: &products,
+        routes: &routes,
+        tool_groups: &groups,
+        layout: &layout,
+        scenario: &scenario,
+        amhs: None,
+        equipment: &equipment,
+    };
+    run(input, &registry).unwrap()
+}
+
+#[test]
+fn start_control_holds_lots_before_the_window() {
+    let open = own_end_step(None, 0);
+    let held = own_end_step(Some(1), 0);
+    let violations = |e: &[SimEvent]| of(e, EventKind::QueueTimeViolation).len();
+    let shipped = |e: &[SimEvent]| of(e, EventKind::LotShip).len();
+    assert!(violations(&open) > 100, "{} violations without start control", violations(&open));
+    // one lot at a time between A's queue and B's track-in: A and the move
+    // take 11 min, then the lot waits at most for B's current job (20 min)
+    assert_eq!(violations(&held), 0);
+    // G2 stays the bottleneck, so throughput hardly changes
+    assert!(shipped(&held) * 100 >= shipped(&open) * 97, "{} vs {}", shipped(&held), shipped(&open));
+    // never more than one lot between A's track-in and B's track-in
+    let mut inside = 0i32;
+    for e in &held {
+        match (e.kind, e.step_id.as_deref()) {
+            (EventKind::TrackIn, Some("A")) => inside += 1,
+            (EventKind::TrackIn, Some("B")) => inside -= 1,
+            _ => {}
+        }
+        assert!((0..=1).contains(&inside), "{e:?}");
+    }
+    // a held lot keeps its arrival: every lot still runs A in arrival order
+    let order = |kind: EventKind| -> Vec<&str> {
+        held.iter()
+            .filter(|e| e.kind == kind && e.step_id.as_deref() == Some("A"))
+            .map(|e| e.lot_id.as_deref().unwrap())
+            .collect()
+    };
+    let queued = order(EventKind::Queue);
+    let started = order(EventKind::TrackIn);
+    assert_eq!(queued[..started.len()], started[..]);
+    // a cap the window never reaches changes nothing
+    assert_eq!(own_end_step(Some(1000), 0), open);
+}

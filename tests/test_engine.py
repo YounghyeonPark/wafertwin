@@ -268,6 +268,26 @@ def test_rework_and_critical_queue_times(fab, run2):
     assert plain.reworks is None and "reworks" not in plain.model_dump_json()
 
 
+def test_queue_time_start_control(fab, run2):
+    groups, line, rails, _ = run2
+    route = fab.routes[fab.products[0].route_id]
+    s = route.steps
+    with pytest.raises(ValueError, match="max_lots"):
+        QueueTimeLimit(to_step=s[2].id, max_min=60.0, max_lots=0)
+    limit = QueueTimeLimit(to_step=s[2].id, max_min=60.0, max_lots=1)
+    steps = [s[0].model_copy(update={"queue_time_limit": limit}), *s[1:]]
+    gated = type(route).model_validate({**route.model_dump(), "steps": [x.model_dump() for x in steps]})
+    routes = {**fab.routes, route.id: gated}
+    events = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
+    # at most one lot of the product between track-in at step 0 and at step 2
+    inside = 0
+    for e in events:
+        if e.kind == "track_in" and e.lot_id.startswith(f"{fab.products[0].id}-L"):
+            inside += {s[0].id: 1, s[2].id: -1}.get(e.step_id, 0)
+            assert 0 <= inside <= 1
+    assert any(e.kind == "lot_ship" for e in events)
+
+
 def test_random_process_times_and_releases(fab, run2):
     groups, line, rails, _ = run2
     route = fab.routes[fab.products[0].route_id]

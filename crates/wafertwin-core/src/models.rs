@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.9.0";
+pub const SCHEMA_VERSION: &str = "0.10.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -345,7 +345,8 @@ pub struct Step {
 
 /// A critical queue time: a lot that tracks out of the step holding it must
 /// track in at `to_step` within `max_min`, else the simulator records a
-/// `queue_time_violation`.
+/// `queue_time_violation`. With `max_lots` the simulator also controls the
+/// window's start.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QueueTimeLimit {
@@ -354,11 +355,19 @@ pub struct QueueTimeLimit {
     /// Longest allowed time in minutes
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub max_min: f64,
+    /// Start control: at most this many lots between joining the queue of the step holding the limit and tracking in at `to_step`; later lots wait in front of that queue, before the window opens
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub max_lots: Option<u32>,
 }
 
 impl Validate for QueueTimeLimit {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).gt("max_min", self.max_min, 0.0);
+        Checker::new(path, issues).gt("max_min", self.max_min, 0.0).gt_opt(
+            "max_lots",
+            self.max_lots.map(f64::from),
+            0.0,
+        );
     }
 }
 

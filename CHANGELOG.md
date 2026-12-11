@@ -4,7 +4,15 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.9.0 (unreleased)
+## Schema 0.10.0 (unreleased)
+
+- Critical queue time start control: `QueueTimeLimit.max_lots`. At most that
+  many lots are between joining the queue of the window's start step and
+  tracking in at its end step; later lots wait in front of the start step's
+  queue (before the window opens) and go in by rank, then arrival. Without it
+  runs are unchanged.
+
+## Schema 0.9.0
 
 - Random times: `Step.process_time_offset_min` (each job takes a uniform
   time within the mean +/- the offset), `Maintenance.duration_offset_h`

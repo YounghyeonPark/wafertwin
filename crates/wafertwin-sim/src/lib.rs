@@ -23,6 +23,14 @@
 //! starts again when the lot repeats that step; a window whose end step the
 //! lot skips (sampling) ends unchecked.
 //!
+//! Start control (`QueueTimeLimit::max_lots`): at most that many lots may be
+//! between joining the queue of a window's start step and tracking in at its
+//! end step (or leaving the window otherwise: rework to or before the start,
+//! skipping the end, shipping). A lot that arrives at the start step while
+//! the window is full waits in front of the queue (after its `queue` event,
+//! unseen by dispatchers) until a lot leaves; held lots go in by rank, then
+//! arrival, keeping their arrival time.
+//!
 //! A PM that falls due while its tool is processing or down waits until the
 //! tool would turn idle; a failure that falls during a PM starts when the PM
 //! ends. A lot skips a sampled step with probability 1 - p (one random stream
@@ -132,15 +140,44 @@ pub enum SimError {
 /// What a scheduled event does.
 #[derive(Debug, Clone, Copy)]
 enum Action {
-    Release { product: usize, n: u64 },
-    Arrive { lot: usize, group: usize },
-    BatchTimeout { group: usize },
-    Done { tool: usize, epoch: u64 },
-    Fail { tool: usize },
-    Repair { tool: usize },
-    PmDue { tool: usize, plan: usize },
-    PmEnd { tool: usize },
-    SetupDone { tool: usize, epoch: u64 },
+    Release {
+        product: usize,
+        n: u64,
+    },
+    Arrive {
+        lot: usize,
+        group: usize,
+    },
+    BatchTimeout {
+        group: usize,
+    },
+    Done {
+        tool: usize,
+        epoch: u64,
+    },
+    Fail {
+        tool: usize,
+    },
+    Repair {
+        tool: usize,
+    },
+    PmDue {
+        tool: usize,
+        plan: usize,
+    },
+    PmEnd {
+        tool: usize,
+    },
+    SetupDone {
+        tool: usize,
+        epoch: u64,
+    },
+    /// A lot held by start control goes into its queue.
+    Admit {
+        lot: usize,
+        group: usize,
+        arrival_t: f64,
+    },
 }
 
 /// A scheduled event; ordered like Python's `(t, seq, ...)` heap tuples.
@@ -181,6 +218,19 @@ struct Lot {
     rank: (bool, u32),
     /// Open critical queue times: (start step, end step, deadline).
     windows: Vec<(usize, usize, f64)>,
+    /// Start controls the lot is counted in.
+    gates: Vec<usize>,
+}
+
+/// Start control of a critical queue time (`QueueTimeLimit::max_lots`).
+struct Gate {
+    start: usize,
+    end: usize,
+    max_lots: usize,
+    /// Lots counted: past the gate and still in the window.
+    inside: usize,
+    /// Lots waiting in front of the start step's queue: (lot, group, arrival time).
+    held: Vec<(usize, usize, f64)>,
 }
 
 struct Group<'a> {
@@ -260,6 +310,9 @@ struct Sim<'a> {
     rework_to: Vec<Vec<Option<(usize, f64)>>>,
     /// Per route and step: the end step and minutes of its critical queue time.
     queue_limit: Vec<Vec<Option<(usize, f64)>>>,
+    /// Per route and step: the start control of the step's critical queue time.
+    gate_at: Vec<Vec<Option<usize>>>,
+    gates: Vec<Gate>,
 }
 
 /// Runs the scenario and returns its events in time order.
@@ -366,10 +419,31 @@ impl<'a> Sim<'a> {
                     .collect()
             })
             .collect();
+        let mut gates = Vec::new();
+        let gate_at = routes
+            .iter()
+            .zip(&queue_limit)
+            .map(|(r, limits): (&&Route, &Vec<Option<(usize, f64)>>)| {
+                r.steps
+                    .iter()
+                    .zip(limits)
+                    .enumerate()
+                    .map(|(start, (s, limit))| {
+                        let max_lots = s.queue_time_limit.as_ref()?.max_lots?;
+                        let (end, _) = (*limit)?;
+                        let max_lots = max_lots as usize;
+                        gates.push(Gate { start, end, max_lots, inside: 0, held: Vec::new() });
+                        Some(gates.len() - 1)
+                    })
+                    .collect()
+            })
+            .collect();
         let mut sim = Sim {
             input,
             rework_to,
             queue_limit,
+            gate_at,
+            gates,
             rework: tool_rng(input.scenario.seed, "lots", "rework"),
             remaining: routes
                 .iter()
@@ -642,6 +716,8 @@ impl<'a> Sim<'a> {
     /// Ends the lot's critical queue times at the step it tracks in at (and
     /// any whose end step it skipped), recording a violation for a late one.
     fn close_windows(&mut self, lot: usize, tool: usize, now: f64) {
+        let step = self.lots[lot].step;
+        self.leave_gates(lot, now, |g| g.end <= step);
         let l = &mut self.lots[lot];
         if l.windows.is_empty() {
             return;
@@ -675,6 +751,7 @@ impl<'a> Sim<'a> {
                 e.tool_id = Some(self.tools[tool].id.clone());
                 e.step_id = Some(self.step_id(lot));
                 self.events.push(e);
+                self.leave_gates(lot, now, |g| g.start >= to);
                 let l = &mut self.lots[lot];
                 l.windows.retain(|&(start, _, _)| start < to);
                 l.step = to;
@@ -702,10 +779,52 @@ impl<'a> Sim<'a> {
             self.lots[lot].step += 1;
         }
         if self.lots[lot].step >= steps.len() {
+            self.leave_gates(lot, now, |_| true);
             self.emit_lot(now, EventKind::LotShip, lot, None, false);
         } else {
             self.transport(lot, now);
         }
+    }
+
+    /// Takes the lot out of the start controls `leaves` picks; each lets in
+    /// the first held lot of the highest rank.
+    fn leave_gates(&mut self, lot: usize, now: f64, leaves: impl Fn(&Gate) -> bool) {
+        if self.lots[lot].gates.is_empty() {
+            return;
+        }
+        let gates = std::mem::take(&mut self.lots[lot].gates);
+        let (stay, left): (Vec<usize>, Vec<usize>) = gates.into_iter().partition(|&g| !leaves(&self.gates[g]));
+        self.lots[lot].gates = stay;
+        for gi in left {
+            let lots = &self.lots;
+            let g = &mut self.gates[gi];
+            g.inside -= 1;
+            let Some(top) = g.held.iter().map(|h| lots[h.0].rank).max() else { continue };
+            let pos = g.held.iter().position(|h| lots[h.0].rank == top).expect("a held lot has the top rank");
+            let (next, group, arrival_t) = g.held.remove(pos);
+            g.inside += 1;
+            self.lots[next].gates.push(gi);
+            self.at(now, Action::Admit { lot: next, group, arrival_t });
+        }
+    }
+
+    /// Puts a lot into its group's queue, behind every lot of the same or a
+    /// higher rank, and starts what can start.
+    fn enqueue(&mut self, lot: usize, group: usize, arrival_t: f64, now: f64) {
+        let l = &self.lots[lot];
+        let mut entry = QueueEntry::new(l.id.clone(), arrival_t);
+        entry.release_t = l.release_t;
+        entry.due_t = l.due_t;
+        entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
+        entry.remaining_process_min = self.remaining[l.route][l.step];
+        entry.priority = l.rank.1;
+        entry.queue_deadline_t = l.windows.iter().filter(|w| w.1 == l.step).map(|w| w.2).fold(f64::INFINITY, f64::min);
+        let lots = &self.lots;
+        let g = &mut self.groups[group];
+        let at = g.queue_lots.iter().position(|&q| lots[q].rank < lots[lot].rank).unwrap_or(g.queue.len());
+        g.queue.insert(at, entry);
+        g.queue_lots.insert(at, lot);
+        self.try_start(group, now);
     }
 
     /// Counts processed wafers towards counter-based PM plans.
@@ -776,8 +895,20 @@ impl<'a> Sim<'a> {
                     let id = format!("{}-L{n:05}", prod.id);
                     let due_t = now + prod.due_flow_factor * self.remaining[route][0];
                     let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
-                    let windows = Vec::new();
-                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers, rank, windows });
+                    let (windows, gates) = (Vec::new(), Vec::new());
+                    let bay = None;
+                    self.lots.push(Lot {
+                        id,
+                        route,
+                        step: 0,
+                        bay,
+                        release_t: now,
+                        due_t,
+                        wafers,
+                        rank,
+                        windows,
+                        gates,
+                    });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
                     self.next_step(lot, now);
@@ -798,22 +929,18 @@ impl<'a> Sim<'a> {
                     e.location = Some(self.bays[bay].clone());
                     self.events.push(e);
                     let l = &self.lots[lot];
-                    let mut entry = QueueEntry::new(l.id.clone(), now);
-                    entry.release_t = l.release_t;
-                    entry.due_t = l.due_t;
-                    entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
-                    entry.remaining_process_min = self.remaining[l.route][l.step];
-                    entry.priority = l.rank.1;
-                    entry.queue_deadline_t =
-                        l.windows.iter().filter(|w| w.1 == l.step).map(|w| w.2).fold(f64::INFINITY, f64::min);
-                    let lots = &self.lots;
-                    let g = &mut self.groups[group];
-                    // behind every lot of the same or a higher rank
-                    let at = g.queue_lots.iter().position(|&q| lots[q].rank < lots[lot].rank).unwrap_or(g.queue.len());
-                    g.queue.insert(at, entry);
-                    g.queue_lots.insert(at, lot);
-                    self.try_start(group, now);
+                    if let Some(gi) = self.gate_at[l.route][l.step] {
+                        let g = &mut self.gates[gi];
+                        if g.inside >= g.max_lots {
+                            g.held.push((lot, group, now));
+                            continue;
+                        }
+                        g.inside += 1;
+                        self.lots[lot].gates.push(gi);
+                    }
+                    self.enqueue(lot, group, now, now);
                 }
+                Action::Admit { lot, group, arrival_t } => self.enqueue(lot, group, arrival_t, now),
                 Action::BatchTimeout { group } => self.try_start(group, now),
                 Action::Done { tool, epoch } => {
                     if epoch != self.tools[tool].epoch {
