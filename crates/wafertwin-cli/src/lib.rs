@@ -154,7 +154,8 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     step("output directory", std::fs::create_dir_all(out))?;
     let tools = tool_equipment(&line, &groups, &fab.equipment);
     let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
-    let spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
+    let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
+    spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
     // whole horizon at the scenario period: long-term trends, failures, RUL labels
     let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
     let sensors = |name: &str, sampling: &Sampling| match opts.format {

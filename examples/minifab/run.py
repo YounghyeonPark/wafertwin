@@ -43,7 +43,9 @@ def main(
     out.mkdir(parents=True, exist_ok=True)
     tools = sensors.tool_equipment(line, groups, fab.equipment)
     ctx = sensors.Context(steps=fab.steps, recipes=fab.recipes, settings=fab.tool_settings)
-    for issue in sensors.check(ctx, fab.equipment, tools):
+    for issue in sensors.check(ctx, fab.equipment, tools) + capacity.recipe_time_issues(
+        fab.products, fab.routes, fab.recipes
+    ):
         print("spec issue:", issue)
     # whole horizon at the scenario period: long-term trends, failures, RUL labels
     n_readings, alarms = sensors.write_csv(

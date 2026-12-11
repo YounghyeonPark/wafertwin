@@ -343,6 +343,11 @@ def test_timed_recipes_set_process_times(fab, run2):
             assert e.t - start.pop(e.lot_id) == pytest.approx(3.0 + 0.5 * wafers)
             seen += 1
     assert seen > 0
+    # the planned step times no longer match: each step running the recipe is reported once per batch size
+    assert capacity.recipe_time_issues(fab.products, fab.routes, fab.recipes) == []
+    issues = capacity.recipe_time_issues(fab.products, fab.routes, recipes)
+    assert issues and all(f"recipe {recipe.id} takes" in i for i in issues)
+    assert {i.split(":")[0].removeprefix("step ") for i in issues} <= ran
     # untimed recipes leave the run as it was
     plain = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
     assert sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment, fab.recipes) == plain

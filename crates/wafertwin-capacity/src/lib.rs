@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use wafertwin_core::{EquipmentType, ProductSpec, Route, ToolGroup};
+use wafertwin_core::{EquipmentType, ProductSpec, Recipe, Route, ToolGroup};
 use wafertwin_equipment::availability;
 use wafertwin_numeric::py_round;
 
@@ -38,6 +38,51 @@ pub fn pm_uptime(eq: &EquipmentType) -> f64 {
 /// `wafers` processed per month.
 fn pm_load_min(eq: &EquipmentType, wafers: f64) -> f64 {
     eq.pm.iter().filter_map(|m| m.every_wafers.map(|n| wafers / f64::from(n) * m.duration_h * 60.0)).sum()
+}
+
+/// Relative difference between a step's `process_time_min` and its timed
+/// recipe's time above which `recipe_time_issues` reports the step.
+pub const RECIPE_TIME_TOLERANCE: f64 = 0.1;
+
+/// Steps whose planned `process_time_min` (used here, for due dates and by
+/// dispatchers) differs by more than `RECIPE_TIME_TOLERANCE` from the time
+/// their timed recipe gives a full batch (`batch_size_lots` lots of the
+/// product's `lot_size` wafers), the time the simulator runs.
+///
+/// One issue per step and batch size in wafers, in product then route order;
+/// products with an unknown route and unknown recipes are skipped.
+pub fn recipe_time_issues(
+    products: &[ProductSpec],
+    routes: &BTreeMap<String, Route>,
+    recipes: &BTreeMap<String, Recipe>,
+) -> Vec<String> {
+    let mut seen: Vec<(&str, u32)> = Vec::new();
+    let mut issues = Vec::new();
+    for p in products {
+        let Some(route) = routes.get(&p.route_id) else { continue };
+        for s in &route.steps {
+            let Some(r) = s.recipe_id.as_deref().and_then(|id| recipes.get(id)) else { continue };
+            let wafers = p.lot_size * s.batch_size_lots;
+            let Some(job) = r.job_min(wafers) else { continue };
+            if seen.contains(&(s.id.as_str(), wafers)) {
+                continue;
+            }
+            seen.push((&s.id, wafers));
+            if (s.process_time_min - job).abs() > RECIPE_TIME_TOLERANCE * job {
+                issues.push(format!(
+                    "step {}: process_time_min {} but recipe {} takes {} min for {} wafers ({} lots of {})",
+                    s.id,
+                    s.process_time_min,
+                    r.id,
+                    py_round(job, 2),
+                    wafers,
+                    s.batch_size_lots,
+                    p.id
+                ));
+            }
+        }
+    }
+    issues
 }
 
 /// Tools needed so planned utilisation stays at or under `target_utilization`.

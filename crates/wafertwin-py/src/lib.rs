@@ -216,6 +216,15 @@ fn plan(products: &str, routes_: &str, equipment_: &str, target_utilization: f64
     Ok(to_json(&groups))
 }
 
+/// Steps whose `process_time_min` differs from their timed recipe's full-batch time (JSON array of strings).
+#[pyfunction]
+fn recipe_time_issues(products: &str, routes_: &str, recipes_: &str) -> PyResult<String> {
+    let products: Vec<ProductSpec> = list("products", products)?;
+    let recipes: BTreeMap<String, Recipe> =
+        list::<Recipe>("recipes", recipes_)?.into_iter().map(|r| (r.id.clone(), r)).collect();
+    Ok(to_json(&wafertwin_capacity::recipe_time_issues(&products, &routes(routes_)?, &recipes)))
+}
+
 /// Lays out tool groups with a registered solver (`bay-grid`). Returns the layout as JSON.
 #[pyfunction]
 #[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid"))]
@@ -549,6 +558,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(read_smt2020, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
+    m.add_function(wrap_pyfunction!(recipe_time_issues, m)?)?;
     m.add_function(wrap_pyfunction!(generate_layout, m)?)?;
     m.add_function(wrap_pyfunction!(build_loop, m)?)?;
     m.add_function(wrap_pyfunction!(shortest_path_m, m)?)?;

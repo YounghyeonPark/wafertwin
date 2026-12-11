@@ -12,6 +12,11 @@ below record schema and project milestones.
   `Step.process_time_min` stays the planning time. The Rust `SimInput` gains
   `recipes`; Python `sim.run` / `run_log` take `recipes=` (the example and
   `wafertwin run` pass the spec's recipes). Untimed recipes change nothing.
+- Spec check: `wafertwin_capacity::recipe_time_issues` (Python
+  `capacity.recipe_time_issues`) reports steps whose `process_time_min` is
+  more than 10 % off their timed recipe's time for a full batch
+  (`batch_size_lots` lots of the product's `lot_size`); `wafertwin run` and
+  the example print them with the other spec issues. No schema change.
 
 ## Schema 0.12.0
 

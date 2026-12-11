@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from wafertwin.core import EquipmentType, ProductSpec, Route, ToolGroup, engine
+from wafertwin.core import EquipmentType, ProductSpec, Recipe, Route, ToolGroup, engine
 
 MINUTES_PER_MONTH = 30 * 24 * 60
 
@@ -32,4 +32,15 @@ def plan(
     return [ToolGroup.model_validate(g) for g in json.loads(out)]
 
 
-__all__ = ["MINUTES_PER_MONTH", "plan"]
+def recipe_time_issues(products: list[ProductSpec], routes: dict[str, Route], recipes: dict[str, Recipe]) -> list[str]:
+    """Steps whose planned ``process_time_min`` differs by more than 10 % from
+    the time their timed recipe gives a full batch of the product's lots.
+
+    The simulator runs the recipe's time; the capacity plan, due dates and
+    dispatchers use ``process_time_min``.
+    """
+    out = engine.get().recipe_time_issues(engine.js(products), engine.keyed(routes), engine.js(list(recipes.values())))
+    return json.loads(out)
+
+
+__all__ = ["MINUTES_PER_MONTH", "plan", "recipe_time_issues"]

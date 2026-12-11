@@ -263,7 +263,9 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
 2. Recipes drive process times: done 2026-12-12, schema 0.13.0
    (`Recipe.time_min`, `wafer_time_min`; `SimInput.recipes`; job time from the
    batch's wafers; `Step.process_time_min` stays the planning value and is
-   not checked against the recipe; tests `crates/wafertwin-sim/tests/recipe_times.rs`).
+   checked against it by `wafertwin_capacity::recipe_time_issues`, a spec
+   issue past 10 % for a full batch; tests `crates/wafertwin-sim/tests/recipe_times.rs`,
+   `crates/wafertwin-capacity/tests/recipe_times.rs`).
 3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.
 5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.
