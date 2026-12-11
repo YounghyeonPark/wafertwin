@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -121,7 +121,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 42 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 43 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -246,8 +246,13 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    takes only lots keeping its state from the queue's top rank while any
    wait, else changes early; jobs count as runs (test
    `a_setup_campaign_keeps_the_state_for_its_minimal_runs`: 1 tool, X/Y
-   alternating, 359 vs 239 lots shipped in 5 days). Missing in the sim:
-   `Setup_Matrix_*` sheets, LTL dedication, random setup/transport times.
+   alternating, 359 vs 239 lots shipped in 5 days). LTL dedication done
+   2026-12-11, schema 0.12.0: `Step.dedicated_to` (earlier step, same group;
+   SMT2020 `STEP FOR LTL DEDICATION`); a free tool takes the queue's foremost
+   lot it may run, batch waits count only those, dispatchers see their top
+   rank; groups without dedication run the old code path (tests
+   `crates/wafertwin-sim/tests/dedication.rs`). Missing in the sim:
+   `Setup_Matrix_*` sheets, random setup/transport times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

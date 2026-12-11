@@ -202,7 +202,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, sampling | LTL dedication, product-specific setup matrices, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, sampling | Product-specific setup matrices, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |

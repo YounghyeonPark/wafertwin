@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.11.0"
+SCHEMA_VERSION = "0.12.0"
 
 
 class _Model(BaseModel):
@@ -119,6 +119,11 @@ class Step(_Model):
     queue_time_limit: QueueTimeLimit | None = Field(
         default=None, description="Critical queue time from this step's track-out to a later step's track-in"
     )
+    dedicated_to: str | None = Field(
+        default=None,
+        description="LTL dedication: run on the tool that ran this earlier step of the route (same tool group);"
+        " a lot that skipped it runs on any tool",
+    )
 
     @model_validator(mode="after")
     def _setup_named(self) -> Step:
@@ -166,6 +171,11 @@ class Route(_Model):
         for i, s in enumerate(self.steps):
             if s.rework_to is not None and at.get(s.rework_to, i + 1) > i:
                 raise ValueError(f"steps[{i}].rework_to: {s.rework_to!r} is not this step or an earlier one")
+            d = s.dedicated_to
+            if d is not None and not (at.get(d, i) < i and self.steps[at[d]].tool_group == s.tool_group):
+                raise ValueError(
+                    f"steps[{i}].dedicated_to: {d!r} is not an earlier step of tool group {s.tool_group!r}"
+                )
             q = s.queue_time_limit
             if q is not None and at.get(q.to_step, -1) <= i:
                 raise ValueError(f"steps[{i}].queue_time_limit.to_step: {q.to_step!r} is not a later step")

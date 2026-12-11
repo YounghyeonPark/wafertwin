@@ -4,7 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.11.0 (unreleased)
+## Schema 0.12.0 (unreleased)
+
+- LTL dedication: `Step.dedicated_to` (an earlier step of the same tool
+  group). A lot runs the step only on the tool that ran its last pass of that
+  step, waiting while it is busy, down or in PM; a lot that skipped it runs on
+  any tool. SMT2020 import reads `STEP FOR LTL DEDICATION` into it.
+
+## Schema 0.11.0
 
 - Setup campaigns: `SetupChange.min_runs` (default 1). After that change the
   tool runs at least that many jobs in the new state, taking only lots that

@@ -34,10 +34,12 @@
 //! FOR REWORK` (this or an earlier step) `rework_to`. Critical queue times:
 //! `CQT` (with `CQTUNITS`) and `STEP FOR CRITICAL QUEUE TIME` become a
 //! `queue_time_limit` on the earlier of the two steps, ending at the later.
+//! LTL dedication: `STEP FOR LTL DEDICATION` (an earlier step of the same
+//! tool group) becomes `dedicated_to`.
 //!
 //! Not modelled yet, and reported in [`Import::notes`]: the
 //! `Setup_Matrix_*` sheets,
-//! the groups' other dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
+//! the groups' other dispatching rules (wafertwin always puts priorities first) and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
 //! 2 m x 3 m (1 m x 1 m for `Delay` groups, which stand for waiting, not tools).
@@ -443,7 +445,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         let mut steps = Vec::new();
         // the workbook's step of each step, rework (step, back to, probability)
         // and critical queue times (step, other step, minutes)
-        let (mut names, mut reworks, mut windows) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut names, mut reworks, mut windows, mut ltls) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for row in &rt.rows {
             let rid = rt.need_text(row, "ROUTE")?;
             let route = route_id.get_or_insert_with(|| rid.clone());
@@ -500,7 +502,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                     None => unread.push(format!("{rid} {step} critical queue time")),
                 }
             }
-            ltl += usize::from(rt.text(row, "STEP FOR LTL DEDICATION").is_some());
+            if let Some(to) = rt.text(row, "STEP FOR LTL DEDICATION") {
+                ltls.push((steps.len(), to));
+            }
             let id = match step.parse::<u32>() {
                 Ok(k) => format!("{rid}-{k:03}"),
                 Err(_) => format!("{rid}-{step}"),
@@ -543,6 +547,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                     rework += 1;
                 }
                 _ => unread.push(format!("{rid} {} rework to {to}", names[k])),
+            }
+        }
+        for (k, to) in ltls {
+            match index(&to) {
+                Some(j) if j < k && steps[j]["tool_group"] == steps[k]["tool_group"] => {
+                    steps[k]["dedicated_to"] = steps[j]["id"].clone();
+                    ltl += 1;
+                }
+                _ => unread.push(format!("{rid} {} LTL dedication to {to}", names[k])),
             }
         }
         for (k, other, min) in windows {
@@ -611,7 +624,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         notes.push(format!("not read (step not found, or rework not back, or 100 %): {}", unread.join(", ")));
     }
     if ltl > 0 {
-        notes.push(format!("{ltl} steps have LTL dedication, not modelled"));
+        notes.push(format!("{ltl} steps with LTL dedication (STEP FOR LTL DEDICATION as dedicated_to)"));
     }
 
     // ---- products, one per lot type

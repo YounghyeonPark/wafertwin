@@ -41,6 +41,13 @@
           "minimum": 1,
           "type": "integer"
         },
+        "dedicated_to": {
+          "description": "LTL dedication: run on the tool that ran this earlier step of the route (same tool group); a lot that skipped it runs on any tool",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "description": "Step id.",
           "type": "string"
@@ -136,7 +143,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.11.0/Route.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.12.0/Route.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The ordered steps a product goes through.",
@@ -159,5 +166,5 @@
   ],
   "title": "Route",
   "type": "object",
-  "x-wafertwin-schema-version": "0.11.0"
+  "x-wafertwin-schema-version": "0.12.0"
 }

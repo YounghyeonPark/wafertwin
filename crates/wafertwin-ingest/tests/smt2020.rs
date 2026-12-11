@@ -88,6 +88,10 @@ fn mini_workbook_converts() {
     assert_eq!(litho.setup_min(None, "SU1", 10.0), 10.0);
     assert!(fab.equipment["Etch_1"].setup_changes.is_empty());
 
+    // LTL dedication: step 4 runs on step 3's tool
+    let ltl: Vec<Option<&str>> = steps.iter().map(|s| s.dedicated_to.as_deref()).collect();
+    assert_eq!(ltl, [None, None, None, Some("Route_A-003"), None]);
+
     // rework: step 4 back to step 3 at 1.5 %; step 2's rework to step 9 names no step
     let rework: Vec<(f64, Option<&str>)> =
         steps.iter().map(|s| (s.rework_probability, s.rework_to.as_deref())).collect();
@@ -136,7 +140,7 @@ fn mini_workbook_converts() {
         "1 steps with rework (REWORK PROBABILITY, back to STEP FOR REWORK)",
         "2 critical queue times (STEP FOR CRITICAL QUEUE TIME, CQT; 1 given at their end step)",
         "not read (step not found, or rework not back, or 100 %): Route_A 2 rework to 9",
-        "1 steps have LTL dedication, not modelled",
+        "1 steps with LTL dedication (STEP FOR LTL DEDICATION as dedicated_to)",
         "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
         "SMT2020's mean is 7.5 min",
         "1 steps with uniform process times (process_time_offset_min",

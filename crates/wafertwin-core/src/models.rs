@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.11.0";
+pub const SCHEMA_VERSION: &str = "0.12.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -345,6 +345,9 @@ pub struct Step {
     /// Critical queue time from this step's track-out to a later step's track-in
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_time_limit: Option<QueueTimeLimit>,
+    /// LTL dedication: run on the tool that ran this earlier step of the route (same tool group); a lot that skipped it runs on any tool
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dedicated_to: Option<String>,
 }
 
 /// A critical queue time: a lot that tracks out of the step holding it must
@@ -474,6 +477,14 @@ impl Validate for Route {
             if let Some(to) = &s.rework_to {
                 if !at(to).is_some_and(|k| k <= i) {
                     c.fail(&format!("steps[{i}].rework_to"), format!("{to:?} is not this step or an earlier one"));
+                }
+            }
+            if let Some(d) = &s.dedicated_to {
+                if !at(d).is_some_and(|k| k < i && self.steps[k].tool_group == s.tool_group) {
+                    c.fail(
+                        &format!("steps[{i}].dedicated_to"),
+                        format!("{d:?} is not an earlier step of tool group {:?}", s.tool_group),
+                    );
                 }
             }
             if let Some(q) = &s.queue_time_limit {

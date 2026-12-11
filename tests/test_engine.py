@@ -302,6 +302,25 @@ def test_queue_time_start_control(fab, run2):
     assert any(e.kind == "lot_ship" for e in events)
 
 
+def test_ltl_dedication(fab, run2):
+    groups, line, rails, _ = run2
+    route = fab.routes[fab.products[0].route_id]
+    s = route.steps
+    litho = [i for i, x in enumerate(s) if x.tool_group == "LITHO"]
+    first, later = litho[0], litho[1]
+    with pytest.raises(ValueError, match="dedicated_to"):
+        bad = [x.model_dump() for x in s]
+        bad[first]["dedicated_to"] = s[later].id
+        type(route).model_validate({"id": "r", "steps": bad})
+    steps = [x.model_dump() for x in s]
+    steps[later]["dedicated_to"] = s[first].id
+    routes = {**fab.routes, route.id: type(route).model_validate({**route.model_dump(), "steps": steps})}
+    events = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=72), rails, fab.equipment)
+    on = {(e.lot_id, e.step_id): e.tool_id for e in events if e.kind == "track_in"}
+    pairs = [(t, on.get((lot, s[first].id))) for (lot, step), t in on.items() if step == s[later].id]
+    assert pairs and all(t == t0 for t, t0 in pairs)
+
+
 def test_random_process_times_and_releases(fab, run2):
     groups, line, rails, _ = run2
     route = fab.routes[fab.products[0].route_id]
