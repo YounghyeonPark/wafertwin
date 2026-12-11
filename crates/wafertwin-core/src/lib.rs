@@ -14,7 +14,7 @@ pub mod validate;
 
 pub use error::CoreError;
 pub use events::{EventBus, Topic, read_jsonl, write_jsonl};
-pub use ids::{fab_uri, usd_name};
+pub use ids::{fab_uri, product_of_lot, usd_name};
 pub use models::*;
 pub use plugins::Registry;
 pub use validate::{Validate, ValidationError};

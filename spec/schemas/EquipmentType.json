@@ -187,7 +187,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.5.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.6.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -315,5 +315,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.5.0"
+  "x-wafertwin-schema-version": "0.6.0"
 }

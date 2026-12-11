@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.5.0"
+SCHEMA_VERSION = "0.6.0"
 
 
 class _Model(BaseModel):
@@ -33,6 +33,17 @@ class ProductSpec(_Model):
         gt=0,
         description="Due date of a lot = release + this x the route's raw process time "
         "(EDD and critical-ratio dispatching)",
+    )
+    priority: int = Field(
+        default=0,
+        ge=0,
+        description="Dispatch priority of its lots: a tool group runs lots of the highest priority first, "
+        "by its dispatch rule among them",
+    )
+    super_hot: bool = Field(
+        default=False,
+        description="Super hot lots: they go before every other lot, never wait for a batch, "
+        "and hold a free tool at their next step while in transit",
     )
 
 

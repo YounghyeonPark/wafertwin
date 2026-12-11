@@ -24,6 +24,19 @@ class GroupKpi(BaseModel):
     mean_queue_min: float
 
 
+class ProductDelivery(BaseModel):
+    """Cycle time and due-date performance of one product's lots."""
+
+    product: str
+    lots_shipped: int
+    mean_cycle_time_h: float | None
+    lots_due: int
+    lots_on_time: int
+    on_time_share: float | None
+    mean_tardiness_h: float | None
+    max_lateness_h: float | None
+
+
 class Delivery(BaseModel):
     """Due-date performance of the lots shipped or past their due date at the
     end of the run (unshipped late lots count, their lateness runs to the end)."""
@@ -35,6 +48,8 @@ class Delivery(BaseModel):
     on_time_share: float | None
     mean_tardiness_h: float | None
     max_lateness_h: float | None
+    products: list[ProductDelivery] = []
+    """Per product, sorted by id (lots whose id names one, ``{product}-L{n}``)."""
 
 
 class Kpis(BaseModel):
@@ -49,9 +64,12 @@ class Kpis(BaseModel):
     delivery: Delivery | None = None
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
-        # as the engine writes kpis.json: no "delivery" key without due dates
+        # as the engine writes kpis.json: no "delivery" key without due dates,
+        # no "products" key without product ids
         if self.delivery is None:
             kwargs.setdefault("exclude", {"delivery"})
+        elif not self.delivery.products:
+            kwargs.setdefault("exclude", {"delivery": {"products"}})
         return super().model_dump_json(**kwargs)
 
 
@@ -72,4 +90,4 @@ def compute(
     return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, due, error=KeyError))
 
 
-__all__ = ["Delivery", "GroupKpi", "Kpis", "compute"]
+__all__ = ["Delivery", "GroupKpi", "Kpis", "ProductDelivery", "compute"]

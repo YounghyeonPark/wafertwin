@@ -11,7 +11,7 @@
 //! | `Toolgroups` | one equipment type and one tool group (fixed `count`) per tool group |
 //! | `Breakdown` | `mtbf_h`, `mttr_h` (exponential); area and tool-group events on one group are merged by rate |
 //! | `Route_*` | a route; per step `process_time_min` and `batch_size_lots` (below) |
-//! | `Lotrelease` | one product per lot type, with WSPM from the release interval and `due_flow_factor` from the due date |
+//! | `Lotrelease` | one product per lot type, with WSPM from the release interval, `due_flow_factor` from the due date, `priority` and `super_hot` |
 //! | `PM` | `pm` plans of the equipment types: time based (`every_h`, `first_h`) or counter based (`every_wafers`), with the mean duration |
 //!
 //! Process time per job: the mean (the uniform offsets are dropped), as a
@@ -24,7 +24,7 @@
 //!
 //! Not modelled yet, and reported in [`Import::notes`]: setups (`Setups`,
 //! `Setup_Matrix_*`), rework, critical queue times,
-//! lot priorities and super hot lots, LTL dedication, and the `Transport` sheet (the AMHS model
+//! the groups' own dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
 //! 2 m x 3 m (1 m x 1 m for `Delay` groups, which stand for waiting, not tools).
@@ -430,7 +430,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
 
     // ---- products, one per lot type
     let mut products = Vec::new();
-    let (mut prioritized, mut other_release) = (0, 0);
+    let (mut prioritized, mut super_hot, mut other_release) = (0, 0, 0);
     for row in &lr.rows {
         let route = lr.need_text(row, "ROUTE NAME")?;
         let Some(&raw) = raw_min.get(&route) else {
@@ -459,19 +459,23 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 p["due_flow_factor"] = json!(allowance / raw);
             }
         }
-        if lr.num(row, "PRIORITY").is_some()
-            || lr.text(row, "SUPERHOTLOT").is_some_and(|s| s.eq_ignore_ascii_case("yes"))
-        {
+        if let Some(priority) = lr.num(row, "PRIORITY").filter(|&x| x > 0.0) {
+            p["priority"] = json!(priority.round() as u32);
             prioritized += 1;
+        }
+        if lr.text(row, "SUPERHOTLOT").is_some_and(|s| s.eq_ignore_ascii_case("yes")) {
+            p["super_hot"] = json!(true);
+            super_hot += 1;
         }
         if lr.text(row, "RELEASE DISTRIBUTION").is_some_and(|d| !d.eq_ignore_ascii_case("constant")) {
             other_release += 1;
         }
         products.push(p);
     }
-    if prioritized > 0 {
+    if prioritized + super_hot > 0 {
         notes.push(format!(
-            "lot priorities and super hot lots not modelled ({prioritized} lot types); their due dates are kept"
+            "lot priorities from PRIORITY ({prioritized} lot types) and {super_hot} super hot lot types: \
+             dispatched first in every group, whatever its rule; a super hot lot holds a free tool at its next step"
         ));
     }
     if other_release > 0 {

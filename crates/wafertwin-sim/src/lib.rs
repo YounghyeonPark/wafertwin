@@ -5,14 +5,24 @@
 //! (`Scenario::max_batch_wait_min`), a pluggable dispatcher (built-ins:
 //! [`dispatch::BUILT_IN`]; due dates from `ProductSpec::due_flow_factor`), AMHS transport
 //! time, tool breakdowns, preventive maintenance (`EquipmentType::pm`, time or
-//! wafer-counter based) and per-lot sampling (`Step::sampling_probability`).
-//! Not yet: setups, hot lots.
+//! wafer-counter based), per-lot sampling (`Step::sampling_probability`) and
+//! lot priorities (`ProductSpec::priority`, `ProductSpec::super_hot`).
+//! Not yet: setups, rework, critical queue times.
 //!
 //! A PM that falls due while its tool is processing or down waits until the
 //! tool would turn idle; a failure that falls during a PM starts when the PM
 //! ends. A lot skips a sampled step with probability 1 - p (one random stream
 //! per run, `tool_rng(seed, "lots", "sampling")`), so its due date and
 //! remaining process time use the expected times (`Step::expected_min`).
+//!
+//! A queue is kept in priority order: super hot lots first, then by
+//! `ProductSpec::priority`, then by arrival. The dispatcher sees only the lots
+//! of the highest rank in the queue and picks among them by its rule; the lot
+//! at the head decides the batch's step, as before. A super hot lot never waits
+//! for a fuller batch, and while it is in transit its destination group keeps
+//! one free tool for it: other lots start only while more tools are free than
+//! super hot lots are on their way. With all priorities at 0 and no super hot
+//! lots the run is the same as without priorities.
 //!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
@@ -135,6 +145,8 @@ struct Lot {
     release_t: f64,
     due_t: f64,
     wafers: u32,
+    /// Queue order: super hot lots first, then by priority.
+    rank: (bool, u32),
 }
 
 struct Group<'a> {
@@ -145,6 +157,8 @@ struct Group<'a> {
     /// Lot index of each queue entry.
     queue_lots: Vec<usize>,
     dispatcher: Box<dyn Dispatcher>,
+    /// Super hot lots on their way here; each holds a free tool.
+    reserved: usize,
 }
 
 struct Job {
@@ -212,11 +226,7 @@ pub fn due_allowances(products: &[ProductSpec], routes: &BTreeMap<String, Route>
         .collect()
 }
 
-/// The product of a lot id as the simulator writes it (`{product}-L{n:05}`).
-pub fn product_of_lot(lot_id: &str) -> Option<&str> {
-    let (product, n) = lot_id.rsplit_once("-L")?;
-    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(product)
-}
+pub use wafertwin_core::product_of_lot;
 
 fn event(t: f64, kind: EventKind) -> SimEvent {
     SimEvent::new(t, kind)
@@ -319,7 +329,15 @@ impl<'a> Sim<'a> {
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
-            sim.groups.push(Group { tg, bay, free: Vec::new(), queue: Vec::new(), queue_lots: Vec::new(), dispatcher });
+            sim.groups.push(Group {
+                tg,
+                bay,
+                free: Vec::new(),
+                queue: Vec::new(),
+                queue_lots: Vec::new(),
+                dispatcher,
+                reserved: 0,
+            });
             group_tools.push(ids);
         }
 
@@ -413,6 +431,9 @@ impl<'a> Sim<'a> {
         e.lot_id = Some(l.id.clone());
         e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
         self.events.push(e);
+        if l.rank.0 {
+            self.groups[group].reserved += 1;
+        }
         self.at(now + dt, Action::Arrive { lot, group });
     }
 
@@ -425,11 +446,15 @@ impl<'a> Sim<'a> {
             }
             // Batch size and process time come from the step of the lot at the head of the queue.
             let first = &self.lots[g.queue_lots[0]];
+            let super_hot = first.rank.0;
+            if !super_hot && g.free.len() <= g.reserved {
+                return; // the free tools are held for super hot lots in transit
+            }
             let step = &self.routes[first.route].steps[first.step];
             let (batch_size, process_time) = (step.batch_size_lots as usize, step.process_time_min);
             let oldest = g.queue.iter().map(|q| q.arrival_t).fold(f64::INFINITY, f64::min);
             let oldest_wait = now - oldest;
-            if g.queue.len() < batch_size && oldest_wait < max_wait {
+            if !super_hot && g.queue.len() < batch_size && oldest_wait < max_wait {
                 // Wait for a fuller batch, but not longer than max_batch_wait_min.
                 let timeout = now + max_wait - oldest_wait;
                 // Past 2^19 min (~364 days) the remaining wait can round away, so the
@@ -440,12 +465,16 @@ impl<'a> Sim<'a> {
                     return;
                 }
             }
+            let lots = &self.lots;
             let g = &mut self.groups[gi];
             let tool = g.free.remove(0);
             let mut batch = Vec::with_capacity(batch_size);
             while !g.queue.is_empty() && batch.len() < batch_size {
-                let i = g.dispatcher.pick(&g.queue, now);
-                assert!(i < g.queue.len(), "dispatcher {:?} picked {i} of {}", g.tg.dispatch_rule, g.queue.len());
+                // the dispatcher chooses among the lots of the highest rank
+                let top = lots[g.queue_lots[0]].rank;
+                let n = g.queue_lots.iter().take_while(|&&l| lots[l].rank == top).count();
+                let i = g.dispatcher.pick(&g.queue[..n], now);
+                assert!(i < n, "dispatcher {:?} picked {i} of {n}", g.tg.dispatch_rule);
                 g.queue.remove(i);
                 batch.push(g.queue_lots.remove(i));
             }
@@ -537,14 +566,17 @@ impl<'a> Sim<'a> {
                     let route = self.product_route[product];
                     let id = format!("{}-L{n:05}", prod.id);
                     let due_t = now + prod.due_flow_factor * self.remaining[route][0];
-                    let wafers = prod.lot_size;
-                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers });
+                    let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
+                    self.lots.push(Lot { id, route, step: 0, bay: None, release_t: now, due_t, wafers, rank });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
                     self.next_step(lot, now);
                 }
                 Action::Arrive { lot, group } => {
                     let bay = self.groups[group].bay;
+                    if self.lots[lot].rank.0 {
+                        self.groups[group].reserved -= 1;
+                    }
                     self.lots[lot].bay = Some(bay);
                     let mut e = event(now, EventKind::MoveEnd);
                     e.lot_id = Some(self.lots[lot].id.clone());
@@ -561,9 +593,13 @@ impl<'a> Sim<'a> {
                     entry.due_t = l.due_t;
                     entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
                     entry.remaining_process_min = self.remaining[l.route][l.step];
+                    entry.priority = l.rank.1;
+                    let lots = &self.lots;
                     let g = &mut self.groups[group];
-                    g.queue.push(entry);
-                    g.queue_lots.push(lot);
+                    // behind every lot of the same or a higher rank
+                    let at = g.queue_lots.iter().position(|&q| lots[q].rank < lots[lot].rank).unwrap_or(g.queue.len());
+                    g.queue.insert(at, entry);
+                    g.queue_lots.insert(at, lot);
                     self.try_start(group, now);
                 }
                 Action::BatchTimeout { group } => self.try_start(group, now),

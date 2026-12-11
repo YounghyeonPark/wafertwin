@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use serde::{Deserialize, Serialize};
-use wafertwin_core::{EventKind, SimEvent};
+use wafertwin_core::{EventKind, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
 /// KPIs of one tool group.
@@ -76,6 +76,59 @@ pub struct Delivery {
     pub mean_tardiness_h: Option<f64>,
     /// Largest lateness in hours, negative when every lot was early (2 decimals).
     pub max_lateness_h: Option<f64>,
+    /// Per product, sorted by id: lots whose id names one (`{product}-L{n}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub products: Vec<ProductDelivery>,
+}
+
+/// Cycle time and due-date performance of one product's lots.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProductDelivery {
+    /// Product id.
+    pub product: String,
+    /// Lots shipped.
+    pub lots_shipped: usize,
+    /// Mean release-to-ship time of the shipped lots in hours (2 decimals).
+    pub mean_cycle_time_h: Option<f64>,
+    /// As [`Delivery::lots_due`].
+    pub lots_due: usize,
+    /// As [`Delivery::lots_on_time`].
+    pub lots_on_time: usize,
+    /// As [`Delivery::on_time_share`].
+    pub on_time_share: Option<f64>,
+    /// As [`Delivery::mean_tardiness_h`].
+    pub mean_tardiness_h: Option<f64>,
+    /// As [`Delivery::max_lateness_h`].
+    pub max_lateness_h: Option<f64>,
+}
+
+/// Lateness of the lots due and cycle times of the lots shipped, of one product or all.
+#[derive(Default)]
+struct Outcomes {
+    lateness: Vec<f64>,
+    on_time: usize,
+    late_unshipped: usize,
+    cycle: Vec<f64>,
+}
+
+fn hours(min: f64) -> f64 {
+    py_round(min / 60.0, 2)
+}
+
+impl Outcomes {
+    fn on_time_share(&self) -> Option<f64> {
+        let n = self.lateness.len();
+        (n > 0).then(|| py_round(self.on_time as f64 / n as f64, 3))
+    }
+
+    fn mean_tardiness_h(&self) -> Option<f64> {
+        let n = self.lateness.len();
+        (n > 0).then(|| hours(py_sum(self.lateness.iter().map(|&l| l.max(0.0))) / n as f64))
+    }
+
+    fn max_lateness_h(&self) -> Option<f64> {
+        self.lateness.iter().copied().reduce(f64::max).map(hours)
+    }
 }
 
 /// Errors of [`compute`].
@@ -300,35 +353,48 @@ pub fn delivery(events: &[SimEvent], due_of: impl Fn(&str, f64) -> Option<f64>) 
             _ => {}
         }
     }
-    let (mut on_time, mut late_unshipped) = (0usize, 0usize);
-    let mut lateness: Vec<f64> = Vec::new();
+    let mut all = Outcomes::default();
+    let mut by_product: BTreeMap<&str, Outcomes> = BTreeMap::new();
     for (lot, release) in released {
+        let mut product = product_of_lot(lot).map(|p| by_product.entry(p).or_default());
+        if let (Some(&t), Some(p)) = (shipped.get(lot), product.as_mut()) {
+            p.cycle.push(t - release);
+        }
         let Some(due) = due_of(lot, release) else { continue };
-        let done = match shipped.get(lot) {
-            Some(&t) => {
-                if t <= due {
-                    on_time += 1;
-                }
-                t
-            }
-            None if horizon > due => {
-                late_unshipped += 1;
-                horizon
-            }
+        let (done, on_time, unshipped) = match shipped.get(lot) {
+            Some(&t) => (t, t <= due, false),
+            None if horizon > due => (horizon, false, true),
             None => continue,
         };
-        lateness.push(done - due);
+        for o in std::iter::once(&mut all).chain(product) {
+            o.lateness.push(done - due);
+            o.on_time += usize::from(on_time);
+            o.late_unshipped += usize::from(unshipped);
+        }
     }
-    let n = lateness.len();
-    let hours = |min: f64| py_round(min / 60.0, 2);
+    let n = all.lateness.len();
     Delivery {
         lots_due: n,
-        lots_on_time: on_time,
-        lots_late: n - on_time,
-        lots_late_unshipped: late_unshipped,
-        on_time_share: (n > 0).then(|| py_round(on_time as f64 / n as f64, 3)),
-        mean_tardiness_h: (n > 0).then(|| hours(py_sum(lateness.iter().map(|&l| l.max(0.0))) / n as f64)),
-        max_lateness_h: lateness.iter().copied().reduce(f64::max).map(hours),
+        lots_on_time: all.on_time,
+        lots_late: n - all.on_time,
+        lots_late_unshipped: all.late_unshipped,
+        on_time_share: all.on_time_share(),
+        mean_tardiness_h: all.mean_tardiness_h(),
+        max_lateness_h: all.max_lateness_h(),
+        products: by_product
+            .into_iter()
+            .map(|(product, o)| ProductDelivery {
+                product: product.to_string(),
+                lots_shipped: o.cycle.len(),
+                mean_cycle_time_h: (!o.cycle.is_empty())
+                    .then(|| hours(py_sum(o.cycle.iter().copied()) / o.cycle.len() as f64)),
+                lots_due: o.lateness.len(),
+                lots_on_time: o.on_time,
+                on_time_share: o.on_time_share(),
+                mean_tardiness_h: o.mean_tardiness_h(),
+                max_lateness_h: o.max_lateness_h(),
+            })
+            .collect(),
     }
 }
 

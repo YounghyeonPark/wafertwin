@@ -66,11 +66,12 @@ In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 - sampled metrology steps (`sampling_probability`: that share of lots runs
   them, the others skip them);
 - preventive maintenance (sheet `PM`), time based or by wafer count, at the
-  mean duration.
+  mean duration;
+- lot priorities (`PRIORITY`) and super hot lots (`SUPERHOTLOT`).
 
 **Not modelled yet** (listed by `import`): setups, rework, critical queue
-times, lot priorities, and random process and release times (their means are
-used).
+times, the groups' own dispatching rules, and random process and release
+times (their means are used).
 
 At this scale, write Parquet and keep the 3D scene short:
 
@@ -126,6 +127,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
+- Lots of a product with a higher `priority` go first: a tool group's
+  dispatch rule chooses only among the waiting lots of the highest priority.
+  `super_hot` lots go before all others, never wait for a fuller batch, and
+  while one is on its way, its next tool group keeps a free tool for it.
+  With every priority at 0 (the default) nothing changes.
 - `wafertwin.sensors` turns the event stream into `sensors.csv`
   (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
   state, a drift ramp in the window before each failure, Gaussian noise.
@@ -175,7 +181,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), breakdowns (preempt-resume) | Setups, hot lots, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), lot priorities and super hot lots, breakdowns (preempt-resume), PM, sampling | Setups, rework, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
@@ -201,7 +207,9 @@ dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 `kpis.json` then reports how well due dates were met, in a `delivery`
 section: lots on time and late, the on-time share, mean tardiness and the
 largest lateness. Lots still in the fab but past their due date count as
-late. `wafertwin run` always writes it. In Python, pass the due allowances:
+late. With more than one product, `delivery.products` gives each product's
+cycle time and on-time share, for example to compare hot and regular lots.
+`wafertwin run` always writes it. In Python, pass the due allowances:
 
 ```python
 kpis = analytics.compute(events, due_allowance_min=sim.due_allowances(fab.products, fab.routes))

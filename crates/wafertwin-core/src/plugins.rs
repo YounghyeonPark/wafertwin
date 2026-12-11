@@ -76,6 +76,9 @@ pub struct QueueEntry {
     pub step_process_min: f64,
     /// Process time of this and all later steps of its route.
     pub remaining_process_min: f64,
+    /// The product's priority. The simulator passes a dispatcher only the lots
+    /// of the highest priority in the queue (super hot lots before all).
+    pub priority: u32,
 }
 
 impl QueueEntry {
@@ -89,6 +92,7 @@ impl QueueEntry {
             due_t: f64::INFINITY,
             step_process_min: 0.0,
             remaining_process_min: 0.0,
+            priority: 0,
         }
     }
 }

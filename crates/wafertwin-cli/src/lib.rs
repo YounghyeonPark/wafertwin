@@ -299,6 +299,18 @@ pub fn report(s: &Summary) -> Vec<String> {
             opt_repr(d.mean_tardiness_h),
             opt_repr(d.max_lateness_h)
         ));
+        if d.products.len() > 1 {
+            for p in &d.products {
+                lines.push(format!(
+                    "  {}: shipped {}, mean cycle time {} h, on time {} of {}",
+                    p.product,
+                    p.lots_shipped,
+                    opt_repr(p.mean_cycle_time_h),
+                    p.lots_on_time,
+                    p.lots_due
+                ));
+            }
+        }
     }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",

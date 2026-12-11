@@ -188,6 +188,22 @@ def test_pm_and_sampling_shape_the_run(fab, run2):
     )
 
 
+def test_hot_lots_go_first_and_report_per_product(fab, run2):
+    groups, line, rails, _ = run2
+    base = fab.products[0]
+    hot = base.model_copy(
+        update={"id": "HOT", "priority": 5, "wafer_starts_per_month": base.wafer_starts_per_month / 10}
+    )
+    products = [base, hot]
+    events = sim.run(products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
+    kpis = analytics.compute(events, due_allowance_min=sim.due_allowances(products, fab.routes))
+    by = {p.product: p for p in kpis.delivery.products}
+    assert set(by) == {base.id, "HOT"}
+    assert by["HOT"].mean_cycle_time_h < by[base.id].mean_cycle_time_h
+    assert sum(p.lots_due for p in by.values()) == kpis.delivery.lots_due
+    assert '"products"' in kpis.model_dump_json()
+
+
 def test_low_level_errors_and_the_whole_run(tmp_path):
     e = engine.get()
     with pytest.raises(ValueError, match="scenario"):
@@ -209,7 +225,11 @@ def test_smt2020_workbook_loads_and_simulates():
     assert any("preventive maintenance" in n for n in notes) and "notes" not in raw
     fab = ingest.load(SMT_MINI)
     assert [g.id for g in fab.tool_groups] == ["Diff_1", "Etch_1", "Litho_1", "Delay_1"]
-    assert [p.id for p in fab.products] == ["Regular_A", "Hot_A"]
+    assert [(p.id, p.priority, p.super_hot) for p in fab.products] == [
+        ("Regular_A", 10, False),
+        ("Hot_A", 20, False),
+        ("SuperHot_A", 30, True),
+    ]
     assert json.loads(engine.get().load(str(SMT_MINI)))["tool_groups"][0]["count"] == 2
     line = layout.generate(fab.tool_groups, fab.site, equipment=fab.equipment)
     assert not line.issues

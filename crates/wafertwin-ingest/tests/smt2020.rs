@@ -65,11 +65,14 @@ fn mini_workbook_converts() {
     // products per lot type: WSPM from the interval, due flow factor from the due date
     let raw: f64 = want.iter().map(|w| w.1 * w.3).sum();
     let p = &fab.products;
-    assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["Regular_A", "Hot_A"]);
+    assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["Regular_A", "Hot_A", "SuperHot_A"]);
     assert!(close(p[0].wafer_starts_per_month, 25.0 * MINUTES_PER_MONTH / 60.0));
     assert!(close(p[1].wafer_starts_per_month, 25.0 * MINUTES_PER_MONTH / (2.0 * 1440.0)));
     assert!(close(p[0].due_flow_factor, 10.0 * 1440.0 / raw), "{}", p[0].due_flow_factor);
     assert!(close(p[1].due_flow_factor, 2.0 * 1440.0 / raw));
+    // priorities and super hot lots
+    let prio: Vec<(u32, bool)> = p.iter().map(|p| (p.priority, p.super_hot)).collect();
+    assert_eq!(prio, [(10, false), (20, false), (30, true)]);
 
     // PM: Etch_1 every 30 days for 12 h, first after 20 days; Litho_1 every 40 lots for 30 min
     let pm = &fab.equipment["Etch_1"].pm;
@@ -84,11 +87,11 @@ fn mini_workbook_converts() {
 
     let notes = import.notes.join("\n");
     for want in [
-        "4 tool groups, 57 tools, 1 routes, 2 lot types",
+        "4 tool groups, 57 tools, 1 routes, 3 lot types",
         "2 preventive maintenance plans",
         "setups",
         "rework",
-        "priorities",
+        "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
         "SMT2020's mean is 7.5 min",
         "random process times",
         "1 sampled steps",

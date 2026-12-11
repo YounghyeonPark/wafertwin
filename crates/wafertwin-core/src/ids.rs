@@ -16,6 +16,12 @@ pub fn usd_name(id: &str) -> String {
     if name.starts_with(|c: char| c.is_ascii_digit()) { format!("_{name}") } else { name }
 }
 
+/// The product of a lot id as the simulator writes it (`{product}-L{n:05}`).
+pub fn product_of_lot(lot_id: &str) -> Option<&str> {
+    let (product, n) = lot_id.rsplit_once("-L")?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(product)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

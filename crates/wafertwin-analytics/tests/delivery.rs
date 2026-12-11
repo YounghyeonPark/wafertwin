@@ -52,3 +52,28 @@ fn kpis_json_has_delivery_only_when_due_dates_are_given() {
     assert!(to_json(&k).contains("\"on_time_share\": 0.333"));
     assert_eq!(serde_json::from_str::<wafertwin_analytics::Kpis>(&to_json(&k)).ok(), Some(k));
 }
+
+#[test]
+fn products_get_their_own_cycle_times_and_delivery() {
+    use EventKind::{LotRelease, LotShip};
+    let events = vec![
+        lot(0.0, LotRelease, "HOT-L00000"),   // shipped after 60 min: on time
+        lot(0.0, LotRelease, "BULK-L00000"),  // shipped after 180 min: 80 min late
+        lot(30.0, LotRelease, "BULK-L00001"), // not shipped, due 130 < 300: late
+        lot(60.0, LotShip, "HOT-L00000"),
+        lot(180.0, LotShip, "BULK-L00000"),
+        lot(10.0, LotRelease, "x"), // no product: only in the totals
+        SimEvent::new(300.0, EventKind::ToolState),
+    ];
+    let d = delivery(&events, due);
+    assert_eq!((d.lots_due, d.lots_on_time), (4, 1));
+    let p: Vec<_> = d.products.iter().map(|p| (p.product.as_str(), p.lots_shipped, p.mean_cycle_time_h)).collect();
+    assert_eq!(p, [("BULK", 1, Some(3.0)), ("HOT", 1, Some(1.0))]);
+    let bulk = &d.products[0];
+    assert_eq!((bulk.lots_due, bulk.lots_on_time, bulk.on_time_share), (2, 0, Some(0.0)));
+    // tardiness 80 and 170 min
+    assert_eq!((bulk.mean_tardiness_h, bulk.max_lateness_h), (Some(2.08), Some(2.83)));
+    assert_eq!(d.products[1].on_time_share, Some(1.0));
+    // the hand-made stream above has no product ids, so no "products" key
+    assert!(!to_json(&with_delivery(&stream(), None, due).unwrap()).contains("products"));
+}

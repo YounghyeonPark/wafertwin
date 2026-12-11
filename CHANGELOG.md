@@ -4,7 +4,20 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.5.0 (unreleased)
+## Schema 0.6.0 (unreleased)
+
+- `ProductSpec.priority` (default 0) and `ProductSpec.super_hot` (default
+  false). Queues are kept in priority order and a dispatcher sees only the
+  lots of the highest rank, so priorities apply under every rule. Super hot
+  lots outrank all others, skip the batch wait, and hold a free tool at their
+  next step while in transit. The Rust `QueueEntry` gains `priority`.
+- `Kpis.delivery.products`: cycle time and due-date performance per product
+  (lots whose id names one). `kpis.json` without due dates or product ids is
+  unchanged.
+- SMT2020 import reads `PRIORITY` and `SUPERHOTLOT` of the `Lotrelease` sheet.
+- `wafertwin_core::product_of_lot` (moved from wafertwin-sim, which re-exports it).
+
+## Schema 0.5.0
 
 - `EquipmentType.pm`: preventive maintenance plans (`Maintenance`: `every_h`
   and `first_h`, or `every_wafers`, plus `duration_h`). The simulator stops

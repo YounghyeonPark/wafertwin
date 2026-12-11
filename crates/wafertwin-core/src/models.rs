@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.5.0";
+pub const SCHEMA_VERSION: &str = "0.6.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -180,6 +180,14 @@ fn is_one(x: &f64) -> bool {
     *x == 1.0
 }
 
+fn is_zero(x: &u32) -> bool {
+    *x == 0
+}
+
+fn is_false(x: &bool) -> bool {
+    !*x
+}
+
 // ---------------------------------------------------------------- inputs (M1)
 
 /// What the customer wants to build.
@@ -203,6 +211,14 @@ pub struct ProductSpec {
     #[serde(default = "d_due_flow_factor")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub due_flow_factor: f64,
+    /// Dispatch priority of its lots: a tool group runs lots of the highest priority first, by its dispatch rule among them
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(extend("default" = 0))]
+    pub priority: u32,
+    /// Super hot lots: they go before every other lot, never wait for a batch, and hold a free tool at their next step while in transit
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub super_hot: bool,
 }
 
 impl Validate for ProductSpec {

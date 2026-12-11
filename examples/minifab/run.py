@@ -80,6 +80,12 @@ def main(
         f"on time {d.lots_on_time} of {d.lots_due} lots due ({d.lots_late_unshipped} unshipped late), "
         f"mean tardiness {d.mean_tardiness_h} h, max lateness {d.max_lateness_h} h"
     )
+    if len(d.products) > 1:
+        for p in d.products:
+            print(
+                f"  {p.product}: shipped {p.lots_shipped}, mean cycle time {p.mean_cycle_time_h} h, "
+                f"on time {p.lots_on_time} of {p.lots_due}"
+            )
     print(f"sensor readings {n_readings:,} (+ {n_trace:,} in the 6 h trace), alarms {len(alarms)}")
     print("  group    tools  util  avail  fails  mttr_h  alarms  queue_min")
     for g in kpis.groups:
