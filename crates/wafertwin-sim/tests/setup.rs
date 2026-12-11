@@ -50,6 +50,7 @@ fn simulate_on(tools: u32, rule: &str, extra: Value, failures: bool, eq: Value) 
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }

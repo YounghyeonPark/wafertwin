@@ -107,6 +107,7 @@ impl World {
             scenario: &scenario,
             amhs: Some(&self.amhs),
             equipment: &self.equipment,
+            recipes: &BTreeMap::new(),
         };
         run(input, &registry).unwrap()
     }

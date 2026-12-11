@@ -70,6 +70,7 @@ impl World {
             scenario,
             amhs: Some(&self.amhs),
             equipment: &self.equipment,
+            recipes: &BTreeMap::new(),
         };
         run(input, &registry()).unwrap()
     }
@@ -131,6 +132,7 @@ fn event_streams_keep_python_structure_and_match_golden() {
             scenario: &scenario,
             amhs: case["amhs"].as_bool().unwrap().then_some(&w.amhs),
             equipment: &w.equipment,
+            recipes: &BTreeMap::new(),
         };
         let events = run(input, &reg).unwrap();
         let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
@@ -225,6 +227,7 @@ fn unknown_dispatch_rule_and_route_are_errors() {
         scenario: &scenario,
         amhs: None,
         equipment: &w.equipment,
+        recipes: &BTreeMap::new(),
     };
     assert!(matches!(run(input, &registry()), Err(SimError::Dispatcher(_))));
     let no_routes = BTreeMap::new();

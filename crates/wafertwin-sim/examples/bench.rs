@@ -45,6 +45,7 @@ fn main() {
             scenario: &scenario,
             amhs: Some(&amhs),
             equipment: &equipment,
+            recipes: &BTreeMap::new(),
         };
         let t = Instant::now();
         let events = run(input, &registry).unwrap();

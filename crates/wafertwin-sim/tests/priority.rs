@@ -45,6 +45,7 @@ fn simulate(products: &[Value], routes: &[Value], transport_min: f64, dispatch: 
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }

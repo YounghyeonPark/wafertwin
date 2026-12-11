@@ -42,6 +42,7 @@ def simulate(
     scenario: str,
     amhs: str | None = None,
     equipment_: str = "[]",
+    recipes_: str = "[]",
 ) -> str: ...
 def simulate_events(
     products: str,
@@ -51,6 +52,7 @@ def simulate_events(
     scenario: str,
     amhs: str | None = None,
     equipment_: str = "[]",
+    recipes_: str = "[]",
 ) -> Events: ...
 def write_sensors_csv(
     events_: EventsArg,

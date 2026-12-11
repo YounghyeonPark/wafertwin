@@ -179,6 +179,10 @@ the individual tool:
 
 - A step names its recipe (`"recipe_id"`); phase lengths are relative and
   scaled to the step's process time. Downtime pauses the recipe.
+- A recipe with `"time_min"` (per job) and/or `"wafer_time_min"` (per wafer
+  of the job, all lots of a batch) sets the simulated process time of the
+  steps naming it; the step's `process_time_min` stays the planning time
+  (capacity, due dates), so keep it at the recipe's time for a typical lot.
 - While a recipe sets a sensor, alarm limits follow the setpoint (the phase's
   `tolerance`, or the sensor's limits shifted with it).
 - Each tool gets its own gain and offset per sensor (`tool_gain_std`,

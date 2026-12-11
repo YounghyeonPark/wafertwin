@@ -121,7 +121,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 43 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 44 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -260,7 +260,10 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    parity cases are unchanged; due = release + `sim.due_allowances`, lot
    product from the id `{product}-L{n:05}`); the example is all on time at
    the default factor 3.0.
-2. Recipes drive process times in the simulator (today only sensors use them).
+2. Recipes drive process times: done 2026-12-12, schema 0.13.0
+   (`Recipe.time_min`, `wafer_time_min`; `SimInput.recipes`; job time from the
+   batch's wafers; `Step.process_time_min` stays the planning value and is
+   not checked against the recipe; tests `crates/wafertwin-sim/tests/recipe_times.rs`).
 3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.
 5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.

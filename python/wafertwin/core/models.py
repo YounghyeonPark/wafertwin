@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.12.0"
+SCHEMA_VERSION = "0.13.0"
 
 
 class _Model(BaseModel):
@@ -159,6 +159,29 @@ class Recipe(_Model):
     id: str
     equipment_type: str
     phases: list[RecipePhase] = Field(min_length=1)
+    time_min: float | None = Field(
+        default=None,
+        ge=0,
+        description="Minutes per job whatever its wafers; with it or wafer_time_min the simulator times the steps"
+        " running this recipe",
+    )
+    wafer_time_min: float | None = Field(
+        default=None, ge=0, description="Minutes per wafer of the job (all lots of a batch)"
+    )
+
+    @model_validator(mode="after")
+    def _timed(self) -> Recipe:
+        if (self.time_min is not None or self.wafer_time_min is not None) and not (
+            (self.time_min or 0.0) + (self.wafer_time_min or 0.0) > 0
+        ):
+            raise ValueError("time_min + wafer_time_min must be positive")
+        return self
+
+    def job_min(self, wafers: int) -> float | None:
+        """Minutes of a job of ``wafers`` wafers; ``None`` when the recipe sets no time."""
+        if self.time_min is None and self.wafer_time_min is None:
+            return None
+        return (self.time_min or 0.0) + (self.wafer_time_min or 0.0) * wafers
 
 
 class Route(_Model):

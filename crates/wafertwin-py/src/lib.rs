@@ -278,6 +278,7 @@ fn sim_events(
     scenario: &str,
     amhs: Option<&str>,
     equipment_: &str,
+    recipes_: &str,
 ) -> PyResult<Vec<SimEvent>> {
     let products: Vec<ProductSpec> = list("products", products)?;
     let routes = routes(routes_)?;
@@ -286,6 +287,8 @@ fn sim_events(
     let scenario: Scenario = one("scenario", scenario)?;
     let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
     let eq = equipment(equipment_)?;
+    let recipes: BTreeMap<String, Recipe> =
+        list::<Recipe>("recipes", recipes_)?.into_iter().map(|r| (r.id.clone(), r)).collect();
     let registry = registry();
     let input = wafertwin_sim::SimInput {
         products: &products,
@@ -295,13 +298,14 @@ fn sim_events(
         scenario: &scenario,
         amhs: amhs.as_ref(),
         equipment: &eq,
+        recipes: &recipes,
     };
     py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| err("simulation", e))
 }
 
 /// Runs the discrete-event simulation. Returns the events as JSONL.
 #[pyfunction]
-#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]"))]
 #[allow(clippy::too_many_arguments)]
 fn simulate(
     py: Python<'_>,
@@ -312,13 +316,14 @@ fn simulate(
     scenario: &str,
     amhs: Option<&str>,
     equipment_: &str,
+    recipes_: &str,
 ) -> PyResult<String> {
-    Ok(jsonl(&sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_)?))
+    Ok(jsonl(&sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_)?))
 }
 
 /// Like [`simulate`], keeping the events in Rust.
 #[pyfunction]
-#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]"))]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]"))]
 #[allow(clippy::too_many_arguments)]
 fn simulate_events(
     py: Python<'_>,
@@ -329,8 +334,9 @@ fn simulate_events(
     scenario: &str,
     amhs: Option<&str>,
     equipment_: &str,
+    recipes_: &str,
 ) -> PyResult<Events> {
-    Ok(Events(Arc::new(sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_)?)))
+    Ok(Events(Arc::new(sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_)?)))
 }
 
 /// `{tool_id: equipment type}` as JSON object of objects.

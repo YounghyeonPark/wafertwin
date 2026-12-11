@@ -31,6 +31,7 @@ from wafertwin.core import (
     EventLog,
     Layout,
     ProductSpec,
+    Recipe,
     Route,
     Scenario,
     SimEvent,
@@ -52,7 +53,7 @@ def _check_dispatchers(tool_groups: Sequence[ToolGroup]) -> None:
             )
 
 
-def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment):
+def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes):
     _check_dispatchers(tool_groups)
     return engine.call(
         f,
@@ -63,6 +64,7 @@ def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipmen
         engine.js(scenario),
         engine.js(amhs) if amhs else None,
         engine.keyed(equipment or {}),
+        engine.js(list((recipes or {}).values())),
         error=KeyError,
     )
 
@@ -75,11 +77,13 @@ def run(
     scenario: Scenario,
     amhs: AmhsGraph | None = None,
     equipment: dict[str, EquipmentType] | None = None,
+    recipes: dict[str, Recipe] | None = None,
 ) -> list[SimEvent]:
     """Simulate ``scenario``. Raises ``KeyError`` for a route, tool group or
     dispatcher that does not exist, and ``NotImplementedError`` for a
-    dispatcher registered from Python (the engine runs only its built-ins)."""
-    text = _simulate(engine.get().simulate, products, routes, tool_groups, layout, scenario, amhs, equipment)
+    dispatcher registered from Python (the engine runs only its built-ins).
+    A recipe with ``time_min`` or ``wafer_time_min`` times the steps naming it."""
+    text = _simulate(engine.get().simulate, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes)
     return engine.events_of(text)
 
 
@@ -91,9 +95,12 @@ def run_log(
     scenario: Scenario,
     amhs: AmhsGraph | None = None,
     equipment: dict[str, EquipmentType] | None = None,
+    recipes: dict[str, Recipe] | None = None,
 ) -> EventLog:
     """Like :func:`run`, keeping the events in the engine (see ``EventLog``)."""
-    handle = _simulate(engine.get().simulate_events, products, routes, tool_groups, layout, scenario, amhs, equipment)
+    handle = _simulate(
+        engine.get().simulate_events, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes
+    )
     return EventLog(handle)
 
 

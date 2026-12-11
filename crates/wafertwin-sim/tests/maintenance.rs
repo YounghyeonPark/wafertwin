@@ -46,6 +46,7 @@ fn simulate(pm: serde_json::Value, sampling: f64, failures: bool) -> Vec<SimEven
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }

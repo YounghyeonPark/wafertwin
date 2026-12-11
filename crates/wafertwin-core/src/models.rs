@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.12.0";
+pub const SCHEMA_VERSION: &str = "0.13.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -450,11 +450,37 @@ pub struct Recipe {
     /// Phases in order.
     #[schemars(length(min = 1))]
     pub phases: Vec<RecipePhase>,
+    /// Minutes per job whatever its wafers; with it or wafer_time_min the simulator times the steps running this recipe
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.0))]
+    pub time_min: Option<f64>,
+    /// Minutes per wafer of the job (all lots of a batch)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.0))]
+    pub wafer_time_min: Option<f64>,
 }
 
 impl Validate for Recipe {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).min_len("phases", &self.phases, 1).each("phases", &self.phases);
+        let mut c = Checker::new(path, issues);
+        c.min_len("phases", &self.phases, 1)
+            .each("phases", &self.phases)
+            .ge_opt("time_min", self.time_min, 0.0)
+            .ge_opt("wafer_time_min", self.wafer_time_min, 0.0);
+        if self.job_min(1).is_some_and(|m| m <= 0.0) {
+            c.fail("time_min", "time_min + wafer_time_min must be positive".into());
+        }
+    }
+}
+
+impl Recipe {
+    /// Minutes of a job of `wafers` wafers: `time_min` + `wafer_time_min` x
+    /// wafers; `None` when the recipe sets no time.
+    pub fn job_min(&self, wafers: u32) -> Option<f64> {
+        if self.time_min.is_none() && self.wafer_time_min.is_none() {
+            return None;
+        }
+        Some(self.time_min.unwrap_or(0.0) + self.wafer_time_min.unwrap_or(0.0) * f64::from(wafers))
     }
 }
 

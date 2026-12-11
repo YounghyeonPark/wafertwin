@@ -63,6 +63,12 @@
 //! run, and the dispatcher sees the top rank of those lots. A lot waits for
 //! its tool while it is busy, down or in PM.
 //!
+//! Recipe times: a step whose `Step::recipe_id` names a recipe with
+//! `Recipe::time_min` or `Recipe::wafer_time_min` takes `time_min` +
+//! `wafer_time_min` x the job's wafers (all lots of the batch), with the
+//! step's `process_time_offset_min` around it; `Step::process_time_min`
+//! stays the planning time (due dates, remaining time, capacity).
+//!
 //! Setup campaigns: a change of state whose matrix entry has
 //! `SetupChange::min_runs` n > 1 counts its job as the campaign's first run;
 //! for the next n - 1 jobs the tool takes only lots that keep its state (or
@@ -98,8 +104,8 @@ use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{Dispatcher, PluginError, QueueEntry};
 use wafertwin_core::{
-    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, ReleaseDist, Route, Scenario,
-    SimEvent, Step, ToolGroup,
+    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Recipe, Registry, ReleaseDist, Route,
+    Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -124,6 +130,8 @@ pub struct SimInput<'a> {
     pub amhs: Option<&'a AmhsGraph>,
     /// Equipment types by id, for reliability.
     pub equipment: &'a BTreeMap<String, EquipmentType>,
+    /// Recipes by id; a timed one (`Recipe::job_min`) sets the process time of the steps naming it.
+    pub recipes: &'a BTreeMap<String, Recipe>,
 }
 
 /// Why a run cannot start.
@@ -792,10 +800,16 @@ impl<'a> Sim<'a> {
             } else {
                 (process_time, step.process_time_offset_min, None)
             };
+            // a timed recipe sets the time from the job's wafers
+            let run_step = if g.has_setups { step_of(batch[0]) } else { step };
+            let recipe = run_step.recipe_id.as_deref().and_then(|r| self.input.recipes.get(r));
+            let timed = recipe.and_then(|r| r.job_min(batch.iter().map(|&l| lots[l].wafers).sum()));
+            let process_time = timed.unwrap_or(process_time);
             let process_time = if offset > 0.0 {
                 let tl = &mut self.tools[tool];
                 let rng = tl.process_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "process"));
-                uniform(rng, process_time, offset)
+                let t = uniform(rng, process_time, offset);
+                if timed.is_some() { t.max(0.0) } else { t }
             } else {
                 process_time
             };

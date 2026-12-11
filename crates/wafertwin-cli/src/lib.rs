@@ -147,6 +147,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         scenario: &scenario,
         amhs: Some(&rails),
         equipment: &fab.equipment,
+        recipes: &fab.recipes,
     };
     let events = step("simulation", wafertwin_sim::run(input, &registry))?;
 

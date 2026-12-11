@@ -69,6 +69,7 @@ impl World {
             scenario: &scenario,
             amhs: r["amhs"].as_bool().unwrap().then_some(&self.amhs),
             equipment: &self.equipment,
+            recipes: &BTreeMap::new(),
         };
         (run(input, &registry).unwrap(), layout)
     }

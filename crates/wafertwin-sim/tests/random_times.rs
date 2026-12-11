@@ -35,6 +35,7 @@ fn simulate(every: f64, product: Value, step: Value, eq: Value, seed: u64) -> Ve
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }

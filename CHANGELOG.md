@@ -4,7 +4,16 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.12.0 (unreleased)
+## Schema 0.13.0 (unreleased)
+
+- Recipe times: `Recipe.time_min` and `Recipe.wafer_time_min`. A step
+  naming such a recipe runs `time_min` + `wafer_time_min` x the job's wafers
+  in the simulator (with the step's `process_time_offset_min` around it);
+  `Step.process_time_min` stays the planning time. The Rust `SimInput` gains
+  `recipes`; Python `sim.run` / `run_log` take `recipes=` (the example and
+  `wafertwin run` pass the spec's recipes). Untimed recipes change nothing.
+
+## Schema 0.12.0
 
 - LTL dedication: `Step.dedicated_to` (an earlier step of the same tool
   group). A lot runs the step only on the tool that ran its last pass of that

@@ -106,6 +106,7 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
             scenario: &scenario,
             amhs: Some(&amhs),
             equipment: &equipment,
+            recipes: &BTreeMap::new(),
         };
         let events = run(input, &registry).unwrap();
         let due: HashMap<String, f64> = events

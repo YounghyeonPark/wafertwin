@@ -321,6 +321,33 @@ def test_ltl_dedication(fab, run2):
     assert pairs and all(t == t0 for t, t0 in pairs)
 
 
+def test_timed_recipes_set_process_times(fab, run2):
+    groups, line, rails, _ = run2
+    step = next(s for r in fab.routes.values() for s in r.steps if s.recipe_id and s.batch_size_lots == 1)
+    recipe = fab.recipes[step.recipe_id]
+    with pytest.raises(ValueError, match="positive"):
+        type(recipe).model_validate({**recipe.model_dump(), "time_min": 0.0})
+    timed = recipe.model_validate({**recipe.model_dump(), "time_min": 3.0, "wafer_time_min": 0.5})
+    assert timed.job_min(25) == 15.5 and recipe.job_min(25) is None
+    recipes = {**fab.recipes, recipe.id: timed}
+    scenario = Scenario(id="t", horizon_h=48, failures=False)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment, recipes)
+    size = {p.id: p.lot_size for p in fab.products}
+    ran = {s.id for r in fab.routes.values() for s in r.steps if s.recipe_id == recipe.id}
+    start, seen = {}, 0
+    for e in events:
+        if e.step_id in ran and e.kind == "track_in":
+            start[e.lot_id] = e.t
+        elif e.step_id in ran and e.kind == "track_out":
+            wafers = size[e.lot_id.split("-L")[0]]
+            assert e.t - start.pop(e.lot_id) == pytest.approx(3.0 + 0.5 * wafers)
+            seen += 1
+    assert seen > 0
+    # untimed recipes leave the run as it was
+    plain = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    assert sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment, fab.recipes) == plain
+
+
 def test_random_process_times_and_releases(fab, run2):
     groups, line, rails, _ = run2
     route = fab.routes[fab.products[0].route_id]

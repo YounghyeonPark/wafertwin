@@ -47,6 +47,7 @@ fn simulate(l1: Value, l2: Value, failures: bool) -> Vec<SimEvent> {
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }

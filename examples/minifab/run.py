@@ -38,7 +38,7 @@ def main(
     groups = capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)
     line = layout.generate(groups, fab.site, equipment=fab.equipment)
     rails = amhs.build_loop(line)
-    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment, fab.recipes)
 
     out.mkdir(parents=True, exist_ok=True)
     tools = sensors.tool_equipment(line, groups, fab.equipment)

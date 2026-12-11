@@ -43,6 +43,7 @@ fn main() {
         scenario: &scenario,
         amhs: Some(&amhs),
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     let events = run(input, &registry).unwrap();
     let tools = tool_equipment(&layout, &groups, &equipment);

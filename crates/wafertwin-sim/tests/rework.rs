@@ -46,6 +46,7 @@ fn simulate(a: Value, m: Value, seed: u64) -> Vec<SimEvent> {
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }
@@ -226,6 +227,7 @@ fn shared_end_step(rule: &str, max_min: Option<f64>) -> Vec<SimEvent> {
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }
@@ -282,6 +284,7 @@ fn own_end_step(max_lots: Option<u32>, seed: u64) -> Vec<SimEvent> {
         scenario: &scenario,
         amhs: None,
         equipment: &equipment,
+        recipes: &BTreeMap::new(),
     };
     run(input, &registry).unwrap()
 }
