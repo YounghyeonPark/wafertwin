@@ -8,6 +8,8 @@ plugins are not supported by the engine yet (ADR 0005).
 ``spt``    shortest process time at this step
 ``edd``    earliest due date
 ``cr``     smallest critical ratio, (due - now) / remaining process time
+``ls``     least setup time on the tool being loaded
+``cqt``    earliest critical queue time deadline, FIFO among the others
 =========  ==========================================================
 
 A lot is due at release + ``ProductSpec.due_flow_factor`` x the route's raw
@@ -74,7 +76,13 @@ class LeastSetup(_EngineOnly):
     name = "ls"
 
 
-BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup)
+class QueueTimeFirst(_EngineOnly):
+    """Earliest critical queue time deadline at this step first, FIFO among lots without one."""
+
+    name = "cqt"
+
+
+BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup, QueueTimeFirst)
 
 for _d in BUILT_IN:
     registry.register("dispatchers", _d.name, _d)

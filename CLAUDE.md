@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded), random process/PM/release times |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`), rework, critical queue times (violations recorded), random process/PM/release times |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -231,8 +231,13 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    "process"/"pm", per-product "release", made lazily. Wafer-unit steps take
    one draw per job (offset x wafers), so their spread is wider than per-wafer
    draws would give.
+   Dispatcher `cqt` done 2026-12-11 (no schema change): earliest
+   `QueueEntry::queue_deadline_t` first, FIFO otherwise; it acts only at a
+   window's end step. On a 96 %-busy shared end tool it removes all
+   violations (FIFO: 315 of ~480 P lots in 20 days) (test `the_cqt_rule_runs_lots_with_a_running_window_first`).
    Missing in the sim: setup campaigns, `Setup_Matrix_*` sheets, LTL
-   dedication, CQT-aware dispatching, random setup/transport times.
+   dedication, CQT start control (holding lots before a window when its end
+   group is congested), random setup/transport times.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

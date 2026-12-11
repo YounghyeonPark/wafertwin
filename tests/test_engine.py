@@ -144,7 +144,7 @@ def test_every_built_in_dispatcher_runs(fab, run2):
         tgs = [g.model_copy(update={"dispatch_rule": d.name}) for g in groups]
         events = sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
         shipped[d.name] = sum(e.kind == "lot_ship" for e in events)
-    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr", "ls"} and min(shipped.values()) > 0, shipped
+    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr", "ls", "cqt"} and min(shipped.values()) > 0, shipped
     with pytest.raises(NotImplementedError, match="engine"):
         registry.get("dispatchers", "edd").pick([("L1", 0.0)], 0.0)
 

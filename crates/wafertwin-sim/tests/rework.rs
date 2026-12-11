@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use wafertwin_core::{EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
+use wafertwin_core::{
+    EquipmentType, EventKind, Layout, ProductSpec, Registry, ReleaseDist, Route, Scenario, SimEvent, from_value,
+};
 use wafertwin_sim::{SimInput, run};
 
 const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
@@ -176,4 +178,69 @@ fn rework_loops_add_expected_visits() {
     ]}))
     .unwrap();
     assert_eq!(route.visits(), vec![1.25, 1.25, 2.0]);
+}
+
+/// P (a lot an hour): A on G1 (10 min), then B on G2 (20 min) within
+/// `max_min` of A; Q (a lot every 32 min on average): only QB on G2 (20 min). G2's one
+/// tool is 96 % busy, so lots queue there.
+fn shared_end_step(rule: &str, max_min: Option<f64>) -> Vec<SimEvent> {
+    let product = |id: &str, every: f64| -> ProductSpec {
+        from_value(json!({"id": id, "name": id, "route_id": id, "wafer_starts_per_month": 25.0 * MONTH_MIN / every}))
+            .unwrap()
+    };
+    let mut q = product("Q", 32.0);
+    q.release_dist = ReleaseDist::Exponential; // random arrivals build queues
+    let products = vec![product("P", 60.0), q];
+    let routes: BTreeMap<String, Route> = [
+        ("P".to_string(), {
+            let mut a = json!({"id": "A", "name": "A", "tool_group": "G1", "process_time_min": 10.0});
+            if let Some(m) = max_min {
+                a["queue_time_limit"] = json!({"to_step": "B", "max_min": m});
+            }
+            let b = json!({"id": "B", "name": "B", "tool_group": "G2", "process_time_min": 20.0});
+            from_value(json!({"id": "P", "steps": [a, b]})).unwrap()
+        }),
+        (
+            "Q".to_string(),
+            from_value(json!({"id": "Q", "steps": [
+            {"id": "QB", "name": "QB", "tool_group": "G2", "process_time_min": 20.0}]}))
+            .unwrap(),
+        ),
+    ]
+    .into();
+    let groups = ["G1", "G2"]
+        .iter()
+        .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1, "dispatch_rule": rule})).unwrap())
+        .collect::<Vec<_>>();
+    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
+    let scenario =
+        Scenario { horizon_h: 24.0 * 20.0, failures: false, transport_min: Some(1.0), ..Scenario::new("cqt") };
+    let mut registry = Registry::new();
+    wafertwin_sim::dispatch::register(&mut registry);
+    let equipment = BTreeMap::new();
+    let input = SimInput {
+        products: &products,
+        routes: &routes,
+        tool_groups: &groups,
+        layout: &layout,
+        scenario: &scenario,
+        amhs: None,
+        equipment: &equipment,
+    };
+    run(input, &registry).unwrap()
+}
+
+#[test]
+fn the_cqt_rule_runs_lots_with_a_running_window_first() {
+    let fifo = of(&shared_end_step("fifo", Some(30.0)), EventKind::QueueTimeViolation).len();
+    let events = shared_end_step("cqt", Some(30.0));
+    let cqt = of(&events, EventKind::QueueTimeViolation).len();
+    // FIFO lets P lots wait behind Q lots; cqt loads them at the next free
+    // tool, so a P lot waits at most one Q job (20 min) after its 1 min move
+    assert!(fifo > 50, "{fifo} violations under fifo");
+    assert_eq!(cqt, 0);
+    // without windows cqt is FIFO
+    assert_eq!(shared_end_step("cqt", None), shared_end_step("fifo", None));
+    let shipped = |e: &[SimEvent]| of(e, EventKind::LotShip).len();
+    assert!(shipped(&events) * 10 >= shipped(&shared_end_step("fifo", Some(30.0))) * 9);
 }

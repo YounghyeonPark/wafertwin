@@ -9,6 +9,7 @@
 //! | `edd` | the earliest due date | on-time delivery |
 //! | `cr` | the smallest critical ratio, (due - now) / remaining process time | on-time delivery, adapts to progress |
 //! | `ls` | the least setup time on the tool being loaded | setup avoidance: runs lots of the tool's setup state first |
+//! | `cqt` | the earliest critical queue time deadline, else the earliest arrival | fewer queue time violations |
 //!
 //! Due dates come from `ProductSpec::due_flow_factor`. Ties go to the lot that
 //! joined the queue first, so every rule is deterministic (`ls` is FIFO among
@@ -87,6 +88,18 @@ impl Dispatcher for LeastSetup {
     }
 }
 
+/// Critical queue times first: the lot whose window ending at this step runs
+/// out first (`QueueEntry::queue_deadline_t`), FIFO among lots without one.
+/// Lots already past their deadline still go first: they are the most overdue.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct QueueTimeFirst;
+
+impl Dispatcher for QueueTimeFirst {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        argmin(queue, |q| q.queue_deadline_t)
+    }
+}
+
 /// Index of the smallest key; the first one on ties (and when keys are NaN).
 fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
     let mut best = (0, key(&queue[0]));
@@ -100,7 +113,7 @@ fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
 }
 
 /// Names of the built-in rules.
-pub const BUILT_IN: [&str; 6] = ["fifo", "lifo", "spt", "edd", "cr", "ls"];
+pub const BUILT_IN: [&str; 7] = ["fifo", "lifo", "spt", "edd", "cr", "ls", "cqt"];
 
 /// Registers the built-in rules.
 pub fn register(registry: &mut Registry) {
@@ -110,4 +123,5 @@ pub fn register(registry: &mut Registry) {
     registry.dispatchers.register("edd", |_| Ok(Box::new(Edd)));
     registry.dispatchers.register("cr", |_| Ok(Box::new(CriticalRatio)));
     registry.dispatchers.register("ls", |_| Ok(Box::new(LeastSetup)));
+    registry.dispatchers.register("cqt", |_| Ok(Box::new(QueueTimeFirst)));
 }

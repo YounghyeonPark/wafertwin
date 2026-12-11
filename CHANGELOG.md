@@ -12,6 +12,8 @@ below record schema and project milestones.
   `exponential` intervals of the same mean). Draws come from per-tool streams
   `process` and `pm` and per-product streams `release`; without offsets
   nothing is drawn and runs are unchanged.
+- Dispatcher `cqt` (Python `QueueTimeFirst`): lots whose critical queue
+  time ends at this step go first, earliest deadline first; FIFO otherwise.
 - SMT2020 import: uniform `OFFSET`s of route steps (scaled like the mean for
   wafer-by-wafer steps) and of PM durations, and `exponential` release
   distributions.
