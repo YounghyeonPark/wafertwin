@@ -14,7 +14,8 @@
 //! | `Lotrelease` | one product per lot type, with WSPM from the release interval, `due_flow_factor` from the due date, `priority` and `super_hot` |
 //! | `PM` | `pm` plans of the equipment types: time based (`every_h`, `first_h`) or counter based (`every_wafers`), with the mean duration |
 //!
-//! Process time per job: the mean (the uniform offsets are dropped), as a
+//! Process time per job: the mean (a uniform `OFFSET` becomes
+//! `process_time_offset_min`, scaled like the mean), as a
 //! `Lot`, `n` x mean per `Wafer` (n = wafers per lot), or mean + (n - 1) x the
 //! cascading interval on cascading tools; `Batch` steps run up to
 //! `batch max / n` lots. The tool group's loading and unloading times are added.
@@ -340,7 +341,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     // ---- preventive maintenance
     if let Some(range) = sheets.get("PM") {
         let pm = Table::new("PM", range);
-        let (mut plans, mut skipped) = (0, Vec::new());
+        let (mut plans, mut skipped, mut random_pm) = (0, Vec::new(), 0);
         for row in &pm.rows {
             let (Some(kind), Some(name)) = (pm.text(row, "PM EVENT VALID FOR TYPE"), pm.text(row, "TYPE NAME")) else {
                 continue;
@@ -381,6 +382,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 };
                 plan["every_wafers"] = json!((n * per).round() as u32);
             }
+            // uniform durations: mean +/- offset, the longest still before the next PM
+            let uniform = pm.text(row, "TTR DISTRIBUTION").is_some_and(|d| d.eq_ignore_ascii_case("uniform"));
+            let every_min = plan.get("every_h").and_then(Value::as_f64).map_or(f64::INFINITY, |h| h * 60.0);
+            if let Some(o) = pm.minutes(row, "OFFSET", "TTR UNITS")?.filter(|&o| o > 0.0) {
+                if uniform && o < duration && duration + o < every_min {
+                    plan["duration_offset_h"] = json!(o / 60.0);
+                    random_pm += 1;
+                }
+            }
             let by_area = kind.eq_ignore_ascii_case("area");
             let mut hit = false;
             for (id, g) in groups.iter_mut() {
@@ -397,7 +407,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         }
         if plans > 0 {
             notes.push(format!(
-                "{plans} preventive maintenance plans (sheet PM): durations at their mean, \
+                "{plans} preventive maintenance plans (sheet PM; {random_pm} with uniform durations), \
                  counters in lots at 25 wafers per lot"
             ));
         }
@@ -419,6 +429,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     let mut routes = Vec::new();
     let mut raw_min: HashMap<String, f64> = HashMap::new();
     let (mut setups, mut always, mut ltl, mut offsets, mut sampled) = (0, 0, 0, 0, 0);
+    let (mut other_dists, mut random_setups) = (0, 0);
     let (mut rework, mut cqt, mut cqt_at_end, mut per_wafer) = (0, 0, 0, 0);
     let mut unread: Vec<String> = Vec::new();
     for (name, range) in sheets.iter().filter(|(n, _)| n.starts_with("Route")) {
@@ -449,6 +460,21 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 "batch" => (mean, rt.num(row, "BATCH MAXIMUM").map_or(1, |max| ((max / n).floor() as u32).max(1))),
                 _ => (mean, 1),
             };
+            // uniform mean +/- offset; per job, so wafer-by-wafer offsets scale like the mean
+            let dist = rt.text(row, "PROCESSINGTIME DISTRIBUTION").unwrap_or_default().to_lowercase();
+            let offset = match rt.minutes(row, "OFFSET", "PT UNITS")?.filter(|&o| o > 0.0) {
+                Some(o) if dist == "uniform" || dist.is_empty() => {
+                    offsets += 1;
+                    if unit == "wafer" && cascade.is_none() { n * o } else { o }
+                }
+                Some(_) if dist != "constant" => {
+                    other_dists += 1;
+                    0.0
+                }
+                _ => 0.0,
+            };
+            random_setups +=
+                usize::from(rt.text(row, "SETUP DISTRIBUTION").is_some_and(|d| !d.eq_ignore_ascii_case("constant")));
             let share = match rt.num(row, "PROCESSING PROBABILITY IN % (SAMPLING)") {
                 Some(p) if p < 100.0 && p > 0.0 => {
                     sampled += 1;
@@ -456,9 +482,6 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 }
                 _ => 1.0,
             };
-            if rt.num(row, "OFFSET").is_some_and(|o| o != 0.0) {
-                offsets += 1;
-            }
             if let Some(p) = rt.num(row, "REWORK PROBABILITY IN %").filter(|&p| p > 0.0) {
                 match rt.text(row, "STEP FOR REWORK").filter(|_| p < 100.0) {
                     Some(to) => reworks.push((steps.len(), to, p / 100.0)),
@@ -486,6 +509,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             });
             if share < 1.0 {
                 s["sampling_probability"] = json!(share);
+            }
+            if offset > 0.0 && offset < time + group.handling_min {
+                s["process_time_offset_min"] = json!(offset);
             }
             if let Some(setup) = rt.text(row, "SETUP") {
                 setups += 1;
@@ -544,7 +570,16 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         return Err("no Route_* sheets".into());
     }
     if offsets > 0 {
-        notes.push(format!("{offsets} steps have random process times; their means are used"));
+        notes.push(format!(
+            "{offsets} steps with uniform process times (process_time_offset_min: one draw per job, \
+             offsets per wafer times the wafers)"
+        ));
+    }
+    if other_dists > 0 {
+        notes.push(format!("{other_dists} steps with other process time distributions run at the mean"));
+    }
+    if random_setups > 0 {
+        notes.push(format!("{random_setups} steps with random setup times use the mean"));
     }
     if sampled > 0 {
         notes.push(format!("{sampled} sampled steps (sampling_probability)"));
@@ -576,7 +611,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
 
     // ---- products, one per lot type
     let mut products = Vec::new();
-    let (mut prioritized, mut super_hot, mut other_release) = (0, 0, 0);
+    let (mut prioritized, mut super_hot, mut other_release, mut exponential) = (0, 0, 0, 0);
     for row in &lr.rows {
         let route = lr.need_text(row, "ROUTE NAME")?;
         let Some(&raw) = raw_min.get(&route) else {
@@ -613,8 +648,13 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             p["super_hot"] = json!(true);
             super_hot += 1;
         }
-        if lr.text(row, "RELEASE DISTRIBUTION").is_some_and(|d| !d.eq_ignore_ascii_case("constant")) {
-            other_release += 1;
+        match lr.text(row, "RELEASE DISTRIBUTION").map(|d| d.to_lowercase()).as_deref() {
+            Some("exponential") => {
+                p["release_dist"] = json!("exponential");
+                exponential += 1;
+            }
+            Some("constant") | None => {}
+            Some(_) => other_release += 1,
         }
         products.push(p);
     }
@@ -624,8 +664,11 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
              dispatched first in every group, whatever its rule; a super hot lot holds a free tool at its next step"
         ));
     }
+    if exponential > 0 {
+        notes.push(format!("{exponential} lot types released at exponential intervals"));
+    }
     if other_release > 0 {
-        notes.push(format!("{other_release} lot types with random release intervals are released at the mean"));
+        notes.push(format!("{other_release} lot types with other random release intervals are released at the mean"));
     }
 
     // ---- what else is in the workbook

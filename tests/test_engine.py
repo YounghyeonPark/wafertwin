@@ -268,6 +268,29 @@ def test_rework_and_critical_queue_times(fab, run2):
     assert plain.reworks is None and "reworks" not in plain.model_dump_json()
 
 
+def test_random_process_times_and_releases(fab, run2):
+    groups, line, rails, _ = run2
+    route = fab.routes[fab.products[0].route_id]
+    s0 = route.steps[0]
+    with pytest.raises(ValueError, match="process_time_offset_min"):
+        type(s0).model_validate({**s0.model_dump(), "process_time_offset_min": s0.process_time_min})
+    steps = [s0.model_copy(update={"process_time_offset_min": s0.process_time_min / 2}), *route.steps[1:]]
+    routes = {**fab.routes, route.id: route.model_copy(update={"steps": steps})}
+    products = [p.model_copy(update={"release_dist": "exponential"}) for p in fab.products]
+    assert '"release_dist":"exponential"' in engine.js(products[0])
+    scenario = Scenario(id="t", horizon_h=48, failures=False)
+    events = sim.run(products, routes, groups, line, scenario, rails, fab.equipment)
+    ins = {e.lot_id: e.t for e in events if e.kind == "track_in" and e.step_id == s0.id}
+    times = [e.t - ins[e.lot_id] for e in events if e.kind == "track_out" and e.step_id == s0.id]
+    lo, hi = s0.process_time_min / 2, s0.process_time_min * 1.5
+    assert len(set(times)) > 1 and all(lo <= t <= hi for t in times)
+    plain = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    first = fab.products[0].id
+    released = [e.t for e in events if e.kind == "lot_release" and e.lot_id.startswith(f"{first}-")]
+    gaps = {round(b - a, 6) for a, b in zip(released, released[1:], strict=False)}
+    assert len(gaps) > 1 and events != plain
+
+
 def test_low_level_errors_and_the_whole_run(tmp_path):
     e = engine.get()
     with pytest.raises(ValueError, match="scenario"):

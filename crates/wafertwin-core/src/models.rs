@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.8.0";
+pub const SCHEMA_VERSION: &str = "0.9.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -92,6 +92,22 @@ string_enum! {
         /// Always `mttr_h`.
         Fixed = "fixed",
     }
+}
+
+string_enum! {
+    /// How a product's lots are released.
+    #[derive(Default)]
+    ReleaseDist {
+        /// At a steady interval.
+        #[default]
+        Constant = "constant",
+        /// Exponential intervals with the same mean (a Poisson stream).
+        Exponential = "exponential",
+    }
+}
+
+fn is_constant(d: &ReleaseDist) -> bool {
+    *d == ReleaseDist::Constant
 }
 
 string_enum! {
@@ -227,6 +243,10 @@ pub struct ProductSpec {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub super_hot: bool,
+    /// How lots are released: at a steady interval, or with exponential intervals of the same mean
+    #[serde(default, skip_serializing_if = "is_constant")]
+    #[schemars(extend("default" = "constant"))]
+    pub release_dist: ReleaseDist,
 }
 
 impl Validate for ProductSpec {
@@ -282,9 +302,13 @@ pub struct Step {
     pub name: String,
     /// ToolGroup / EquipmentType id that runs this step
     pub tool_group: String,
-    /// Minutes per batch
+    /// Minutes per batch (the mean when process_time_offset_min is set)
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub process_time_min: f64,
+    /// Random process times: each job takes a uniform time within process_time_min +/- this
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub process_time_offset_min: f64,
     /// Lots per batch.
     #[serde(default = "d_one_u32")]
     #[schemars(range(min = 1))]
@@ -352,9 +376,18 @@ impl Validate for Step {
             .gt("batch_size_lots", f64::from(self.batch_size_lots), 0.0)
             .gt("sampling_probability", self.sampling_probability, 0.0)
             .le("sampling_probability", self.sampling_probability, 1.0)
+            .ge("process_time_offset_min", self.process_time_offset_min, 0.0)
             .ge("setup_min", self.setup_min, 0.0)
             .ge("rework_probability", self.rework_probability, 0.0)
             .lt("rework_probability", self.rework_probability, 1.0);
+        if self.process_time_offset_min > 0.0 {
+            // times stay positive
+            Checker::new(path, issues).lt(
+                "process_time_offset_min",
+                self.process_time_offset_min,
+                self.process_time_min,
+            );
+        }
         if self.setup.is_none() && (self.setup_min > 0.0 || self.setup_always) {
             Checker::new(path, issues).fail("setup", "setup_min and setup_always need a setup state".into());
         }
@@ -677,9 +710,13 @@ pub struct Maintenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1))]
     pub every_wafers: Option<u32>,
-    /// Hours the tool is down for the PM
+    /// Hours the tool is down for the PM (the mean when duration_offset_h is set)
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub duration_h: f64,
+    /// Random PM durations: uniform within duration_h +/- this
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub duration_offset_h: f64,
     /// Hours to the first time-based PM; default every_h
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0))]
@@ -692,12 +729,20 @@ impl Validate for Maintenance {
         c.gt_opt("every_h", self.every_h, 0.0)
             .gt_opt("every_wafers", self.every_wafers.map(f64::from), 0.0)
             .gt("duration_h", self.duration_h, 0.0)
+            .ge("duration_offset_h", self.duration_offset_h, 0.0)
             .ge_opt("first_h", self.first_h, 0.0);
+        if self.duration_offset_h > 0.0 {
+            c.lt("duration_offset_h", self.duration_offset_h, self.duration_h);
+        }
         if self.every_h.is_some() == self.every_wafers.is_some() {
             c.fail("every_h", "give exactly one of every_h and every_wafers".into());
         }
-        if let Some(every) = self.every_h.filter(|&e| self.duration_h >= e) {
-            c.fail("duration_h", format!("must be < every_h ({every}), got {}", self.duration_h));
+        if let Some(every) = self.every_h.filter(|&e| self.duration_h + self.duration_offset_h >= e) {
+            // the longest PM must end before the next one is due
+            c.fail(
+                "duration_h",
+                format!("must be < every_h ({every}), got {}", self.duration_h + self.duration_offset_h),
+            );
         }
     }
 }

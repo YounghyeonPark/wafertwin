@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wafertwin_core::Registry;
+use wafertwin_core::{Registry, ReleaseDist};
 use wafertwin_ingest::smt2020::{self, MINUTES_PER_MONTH};
 use wafertwin_ingest::{FabInputs, load};
 
@@ -63,6 +63,9 @@ fn mini_workbook_converts() {
         assert!(close(*t, wt), "{id}: {t} vs {wt}");
     }
     assert_eq!(steps[0].name, "001_Diffusion");
+    // uniform process times: only step 1 has an offset (15 min on the batch)
+    let offsets: Vec<f64> = steps.iter().map(|s| s.process_time_offset_min).collect();
+    assert_eq!(offsets, [15.0, 0.0, 0.0, 0.0, 0.0]);
     // setups: step 3 on change (15 min), step 4 before every job (10 min)
     let setups: Vec<(Option<&str>, f64, bool)> =
         steps.iter().map(|s| (s.setup.as_deref(), s.setup_min, s.setup_always)).collect();
@@ -105,11 +108,14 @@ fn mini_workbook_converts() {
     // priorities and super hot lots
     let prio: Vec<(u32, bool)> = p.iter().map(|p| (p.priority, p.super_hot)).collect();
     assert_eq!(prio, [(10, false), (20, false), (30, true)]);
+    let release: Vec<ReleaseDist> = p.iter().map(|p| p.release_dist).collect();
+    assert_eq!(release, [ReleaseDist::Constant, ReleaseDist::Exponential, ReleaseDist::Constant]);
 
     // PM: Etch_1 every 30 days for 12 h, first after 20 days; Litho_1 every 40 lots for 30 min
     let pm = &fab.equipment["Etch_1"].pm;
     assert_eq!(pm.len(), 1);
     assert_eq!((pm[0].every_h, pm[0].duration_h, pm[0].first_h), (Some(720.0), 12.0, Some(480.0)));
+    assert_eq!(pm[0].duration_offset_h, 2.0); // uniform 12 +/- 2 h
     let pm = &fab.equipment["Litho_1"].pm;
     assert_eq!((pm[0].every_wafers, pm[0].every_h, pm[0].duration_h), (Some(1000), None, 0.5));
     assert!(fab.equipment["Diff_1"].pm.is_empty());
@@ -133,7 +139,9 @@ fn mini_workbook_converts() {
         "1 steps have LTL dedication, not modelled",
         "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
         "SMT2020's mean is 7.5 min",
-        "random process times",
+        "1 steps with uniform process times (process_time_offset_min",
+        "1 with uniform durations",
+        "1 lot types released at exponential intervals",
         "1 sampled steps",
     ] {
         assert!(notes.contains(want), "missing {want:?} in notes:\n{notes}");

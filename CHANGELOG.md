@@ -4,7 +4,19 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.8.0 (unreleased)
+## Schema 0.9.0 (unreleased)
+
+- Random times: `Step.process_time_offset_min` (each job takes a uniform
+  time within the mean +/- the offset), `Maintenance.duration_offset_h`
+  (likewise for PM durations), `ProductSpec.release_dist` (`constant`, or
+  `exponential` intervals of the same mean). Draws come from per-tool streams
+  `process` and `pm` and per-product streams `release`; without offsets
+  nothing is drawn and runs are unchanged.
+- SMT2020 import: uniform `OFFSET`s of route steps (scaled like the mean for
+  wafer-by-wafer steps) and of PM durations, and `exponential` release
+  distributions.
+
+## Schema 0.8.0
 
 - Rework: `Step.rework_probability` (< 1) and `Step.rework_to` (this step or
   an earlier one). After the step, a lot goes back with that probability and

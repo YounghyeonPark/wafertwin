@@ -68,7 +68,7 @@ SHEETS = {
          "RELEASE DISTRIBUTION", "RELEASE INTERVAL", "R UNITS", "LOTS PER RELEASE", "DUE DATE", "Release Scenario"],
         ["Product_A", "Route_A", "Regular_A", 10, "no", 25, START, "constant", 60, "min", 1,
          START + timedelta(days=10), None],
-        ["Product_A", "Route_A", "Hot_A", 20, "no", 25, START, "constant", 2, "day", 1, START + timedelta(days=2),
+        ["Product_A", "Route_A", "Hot_A", 20, "no", 25, START, "exponential", 2, "day", 1, START + timedelta(days=2),
          None],
         ["Product_A", "Route_A", "SuperHot_A", 30, "yes", 25, START, "constant", 7, "day", 1,
          START + timedelta(days=1), None],

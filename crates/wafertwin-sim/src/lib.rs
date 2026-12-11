@@ -47,6 +47,14 @@
 //! `QueueEntry::setup_min` for that tool, and the batch runs the step of the
 //! first lot picked. Groups without setups run as before.
 //!
+//! Random times: a step with `Step::process_time_offset_min` takes a uniform
+//! time within its mean +/- the offset per job, a PM plan with
+//! `Maintenance::duration_offset_h` likewise, and a product with
+//! `ReleaseDist::Exponential` releases its lots at exponential intervals of
+//! the same mean (first lot at 0). Each tool draws from its own streams
+//! (`tool_rng(seed, tool, "process")`, `"pm"`), each product from
+//! `tool_rng(seed, product, "release")`; without offsets nothing is drawn.
+//!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
 //! after the repair (preempt-resume), so no lot is scrapped.
@@ -67,8 +75,8 @@ use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{Dispatcher, PluginError, QueueEntry};
 use wafertwin_core::{
-    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, Route, Scenario, SimEvent, Step,
-    ToolGroup,
+    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, ReleaseDist, Route, Scenario,
+    SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -215,6 +223,16 @@ struct Tool<'a> {
     wafers_since_pm: Vec<u64>,
     /// Current setup state; `None` until the first setup.
     setup: Option<&'a str>,
+    /// Draws random process times, made at the first one.
+    process_rng: Option<PyRandom>,
+    /// Draws random PM durations, made at the first one.
+    pm_rng: Option<PyRandom>,
+}
+
+/// CPython's `random.uniform(mean - offset, mean + offset)`.
+fn uniform(rng: &mut PyRandom, mean: f64, offset: f64) -> f64 {
+    let (a, b) = (mean - offset, mean + offset);
+    a + (b - a) * rng.random()
 }
 
 struct Sim<'a> {
@@ -404,6 +422,8 @@ impl<'a> Sim<'a> {
                     fail_after_pm: false,
                     wafers_since_pm: vec![0; pm.len()],
                     setup: None,
+                    process_rng: None,
+                    pm_rng: None,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -449,10 +469,14 @@ impl<'a> Sim<'a> {
             let lots_per_month = prod.wafer_starts_per_month / f64::from(prod.lot_size);
             let interval = f64::from(MINUTES_PER_MONTH) / lots_per_month;
             let (mut n, mut t) = (0u64, 0.0);
+            let mut rng = (prod.release_dist == ReleaseDist::Exponential).then(|| tool_rng(seed, &prod.id, "release"));
             while t < horizon {
                 sim.at(t, Action::Release { product: pi, n });
                 n += 1;
-                t = n as f64 * interval;
+                t = match rng.as_mut() {
+                    Some(r) => t + r.expovariate(1.0 / interval),
+                    None => n as f64 * interval,
+                };
             }
         }
         Ok(sim)
@@ -581,11 +605,19 @@ impl<'a> Sim<'a> {
             }
             // Without setups the batch takes the head lot's process time (as in the
             // Python reference); with setups it takes the first picked lot's step.
-            let (process_time, setup) = if g.has_setups {
+            let (process_time, offset, setup) = if g.has_setups {
                 let s = step_of(batch[0]);
-                (s.process_time_min, setup_need(s, tools[tool].setup, tools[tool].eq).map(|m| (m, s.setup.as_deref())))
+                let setup = setup_need(s, tools[tool].setup, tools[tool].eq).map(|m| (m, s.setup.as_deref()));
+                (s.process_time_min, s.process_time_offset_min, setup)
             } else {
-                (process_time, None)
+                (process_time, step.process_time_offset_min, None)
+            };
+            let process_time = if offset > 0.0 {
+                let tl = &mut self.tools[tool];
+                let rng = tl.process_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "process"));
+                uniform(rng, process_time, offset)
+            } else {
+                process_time
             };
             let setup_min = setup.map_or(0.0, |(m, _)| m);
             if let Some((_, state)) = setup {
@@ -706,7 +738,14 @@ impl<'a> Sim<'a> {
         let plan = tl.pm_due.pop_front().expect("a PM is due");
         tl.in_pm = true;
         tl.wafers_since_pm[plan] = 0;
-        let end = now + tl.pm[plan].duration_h * 60.0;
+        let m = &tl.pm[plan];
+        let hours = if m.duration_offset_h > 0.0 {
+            let rng = tl.pm_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "pm"));
+            uniform(rng, m.duration_h, m.duration_offset_h)
+        } else {
+            m.duration_h
+        };
+        let end = now + hours * 60.0;
         self.emit_tool_state(now, tool, "PM");
         self.at(end, Action::PmEnd { tool });
     }

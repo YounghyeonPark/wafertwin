@@ -20,9 +20,16 @@
       "description": "A preventive maintenance plan: every `every_h` calendar hours (time based)\nor every `every_wafers` wafers processed (counter based), the tool stops\nfor `duration_h`. A PM that falls due while the tool is busy or down\nstarts when it would turn idle.",
       "properties": {
         "duration_h": {
-          "description": "Hours the tool is down for the PM",
+          "description": "Hours the tool is down for the PM (the mean when duration_offset_h is set)",
           "exclusiveMinimum": 0,
           "format": "double",
+          "type": "number"
+        },
+        "duration_offset_h": {
+          "default": 0.0,
+          "description": "Random PM durations: uniform within duration_h +/- this",
+          "format": "double",
+          "minimum": 0.0,
           "type": "number"
         },
         "every_h": {
@@ -215,7 +222,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.8.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.9.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -350,5 +357,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.8.0"
+  "x-wafertwin-schema-version": "0.9.0"
 }

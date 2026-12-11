@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.8.0"
+SCHEMA_VERSION = "0.9.0"
 
 
 class _Model(BaseModel):
@@ -45,6 +45,10 @@ class ProductSpec(_Model):
         description="Super hot lots: they go before every other lot, never wait for a batch, "
         "and hold a free tool at their next step while in transit",
     )
+    release_dist: Literal["constant", "exponential"] = Field(
+        default="constant",
+        description="How lots are released: at a steady interval, or with exponential intervals of the same mean",
+    )
 
 
 class SiteSpec(_Model):
@@ -73,7 +77,14 @@ class Step(_Model):
     id: str
     name: str
     tool_group: str = Field(description="ToolGroup / EquipmentType id that runs this step")
-    process_time_min: float = Field(gt=0, description="Minutes per batch")
+    process_time_min: float = Field(
+        gt=0, description="Minutes per batch (the mean when process_time_offset_min is set)"
+    )
+    process_time_offset_min: float = Field(
+        default=0.0,
+        ge=0,
+        description="Random process times: each job takes a uniform time within process_time_min +/- this",
+    )
     batch_size_lots: int = Field(default=1, gt=0)
     recipe_id: str | None = Field(default=None, description="Recipe the tool runs for this step")
     sampling_probability: float = Field(
@@ -107,6 +118,10 @@ class Step(_Model):
             raise ValueError("setup_min and setup_always need a setup state")
         if self.rework_probability > 0 and self.rework_to is None:
             raise ValueError("rework_probability needs rework_to")
+        if 0 < self.process_time_min <= self.process_time_offset_min:
+            raise ValueError(
+                f"process_time_offset_min must be < {self.process_time_min}, got {self.process_time_offset_min}"
+            )
         return self
 
     def expected_min(self) -> float:
@@ -219,15 +234,23 @@ class Maintenance(_Model):
     name: str
     every_h: float | None = Field(default=None, gt=0, description="Calendar hours between PMs (time based)")
     every_wafers: int | None = Field(default=None, ge=1, description="Wafers processed between PMs (counter based)")
-    duration_h: float = Field(gt=0, description="Hours the tool is down for the PM")
+    duration_h: float = Field(
+        gt=0, description="Hours the tool is down for the PM (the mean when duration_offset_h is set)"
+    )
+    duration_offset_h: float = Field(
+        default=0.0, ge=0, description="Random PM durations: uniform within duration_h +/- this"
+    )
     first_h: float | None = Field(default=None, ge=0, description="Hours to the first time-based PM; default every_h")
 
     @model_validator(mode="after")
     def _one_interval(self) -> Maintenance:
         if (self.every_h is None) == (self.every_wafers is None):
             raise ValueError("give exactly one of every_h and every_wafers")
-        if self.every_h is not None and self.duration_h >= self.every_h:
-            raise ValueError(f"duration_h must be < every_h ({self.every_h}), got {self.duration_h}")
+        if 0 < self.duration_h <= self.duration_offset_h:
+            raise ValueError(f"duration_offset_h must be < {self.duration_h}, got {self.duration_offset_h}")
+        longest = self.duration_h + self.duration_offset_h
+        if self.every_h is not None and longest >= self.every_h:
+            raise ValueError(f"duration_h must be < every_h ({self.every_h}), got {longest}")
         return self
 
 
