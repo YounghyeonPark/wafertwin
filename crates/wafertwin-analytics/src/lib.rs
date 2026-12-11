@@ -30,6 +30,9 @@ pub struct GroupKpi {
     pub alarms: usize,
     /// Mean wait from queue to track-in in minutes (1 decimal).
     pub mean_queue_min: f64,
+    /// Share of tool time in SETUP (3 decimals); only for groups whose tools were set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_share: Option<f64>,
 }
 
 /// Fab KPIs.
@@ -314,6 +317,10 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                 mean_repair_h: repairs.get(g).filter(|r| !r.is_empty()).map(|r| py_round(mean(r) / 60.0, 2)),
                 alarms: alarms.get(g).copied().unwrap_or(0),
                 mean_queue_min: waits.get(g).filter(|w| !w.is_empty()).map_or(0.0, |w| py_round(mean(w), 1)),
+                setup_share: in_state
+                    .get(g)
+                    .is_some_and(|m| m.contains_key(&Some("SETUP")))
+                    .then(|| share(g, "SETUP", n)),
             }
         })
         .collect();

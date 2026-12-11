@@ -31,7 +31,9 @@ fn mini_workbook_converts() {
     let ids: Vec<&str> = fab.tool_groups.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(ids, ["Diff_1", "Etch_1", "Litho_1", "Delay_1"]);
     assert_eq!(fab.tool_groups.iter().map(|g| g.count).collect::<Vec<_>>(), [2, 3, 2, 50]);
-    assert!(fab.tool_groups.iter().all(|g| g.dispatch_rule == "fifo"));
+    // Setupavoidancerule -> ls, the other rules -> fifo
+    let rules: Vec<&str> = fab.tool_groups.iter().map(|g| g.dispatch_rule.as_str()).collect();
+    assert_eq!(rules, ["fifo", "fifo", "ls", "fifo"]);
 
     // breakdowns: Etch area event (MTTF 1 week, MTTR 60 min) and a tool-group event
     // on Litho_1 (MTTF 2 weeks, MTTR 2 h) merged with the Litho area one (1 week, 30 min)
@@ -61,6 +63,27 @@ fn mini_workbook_converts() {
         assert!(close(*t, wt), "{id}: {t} vs {wt}");
     }
     assert_eq!(steps[0].name, "001_Diffusion");
+    // setups: step 3 on change (15 min), step 4 before every job (10 min)
+    let setups: Vec<(Option<&str>, f64, bool)> =
+        steps.iter().map(|s| (s.setup.as_deref(), s.setup_min, s.setup_always)).collect();
+    assert_eq!(
+        setups,
+        [
+            (None, 0.0, false),
+            (None, 0.0, false),
+            (Some("SU2"), 15.0, false),
+            (Some("SU1"), 10.0, true),
+            (None, 0.0, false)
+        ]
+    );
+    // the Setups sheet's changes between SU1 and SU2 go to Litho_1; SU9 is used by no step
+    let litho = &fab.equipment["Litho_1"];
+    let changes: Vec<(Option<&str>, &str, f64)> =
+        litho.setup_changes.iter().map(|c| (c.from.as_deref(), c.to.as_str(), c.setup_min)).collect();
+    assert_eq!(changes, [(Some("SU2"), "SU1", 7.0), (Some("SU1"), "SU2", 12.0)]);
+    assert_eq!(litho.setup_min(Some("SU2"), "SU1", 10.0), 7.0);
+    assert_eq!(litho.setup_min(None, "SU1", 10.0), 10.0);
+    assert!(fab.equipment["Etch_1"].setup_changes.is_empty());
 
     // products per lot type: WSPM from the interval, due flow factor from the due date
     let raw: f64 = want.iter().map(|w| w.1 * w.3).sum();
@@ -89,7 +112,12 @@ fn mini_workbook_converts() {
     for want in [
         "4 tool groups, 57 tools, 1 routes, 3 lot types",
         "2 preventive maintenance plans",
-        "setups",
+        "2 steps need setups (1 before every job",
+        "2 sequence-dependent setup times",
+        "1 setups with a minimal number of runs",
+        "setups no step needs: SU9",
+        "not read: Setup_Matrix_Litho_Gas",
+        "1 tool groups with Setupavoidancerule use ls",
         "rework",
         "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
         "SMT2020's mean is 7.5 min",

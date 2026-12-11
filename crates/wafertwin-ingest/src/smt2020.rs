@@ -22,14 +22,20 @@
 //! keep their full time and get `sampling_probability`: the simulator lets
 //! that share of lots run them.
 //!
-//! Not modelled yet, and reported in [`Import::notes`]: setups (`Setups`,
-//! `Setup_Matrix_*`), rework, critical queue times,
-//! the groups' own dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
+//! Setups: a step's `SETUP` becomes `setup`, `SETUP TIME` its `setup_min`
+//! and `WHEN` = always `setup_always`; the `Setups` sheet's changes (from
+//! `CURRENT SETUP`, or from any state when it is empty, to `NEW SETUP`)
+//! become `setup_changes` of the groups that use those states. Groups with
+//! `Setupavoidancerule` dispatch with `ls`, the others with `fifo`.
+//!
+//! Not modelled yet, and reported in [`Import::notes`]: the
+//! `Setup_Matrix_*` sheets and minimal numbers of runs, rework, critical queue times,
+//! the groups' other dispatching rules (wafertwin always puts priorities first), LTL dedication, and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
 //! 2 m x 3 m (1 m x 1 m for `Delay` groups, which stand for waiting, not tools).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -188,6 +194,61 @@ struct Group {
     downs: Vec<(f64, f64)>,
     /// `Maintenance` plans as JSON
     pm: Vec<Value>,
+    /// Setup states its steps need
+    setups: BTreeSet<String>,
+    /// `SetupChange`s as JSON
+    setup_changes: Vec<Value>,
+    /// The workbook's rule mapped to a built-in dispatcher
+    dispatch_rule: &'static str,
+}
+
+/// The `Setups` sheet: sequence-dependent setup times, given to every tool
+/// group whose steps use the new (or the old) setup state.
+fn read_setups(
+    sheets: &BTreeMap<String, Range<Data>>,
+    groups: &mut BTreeMap<String, Group>,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    if let Some(range) = sheets.get("Setups") {
+        let st = Table::new("Setups", range);
+        let (mut read, mut campaigns, mut unused) = (0, 0, Vec::new());
+        for row in &st.rows {
+            let Some(to) = st.text(row, "NEW SETUP") else { continue };
+            let Some(min) = st.minutes(row, "SETUP TIME", "ST UNITS")? else { continue };
+            let from = st.text(row, "CURRENT SETUP");
+            campaigns += usize::from(st.num(row, "MINMAL NUMBER OF RUNS").is_some());
+            let mut change = json!({"to": to, "setup_min": min});
+            if let Some(f) = &from {
+                change["from"] = json!(f);
+            }
+            let mut hit = false;
+            for g in groups.values_mut() {
+                if g.setups.contains(&to) || from.as_ref().is_some_and(|f| g.setups.contains(f)) {
+                    g.setup_changes.push(change.clone());
+                    hit = true;
+                }
+            }
+            if hit {
+                read += 1;
+            } else {
+                unused.push(to);
+            }
+        }
+        if read > 0 {
+            notes.push(format!("{read} sequence-dependent setup times (sheet Setups)"));
+        }
+        if campaigns > 0 {
+            notes.push(format!("{campaigns} setups with a minimal number of runs (campaigns), not modelled"));
+        }
+        if !unused.is_empty() {
+            notes.push(format!("setups no step needs: {}", unused.join(", ")));
+        }
+    }
+    let matrices: Vec<&str> = sheets.keys().filter(|n| n.starts_with("Setup_Matrix")).map(String::as_str).collect();
+    if !matrices.is_empty() {
+        notes.push(format!("setup matrices by product and step not read: {}", matrices.join(", ")));
+    }
+    Ok(())
 }
 
 /// Converts the sheets of a workbook; see the module docs.
@@ -205,7 +266,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         let count = tg.need_num(row, "NUMBER OF TOOLS")?;
         let handling = tg.minutes(row, "LOADINGTIME", "LT UNITS")?.unwrap_or(0.0)
             + tg.minutes(row, "UNLOADINGTIME", "ULT UNITS")?.unwrap_or(0.0);
-        if let Some(rule) = tg.text(row, "DISPATCHING") {
+        let rule = tg.text(row, "DISPATCHING");
+        let avoid_setups = rule.as_deref().is_some_and(|r| r.to_lowercase().contains("setupavoidance"));
+        if let Some(rule) = rule.filter(|_| !avoid_setups) {
             *rules.entry(rule).or_default() += 1;
         }
         let group = Group {
@@ -215,10 +278,17 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             delay: tg.text(row, "TOOLGROUPLOCATION").is_some_and(|l| l.eq_ignore_ascii_case("delay")),
             downs: Vec::new(),
             pm: Vec::new(),
+            setups: BTreeSet::new(),
+            setup_changes: Vec::new(),
+            dispatch_rule: if avoid_setups { "ls" } else { "fifo" },
         };
         if groups.insert(id.clone(), group).is_none() {
             group_order.push(id);
         }
+    }
+    let avoiding = groups.values().filter(|g| g.dispatch_rule == "ls").count();
+    if avoiding > 0 {
+        notes.push(format!("{avoiding} tool groups with Setupavoidancerule use ls (least setup)"));
     }
     if !rules.is_empty() {
         let list: Vec<String> = rules.iter().map(|(r, n)| format!("{r} ({n})")).collect();
@@ -343,7 +413,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     // ---- routes
     let mut routes = Vec::new();
     let mut raw_min: HashMap<String, f64> = HashMap::new();
-    let (mut setups, mut rework, mut ltl, mut offsets, mut sampled, mut cqt) = (0, 0, 0, 0, 0, 0);
+    let (mut setups, mut always, mut rework, mut ltl, mut offsets, mut sampled, mut cqt) = (0, 0, 0, 0, 0, 0, 0);
     for (name, range) in sheets.iter().filter(|(n, _)| n.starts_with("Route")) {
         let rt = Table::new(name, range);
         let mut route_id: Option<String> = None;
@@ -380,7 +450,6 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             if rt.num(row, "OFFSET").is_some_and(|o| o != 0.0) {
                 offsets += 1;
             }
-            setups += usize::from(rt.text(row, "SETUP").is_some());
             rework += usize::from(rt.num(row, "REWORK PROBABILITY IN %").is_some_and(|p| p > 0.0));
             ltl += usize::from(rt.text(row, "STEP FOR LTL DEDICATION").is_some());
             let id = match step.parse::<u32>() {
@@ -396,6 +465,18 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             });
             if share < 1.0 {
                 s["sampling_probability"] = json!(share);
+            }
+            if let Some(setup) = rt.text(row, "SETUP") {
+                setups += 1;
+                s["setup"] = json!(setup);
+                if let Some(min) = rt.minutes(row, "SETUP TIME", "ST UNITS")?.filter(|&m| m > 0.0) {
+                    s["setup_min"] = json!(min);
+                }
+                if rt.text(row, "WHEN").is_some_and(|w| w.eq_ignore_ascii_case("always")) {
+                    s["setup_always"] = json!(true);
+                    always += 1;
+                }
+                groups.get_mut(&group_id).expect("checked above").setups.insert(setup);
             }
             steps.push(s);
         }
@@ -417,12 +498,13 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     if sampled > 0 {
         notes.push(format!("{sampled} sampled steps (sampling_probability)"));
     }
-    for (n, what) in [
-        (setups, "need setups"),
-        (rework, "have rework"),
-        (ltl, "have LTL dedication"),
-        (cqt, "start critical queue times"),
-    ] {
+    if setups > 0 {
+        notes.push(format!(
+            "{setups} steps need setups ({always} before every job, WHEN = always); setup times at their mean"
+        ));
+    }
+    read_setups(sheets, &mut groups, &mut notes)?;
+    for (n, what) in [(rework, "have rework"), (ltl, "have LTL dedication"), (cqt, "start critical queue times")] {
         if n > 0 {
             notes.push(format!("{n} steps {what}, not modelled"));
         }
@@ -514,8 +596,11 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         if !g.pm.is_empty() {
             eq["pm"] = json!(g.pm);
         }
+        if !g.setup_changes.is_empty() {
+            eq["setup_changes"] = json!(g.setup_changes);
+        }
         equipment.push(eq);
-        tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count}));
+        tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count, "dispatch_rule": g.dispatch_rule}));
         tools += g.count;
         // bay-grid: two facing rows of tools 3 m deep in a 6 m bay
         length = length.max(f64::from(g.count.div_ceil(2)) * (w + 1.0) + 1.0);

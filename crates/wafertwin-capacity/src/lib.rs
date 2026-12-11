@@ -64,7 +64,11 @@ pub fn plan(
         let lots_per_month = p.wafer_starts_per_month / f64::from(p.lot_size);
         for s in &route.steps {
             *wafers.entry(&s.tool_group).or_insert(0.0) += p.wafer_starts_per_month * s.sampling_probability;
-            let add = lots_per_month * s.expected_min() / f64::from(s.batch_size_lots);
+            let mut add = lots_per_month * s.expected_min() / f64::from(s.batch_size_lots);
+            if s.setup_always {
+                // a setup before every job; setups on change depend on the dispatching and are not planned
+                add += lots_per_month * s.sampling_probability * s.setup_min / f64::from(s.batch_size_lots);
+            }
             match load_min.iter_mut().find(|(g, _)| *g == s.tool_group) {
                 Some((_, load)) => *load += add,
                 None => load_min.push((&s.tool_group, 0.0 + add)),

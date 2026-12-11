@@ -57,7 +57,7 @@ SHEETS = {
         ["Route_A", "2", "002_Etch", "Etch", "Etch_1", "Wafer", "uniform", 2, 0, "min", 0.5, "min", None, None,
          None, None, None, None, None, None, None, None],
         ["Route_A", "3", "003_Litho", "Litho", "Litho_1", "Wafer", "uniform", 1.5, 0, "min", None, None, None, None,
-         None, None, None, None, None, None, None, None, None, None, 100, "4", 2, "hr"],
+         "SU2", None, "constant", 15, None, "min", None, None, None, None, 100, "4", 2, "hr"],
         ["Route_A", "4", "004_Litho", "Litho", "Litho_1", "Lot", "uniform", 90, 0, "min", None, None, None, None,
          "SU1", "always", "constant", 10, None, "min", "3", 1.5, "Lot", "3", 40],
         ["Route_A", "5", "005_Delay", "Delay_1", "Delay_1", "Lot", "uniform", 2, 0, "hr", None, None, None, None,
@@ -72,6 +72,15 @@ SHEETS = {
          None],
         ["Product_A", "Route_A", "SuperHot_A", 30, "yes", 25, START, "constant", 7, "day", 1,
          START + timedelta(days=1), None],
+    ],
+    "Setups": [
+        ["SETUP GROUP NAME", "CURRENT SETUP", "NEW SETUP", "SETUP TIME", "ST UNITS", "MINMAL NUMBER OF RUNS"],
+        [None, "SU2", "SU1", 7, "min", None],
+        [None, "SU1", "SU2", 12, "min", None],
+        ["Litho_Gas", None, "SU9", 72, "min", 7],
+    ],
+    "Setup_Matrix_Litho_Gas": [
+        [None, "Setup Matrix for Litho Gas"],
     ],
     "Transport": [
         ["FROM LOCATION", "TO LOCATION", "TRANSPORTTIME DISTRIBUTION", "MEAN", "OFFSET", "TT UNITS"],

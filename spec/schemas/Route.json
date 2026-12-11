@@ -40,6 +40,25 @@
           "maximum": 1,
           "type": "number"
         },
+        "setup": {
+          "description": "Setup state a tool needs for this step (e.g. a reticle or an implant species); a tool in another state is set up first",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setup_always": {
+          "default": false,
+          "description": "Set up before every job, even on a tool already in this setup state",
+          "type": "boolean"
+        },
+        "setup_min": {
+          "default": 0.0,
+          "description": "Minutes to set a tool up for this step",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "tool_group": {
           "description": "ToolGroup / EquipmentType id that runs this step",
           "type": "string"
@@ -54,7 +73,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.6.0/Route.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.7.0/Route.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The ordered steps a product goes through.",
@@ -77,5 +96,5 @@
   ],
   "title": "Route",
   "type": "object",
-  "x-wafertwin-schema-version": "0.6.0"
+  "x-wafertwin-schema-version": "0.7.0"
 }

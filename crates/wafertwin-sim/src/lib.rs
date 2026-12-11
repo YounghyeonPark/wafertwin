@@ -6,8 +6,9 @@
 //! [`dispatch::BUILT_IN`]; due dates from `ProductSpec::due_flow_factor`), AMHS transport
 //! time, tool breakdowns, preventive maintenance (`EquipmentType::pm`, time or
 //! wafer-counter based), per-lot sampling (`Step::sampling_probability`) and
-//! lot priorities (`ProductSpec::priority`, `ProductSpec::super_hot`).
-//! Not yet: setups, rework, critical queue times.
+//! lot priorities (`ProductSpec::priority`, `ProductSpec::super_hot`) and
+//! setups (`Step::setup`, `EquipmentType::setup_changes`).
+//! Not yet: rework, critical queue times.
 //!
 //! A PM that falls due while its tool is processing or down waits until the
 //! tool would turn idle; a failure that falls during a PM starts when the PM
@@ -23,6 +24,15 @@
 //! one free tool for it: other lots start only while more tools are free than
 //! super hot lots are on their way. With all priorities at 0 and no super hot
 //! lots the run is the same as without priorities.
+//!
+//! A job whose step needs a setup state the tool is not in (or any job of a
+//! `setup_always` step) starts with state `SETUP` for the change's time (the
+//! equipment type's setup matrix, else `Step::setup_min`), then `PROD`; its
+//! lots track in when the setup starts. A failure during the setup delays it
+//! like processing. In groups with setups a free tool already in the head
+//! lot's state is loaded first, dispatchers see each lot's
+//! `QueueEntry::setup_min` for that tool, and the batch runs the step of the
+//! first lot picked. Groups without setups run as before.
 //!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
@@ -44,7 +54,7 @@ use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{Dispatcher, PluginError, QueueEntry};
 use wafertwin_core::{
-    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, Route, Scenario, SimEvent,
+    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Registry, Route, Scenario, SimEvent, Step,
     ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
@@ -109,6 +119,7 @@ enum Action {
     Repair { tool: usize },
     PmDue { tool: usize, plan: usize },
     PmEnd { tool: usize },
+    SetupDone { tool: usize, epoch: u64 },
 }
 
 /// A scheduled event; ordered like Python's `(t, seq, ...)` heap tuples.
@@ -159,11 +170,15 @@ struct Group<'a> {
     dispatcher: Box<dyn Dispatcher>,
     /// Super hot lots on their way here; each holds a free tool.
     reserved: usize,
+    /// Whether any step run here names a setup state.
+    has_setups: bool,
 }
 
 struct Job {
     batch: Vec<usize>,
     end: f64,
+    /// When processing starts: after the setup, if there is one.
+    prod_at: f64,
 }
 
 struct Tool<'a> {
@@ -183,6 +198,8 @@ struct Tool<'a> {
     fail_after_pm: bool,
     /// Wafers processed since each plan's last PM (counter-based plans).
     wafers_since_pm: Vec<u64>,
+    /// Current setup state; `None` until the first setup.
+    setup: Option<&'a str>,
 }
 
 struct Sim<'a> {
@@ -227,6 +244,15 @@ pub fn due_allowances(products: &[ProductSpec], routes: &BTreeMap<String, Route>
 }
 
 pub use wafertwin_core::product_of_lot;
+
+/// Setup minutes `step` needs on a tool of type `eq` in setup state `current`
+/// (the type's setup matrix first, else `Step::setup_min`); `None` when it
+/// needs no setup.
+fn setup_need(step: &Step, current: Option<&str>, eq: Option<&EquipmentType>) -> Option<f64> {
+    let want = step.setup.as_deref()?;
+    (step.setup_always || current != Some(want))
+        .then(|| eq.map_or(step.setup_min, |e| e.setup_min(current, want, step.setup_min)))
+}
 
 fn event(t: f64, kind: EventKind) -> SimEvent {
     SimEvent::new(t, kind)
@@ -326,6 +352,7 @@ impl<'a> Sim<'a> {
                     in_pm: false,
                     fail_after_pm: false,
                     wafers_since_pm: vec![0; pm.len()],
+                    setup: None,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -337,6 +364,10 @@ impl<'a> Sim<'a> {
                 queue_lots: Vec::new(),
                 dispatcher,
                 reserved: 0,
+                has_setups: sim
+                    .routes
+                    .iter()
+                    .any(|r| r.steps.iter().any(|s| s.tool_group == tg.id && s.setup.is_some())),
             });
             group_tools.push(ids);
         }
@@ -465,26 +496,61 @@ impl<'a> Sim<'a> {
                     return;
                 }
             }
-            let lots = &self.lots;
+            let (lots, routes, tools) = (&self.lots, &self.routes, &self.tools);
+            let step_of = |lot: usize| &routes[lots[lot].route].steps[lots[lot].step];
             let g = &mut self.groups[gi];
-            let tool = g.free.remove(0);
+            // with setups, a free tool already set up for the head lot's step, if there is one
+            let want = step.setup.as_deref();
+            let pos = match want {
+                Some(_) if g.has_setups => g.free.iter().position(|&t| tools[t].setup == want).unwrap_or(0),
+                _ => 0,
+            };
+            let tool = g.free.remove(pos);
+            let mut setup_state = tools[tool].setup;
             let mut batch = Vec::with_capacity(batch_size);
             while !g.queue.is_empty() && batch.len() < batch_size {
                 // the dispatcher chooses among the lots of the highest rank
                 let top = lots[g.queue_lots[0]].rank;
                 let n = g.queue_lots.iter().take_while(|&&l| lots[l].rank == top).count();
+                if g.has_setups {
+                    for (q, &l) in g.queue[..n].iter_mut().zip(&g.queue_lots[..n]) {
+                        q.setup_min = setup_need(step_of(l), setup_state, tools[tool].eq).unwrap_or(0.0);
+                    }
+                }
                 let i = g.dispatcher.pick(&g.queue[..n], now);
                 assert!(i < n, "dispatcher {:?} picked {i} of {n}", g.tg.dispatch_rule);
                 g.queue.remove(i);
-                batch.push(g.queue_lots.remove(i));
+                let lot = g.queue_lots.remove(i);
+                if batch.is_empty() && g.has_setups {
+                    // the batch runs the first picked lot's step; later picks are
+                    // weighed against the setup state it leaves the tool in
+                    setup_state = step_of(lot).setup.as_deref().or(setup_state);
+                }
+                batch.push(lot);
             }
-            self.emit_tool_state(now, tool, "PROD");
+            // Without setups the batch takes the head lot's process time (as in the
+            // Python reference); with setups it takes the first picked lot's step.
+            let (process_time, setup) = if g.has_setups {
+                let s = step_of(batch[0]);
+                (s.process_time_min, setup_need(s, tools[tool].setup, tools[tool].eq).map(|m| (m, s.setup.as_deref())))
+            } else {
+                (process_time, None)
+            };
+            let setup_min = setup.map_or(0.0, |(m, _)| m);
+            if let Some((_, state)) = setup {
+                self.tools[tool].setup = state;
+            }
+            self.emit_tool_state(now, tool, if setup_min > 0.0 { "SETUP" } else { "PROD" });
             for &lot in &batch {
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
             }
-            let end = now + process_time;
-            self.tools[tool].job = Some(Job { batch, end });
+            let prod_at = now + setup_min;
+            let end = prod_at + process_time;
+            self.tools[tool].job = Some(Job { batch, end, prod_at });
             let epoch = self.tools[tool].epoch;
+            if setup_min > 0.0 {
+                self.at(prod_at, Action::SetupDone { tool, epoch });
+            }
             self.at(end, Action::Done { tool, epoch });
         }
     }
@@ -632,6 +698,12 @@ impl<'a> Sim<'a> {
                         tl.epoch += 1;
                         job.end = now + ttr + (job.end - now);
                         let (end, epoch) = (job.end, tl.epoch);
+                        if job.prod_at > now {
+                            // failed during a setup: it too resumes after the repair
+                            job.prod_at = now + ttr + (job.prod_at - now);
+                            let prod_at = job.prod_at;
+                            self.at(prod_at, Action::SetupDone { tool, epoch });
+                        }
                         self.at(end, Action::Done { tool, epoch });
                     } else {
                         // an idle tool is free; one whose failure waited for a PM is not
@@ -646,8 +718,9 @@ impl<'a> Sim<'a> {
                     let mut e = event(now, EventKind::Repair);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
-                    if self.tools[tool].job.is_some() {
-                        self.emit_tool_state(now, tool, "PROD");
+                    if let Some(job) = &self.tools[tool].job {
+                        let state = if job.prod_at > now { "SETUP" } else { "PROD" };
+                        self.emit_tool_state(now, tool, state);
                     } else {
                         self.release_tool(tool, now);
                     }
@@ -662,6 +735,11 @@ impl<'a> Sim<'a> {
                     if let Some(pos) = g.free.iter().position(|&t| t == tool) {
                         g.free.remove(pos);
                         self.start_pm(tool, now);
+                    }
+                }
+                Action::SetupDone { tool, epoch } => {
+                    if epoch == self.tools[tool].epoch {
+                        self.emit_tool_state(now, tool, "PROD");
                     }
                 }
                 Action::PmEnd { tool } => {

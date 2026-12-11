@@ -79,6 +79,9 @@ pub struct QueueEntry {
     /// The product's priority. The simulator passes a dispatcher only the lots
     /// of the highest priority in the queue (super hot lots before all).
     pub priority: u32,
+    /// Setup minutes this lot would need on the tool being loaded (0 in tool
+    /// groups without setups).
+    pub setup_min: f64,
 }
 
 impl QueueEntry {
@@ -93,6 +96,7 @@ impl QueueEntry {
             step_process_min: 0.0,
             remaining_process_min: 0.0,
             priority: 0,
+            setup_min: 0.0,
         }
     }
 }

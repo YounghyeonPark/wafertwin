@@ -67,11 +67,14 @@ In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
   them, the others skip them);
 - preventive maintenance (sheet `PM`), time based or by wafer count, at the
   mean duration;
-- lot priorities (`PRIORITY`) and super hot lots (`SUPERHOTLOT`).
+- lot priorities (`PRIORITY`) and super hot lots (`SUPERHOTLOT`);
+- setups: each step's setup state and time, the sequence-dependent times of
+  sheet `Setups`, and `Setupavoidancerule` as the `ls` dispatcher.
 
-**Not modelled yet** (listed by `import`): setups, rework, critical queue
-times, the groups' own dispatching rules, and random process and release
-times (their means are used).
+**Not modelled yet** (listed by `import`): rework, critical queue times, the
+`Setup_Matrix_*` sheets and setup campaigns (minimal numbers of runs), the
+groups' other dispatching rules, and random process and release times (their
+means are used).
 
 At this scale, write Parquet and keep the 3D scene short:
 
@@ -132,6 +135,19 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `super_hot` lots go before all others, never wait for a fuller batch, and
   while one is on its way, its next tool group keeps a free tool for it.
   With every priority at 0 (the default) nothing changes.
+- A step may need a `setup` state (a reticle, an implant species). A tool in
+  another state is set up first: state `SETUP` for `setup_min`, or for the
+  time the equipment type's `setup_changes` give for that change
+  (sequence-dependent). `setup_always` sets up before every job. Free tools
+  already in the right state are used first, and the `ls` dispatcher (least
+  setup) runs the lots of the tool's current state first. `kpis.json` gives
+  each group with setups its `setup_share` of tool time.
+
+  ```json
+  "steps": [{"id": "S7", "name": "litho M1", "tool_group": "LITHO", "process_time_min": 40,
+             "setup": "M1", "setup_min": 25}],
+  "setup_changes": [{"from": "M1", "to": "V1", "setup_min": 10}]
+  ```
 - `wafertwin.sensors` turns the event stream into `sensors.csv`
   (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
   state, a drift ramp in the window before each failure, Gaussian noise.
@@ -181,7 +197,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), lot priorities and super hot lots, breakdowns (preempt-resume), PM, sampling | Setups, rework, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio), lot priorities and super hot lots, setups, breakdowns (preempt-resume), PM, sampling | Rework, critical queue times, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
@@ -199,7 +215,7 @@ Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
 (`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
-(`fifo`, `lifo`, `spt`, `edd`, `cr`) so far: a Python dispatcher raises
+(`fifo`, `lifo`, `spt`, `edd`, `cr`, `ls`) so far: a Python dispatcher raises
 `NotImplementedError`. A tool group picks its rule with `dispatch_rule`; due
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 3) x the route's raw process time.

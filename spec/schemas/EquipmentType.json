@@ -185,9 +185,37 @@
         "level"
       ],
       "type": "object"
+    },
+    "SetupChange": {
+      "additionalProperties": false,
+      "description": "The setup time of one change of setup state on a tool (a setup matrix entry).",
+      "properties": {
+        "from": {
+          "description": "Setup state before; none means from any state (including a tool not set up yet)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setup_min": {
+          "description": "Minutes the change takes",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
+        "to": {
+          "description": "Setup state after",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to",
+        "setup_min"
+      ],
+      "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.6.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.7.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -293,6 +321,13 @@
       },
       "type": "array"
     },
+    "setup_changes": {
+      "description": "Sequence-dependent setup times; a change not listed takes the step's setup_min",
+      "items": {
+        "$ref": "#/$defs/SetupChange"
+      },
+      "type": "array"
+    },
     "usd_asset": {
       "description": "Path/URI of the USD asset",
       "type": [
@@ -315,5 +350,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.6.0"
+  "x-wafertwin-schema-version": "0.7.0"
 }

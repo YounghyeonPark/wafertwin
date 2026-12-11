@@ -4,7 +4,22 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.6.0 (unreleased)
+## Schema 0.7.0 (unreleased)
+
+- Setups: `Step.setup` (setup state), `Step.setup_min`, `Step.setup_always`,
+  and `EquipmentType.setup_changes` (`SetupChange`: sequence-dependent times,
+  `from` empty = from any state). A tool in another state goes through state
+  `SETUP` before processing; a failure during a setup delays it. Free tools
+  in the right state are used first.
+- Dispatcher `ls` (least setup) and `QueueEntry.setup_min`.
+- `GroupKpi.setup_share`, only for groups whose tools were set up.
+- Capacity planning adds the time of setups before every job (`setup_always`).
+- SMT2020 import: route `SETUP`, `SETUP TIME` and `WHEN`, the `Setups` sheet,
+  and `Setupavoidancerule` groups dispatching with `ls`.
+- The Python package needs pydantic >= 2.11 (`SetupChange.from_` is
+  serialized by its alias `from`).
+
+## Schema 0.6.0
 
 - `ProductSpec.priority` (default 0) and `ProductSpec.super_hot` (default
   false). Queues are kept in priority order and a dispatcher sees only the

@@ -68,7 +68,13 @@ class CriticalRatio(_EngineOnly):
     name = "cr"
 
 
-BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio)
+class LeastSetup(_EngineOnly):
+    """Least setup time on the tool being loaded (setup avoidance), FIFO among equals."""
+
+    name = "ls"
+
+
+BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup)
 
 for _d in BUILT_IN:
     registry.register("dispatchers", _d.name, _d)

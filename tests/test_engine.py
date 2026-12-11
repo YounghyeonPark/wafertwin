@@ -21,6 +21,7 @@ from wafertwin.core import (
     Layout,
     Maintenance,
     Scenario,
+    SetupChange,
     ToolGroup,
     engine,
     registry,
@@ -142,7 +143,7 @@ def test_every_built_in_dispatcher_runs(fab, run2):
         tgs = [g.model_copy(update={"dispatch_rule": d.name}) for g in groups]
         events = sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
         shipped[d.name] = sum(e.kind == "lot_ship" for e in events)
-    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr"} and min(shipped.values()) > 0, shipped
+    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr", "ls"} and min(shipped.values()) > 0, shipped
     with pytest.raises(NotImplementedError, match="engine"):
         registry.get("dispatchers", "edd").pick([("L1", 0.0)], 0.0)
 
@@ -204,6 +205,38 @@ def test_hot_lots_go_first_and_report_per_product(fab, run2):
     assert '"products"' in kpis.model_dump_json()
 
 
+def test_setups_cost_tool_time_and_ls_avoids_them(fab, run2):
+    groups, line, rails, _ = run2
+    step_type = type(fab.routes[fab.products[0].route_id].steps[0])
+    with pytest.raises(ValueError, match="setup state"):
+        step_type.model_validate({"id": "s", "name": "s", "tool_group": "L", "process_time_min": 1.0, "setup_min": 5.0})
+    # LITHO steps alternate between two reticles, 30 min per change, 10 min from X to Y
+    route = fab.routes[fab.products[0].route_id]
+    litho = [s for s in route.steps if s.tool_group == "LITHO"]
+    states = {s.id: "XY"[i % 2] for i, s in enumerate(litho)}
+    steps = [
+        s.model_copy(update={"setup": states[s.id], "setup_min": 30.0}) if s.id in states else s for s in route.steps
+    ]
+    routes = {**fab.routes, route.id: route.model_copy(update={"steps": steps})}
+    change = SetupChange.model_validate({"from": "X", "to": "Y", "setup_min": 10.0})
+    assert change.from_ == "X" and '"from":"X"' in engine.js(change)
+    eq = {
+        k: (e.model_copy(update={"setup_changes": [change]}) if k == "LITHO" else e) for k, e in fab.equipment.items()
+    }
+
+    def setups(rule: str) -> tuple[int, float | None]:
+        tgs = [g.model_copy(update={"dispatch_rule": rule}) for g in groups]
+        events = sim.run(fab.products, routes, tgs, line, Scenario(id="t", horizon_h=48), rails, eq)
+        n = sum(1 for e in events if e.kind == "tool_state" and e.state == "SETUP")
+        share = next(g for g in analytics.compute(events).groups if g.tool_group == "LITHO").setup_share
+        return n, share
+
+    (fifo, fifo_share), (ls, ls_share) = setups("fifo"), setups("ls")
+    assert 0 < ls < fifo and fifo_share > ls_share > 0
+    plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails))
+    assert all(g.setup_share is None for g in plain.groups) and "setup_share" not in plain.model_dump_json()
+
+
 def test_low_level_errors_and_the_whole_run(tmp_path):
     e = engine.get()
     with pytest.raises(ValueError, match="scenario"):
@@ -225,6 +258,8 @@ def test_smt2020_workbook_loads_and_simulates():
     assert any("preventive maintenance" in n for n in notes) and "notes" not in raw
     fab = ingest.load(SMT_MINI)
     assert [g.id for g in fab.tool_groups] == ["Diff_1", "Etch_1", "Litho_1", "Delay_1"]
+    assert [g.dispatch_rule for g in fab.tool_groups] == ["fifo", "fifo", "ls", "fifo"]
+    assert fab.equipment["Litho_1"].setup_changes[0].from_ == "SU2"
     assert [(p.id, p.priority, p.super_hot) for p in fab.products] == [
         ("Regular_A", 10, False),
         ("Hot_A", 20, False),

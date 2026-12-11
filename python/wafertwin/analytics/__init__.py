@@ -22,6 +22,8 @@ class GroupKpi(BaseModel):
     mean_repair_h: float | None
     alarms: int
     mean_queue_min: float
+    setup_share: float | None = None
+    """Share of tool time in SETUP; only for groups whose tools were set up."""
 
 
 class ProductDelivery(BaseModel):
@@ -65,11 +67,17 @@ class Kpis(BaseModel):
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
         # as the engine writes kpis.json: no "delivery" key without due dates,
-        # no "products" key without product ids
+        # no "products" key without product ids, no "setup_share" without setups
+        exclude: dict = {}
         if self.delivery is None:
-            kwargs.setdefault("exclude", {"delivery"})
+            exclude["delivery"] = True
         elif not self.delivery.products:
-            kwargs.setdefault("exclude", {"delivery": {"products"}})
+            exclude["delivery"] = {"products"}
+        no_setup = {i: {"setup_share"} for i, g in enumerate(self.groups) if g.setup_share is None}
+        if no_setup:
+            exclude["groups"] = no_setup
+        if exclude:
+            kwargs.setdefault("exclude", exclude)
         return super().model_dump_json(**kwargs)
 
 

@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, `ls`) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -121,7 +121,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 38 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 39 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -210,8 +210,13 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    (`ProductSpec.priority`, `super_hot`; queue kept in rank order, the
    dispatcher sees only the top rank; super hot: no batch wait, a free tool
    held at the next group while in transit) and per-product delivery KPIs
-   (`Delivery.products`) done 2026-12-11, schema 0.6.0. Missing in the sim:
-   setups, rework, critical queue times, random times.
+   (`Delivery.products`) done 2026-12-11, schema 0.6.0. Setups done
+   2026-12-11, schema 0.7.0: `Step.setup`/`setup_min`/`setup_always`,
+   `EquipmentType.setup_changes` (matrix; SMT2020 sheet `Setups`), state
+   SETUP, dispatcher `ls`, `GroupKpi.setup_share`; the SMT2020 WHEN column's
+   values were not seen in the real workbook (read "always" as setup_always).
+   Missing in the sim: rework, critical queue times, random times, setup
+   campaigns, `Setup_Matrix_*` sheets.
    SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

@@ -8,9 +8,11 @@
 //! | `spt` | the shortest process time at this step | short queues, throughput |
 //! | `edd` | the earliest due date | on-time delivery |
 //! | `cr` | the smallest critical ratio, (due - now) / remaining process time | on-time delivery, adapts to progress |
+//! | `ls` | the least setup time on the tool being loaded | setup avoidance: runs lots of the tool's setup state first |
 //!
 //! Due dates come from `ProductSpec::due_flow_factor`. Ties go to the lot that
-//! joined the queue first, so every rule is deterministic.
+//! joined the queue first, so every rule is deterministic (`ls` is FIFO among
+//! lots that need the same setup, and plain FIFO in groups without setups).
 
 use wafertwin_core::Registry;
 use wafertwin_core::plugins::{Dispatcher, QueueEntry};
@@ -74,6 +76,17 @@ impl Dispatcher for CriticalRatio {
     }
 }
 
+/// Least setup time: lots the tool is already set up for go first (setup
+/// avoidance), FIFO among equals.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LeastSetup;
+
+impl Dispatcher for LeastSetup {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        argmin(queue, |q| q.setup_min)
+    }
+}
+
 /// Index of the smallest key; the first one on ties (and when keys are NaN).
 fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
     let mut best = (0, key(&queue[0]));
@@ -87,7 +100,7 @@ fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
 }
 
 /// Names of the built-in rules.
-pub const BUILT_IN: [&str; 5] = ["fifo", "lifo", "spt", "edd", "cr"];
+pub const BUILT_IN: [&str; 6] = ["fifo", "lifo", "spt", "edd", "cr", "ls"];
 
 /// Registers the built-in rules.
 pub fn register(registry: &mut Registry) {
@@ -96,4 +109,5 @@ pub fn register(registry: &mut Registry) {
     registry.dispatchers.register("spt", |_| Ok(Box::new(Spt)));
     registry.dispatchers.register("edd", |_| Ok(Box::new(Edd)));
     registry.dispatchers.register("cr", |_| Ok(Box::new(CriticalRatio)));
+    registry.dispatchers.register("ls", |_| Ok(Box::new(LeastSetup)));
 }

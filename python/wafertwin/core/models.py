@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.6.0"
+SCHEMA_VERSION = "0.7.0"
 
 
 class _Model(BaseModel):
@@ -73,6 +73,21 @@ class Step(_Model):
         le=1,
         description="Share of lots that run this step (sampling, e.g. metrology); the others skip it",
     )
+    setup: str | None = Field(
+        default=None,
+        description="Setup state a tool needs for this step (e.g. a reticle or an implant species); "
+        "a tool in another state is set up first",
+    )
+    setup_min: float = Field(default=0.0, ge=0, description="Minutes to set a tool up for this step")
+    setup_always: bool = Field(
+        default=False, description="Set up before every job, even on a tool already in this setup state"
+    )
+
+    @model_validator(mode="after")
+    def _setup_named(self) -> Step:
+        if self.setup is None and (self.setup_min > 0 or self.setup_always):
+            raise ValueError("setup_min and setup_always need a setup state")
+        return self
 
     def expected_min(self) -> float:
         """Expected minutes per batch: ``process_time_min`` x ``sampling_probability``."""
@@ -173,6 +188,21 @@ class Maintenance(_Model):
         return self
 
 
+class SetupChange(_Model):
+    """The setup time of one change of setup state on a tool (a setup matrix entry)."""
+
+    # ``from`` is a Python keyword: the field is ``from_`` in Python, ``from`` in JSON
+    model_config = ConfigDict(extra="forbid", validate_by_name=True, validate_by_alias=True, serialize_by_alias=True)
+
+    from_: str | None = Field(
+        default=None,
+        alias="from",
+        description="Setup state before; none means from any state (including a tool not set up yet)",
+    )
+    to: str = Field(description="Setup state after")
+    setup_min: float = Field(ge=0, description="Minutes the change takes")
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -190,6 +220,10 @@ class EquipmentType(_Model):
     sensor_template: str | None = Field(default=None, description="Name of a built-in sensor set, e.g. 'etch'")
     sensors: list[SensorSpec] = Field(default_factory=list, description="Extra or overriding sensors")
     pm: list[Maintenance] = Field(default_factory=list, description="Preventive maintenance plans")
+    setup_changes: list[SetupChange] = Field(
+        default_factory=list,
+        description="Sequence-dependent setup times; a change not listed takes the step's setup_min",
+    )
     # assets
     usd_asset: str | None = Field(default=None, description="Path/URI of the USD asset")
     aas_id: str | None = Field(default=None, description="Asset Administration Shell id")

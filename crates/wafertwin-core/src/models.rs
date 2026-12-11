@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.6.0";
+pub const SCHEMA_VERSION: &str = "0.7.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -180,6 +180,10 @@ fn is_one(x: &f64) -> bool {
     *x == 1.0
 }
 
+fn is_zero_f64(x: &f64) -> bool {
+    *x == 0.0
+}
+
 fn is_zero(x: &u32) -> bool {
     *x == 0
 }
@@ -288,6 +292,17 @@ pub struct Step {
     #[serde(default = "d_one_f64", skip_serializing_if = "is_one")]
     #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1, "default" = 1.0))]
     pub sampling_probability: f64,
+    /// Setup state a tool needs for this step (e.g. a reticle or an implant species); a tool in another state is set up first
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<String>,
+    /// Minutes to set a tool up for this step
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub setup_min: f64,
+    /// Set up before every job, even on a tool already in this setup state
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub setup_always: bool,
 }
 
 impl Step {
@@ -303,7 +318,11 @@ impl Validate for Step {
             .gt("process_time_min", self.process_time_min, 0.0)
             .gt("batch_size_lots", f64::from(self.batch_size_lots), 0.0)
             .gt("sampling_probability", self.sampling_probability, 0.0)
-            .le("sampling_probability", self.sampling_probability, 1.0);
+            .le("sampling_probability", self.sampling_probability, 1.0)
+            .ge("setup_min", self.setup_min, 0.0);
+        if self.setup.is_none() && (self.setup_min > 0.0 || self.setup_always) {
+            Checker::new(path, issues).fail("setup", "setup_min and setup_always need a setup state".into());
+        }
     }
 }
 
@@ -510,6 +529,9 @@ pub struct EquipmentType {
     /// Preventive maintenance plans
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pm: Vec<Maintenance>,
+    /// Sequence-dependent setup times; a change not listed takes the step's setup_min
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup_changes: Vec<SetupChange>,
     /// Path/URI of the USD asset
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd_asset: Option<String>,
@@ -527,7 +549,38 @@ impl Validate for EquipmentType {
             .ge("repair_cv", self.repair_cv, 0.0)
             .ge("degradation_window_h", self.degradation_window_h, 0.0)
             .each("sensors", &self.sensors)
-            .each("pm", &self.pm);
+            .each("pm", &self.pm)
+            .each("setup_changes", &self.setup_changes);
+    }
+}
+
+/// The setup time of one change of setup state on a tool (a setup matrix entry).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetupChange {
+    /// Setup state before; none means from any state (including a tool not set up yet)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Setup state after
+    pub to: String,
+    /// Minutes the change takes
+    #[schemars(range(min = 0))]
+    pub setup_min: f64,
+}
+
+impl Validate for SetupChange {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).ge("setup_min", self.setup_min, 0.0);
+    }
+}
+
+impl EquipmentType {
+    /// Minutes to change a tool from setup state `from` to `to`: the entry for
+    /// exactly this change, else the one from any state, else `default`.
+    pub fn setup_min(&self, from: Option<&str>, to: &str, default: f64) -> f64 {
+        let exact = self.setup_changes.iter().find(|c| c.to == to && from.is_some() && c.from.as_deref() == from);
+        let any = || self.setup_changes.iter().find(|c| c.to == to && c.from.is_none());
+        exact.or_else(any).map_or(default, |c| c.setup_min)
     }
 }
 
