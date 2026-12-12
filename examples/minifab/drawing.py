@@ -13,7 +13,8 @@ Image convention: a black cleanroom wall, a blue frame around each bay
 (front, the AMHS side, at the bottom), each tool a filled rectangle in its
 type's colour from LEGEND, 20 px per metre. DXF convention: one block per
 equipment type with an ID attribute, bays on layer BAY, the wall on WALL
-(see ``wafertwin.ingest.cad``). Scan convention: black outlines, each tool's
+(see ``wafertwin.ingest.cad``); floorplan.dxf also draws the AMHS: the
+interbay loop, a stocker and intrabay rails to every tool's load port. Scan convention: black outlines, each tool's
 id written inside it, 40 px per metre (see ``wafertwin.ingest.scan``; OCR
 needs the ``ocr`` extra, without it types come from the footprints). Writes out-drawing/ (layout.json,
 tool_groups.json, kpis.json, scene.json for the viewer).
@@ -75,7 +76,9 @@ def main(
         note = "" if planned.get(g.id) == g.count else f" (capacity plan: {planned.get(g.id, 0)})"
         print(f"  {g.id}: {g.count} tool{'s' if g.count > 1 else ''}{note}")
 
-    rails = amhs.build_loop(plan.layout)
+    # the DXF draws the AMHS (interbay loop, a stocker, intrabay rails); the others get the built-in loop
+    rails = plan.amhs or amhs.build_loop(plan.layout)
+    print(f"amhs: {'drawn' if plan.amhs else 'built-in loop'}, {len(rails.nodes)} nodes, {len(rails.edges)} edges")
     scenario = Scenario(id="drawing", horizon_h=horizon_h)
     events = sim.run(fab.products, fab.routes, plan.tool_groups, plan.layout, scenario, rails, fab.equipment)
     kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in plan.layout.placements})
@@ -94,7 +97,11 @@ def render(path: Path = HERE / "floorplan.png") -> None:
     groups = capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)
     line = layout.generate(groups, fab.site, equipment=fab.equipment)
     write_png(render_floorplan(line, fab.equipment, LEGEND, site=fab.site, px_per_m=PX_PER_M), path)
-    write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site)
+    stocker = min(b.x_m + b.width_m / 2 for b in line.bays) - 5.0
+    rails, _ = amhs.add_intrabay(
+        amhs.add_stocker(amhs.build_loop(line), "STOCKER", stocker), line, groups, fab.equipment
+    )
+    write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site, amhs=rails)
     scan = path.with_name(path.stem + "_scan.png")
     write_png(render_scan(line, fab.equipment, site=fab.site, px_per_m=SCAN_PX_PER_M), scan)
     print(f"wrote {path}, {path.with_suffix('.dxf')} and {scan}")

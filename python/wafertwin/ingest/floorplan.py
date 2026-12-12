@@ -31,7 +31,7 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any
 
-from wafertwin.core import Bay, EquipmentType, Layout, Placement, SiteSpec, ToolGroup
+from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, SiteSpec, ToolGroup
 
 if TYPE_CHECKING:
     import numpy as np
@@ -64,6 +64,10 @@ class FloorPlan:
     #: Metres per pixel (images) or per drawing unit (CAD).
     metres_per_unit: float
     issues: list[str] = field(default_factory=list)
+    #: Where the layout's (0, 0) lies in the drawing, in metres (y up).
+    origin_m: tuple[float, float] = (0.0, 0.0)
+    #: The AMHS network drawn with the plan (DXF rails and ports), if any.
+    amhs: AmhsGraph | None = None
 
 
 def _deps() -> tuple[Any, Any]:
@@ -278,7 +282,7 @@ def assemble(
         fp = equipment[etype].footprint_m if equipment and etype in equipment else None
         used_bays = []
         for n, (x, y, t, bay) in enumerate(items, start=1):
-            tool_id = t.tool_id or f"{etype}-{n:02}"
+            tool_id = t.tool_id = t.tool_id or f"{etype}-{n:02}"
             if t.rot is not None:
                 rot = round(t.rot % 360, 3)
                 if fp is not None and t.size is not None:
@@ -333,7 +337,9 @@ def assemble(
         aisle_width_m=_snap(median(gaps), snap_m) if gaps and median(gaps) > 0 else 3.0,
     )
     layout = Layout(id=f"layout-{site_id}", site_id=site_id, bays=bays, placements=placements, issues=[])
-    return FloorPlan(site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues)
+    return FloorPlan(
+        site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues, origin_m=(ox, front)
+    )
 
 
 def render_floorplan(

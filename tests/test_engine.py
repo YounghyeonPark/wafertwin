@@ -570,3 +570,18 @@ def test_line_stocker(fab, run2, tmp_path):
     assert scene["stockers"] == [["STK", -5.0, 0.0]]
     runs = [r for v in scene["vehicles"].values() for r in v]
     assert any(r[2] == -5.0 or r[4] == -5.0 for r in runs)
+
+
+def test_rail_graph_from_drawn_rails():
+    rails = [amhs.Rail([(0, 0), (10, 0), (10, 5), (0, 5), (0, 0)]), amhs.Rail([(5, 0), (5, -3)], two_way=True)]
+    ports = [amhs.RailPort("port-A", 2, 6), amhs.RailPort("tool-T", 5, -3, tool_id="T")]
+    g, issues = amhs.rail_graph(rails, ports, speed_m_s=1.0)
+    assert issues == []
+    # port-A: 1 m spur at (2, 5), back round the loop to (5, 0), down the branch
+    assert amhs.shortest_path_m(g, "port-A", "tool-T") == 1 + 2 + 5 + 5 + 3
+    assert next(n for n in g.nodes if n.id == "tool-T").tool_id == "T"
+    # one-way rail only: tool-T's spur still joins the loop; a second port-A is refused
+    _, issues = amhs.rail_graph(rails[:1], [*ports, amhs.RailPort("port-A", 0, 0)])
+    assert issues == ["port port-A is given twice"]
+    _, issues = amhs.rail_graph([amhs.Rail([(0, 0), (10, 0)])], ports)
+    assert issues == ["port tool-T is not connected both ways to port-A"]

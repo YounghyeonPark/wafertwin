@@ -98,6 +98,13 @@
 //! and where they go after their last step; they ship on arrival there. Moves
 //! from and to it take their rail time, empty runs included.
 //!
+//! Intrabay rails: a tool with a load port in the AMHS graph (a `port` node
+//! with its `tool_id`, e.g. from `wafertwin_amhs::add_intrabay`) gets its lots
+//! from its bay's port: a job starts processing that many minutes (handling
+//! plus rail time) after track-in, the tool in state `LOAD` meanwhile (or
+//! `SETUP`, whichever is longer), and a lot's next move is longer by the way
+//! back from the load port. No vehicles are needed on intrabay rails.
+//!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
 //! after the repair (preempt-resume), so no lot is scrapped.
@@ -190,6 +197,14 @@ pub enum SimError {
     /// `Scenario::vehicle_contention` without an AMHS graph that has vehicles.
     #[error("vehicle contention needs an AMHS graph with at least one vehicle")]
     NoVehicles,
+    /// A tool's load port cannot be reached from its bay's port or back.
+    #[error("no rail between {bay:?} and the load port {port:?}")]
+    NoIntrabayPath {
+        /// The bay's port.
+        bay: String,
+        /// The tool's load port.
+        port: String,
+    },
     /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
@@ -297,6 +312,8 @@ struct Lot {
     step: usize,
     /// Bay index; `None` before the first move.
     bay: Option<usize>,
+    /// The tool it tracked out of, until its next move (intrabay rails).
+    from_tool: Option<usize>,
     release_t: f64,
     due_t: f64,
     wafers: u32,
@@ -381,6 +398,9 @@ struct Tool<'a> {
     false_alarm_rng: Option<PyRandom>,
     /// Broken down, from failure to repair.
     down: bool,
+    /// Minutes from the bay's port to the tool's load port and back, handling
+    /// included, when the AMHS graph has one (intrabay rails).
+    intrabay: Option<(f64, f64)>,
 }
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
@@ -669,6 +689,7 @@ impl<'a> Sim<'a> {
                     monitor_rng: None,
                     false_alarm_rng: None,
                     down: false,
+                    intrabay: None,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -723,6 +744,27 @@ impl<'a> Sim<'a> {
                 sim.bays.len() - 1
             });
             sim.stocker = Some(idx);
+        }
+
+        // Intrabay rails: lots ride from the bay's port to a tool's load port
+        // and back (no vehicles needed there).
+        if let (None, Some(amhs)) = (input.scenario.transport_min, input.amhs) {
+            let ports: HashMap<&str, &str> = amhs
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Port)
+                .filter_map(|n| n.tool_id.as_deref().map(|t| (t, n.id.as_str())))
+                .collect();
+            let per_min = amhs.vehicle_speed_m_s * 60.0;
+            for t in 0..sim.tools.len() {
+                let Some(&port) = ports.get(sim.tools[t].id.as_str()) else { continue };
+                let bay = format!("port-{}", sim.bays[sim.groups[sim.tools[t].group].bay]);
+                let (inward, outward) = (shortest_path_m(amhs, &bay, port), shortest_path_m(amhs, port, &bay));
+                if !(inward.is_finite() && outward.is_finite()) {
+                    return Err(SimError::NoIntrabayPath { bay, port: port.to_owned() });
+                }
+                sim.tools[t].intrabay = Some((HANDLING_MIN + inward / per_min, HANDLING_MIN + outward / per_min));
+            }
         }
 
         // Vehicles, spread over the bays in turn.
@@ -924,6 +966,13 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Minutes from the load port of the tool the lot left to its bay's port
+    /// (intrabay rails), once per track-out.
+    fn outward_min(&mut self, lot: usize) -> f64 {
+        let tool = self.lots[lot].from_tool.take();
+        tool.and_then(|t| self.tools[t].intrabay).map_or(0.0, |(_, outward)| outward)
+    }
+
     /// Minutes a vehicle drives empty from `from` to `to`; nothing from or to
     /// the line's start, or with a fixed transport time.
     fn empty_min(&mut self, from: Option<usize>, to: Option<usize>) -> f64 {
@@ -996,7 +1045,7 @@ impl<'a> Sim<'a> {
             self.dispatch_vehicles(now);
             return;
         }
-        let dt = self.move_min(l.bay, dst);
+        let dt = self.move_min(l.bay, dst) + self.outward_min(lot);
         let l = &self.lots[lot];
         let mut e = event(now, EventKind::MoveStart);
         e.lot_id = Some(l.id.clone());
@@ -1144,6 +1193,8 @@ impl<'a> Sim<'a> {
                 process_time
             };
             let setup_min = setup.map_or(0.0, |(m, _)| m);
+            // the lots ride the intrabay rail to the tool meanwhile
+            let deliver_min = self.tools[tool].intrabay.map_or(0.0, |(inward, _)| inward);
             let tl = &mut self.tools[tool];
             match setup {
                 Some((_, Some(state))) if tl.setup != Some(state) => {
@@ -1154,7 +1205,14 @@ impl<'a> Sim<'a> {
                 }
                 _ => tl.campaign_left = tl.campaign_left.saturating_sub(1),
             }
-            self.emit_tool_state(now, tool, if setup_min > 0.0 { "SETUP" } else { "PROD" });
+            let state = if setup_min > 0.0 {
+                "SETUP"
+            } else if deliver_min > 0.0 {
+                "LOAD"
+            } else {
+                "PROD"
+            };
+            self.emit_tool_state(now, tool, state);
             for &lot in &batch {
                 let l = &mut self.lots[lot];
                 if self.referenced[l.route][l.step] {
@@ -1165,11 +1223,11 @@ impl<'a> Sim<'a> {
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
                 self.close_windows(lot, tool, now);
             }
-            let prod_at = now + setup_min;
+            let prod_at = now + setup_min.max(deliver_min);
             let end = prod_at + process_time;
             self.tools[tool].job = Some(Job { batch, end, prod_at });
             let epoch = self.tools[tool].epoch;
-            if setup_min > 0.0 {
+            if prod_at > now {
                 self.at(prod_at, Action::SetupDone { tool, epoch });
             }
             self.at(end, Action::Done { tool, epoch });
@@ -1373,6 +1431,7 @@ impl<'a> Sim<'a> {
                         route,
                         step: 0,
                         bay,
+                        from_tool: None,
                         release_t: now,
                         due_t,
                         wafers,
@@ -1422,6 +1481,7 @@ impl<'a> Sim<'a> {
                     let job = self.tools[tool].job.take().expect("a current Done has a job");
                     let mut wafers = 0u64;
                     for &lot in &job.batch {
+                        self.lots[lot].from_tool = Some(tool);
                         self.emit_lot(now, EventKind::TrackOut, lot, Some(tool), true);
                         wafers += u64::from(self.lots[lot].wafers);
                         self.finish_step(lot, tool, now);
@@ -1476,7 +1536,7 @@ impl<'a> Sim<'a> {
                     e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
                     e.value = Some(empty);
                     self.events.push(e);
-                    let dt = self.move_min(src, dst);
+                    let dt = self.move_min(src, dst) + self.outward_min(lot);
                     self.vehicles[vehicle].at = Some(dst);
                     self.carrying.insert(lot, vehicle);
                     self.at(now + dt, Self::arrival(lot, group));

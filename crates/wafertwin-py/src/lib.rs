@@ -252,6 +252,27 @@ fn add_stocker(graph: &str, name: &str, x_m: f64) -> PyResult<String> {
     Ok(to_json(&wafertwin_amhs::add_stocker(&graph, name, x_m).map_err(|e| err("amhs", e))?))
 }
 
+/// The network with an intrabay rail and tool load ports in each bay:
+/// `{"graph": ..., "issues": [...]}` as JSON.
+#[pyfunction]
+#[pyo3(signature = (graph, layout, tool_groups, equipment_="[]"))]
+fn add_intrabay(graph: &str, layout: &str, tool_groups: &str, equipment_: &str) -> PyResult<String> {
+    let graph: AmhsGraph = one("amhs", graph)?;
+    let layout: Layout = one("layout", layout)?;
+    let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
+    let eq = equipment(equipment_)?;
+    Ok(to_json(&wafertwin_amhs::add_intrabay(&graph, &layout, &groups, &eq)))
+}
+
+/// A network from drawn rails and ports: `{"graph": ..., "issues": [...]}` as JSON.
+#[pyfunction]
+#[pyo3(signature = (rails, ports, id="amhs", speed_m_s=3.0, vehicles=10))]
+fn rail_graph(rails: &str, ports: &str, id: &str, speed_m_s: f64, vehicles: u32) -> PyResult<String> {
+    let rails: Vec<wafertwin_amhs::Rail> = list("rails", rails)?;
+    let ports: Vec<wafertwin_amhs::RailPort> = list("ports", ports)?;
+    Ok(to_json(&wafertwin_amhs::rail_graph(id, &rails, &ports, speed_m_s, vehicles)))
+}
+
 /// Shortest rail distance in metres between two nodes (`inf` if unreachable).
 #[pyfunction]
 fn shortest_path_m(graph: &str, src: &str, dst: &str) -> PyResult<f64> {
@@ -534,7 +555,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 #[pyfunction]
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
-                    stocker=false))]
+                    stocker=false, intrabay=false))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -550,6 +571,7 @@ fn run(
     scene_hours: Option<f64>,
     vehicles: Option<u32>,
     stocker: bool,
+    intrabay: bool,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -564,6 +586,7 @@ fn run(
         scene_hours,
         vehicles,
         stocker,
+        intrabay,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
@@ -580,6 +603,8 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_smt2020, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(add_stocker, m)?)?;
+    m.add_function(wrap_pyfunction!(add_intrabay, m)?)?;
+    m.add_function(wrap_pyfunction!(rail_graph, m)?)?;
     m.add_function(wrap_pyfunction!(recipe_time_issues, m)?)?;
     m.add_function(wrap_pyfunction!(generate_layout, m)?)?;
     m.add_function(wrap_pyfunction!(build_loop, m)?)?;

@@ -1,6 +1,6 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--stocker]`
+//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--stocker] [--intrabay]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -13,7 +13,7 @@ use wafertwin_cli::{Format, Options, report, run_example};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-                   [--format text|parquet] [--scene-hours H] [--vehicles N] [--stocker]
+                   [--format text|parquet] [--scene-hours H] [--vehicles N] [--stocker] [--intrabay]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -25,6 +25,8 @@ events.jsonl and sensors*.csv (much smaller for large fabs).
 --scene-hours puts only the first H hours into scene.json for the 3D viewer.
 --vehicles simulates N AMHS vehicles: moves wait for a free one (vehicle contention).
 --stocker adds a stocker before the first bay where lots start and ship.
+--intrabay adds a rail down each bay's aisle with a load port per tool: lots
+ride from the bay's port to the tool and back.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -142,6 +144,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--seed" => opts.seed = value(a)?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--no-failures" => opts.failures = false,
             "--stocker" => opts.stocker = true,
+            "--intrabay" => opts.intrabay = true,
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),
             "--format" => {

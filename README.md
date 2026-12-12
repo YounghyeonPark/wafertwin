@@ -90,7 +90,14 @@ is an insert of a block named after its equipment type (or mapped to one,
 attribute for the tool's name; bays are closed polylines on layer `BAY`, the
 cleanroom on `WALL`; units from `$INSUNITS`. Other blocks (doors, columns)
 are skipped and listed in `issues`, as are tools whose block differs from
-the catalogue footprint. `write_dxf` writes a layout that way.
+the catalogue footprint. `write_dxf` writes a layout that way. A drawing may
+also carry the AMHS: rails as lines or polylines on `RAIL` (one way, in
+drawing direction) or `RAIL2` (both ways), ports as points on `PORT` (in a
+tool block, or within 0.5 m of a tool: its load port; else the nearest
+bay's port) and stockers on `STOCKER`; `FloorPlan.amhs` is then the
+network, ready for the simulator. `examples/minifab/floorplan.dxf` draws the
+loop, a stocker and intrabay rails; read back, it gives the same rail
+distances and the same simulation as the network it was drawn from.
 
 Plotted or scanned line drawings (black outlines, no colours) are read by
 `wafertwin.ingest.scan.read_scan`. The regions closed outlines enclose nest:
@@ -223,6 +230,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Lots are released there and carried back there to ship, so every move,
   the first and the last too, is a real AMHS move with an empty run; the
   viewer draws the stocker.
+- Intrabay rails: `amhs.add_intrabay(graph, layout, tool_groups, equipment)`
+  (CLI `--intrabay`) runs a two-way rail up the middle of each bay's aisle
+  and gives every tool a load port on its face towards the aisle. A job then
+  starts when its lots have ridden from the bay's port to the tool (handling
+  plus rail time; tool state `LOAD`, light blue in the viewer), and a lot's
+  next move starts with the way back. On the mini fab (14 days) cycle time
+  grows from 13.17 to 13.53 h. `amhs.rail_graph(rails, ports)` builds a
+  network from drawn rails: points within 5 cm join, a rail ending on another
+  splits it, each port gets a spur to the nearest rail; ports cut off from
+  the others are reported.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -311,7 +328,7 @@ the individual tool:
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
-| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Rail blocking, intrabay vehicles |
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, rail blocking |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |

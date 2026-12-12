@@ -2,13 +2,16 @@
 //!
 //! Built-in network: a one-way interbay loop running past the front of every
 //! bay, with one port per bay. [`add_stocker`] puts a stocker on its front
-//! leg. Vehicle dispatching (contention) runs in wafertwin-sim; intrabay
-//! rails are the next thing to add.
+//! leg, [`add_intrabay`] a rail down each bay's aisle with a load port per
+//! tool. [`rail_graph`] builds a network from drawn rails and ports (a CAD
+//! floor plan). Vehicle dispatching (contention) runs in wafertwin-sim.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
-use wafertwin_core::{AmhsEdge, AmhsGraph, AmhsNode, Layout, NodeKind};
+use serde::{Deserialize, Serialize};
+use wafertwin_core::validate::Issue;
+use wafertwin_core::{AmhsEdge, AmhsGraph, AmhsNode, EquipmentType, Layout, NodeKind, ToolGroup, Validate};
 use wafertwin_numeric::{math, py_round};
 
 /// y of the loop's front leg (metres; bays start at y = 0).
@@ -137,6 +140,282 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
     g.nodes.push(j);
     g.nodes.push(p);
     Ok(g)
+}
+
+/// A drawn rail: vehicles run from each point to the next (both ways if
+/// `two_way`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rail {
+    /// Points (x, y) in metres, in the direction of travel.
+    pub points: Vec<[f64; 2]>,
+    /// Vehicles run both ways.
+    #[serde(default)]
+    pub two_way: bool,
+}
+
+impl Validate for Rail {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        if self.points.len() < 2 {
+            issues.push(Issue { path: format!("{path}.points"), message: "needs at least 2 points".into() });
+        }
+        if self.points.iter().flatten().any(|v| !v.is_finite()) {
+            issues.push(Issue { path: format!("{path}.points"), message: "must be finite".into() });
+        }
+    }
+}
+
+fn d_port() -> NodeKind {
+    NodeKind::Port
+}
+
+/// A port to connect to the nearest rail: a bay's (`port-{bay}`), a tool's
+/// load port (`tool_id` set) or a stocker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailPort {
+    /// Node id.
+    pub id: String,
+    /// x in metres.
+    pub x_m: f64,
+    /// y in metres.
+    pub y_m: f64,
+    /// `port` or `stocker`.
+    #[serde(default = "d_port")]
+    pub kind: NodeKind,
+    /// The tool, for a load port.
+    #[serde(default)]
+    pub tool_id: Option<String>,
+}
+
+impl Validate for RailPort {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        if !(self.x_m.is_finite() && self.y_m.is_finite()) {
+            issues.push(Issue { path: format!("{path}.x_m"), message: "must be finite".into() });
+        }
+    }
+}
+
+/// A network and what is wrong with it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RailGraph {
+    /// The network.
+    pub graph: AmhsGraph,
+    /// Ports without a rail or cut off from the others, rails too short.
+    pub issues: Vec<String>,
+}
+
+/// Points closer than this (metres) are one.
+pub const SNAP_M: f64 = 0.05;
+
+/// Distance from `p` to the segment `a`-`b`, and where along it (0..1) the
+/// nearest point lies.
+fn to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let (qx, qy) = (a.0 + t * dx, a.1 + t * dy);
+    (math::hypot(p.0 - qx, p.1 - qy), t)
+}
+
+/// A network from drawn rails and ports. Rail points within [`SNAP_M`] of
+/// each other become one node (`r{n}`), a rail end on another rail splits
+/// it (a junction), and each port is joined to the nearest point of the
+/// nearest rail by a two-way spur (a junction `j-{port}` where that point is
+/// no node yet).
+pub fn rail_graph(id: &str, rails: &[Rail], ports: &[RailPort], speed_m_s: f64, vehicles: u32) -> RailGraph {
+    let mut issues = Vec::new();
+    let mut nodes: Vec<AmhsNode> = Vec::new();
+    let mut segs: Vec<(usize, usize, bool)> = Vec::new();
+    let xy = |n: &AmhsNode| (n.x_m, n.y_m);
+    let vertex = |nodes: &mut Vec<AmhsNode>, x: f64, y: f64| -> usize {
+        if let Some(i) = nodes.iter().position(|n| math::hypot(n.x_m - x, n.y_m - y) <= SNAP_M) {
+            return i;
+        }
+        nodes.push(node(format!("r{}", nodes.len()), x, y, NodeKind::Junction));
+        nodes.len() - 1
+    };
+    for (k, rail) in rails.iter().enumerate() {
+        let idx: Vec<usize> = rail.points.iter().map(|p| vertex(&mut nodes, p[0], p[1])).collect();
+        let before = segs.len();
+        for w in idx.windows(2) {
+            if w[0] != w[1] {
+                segs.push((w[0], w[1], rail.two_way));
+            }
+        }
+        if segs.len() == before {
+            issues.push(format!("rail {k} is shorter than {SNAP_M} m"));
+        }
+    }
+    // a node on another segment's inside splits it
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for n in 0..nodes.len() {
+            for s in 0..segs.len() {
+                let (a, b, two_way) = segs[s];
+                if n == a || n == b {
+                    continue;
+                }
+                let (d, t) = to_segment(xy(&nodes[n]), xy(&nodes[a]), xy(&nodes[b]));
+                if d <= SNAP_M && t > 0.0 && t < 1.0 {
+                    segs[s] = (a, n, two_way);
+                    segs.push((n, b, two_way));
+                    changed = true;
+                }
+            }
+        }
+    }
+    let mut spurs: Vec<(usize, usize)> = Vec::new();
+    let mut seen = HashSet::new();
+    for p in ports {
+        if !seen.insert(p.id.as_str()) || nodes.iter().any(|n| n.id == p.id) {
+            issues.push(format!("port {} is given twice", p.id));
+            continue;
+        }
+        let at = (p.x_m, p.y_m);
+        let nearest = (0..segs.len())
+            .map(|s| (to_segment(at, xy(&nodes[segs[s].0]), xy(&nodes[segs[s].1])), s))
+            .min_by(|x, y| x.0.0.total_cmp(&y.0.0));
+        let mut port = node(p.id.clone(), p.x_m, p.y_m, p.kind);
+        port.tool_id = p.tool_id.clone();
+        nodes.push(port);
+        let pi = nodes.len() - 1;
+        let Some(((_, t), s)) = nearest else {
+            issues.push(format!("port {} has no rail", p.id));
+            continue;
+        };
+        let (a, b, two_way) = segs[s];
+        let (ax, ay) = xy(&nodes[a]);
+        let q = (ax + t * (nodes[b].x_m - ax), ay + t * (nodes[b].y_m - ay));
+        let j = if math::hypot(q.0 - ax, q.1 - ay) <= SNAP_M {
+            a
+        } else if math::hypot(q.0 - nodes[b].x_m, q.1 - nodes[b].y_m) <= SNAP_M {
+            b
+        } else {
+            nodes.push(node(format!("j-{}", p.id), py_round(q.0, 3), py_round(q.1, 3), NodeKind::Junction));
+            let j = nodes.len() - 1;
+            segs[s] = (a, j, two_way);
+            segs.push((j, b, two_way));
+            j
+        };
+        spurs.push((j, pi));
+    }
+    let mut edges = Vec::new();
+    for &(a, b, two_way) in &segs {
+        edges.push(edge(&nodes[a], &nodes[b], dist(&nodes[a], &nodes[b])));
+        if two_way {
+            edges.push(edge(&nodes[b], &nodes[a], dist(&nodes[a], &nodes[b])));
+        }
+    }
+    for &(j, p) in &spurs {
+        edges.push(edge(&nodes[j], &nodes[p], dist(&nodes[j], &nodes[p])));
+        edges.push(edge(&nodes[p], &nodes[j], dist(&nodes[j], &nodes[p])));
+    }
+    let graph = AmhsGraph { id: id.to_owned(), nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles };
+    // every port reaches the first and back
+    if let Some(first) = ports.first().filter(|p| graph.nodes.iter().any(|n| n.id == p.id)) {
+        let fwd = reach(&graph, &first.id, false);
+        let back = reach(&graph, &first.id, true);
+        for p in &ports[1..] {
+            if !(fwd.contains(p.id.as_str()) && back.contains(p.id.as_str())) {
+                issues.push(format!("port {} is not connected both ways to {}", p.id, first.id));
+            }
+        }
+    }
+    RailGraph { graph, issues }
+}
+
+/// Nodes reachable from `src` (along the edges, or against them).
+fn reach<'a>(graph: &'a AmhsGraph, src: &'a str, reverse: bool) -> HashSet<&'a str> {
+    let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+    for e in &graph.edges {
+        let (a, b) = if reverse { (&e.dst, &e.src) } else { (&e.src, &e.dst) };
+        adj.entry(a).or_default().push(b);
+    }
+    let mut seen = HashSet::from([src]);
+    let mut stack = vec![src];
+    while let Some(n) = stack.pop() {
+        for &m in adj.get(n).map(Vec::as_slice).unwrap_or_default() {
+            if seen.insert(m) {
+                stack.push(m);
+            }
+        }
+    }
+    seen
+}
+
+/// Footprint (width, depth) of a tool without equipment data, in metres.
+const DEFAULT_FOOTPRINT_M: (f64, f64) = (2.0, 3.0);
+
+/// The network with an intrabay rail in each bay: a two-way rail up the
+/// middle of the bay's free aisle, from its port to the last tool, and a
+/// load port `tool-{id}` on each tool's face towards the aisle. Existing
+/// junctions are renamed (`r{n}`); ports and stockers keep their ids, so add
+/// stockers first.
+pub fn add_intrabay(
+    graph: &AmhsGraph,
+    layout: &Layout,
+    tool_groups: &[ToolGroup],
+    equipment: &BTreeMap<String, EquipmentType>,
+) -> RailGraph {
+    let is_port = |n: &AmhsNode| n.kind != NodeKind::Junction;
+    let mut rails: Vec<Rail> = graph
+        .edges
+        .iter()
+        .map(|e| Rail { points: vec![pos(graph, &e.src), pos(graph, &e.dst)], two_way: false })
+        .collect();
+    let mut ports: Vec<RailPort> = graph
+        .nodes
+        .iter()
+        .filter(|n| is_port(n))
+        .map(|n| RailPort { id: n.id.clone(), x_m: n.x_m, y_m: n.y_m, kind: n.kind, tool_id: n.tool_id.clone() })
+        .collect();
+    let type_of: HashMap<&str, &str> = tool_groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
+    for bay in &layout.bays {
+        let Some(port) = graph.nodes.iter().find(|n| n.id == format!("port-{}", bay.id)) else { continue };
+        let tools: Vec<_> = layout.placements.iter().filter(|p| p.bay == bay.id).collect();
+        if tools.is_empty() {
+            continue;
+        }
+        let cx = bay.x_m + bay.width_m / 2.0;
+        // each tool's extent across the bay; the aisle is the widest free gap
+        let mut spans: Vec<(f64, f64, f64, &str)> = tools
+            .iter()
+            .map(|p| {
+                let t = type_of.get(p.tool_group.as_str()).copied().unwrap_or(&p.tool_group);
+                let (w, d) = equipment.get(t).map_or(DEFAULT_FOOTPRINT_M, |e| e.footprint_m);
+                let ex = if (p.rotation_deg.rem_euclid(180.0) - 90.0).abs() < 1e-9 { d } else { w };
+                (p.x_m - ex / 2.0, p.x_m + ex / 2.0, p.y_m, p.tool_id.as_str())
+            })
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut best, mut edge_x) = ((0.0, cx), bay.x_m);
+        for s in spans.iter().map(|s| (s.0, s.1)).chain([(bay.x_m + bay.width_m, f64::INFINITY)]) {
+            if s.0 - edge_x > best.0 {
+                best = (s.0 - edge_x, (s.0 + edge_x) / 2.0);
+            }
+            edge_x = edge_x.max(s.1);
+        }
+        let ax = py_round(best.1, 3);
+        let top = spans.iter().map(|s| s.2).fold(bay.y_m, f64::max);
+        rails.push(Rail { points: vec![[port.x_m, port.y_m], [ax, bay.y_m], [ax, top]], two_way: true });
+        for (x0, x1, y, id) in spans {
+            let face = if (x0 + x1) / 2.0 < ax { x1 } else { x0 };
+            ports.push(RailPort {
+                id: format!("tool-{id}"),
+                x_m: py_round(face, 3),
+                y_m: y,
+                kind: NodeKind::Port,
+                tool_id: Some(id.to_owned()),
+            });
+        }
+    }
+    rail_graph(&graph.id, &rails, &ports, graph.vehicle_speed_m_s, graph.vehicles)
+}
+
+fn pos(graph: &AmhsGraph, id: &str) -> [f64; 2] {
+    graph.nodes.iter().find(|n| n.id == id).map_or([0.0, 0.0], |n| [n.x_m, n.y_m])
 }
 
 /// Heap entry ordered like Python's `(distance, node)` tuples.

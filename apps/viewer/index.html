@@ -26,6 +26,7 @@
   Tool state <span class="sw" style="background:#3c8d5a"></span>PROD
   <span class="sw" style="background:#9aa5b1"></span>IDLE
   <span class="sw" style="background:#d9534f"></span>DOWN
+  <span id="load-legend" hidden><span class="sw" style="background:#8fd3e8"></span>LOAD (lots on the intrabay rail)</span>
   <span class="sw" style="background:#f0a030;border-radius:50%"></span>Lot in transit
   <span id="stocker-legend" hidden><span class="sw" style="background:#44546a"></span>Stocker</span>
   <span id="vehicle-legend" hidden>
@@ -46,7 +47,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const params = new URLSearchParams(location.search);
 const sceneUrl = params.get('scene') || 'scene.json';
-const COLORS = { PROD: 0x3c8d5a, IDLE: 0x9aa5b1, DOWN: 0xd9534f, SETUP: 0xe0b030, PM: 0x7a6bd6 };
+const COLORS = { PROD: 0x3c8d5a, IDLE: 0x9aa5b1, DOWN: 0xd9534f, SETUP: 0xe0b030, PM: 0x7a6bd6, LOAD: 0x8fd3e8 };
 
 const res = await fetch(sceneUrl).catch(() => null);
 if (!res || !res.ok) {
@@ -104,6 +105,7 @@ for (const [x1, y1, x2, y2] of data.rails) {
 // --- timelines
 const byTool = {};
 for (const [t, id, s] of data.states) (byTool[id] ||= []).push([t, s]);
+if (data.states.some(s => s[2] === 'LOAD')) document.getElementById('load-legend').hidden = false;
 const vehicles = Object.entries(data.vehicles || {});  // [id, [[t0, t1, x0, y0, x1, y1, loaded], ...]]
 const tMax = Math.max(...data.states.map(s => s[0]), ...data.moves.map(m => m[1]),
                       ...vehicles.map(([, runs]) => runs.length ? runs[runs.length - 1][1] : 0), 1);

@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 62 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 65 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -310,7 +310,19 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    and return to the stocker before shipping, so vehicles no longer jump
    (example 14 days, 4 vehicles: 0 jumps; tests
    `crates/wafertwin-amhs/tests/stocker.rs`, `vehicles.rs`).
-   Still open: intrabay rails, several stockers as buffers, rail blocking.
+   Intrabay rails done 2026-12-12 (no schema change: `port` nodes with
+   `tool_id` existed): `wafertwin_amhs::add_intrabay` (two-way aisle rail
+   from the bay port to the last tool, the aisle = widest free gap across the
+   bay; load port `tool-{id}` on the tool's face; rebuilds junctions as
+   `r{n}` through `rail_graph`, so add stockers first), `rail_graph` (rails
+   + ports, SNAP_M 0.05, T-junction splits, spurs, issues), CLI `--intrabay`.
+   Sim: `Tool.intrabay` = (in, out) minutes = HANDLING_MIN + rail time
+   between `port-{bay}` and the load port; job `prod_at = now + max(setup,
+   in)`, state `LOAD` while only delivering; `Lot.from_tool` adds `out` to
+   the next move (also the loaded run under contention: a simplification);
+   `SimError::NoIntrabayPath`. Example 14 days: CT 13.17 -> 13.53 h (tests
+   `crates/wafertwin-amhs/tests/rails.rs`, `crates/wafertwin-sim/tests/intrabay.rs`).
+   Still open: several stockers as buffers, rail blocking, intrabay vehicles.
 6. Floor-plan images done 2026-12-12 (Python, ADR 0004: `wafertwin.ingest.floorplan`,
    extra `image` = NumPy + OpenCV, also in the dev group): `read_floorplan`
    reads a drawing convention (black wall, bay frames in `Legend.bay`, tools
@@ -335,5 +347,9 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    recognition only (`use_det=False`), extra `ocr`, also in dev; its models
    (~30 MB) download from modelscope.cn on first use; `parse_tag`; footprint
    fallback, ambiguity reported). Tests `tests/test_scan.py` (OCR tests skip
-   without rapidocr). Open: hatching/symbols, learned detectors, IFC,
-   intrabay detail from CAD (ports, rails); optimisation/RL layout solver (M5).
+   without rapidocr). DXF AMHS done 2026-12-12: layers `RAIL` (one way),
+   `RAIL2`, `PORT` (point in a tool block or within 0.5 m of a tool = load
+   port, else nearest bay's port), `STOCKER`; `FloorPlan.amhs`, `origin_m`;
+   ingest calls the engine's `rail_graph` directly (no import of `amhs`);
+   `write_dxf(amhs=...)` skips zero-length spurs. Open: hatching/symbols,
+   learned detectors, IFC; optimisation/RL layout solver (M5).

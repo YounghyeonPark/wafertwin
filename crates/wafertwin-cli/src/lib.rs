@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use wafertwin_amhs::{add_stocker, build_loop};
+use wafertwin_amhs::{add_intrabay, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{CoreError, Layout, Registry, Scenario, SimEvent, write_jsonl};
@@ -61,6 +61,8 @@ pub struct Options {
     pub vehicles: Option<u32>,
     /// A stocker `STOCKER` 5 m before the first bay: lots start and ship there.
     pub stocker: bool,
+    /// Intrabay rails: a rail down each bay's aisle and a load port per tool.
+    pub intrabay: bool,
 }
 
 impl Default for Options {
@@ -76,6 +78,7 @@ impl Default for Options {
             scene_hours: None,
             vehicles: None,
             stocker: false,
+            intrabay: false,
         }
     }
 }
@@ -150,6 +153,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;
     }
+    let mut amhs_issues = Vec::new();
+    if opts.intrabay {
+        let with = add_intrabay(&rails, &line, &groups, &fab.equipment);
+        amhs_issues = with.issues.into_iter().map(|i| format!("amhs: {i}")).collect();
+        rails = with.graph;
+    }
     let input = SimInput {
         products: &fab.products,
         routes: &fab.routes,
@@ -214,7 +223,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     Ok(Summary {
         tools: groups.iter().map(|g| g.count).sum(),
         groups: groups.len(),
-        layout_issues: line.issues,
+        layout_issues: line.issues.iter().cloned().chain(amhs_issues).collect(),
         spec_issues,
         readings,
         trace_readings,

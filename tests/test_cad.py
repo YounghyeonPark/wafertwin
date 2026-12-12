@@ -104,3 +104,66 @@ def test_units_and_missing_parts(tmp_path):
     (tmp_path / "broken.dxf").write_text("not a dxf")
     with pytest.raises(ValueError, match="cannot read DXF"):
         read_dxf(tmp_path / "broken.dxf")
+
+
+def test_rails_and_ports_make_the_amhs(plant, tmp_path):
+    fab, groups, line = plant
+    base = amhs.add_stocker(amhs.build_loop(line), "STOCKER", -2.0)
+    rails, issues = amhs.add_intrabay(base, line, groups, fab.equipment)
+    assert issues == []
+    write_dxf(line, fab.equipment, tmp_path / "fab.dxf", site=fab.site, amhs=rails)
+    plan = read_dxf(tmp_path / "fab.dxf", equipment=fab.equipment, site_id=fab.site.id)
+    assert plan.issues == []
+    ports = sorted(n.id for n in rails.nodes if n.kind != "junction")
+    assert sorted(n.id for n in plan.amhs.nodes if n.kind != "junction") == ports
+    for a in ports[::3]:
+        for b in ports[1::4]:
+            assert amhs.shortest_path_m(plan.amhs, a, b) == amhs.shortest_path_m(rails, a, b), (a, b)
+    scenario = Scenario(id="t", horizon_h=48)
+    run = [
+        sim.run(fab.products, fab.routes, tgs, lay, scenario, g, fab.equipment)
+        for tgs, lay, g in ((plan.tool_groups, plan.layout, plan.amhs), (groups, line, rails))
+    ]
+    assert run[0] == run[1]
+    assert any(e.state == "LOAD" for e in run[0])
+
+
+def test_drawn_rails_ports_and_stockers(tmp_path):
+    doc = ezdxf.new("R2010")
+    doc.units = ezdxf.units.M
+    msp = doc.modelspace()
+    wet = doc.blocks.new("WET")  # 2 x 5 m; its load port drawn in the block, on the right side
+    wet.add_lwpolyline([(0, 0), (2, 0), (2, 5), (0, 5)], close=True)
+    wet.add_point((2, 2.5), dxfattribs={"layer": "PORT"})
+    cmp_ = doc.blocks.new("CMP")  # 3 x 2 m, no port in the block
+    cmp_.add_lwpolyline([(0, 0), (3, 0), (3, 2), (0, 2)], close=True)
+    msp.add_lwpolyline([(0, 0), (6, 0), (6, 10), (0, 10)], close=True, dxfattribs={"layer": "BAY"})
+    msp.add_blockref("WET", (0, 1))
+    msp.add_blockref("CMP", (0, 7))
+    # interbay: a one-way loop in front of the bay; intrabay: two-way up the aisle at x 4
+    msp.add_lwpolyline([(-5, -2), (10, -2), (10, -4), (-5, -4)], close=True, dxfattribs={"layer": "RAIL"})
+    msp.add_line((4, -2), (4, 9.5), dxfattribs={"layer": "RAIL2"})
+    msp.add_point((4, 0), dxfattribs={"layer": "PORT"})  # the bay's port, on the intrabay rail
+    msp.add_point((3.2, 8), dxfattribs={"layer": "PORT"})  # 0.2 m beside CMP-01: its load port
+    msp.add_point((-5, -1), dxfattribs={"layer": "STOCKER"})
+    doc.saveas(tmp_path / "rails.dxf")
+
+    plan = read_dxf(tmp_path / "rails.dxf")
+    assert plan.issues == ["no closed polyline on layer WALL; the drawing's extent stands for the cleanroom"]
+    g = plan.amhs
+    kinds = {n.id: (n.kind, n.tool_id) for n in g.nodes if n.kind != "junction"}
+    assert kinds == {
+        "tool-WET-01": ("port", "WET-01"),
+        "tool-CMP-01": ("port", "CMP-01"),
+        "port-bay-1": ("port", None),
+        "port-STOCKER": ("stocker", None),
+    }
+    # bay port -> up the aisle 3.5 m -> 2 m across to WET-01's port at (2, 3.5)
+    assert amhs.shortest_path_m(g, "port-bay-1", "tool-WET-01") == 3.5 + 2.0
+    # the stocker: 1 m spur to the loop, round to x 4, up the aisle, across to CMP's port at (3.2, 8)
+    assert amhs.shortest_path_m(g, "port-STOCKER", "tool-CMP-01") == 1.0 + 9.0 + 10.0 + 0.8
+
+    # a second port for a tool is reported
+    msp.add_point((2.1, 4), dxfattribs={"layer": "PORT"})
+    doc.saveas(tmp_path / "rails.dxf")
+    assert "amhs: port tool-WET-01 is given twice" in read_dxf(tmp_path / "rails.dxf").issues

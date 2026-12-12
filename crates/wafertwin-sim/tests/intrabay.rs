@@ -1,0 +1,123 @@
+//! Intrabay rails: lots ride from the bay's port to a tool's load port and back.
+
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use wafertwin_core::{
+    AmhsGraph, Bay, EventKind, Layout, Placement, ProductSpec, Registry, Route, Scenario, SimEvent, ToolGroup,
+    from_value,
+};
+use wafertwin_sim::{SimError, SimInput, run};
+
+const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
+
+/// Groups A and B, one tool each in bays 100 m apart; route A, B of 10 min a
+/// step; a lot every 30 min for 2 days; speed 1 m/s.
+fn setup() -> (Vec<ProductSpec>, BTreeMap<String, Route>, Vec<ToolGroup>, Layout) {
+    let products = vec![
+        from_value(json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / 30.0}))
+            .unwrap(),
+    ];
+    let steps: Vec<_> = ["A", "B"]
+        .iter()
+        .enumerate()
+        .map(|(k, g)| json!({"id": format!("s{k}"), "name": "s", "tool_group": g, "process_time_min": 10.0}))
+        .collect();
+    let routes = [("R".to_string(), from_value(json!({"id": "R", "steps": steps})).unwrap())].into();
+    let groups =
+        ["A", "B"].iter().map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap()).collect();
+    let bay = |id: &str, x: f64| Bay { id: id.into(), x_m: x, y_m: 0.0, width_m: 10.0, length_m: 20.0 };
+    let place = |tool: &str, group: &str, x: f64, y: f64| Placement {
+        tool_id: tool.into(),
+        tool_group: group.into(),
+        bay: group.into(),
+        x_m: x,
+        y_m: y,
+        rotation_deg: 90.0,
+    };
+    let layout = Layout {
+        id: "l".into(),
+        site_id: "s".into(),
+        bays: vec![bay("A", 0.0), bay("B", 100.0)],
+        // 3 m deep tools against the bay's left wall; the aisle's middle is at x 6.5
+        placements: vec![place("A-01", "A", 1.5, 8.5), place("B-01", "B", 101.5, 2.5)],
+        issues: vec![],
+    };
+    (products, routes, groups, layout)
+}
+
+fn simulate(rails: &AmhsGraph) -> Result<Vec<SimEvent>, SimError> {
+    let (products, routes, groups, layout) = setup();
+    let scenario = Scenario { horizon_h: 48.0, failures: false, ..Scenario::new("intrabay") };
+    let mut registry = Registry::new();
+    wafertwin_sim::register(&mut registry);
+    let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
+    let input = SimInput {
+        products: &products,
+        routes: &routes,
+        tool_groups: &groups,
+        layout: &layout,
+        scenario: &scenario,
+        amhs: Some(rails),
+        equipment: &equipment,
+        recipes: &recipes,
+    };
+    run(input, &registry)
+}
+
+fn rails(intrabay: bool) -> AmhsGraph {
+    let (_, _, groups, layout) = setup();
+    let base = wafertwin_amhs::build_loop(&layout, 1.0, 2);
+    if intrabay { wafertwin_amhs::add_intrabay(&base, &layout, &groups, &BTreeMap::new()).graph } else { base }
+}
+
+fn times(events: &[SimEvent], kind: EventKind) -> Vec<f64> {
+    events.iter().filter(|e| e.kind == kind).map(|e| e.t).collect()
+}
+
+#[test]
+fn a_job_starts_when_its_lots_reach_the_load_port() {
+    let plain = simulate(&rails(false)).unwrap();
+    let events = simulate(&rails(true)).unwrap();
+    // A-01: port (5, 0) -> 1.5 m to the aisle at x 6.5 -> 8.5 m up -> 3.5 m across to the tool's face (x 3)
+    let to_a = 1.0 + (1.5 + 8.5 + 3.5) / 60.0;
+    let state = |tool: &str, s: &str| -> Vec<f64> {
+        events
+            .iter()
+            .filter(|e| {
+                e.kind == EventKind::ToolState && e.tool_id.as_deref() == Some(tool) && e.state.as_deref() == Some(s)
+            })
+            .map(|e| e.t)
+            .collect()
+    };
+    let track_in: Vec<f64> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::TrackIn && e.tool_id.as_deref() == Some("A-01"))
+        .map(|e| e.t)
+        .collect();
+    assert!(!track_in.is_empty());
+    assert_eq!(state("A-01", "LOAD"), track_in);
+    for (t, p) in track_in.iter().zip(state("A-01", "PROD")) {
+        assert!((p - t - to_a).abs() < 1e-9, "PROD at {p}, track-in at {t}");
+    }
+    // without intrabay rails a job starts at once and no tool is ever LOAD
+    assert!(plain.iter().all(|e| e.state.as_deref() != Some("LOAD")));
+    // moves are longer by the way out to the bay's port, as long as the way in
+    let first = |ev: &[SimEvent]| {
+        let s = times(ev, EventKind::MoveStart);
+        let e = times(ev, EventKind::MoveEnd);
+        // the second move of the first lot: from A to B
+        e[1] - s[1]
+    };
+    assert!((first(&events) - first(&plain) - to_a).abs() < 1e-9);
+    // everything takes longer, the same lots ship
+    assert_eq!(times(&events, EventKind::LotShip).len(), times(&plain, EventKind::LotShip).len());
+}
+
+#[test]
+fn a_load_port_off_the_rails_is_an_error() {
+    let mut g = rails(true);
+    g.edges.retain(|e| e.dst != "tool-B-01");
+    let err = simulate(&g).unwrap_err();
+    assert!(matches!(err, SimError::NoIntrabayPath { .. }), "{err}");
+}

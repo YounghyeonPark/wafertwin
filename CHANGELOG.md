@@ -6,6 +6,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- AMHS intrabay rails: `wafertwin_amhs::add_intrabay` (Python
+  `amhs.add_intrabay`, CLI `--intrabay`, `run(..., intrabay=True)`) adds a
+  two-way rail down each bay's aisle and a load port per tool (`port` node
+  with `tool_id`); `rail_graph` builds a network from drawn rails and ports
+  (snapping, junctions, spurs, connectivity issues). The simulator carries
+  lots from the bay's port to a tool's load port before a job (new tool
+  state `LOAD`) and back after it; graphs without tool ports run as before.
+  The viewer colours `LOAD`. DXF floor plans carry the AMHS on layers `RAIL`,
+  `RAIL2`, `PORT`, `STOCKER` (`FloorPlan.amhs`, `write_dxf(amhs=...)`).
 - Ingest: floor-plan images (`wafertwin.ingest.floorplan`, extra `image`:
   NumPy, OpenCV). `read_floorplan` finds the cleanroom wall, bay frames and
   tools drawn as filled rectangles in their type's legend colour and returns

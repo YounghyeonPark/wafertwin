@@ -11,7 +11,14 @@ reads a DXF drawing (export DWG to DXF first):
   side) at their lowest y;
 - the cleanroom is the largest closed polyline on layer ``WALL``;
 - units from the drawing's ``$INSUNITS`` (millimetres when unset) or
-  ``units_m``.
+  ``units_m``;
+- optionally the AMHS: rails as lines or polylines on layer ``RAIL`` (one
+  way, in drawing direction) or ``RAIL2`` (both ways), ports as points on
+  layer ``PORT`` (in a tool block or in the plan: within 0.5 m of a tool's
+  outline its load port, else the nearest bay's port) and stockers as points
+  on ``STOCKER``. ``FloorPlan.amhs`` is then the network
+  (``wafertwin_amhs::rail_graph``), the simulator carries lots on its
+  intrabay rails.
 
 Blocks that are no equipment type (doors, columns, title blocks) are listed
 in the issues and skipped. The result is the :class:`~.floorplan.FloorPlan`
@@ -22,15 +29,17 @@ Needs the ``cad`` extra (ezdxf): ``pip install wafertwin[cad]``.
 
 from __future__ import annotations
 
+import json
+import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from wafertwin.core import EquipmentType, Layout, SiteSpec, ToolGroup
+from wafertwin.core import AmhsGraph, EquipmentType, Layout, SiteSpec, ToolGroup, engine
 
-from .floorplan import Box, FloorPlan, _Tool, assemble
+from .floorplan import Box, FloorPlan, _snap, _Tool, assemble
 
 ID_TAGS = ("ID", "TAG", "TOOL_ID")
 
@@ -39,6 +48,14 @@ ID_TAGS = ("ID", "TAG", "TOOL_ID")
 class DxfLayers:
     wall: str = "WALL"
     bay: str = "BAY"
+    rail: str = "RAIL"
+    rail_two_way: str = "RAIL2"
+    port: str = "PORT"
+    stocker: str = "STOCKER"
+
+
+#: A port this close to a tool's outline (metres) is the tool's load port.
+PORT_REACH_M = 0.5
 
 
 def _ezdxf() -> Any:
@@ -67,6 +84,8 @@ def read_dxf(
     units_m: float | None = None,
     site_id: str = "drawing",
     snap_m: float = 0.001,
+    speed_m_s: float = 3.0,
+    vehicles: int = 10,
 ) -> FloorPlan:
     """Reads a DXF floor plan drawn to the module's convention. ``blocks``
     maps block names to equipment types (default: a block named like a type
@@ -109,7 +128,11 @@ def read_dxf(
             return blocks.get(name)
         return name if equipment is None or name in equipment else None
 
+    def on(e: Any, layer: str) -> bool:
+        return e.dxf.layer.upper() == layer.upper()
+
     tools: list[_Tool] = []
+    tool_ports: list[tuple[int, float, float]] = []  # tool index, world x, y
     skipped: Counter[str] = Counter()
     sizes: dict[str, tuple[float, float, float, float] | None] = {}
     for ins in msp.query("INSERT"):
@@ -132,6 +155,10 @@ def read_dxf(
         centre = m.transform(((x0 + x1) / 2, (y0 + y1) / 2, 0))
         sx, sy = abs(ins.dxf.xscale), abs(ins.dxf.yscale)
         tool_id = next((ins.get_attrib_text(t).strip() for t in ID_TAGS if ins.has_attrib(t)), None) or None
+        for e in doc.blocks[name]:
+            if e.dxftype() == "POINT" and on(e, layers.port):
+                p = m.transform(e.dxf.location)
+                tool_ports.append((len(tools), p.x * s, p.y * s))
         tools.append(
             _Tool(
                 etype,
@@ -150,7 +177,79 @@ def read_dxf(
         for t in sorted({t.etype for t in tools} - set(equipment)):
             issues.append(f"type {t} is not in the equipment catalogue")
 
-    return assemble(tools, bays, room, equipment=equipment, site_id=site_id, snap_m=snap_m, scale=s, issues=issues)
+    plan = assemble(tools, bays, room, equipment=equipment, site_id=site_id, snap_m=snap_m, scale=s, issues=issues)
+
+    # The AMHS: rails and ports, in the layout's coordinates.
+    ox, oy = plan.origin_m
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return _snap(x - ox, snap_m), _snap(y - oy, snap_m)
+
+    rails = []
+    for e in msp.query("LINE LWPOLYLINE POLYLINE"):
+        two_way = on(e, layers.rail_two_way)
+        if not (two_way or on(e, layers.rail)):
+            continue
+        if e.dxftype() == "LINE":
+            pts = [e.dxf.start, e.dxf.end]
+        else:
+            pts = list(e.get_points("xy") if e.dxftype() == "LWPOLYLINE" else e.points())
+            if e.is_closed:
+                pts.append(pts[0])
+        rails.append({"points": [at(p[0] * s, p[1] * s) for p in pts], "two_way": two_way})
+    points = [(e, on(e, layers.stocker)) for e in msp.query("POINT") if on(e, layers.port) or on(e, layers.stocker)]
+    if not rails:
+        if points or tool_ports:
+            issues.append("ports but no rails on layer " + layers.rail)
+        return plan
+
+    ports: list[dict[str, Any]] = []
+    for k, x, y in tool_ports:
+        tid = tools[k].tool_id
+        ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
+    bay_ids = [b.id for b in plan.layout.bays]
+    stockers = 0
+    for e, is_stocker in points:
+        x, y = e.dxf.location.x * s, e.dxf.location.y * s
+        if is_stocker:
+            stockers += 1
+            sid = "port-STOCKER" if stockers == 1 else f"port-STOCKER{stockers}"
+            ports.append({"id": sid, "x_m": at(x, y)[0], "y_m": at(x, y)[1], "kind": "stocker"})
+            continue
+        near = [k for k, t in enumerate(tools) if _gap((x, y), _outline(t)) <= PORT_REACH_M]
+        if near:
+            tid = tools[min(near, key=lambda k: _gap((x, y), _outline(tools[k])))].tool_id
+            ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
+            continue
+        boxes = sorted(bays)
+        if not boxes:
+            issues.append(f"port at x {at(x, y)[0]:g} m, y {at(x, y)[1]:g} m: no bay")
+            continue
+        j = min(range(len(boxes)), key=lambda j: _gap((x, y), boxes[j]))
+        ports.append({"id": f"port-{bay_ids[j]}", "x_m": at(x, y)[0], "y_m": at(x, y)[1]})
+    out = json.loads(
+        engine.call(
+            engine.get().rail_graph, json.dumps(rails), json.dumps(ports), f"amhs-{plan.layout.id}", speed_m_s, vehicles
+        )
+    )
+    plan.amhs = AmhsGraph.model_validate(out["graph"])
+    issues.extend(f"amhs: {i}" for i in out["issues"])
+    have = {n.id for n in plan.amhs.nodes}
+    for b in plan.layout.bays:
+        if f"port-{b.id}" not in have:
+            issues.append(f"amhs: {b.id} has no port")
+    return plan
+
+
+def _outline(t: _Tool) -> Box:
+    return (t.x - t.ex / 2, t.y - t.ey / 2, t.x + t.ex / 2, t.y + t.ey / 2)
+
+
+def _gap(p: tuple[float, float], b: Box) -> float:
+    """Distance from a point to a box (0 inside)."""
+    dx = max(b[0] - p[0], 0.0, p[0] - b[2])
+    dy = max(b[1] - p[1], 0.0, p[1] - b[3])
+    return math.hypot(dx, dy)
 
 
 def write_dxf(
@@ -161,12 +260,15 @@ def write_dxf(
     site: SiteSpec | None = None,
     tool_groups: Sequence[ToolGroup] = (),
     margin_m: float = 5.0,
+    amhs: AmhsGraph | None = None,
 ) -> None:
     """Draws a layout as a DXF in millimetres to the convention
     :func:`read_dxf` reads: one block per equipment type (its footprint, base
     point at a corner, attribute ``ID``), bays on ``BAY``, the cleanroom on
     ``WALL`` (``site``'s size, else the bays plus ``margin_m``), bay names
-    on ``TEXT``."""
+    on ``TEXT``; with ``amhs`` its edges as lines on ``RAIL`` (``RAIL2``
+    where they run both ways), its ports on ``PORT`` and stockers on
+    ``STOCKER``."""
     ezdxf = _ezdxf()
     from ezdxf import units
     from ezdxf.math import Vec2
@@ -208,6 +310,19 @@ def write_dxf(
         insert = Vec2(p.x_m * mm, p.y_m * mm) - offset
         ref = msp.add_blockref(etype, insert, dxfattribs={"layer": "TOOLS", "rotation": p.rotation_deg})
         ref.add_auto_attribs({"ID": p.tool_id})
+    if amhs is not None:
+        for name, colour in (("RAIL", 1), ("RAIL2", 1), ("PORT", 6), ("STOCKER", 6)):
+            doc.layers.add(name, color=colour)
+        at = {n.id: (n.x_m * mm, n.y_m * mm) for n in amhs.nodes}
+        pairs = {(e.src, e.dst) for e in amhs.edges}
+        for e in amhs.edges:
+            back = (e.dst, e.src) in pairs
+            if (back and e.dst < e.src) or e.length_m < 0.001:
+                continue  # drawn once, on RAIL2; a port on the rail needs no spur
+            msp.add_line(at[e.src], at[e.dst], dxfattribs={"layer": "RAIL2" if back else "RAIL"})
+        for n in amhs.nodes:
+            if n.kind != "junction":
+                msp.add_point(at[n.id], dxfattribs={"layer": "STOCKER" if n.kind == "stocker" else "PORT"})
     doc.saveas(str(path))
 
 
