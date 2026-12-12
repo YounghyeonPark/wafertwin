@@ -135,6 +135,22 @@ The spine cuts the distance by ~60 % and vehicle utilization by a fifth
 (0.25 -> 0.20); with rail blocking and ports on the line moves are blocked
 0.1 min each, with no deadlock at the crossovers.
 
+Bay buffers (`--bay-buffer K`, `Scenario.bay_buffer`) give each bay room for
+K lots per tool, counting the lots queued there and on their way; a lot
+whose bay is full goes to the nearest stocker (`--bay-buffer` adds one in
+the middle of each AMHS lane) and comes back when a place frees (`store` /
+`retrieve` events, `kpis.json` `storage`). Same spine fab planned at 95 %
+utilization, 30 days, 60 vehicles:
+
+| bay buffer | lots stored | mean stored (min) | moves | mean CT (h) |
+| --- | --- | --- | --- | --- |
+| none | 0 | - | 208,019 | 154.8 |
+| 2 lots per tool | 4,230 | 31.0 | 212,239 | 154.6 |
+| 1 lot per tool | 18,870 | 21.7 | 226,544 | 155.7 |
+
+A fixed room smaller than a batch starves batch tools (2 lots a bay jams
+the line at the 4-lot furnaces), hence the room per tool.
+
 ## From a floor-plan drawing
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
@@ -421,7 +437,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL or global solvers, area and bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |

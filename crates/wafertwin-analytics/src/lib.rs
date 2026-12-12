@@ -78,6 +78,25 @@ pub struct Kpis {
     /// Due-date performance; only when due dates are given ([`with_delivery`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
+    /// Lots stored because their bay was full; only with bay buffers (`store` events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<Storage>,
+}
+
+/// Bay buffers: lots put into a stocker because their bay was full
+/// (`store`), and how long they stayed (`retrieve`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Storage {
+    /// Lots stored.
+    pub stores: usize,
+    /// Mean minutes from storing to retrieving, of the lots retrieved (2 decimals).
+    pub mean_stored_min: Option<f64>,
+    /// Longest such stay (2 decimals).
+    pub max_stored_min: Option<f64>,
+    /// Most lots in stockers at once.
+    pub max_stored_lots: usize,
+    /// Lots still stored at the end.
+    pub stored_end: usize,
 }
 
 /// AMHS vehicles with vehicle contention: how long lots wait for one and how
@@ -298,6 +317,9 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut blocked_t: Vec<f64> = Vec::new();
     let mut vehicles: HashSet<&str> = HashSet::new();
     let mut any_request = false;
+    // bay buffers
+    let (mut stores, mut stored, mut max_stored) = (0usize, 0usize, 0usize);
+    let mut stays: Vec<f64> = Vec::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -337,6 +359,15 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             EventKind::MoveRequest => {
                 any_request = true;
                 requested.insert(e.lot_id.as_deref(), e.t);
+            }
+            EventKind::Store => {
+                stores += 1;
+                stored += 1;
+                max_stored = max_stored.max(stored);
+            }
+            EventKind::Retrieve => {
+                stored = stored.saturating_sub(1);
+                stays.extend(e.value);
             }
             EventKind::MoveStart => {
                 if let Some(v) = e.vehicle_id.as_deref() {
@@ -435,9 +466,18 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             vehicle_utilization: if n > 0 && horizon > 0.0 { py_round(busy / (n as f64 * horizon), 3) } else { 0.0 },
         }
     });
+    let storage = (stores > 0).then(|| Storage {
+        stores,
+        mean_stored_min: (!stays.is_empty()).then(|| py_round(mean(&stays), 2)),
+        max_stored_min: (!stays.is_empty())
+            .then(|| py_round(stays.iter().copied().fold(f64::NEG_INFINITY, f64::max), 2)),
+        max_stored_lots: max_stored,
+        stored_end: stored,
+    });
     Ok(Kpis {
         horizon_min: horizon,
         transport,
+        storage,
         lots_released: release.len(),
         lots_shipped: ship.items.len(),
         wip_end: release.len() as i64 - ship.items.len() as i64,

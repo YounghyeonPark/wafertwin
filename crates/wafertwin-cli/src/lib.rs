@@ -14,10 +14,10 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use wafertwin_amhs::{add_intrabay, add_stocker, build_loop};
+use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
-use wafertwin_core::{CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl};
+use wafertwin_core::{BayBuffer, CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl};
 use wafertwin_layout::{BayGridSolver, export_usda, generate};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
@@ -67,8 +67,10 @@ pub struct Options {
     pub rail_blocking_m: Option<f64>,
     /// With rail blocking: ports on the main line, loading vehicles block it.
     pub ports_on_line: bool,
-    /// Layout solver (`bay-grid`, `bay-rows`); it gets the lot flows between tool groups.
+    /// Layout solver (`bay-grid`, `bay-rows`, `bay-spine`); it gets the lot flows between tool groups.
     pub solver: String,
+    /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
+    pub bay_buffer: Option<u32>,
 }
 
 impl Default for Options {
@@ -88,6 +90,7 @@ impl Default for Options {
             rail_blocking_m: None,
             ports_on_line: false,
             solver: BayGridSolver::NAME.into(),
+            bay_buffer: None,
         }
     }
 }
@@ -145,6 +148,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         rail_blocking: opts
             .rail_blocking_m
             .map(|spacing_m| RailBlocking { spacing_m, ports_on_line: opts.ports_on_line }),
+        bay_buffer: opts.bay_buffer.map(|lots_per_tool| BayBuffer { lots_per_tool, ..BayBuffer::default() }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
@@ -171,6 +175,9 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     if opts.stocker {
         let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;
+    }
+    if opts.bay_buffer.is_some() {
+        rails = step("buffer stockers", add_lane_stockers(&rails, "BUFFER"))?;
     }
     let mut amhs_issues = Vec::new();
     if opts.intrabay {

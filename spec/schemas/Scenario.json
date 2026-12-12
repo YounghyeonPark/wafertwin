@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "BayBuffer": {
+      "additionalProperties": false,
+      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.",
+      "properties": {
+        "lots": {
+          "default": 0,
+          "description": "Lots a bay holds whatever its tools (side-track storage)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lots_per_tool": {
+          "default": 0,
+          "description": "Lots a bay holds per tool in it (load ports)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "RailBlocking": {
       "additionalProperties": false,
       "description": "Rail blocking: a rail edge of length `L` holds at most `max(1, floor(L /\nspacing_m))` vehicles at a time; a vehicle that cannot enter the next edge\nwaits at the end of its own, blocking the ones behind it.",
@@ -20,11 +41,22 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.19.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.20.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
   "properties": {
+    "bay_buffer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BayBuffer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it (needs a stocker in the AMHS graph)"
+    },
     "failures": {
       "default": true,
       "description": "Simulate breakdowns from MTBF/MTTR",
@@ -99,5 +131,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.19.0"
+  "x-wafertwin-schema-version": "0.20.0"
 }

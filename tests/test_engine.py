@@ -16,6 +16,7 @@ import pytest
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
 from wafertwin.core import (
     AmhsGraph,
+    BayBuffer,
     ConditionMonitoring,
     EquipmentType,
     EventLog,
@@ -651,3 +652,23 @@ def test_rail_blocking(fab, run2):
     on_line = scenario.model_copy(update={"rail_blocking": RailBlocking(spacing_m=0.5, ports_on_line=True)})
     stops = sim.run(fab.products, fab.routes, groups, line, on_line, rails, fab.equipment)
     assert analytics.compute(stops).transport.mean_blocked_min > 0
+
+
+def test_bay_buffer(fab, run2):
+    groups, line, _, _ = run2
+    rails = amhs.build_loop(line, vehicles=4)
+    buffer = BayBuffer(lots_per_tool=1)
+    with pytest.raises(KeyError, match="need an AMHS graph with a stocker"):
+        sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", bay_buffer=buffer), rails)
+    rails = amhs.add_lane_stockers(rails)
+    assert [n.id for n in rails.nodes if n.kind == "stocker"] == ["port-BUFFER-0"]
+    scenario = Scenario(id="t", horizon_h=72, vehicle_contention=True, bay_buffer=buffer)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    stores = [e for e in events if e.kind == "store"]
+    assert stores and all(e.location == "BUFFER-0" for e in stores)
+    kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in line.placements})
+    assert kpis.storage is not None and kpis.storage.stores == len(stores)
+    assert kpis.storage.mean_stored_min > 0
+    plain = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": None}), rails)
+    assert analytics.compute(plain).storage is None
+    assert '"storage"' not in analytics.compute(plain).model_dump_json()

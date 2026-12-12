@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.19.0";
+pub const SCHEMA_VERSION: &str = "0.20.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -187,6 +187,10 @@ string_enum! {
         ConditionAlarm = "condition_alarm",
         /// A maintenance after a condition alarm starts; it averts the failure.
         PredictiveMaintenance = "predictive_maintenance",
+        /// A lot whose bay is full is put into a stocker (`Scenario::bay_buffer`); `location` = the stocker.
+        Store = "store",
+        /// A stored lot leaves its stocker for its bay; `value` = minutes it was stored.
+        Retrieve = "retrieve",
     }
 }
 
@@ -1111,6 +1115,42 @@ pub struct Scenario {
     /// Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge, an edge holds as many as fit at the spacing
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rail_blocking: Option<RailBlocking>,
+    /// Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it (needs a stocker in the AMHS graph)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bay_buffer: Option<BayBuffer>,
+}
+
+/// Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at
+/// least one). Lots waiting at a bay (queued or held by start control) and on
+/// their way there count; lots in process do not. A lot that would exceed it
+/// goes to the stocker nearest to its bay and is fetched, by rank and then the
+/// time it was stored, when a place frees. Super hot lots always go to the bay.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BayBuffer {
+    /// Lots a bay holds whatever its tools (side-track storage)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[schemars(extend("default" = 0))]
+    pub lots: u32,
+    /// Lots a bay holds per tool in it (load ports)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[schemars(extend("default" = 0))]
+    pub lots_per_tool: u32,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+impl BayBuffer {
+    /// Lots a bay with `tools` tools holds.
+    pub fn capacity(&self, tools: u32) -> u32 {
+        (self.lots + self.lots_per_tool * tools).max(1)
+    }
+}
+
+impl Validate for BayBuffer {
+    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
 }
 
 fn d_spacing() -> f64 {
@@ -1165,6 +1205,7 @@ impl Scenario {
             maintenance_policy: None,
             vehicle_contention: false,
             rail_blocking: None,
+            bay_buffer: None,
         }
     }
 }
@@ -1177,6 +1218,9 @@ impl Validate for Scenario {
             .gt("sensor_period_min", self.sensor_period_min, 0.0);
         if let Some(b) = &self.rail_blocking {
             b.check(&format!("{path}.rail_blocking"), issues);
+        }
+        if let Some(b) = &self.bay_buffer {
+            b.check(&format!("{path}.bay_buffer"), issues);
         }
     }
 }

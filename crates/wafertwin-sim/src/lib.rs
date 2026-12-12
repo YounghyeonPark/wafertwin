@@ -98,6 +98,16 @@
 //! and where they go after their last step; they ship on arrival there. Moves
 //! from and to it take their rail time, empty runs included.
 //!
+//! Bay buffers (`Scenario::bay_buffer`): a bay holds `BayBuffer::capacity`
+//! of its tools' count in lots, counting those queued or held there and those
+//! on their way; a track-in frees a place. A lot whose bay is full when its move starts goes to the stocker
+//! nearest to the bay (the shortest rail from the stocker to the bay; every
+//! stocker port of the AMHS graph counts, the line's included): `move_end`
+//! there, then `store` (`location` = the stocker, `step_id` = its next
+//! step). When a place frees, the stored lot of the highest rank stored first
+//! leaves (`retrieve`, `value` = minutes stored) and moves to the bay. Super
+//! hot lots always go to the bay. Without it nothing changes.
+//!
 //! Intrabay rails: a tool with a load port in the AMHS graph (a `port` node
 //! with its `tool_id`, e.g. from `wafertwin_amhs::add_intrabay`) gets its lots
 //! from its bay's port: a job starts processing that many minutes (handling
@@ -197,6 +207,9 @@ pub enum SimError {
     /// `Scenario::vehicle_contention` without an AMHS graph that has vehicles.
     #[error("vehicle contention needs an AMHS graph with at least one vehicle")]
     NoVehicles,
+    /// `Scenario::bay_buffer` without a stocker in the AMHS graph.
+    #[error("bay buffers need an AMHS graph with a stocker")]
+    BufferWithoutStocker,
     /// `Scenario::rail_blocking` without `vehicle_contention`.
     #[error("rail blocking needs vehicle contention")]
     BlockingWithoutContention,
@@ -264,6 +277,10 @@ enum Action {
     },
     /// A finished lot reaches the line's stocker and ships.
     Store {
+        lot: usize,
+    },
+    /// A lot whose bay was full reaches a stocker (bay buffers).
+    Park {
         lot: usize,
     },
     /// A vehicle has delivered its lot.
@@ -349,6 +366,8 @@ struct Lot {
     gates: Vec<usize>,
     /// Tool of the last run of each step a later step is dedicated to: (step, tool).
     ran_on: Vec<(usize, usize)>,
+    /// The stocker (bay index) it is on its way to because its bay is full.
+    park: Option<usize>,
 }
 
 /// Start control of a critical queue time (`QueueTimeLimit::max_lots`).
@@ -529,6 +548,13 @@ struct Sim<'a> {
     empty: HashMap<(usize, usize), f64>,
     /// The line's stocker (as a bay): lots start and ship there.
     stocker: Option<usize>,
+    /// Bay buffers: per bay the lots it holds (`None`: no buffers), the lots
+    /// counted there, the nearest stocker, and the lots stored for it (lot,
+    /// time stored).
+    buffer: Option<Vec<usize>>,
+    bay_lots: Vec<usize>,
+    park_at: Vec<Option<usize>>,
+    parked: Vec<Vec<(usize, f64)>>,
     /// Rail blocking: edges and their occupancy.
     rail: Option<RailState>,
     /// Minutes each lot's vehicle was blocked on its way (rail blocking).
@@ -719,6 +745,10 @@ impl<'a> Sim<'a> {
             carrying: HashMap::new(),
             empty: HashMap::new(),
             stocker: None,
+            buffer: None,
+            bay_lots: Vec::new(),
+            park_at: Vec::new(),
+            parked: Vec::new(),
             rail: None,
             blocked: HashMap::new(),
             deadlock: None,
@@ -844,6 +874,43 @@ impl<'a> Sim<'a> {
                 sim.bays.len() - 1
             });
             sim.stocker = Some(idx);
+        }
+
+        // Bay buffers: every stocker port, and the one nearest to each bay.
+        if let Some(b) = &input.scenario.bay_buffer {
+            let amhs = input.amhs.ok_or(SimError::BufferWithoutStocker)?;
+            let mut stockers = Vec::new();
+            for n in amhs.nodes.iter().filter(|n| n.kind == NodeKind::Stocker) {
+                let Some(name) = n.id.strip_prefix("port-") else { continue };
+                let idx = sim.bays.iter().position(|b| b == name).unwrap_or_else(|| {
+                    sim.bays.push(name.to_owned());
+                    sim.bays.len() - 1
+                });
+                stockers.push(idx);
+            }
+            if stockers.is_empty() {
+                return Err(SimError::BufferWithoutStocker);
+            }
+            let port = |b: usize| format!("port-{}", sim.bays[b]);
+            sim.park_at = (0..sim.bays.len())
+                .map(|bay| {
+                    let mut best: Option<(f64, usize)> = None;
+                    for &s in &stockers {
+                        let d = shortest_path_m(amhs, &port(s), &port(bay));
+                        if d.is_finite() && s != bay && best.is_none_or(|(b, _)| d < b) {
+                            best = Some((d, s));
+                        }
+                    }
+                    best.map(|(_, s)| s)
+                })
+                .collect();
+            let mut tools = vec![0u32; sim.bays.len()];
+            for t in &sim.tools {
+                tools[sim.groups[t.group].bay] += 1;
+            }
+            sim.buffer = Some(tools.iter().map(|&n| b.capacity(n) as usize).collect());
+            sim.bay_lots = vec![0; sim.bays.len()];
+            sim.parked = vec![Vec::new(); sim.bays.len()];
         }
 
         // Intrabay rails: lots ride from the bay's port to a tool's load port
@@ -1307,7 +1374,8 @@ impl<'a> Sim<'a> {
                 }
                 let dt = handling + self.outward_min(lot);
                 self.blocked.entry(lot).or_insert(0.0);
-                self.at(now + dt, Self::arrival(lot, group));
+                let arrive = self.arrival(lot, group);
+                self.at(now + dt, arrive);
                 self.at(now + dt, Action::VehicleFree { vehicle });
             }
         }
@@ -1318,20 +1386,50 @@ impl<'a> Sim<'a> {
     fn destination(&self, lot: usize) -> (Option<usize>, usize) {
         let l = &self.lots[lot];
         match self.step_groups[l.route].get(l.step) {
-            Some(&group) => (Some(group), self.groups[group].bay),
+            Some(&group) => (Some(group), l.park.unwrap_or(self.groups[group].bay)),
             None => (None, self.stocker.expect("only lots with a stocker move after their last step")),
         }
     }
 
     /// The action when a move of `lot` ends.
-    fn arrival(lot: usize, group: Option<usize>) -> Action {
+    fn arrival(&self, lot: usize, group: Option<usize>) -> Action {
         match group {
+            _ if self.lots[lot].park.is_some() => Action::Park { lot },
             Some(group) => Action::Arrive { lot, group },
             None => Action::Store { lot },
         }
     }
 
+    /// Bay buffers: stored lots for `bay` move there while it has room, the
+    /// highest rank first, then the one stored first.
+    fn unpark(&mut self, bay: usize, now: f64) {
+        let Some(cap) = self.buffer.as_ref().map(|c| c[bay]) else { return };
+        while self.bay_lots[bay] < cap && !self.parked[bay].is_empty() {
+            let lots = &self.lots;
+            let top = self.parked[bay].iter().map(|p| lots[p.0].rank).max().expect("not empty");
+            let k = self.parked[bay].iter().position(|p| lots[p.0].rank == top).expect("the top rank is there");
+            let (lot, since) = self.parked[bay].remove(k);
+            let mut e = event(now, EventKind::Retrieve);
+            e.lot_id = Some(self.lots[lot].id.clone());
+            e.step_id = Some(self.step_id(lot));
+            e.location = self.lots[lot].bay.map(|b| self.bays[b].clone());
+            e.value = Some(now - since);
+            self.events.push(e);
+            self.transport(lot, now);
+        }
+    }
+
     fn transport(&mut self, lot: usize, now: f64) {
+        let (group, _) = self.destination(lot);
+        if let (Some(cap), Some(g)) = (self.buffer.as_ref(), group) {
+            // a full bay: to the nearest stocker instead (not super hot lots)
+            let bay = self.groups[g].bay;
+            let full = self.bay_lots[bay] >= cap[bay] && !self.lots[lot].rank.0;
+            match self.park_at[bay] {
+                Some(s) if full && self.lots[lot].bay != Some(s) => self.lots[lot].park = Some(s),
+                _ => self.bay_lots[bay] += 1,
+            }
+        }
         let (group, dst) = self.destination(lot);
         let l = &self.lots[lot];
         if let (true, Some(g)) = (l.rank.0, group) {
@@ -1352,7 +1450,8 @@ impl<'a> Sim<'a> {
         e.lot_id = Some(l.id.clone());
         e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
         self.events.push(e);
-        self.at(now + dt, Self::arrival(lot, group));
+        let arrive = self.arrival(lot, group);
+        self.at(now + dt, arrive);
     }
 
     fn try_start(&mut self, gi: usize, now: f64) {
@@ -1526,7 +1625,14 @@ impl<'a> Sim<'a> {
             }
             let prod_at = now + setup_min.max(deliver_min);
             let end = prod_at + process_time;
+            let taken = batch.len();
             self.tools[tool].job = Some(Job { batch, end, prod_at });
+            if self.buffer.is_some() {
+                // the lots left the bay's buffer for the tool
+                let bay = self.groups[gi].bay;
+                self.bay_lots[bay] -= taken;
+                self.unpark(bay, now);
+            }
             let epoch = self.tools[tool].epoch;
             if prod_at > now {
                 self.at(prod_at, Action::SetupDone { tool, epoch });
@@ -1740,6 +1846,7 @@ impl<'a> Sim<'a> {
                         windows,
                         gates,
                         ran_on,
+                        park: None,
                     });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
@@ -1841,7 +1948,8 @@ impl<'a> Sim<'a> {
                     let dt = self.move_min(src, dst) + self.outward_min(lot);
                     self.vehicles[vehicle].at = Some(dst);
                     self.carrying.insert(lot, vehicle);
-                    self.at(now + dt, Self::arrival(lot, group));
+                    let arrive = self.arrival(lot, group);
+                    self.at(now + dt, arrive);
                     self.at(now + dt, Action::VehicleFree { vehicle });
                 }
                 Action::Store { lot } => {
@@ -1853,6 +1961,25 @@ impl<'a> Sim<'a> {
                     e.value = self.blocked.remove(&lot);
                     self.events.push(e);
                     self.emit_lot(now, EventKind::LotShip, lot, None, false);
+                }
+                Action::Park { lot } => {
+                    let stocker = self.lots[lot].park.take().expect("a parking lot has a stocker");
+                    self.lots[lot].bay = Some(stocker);
+                    let mut e = event(now, EventKind::MoveEnd);
+                    e.lot_id = Some(self.lots[lot].id.clone());
+                    e.location = Some(self.bays[stocker].clone());
+                    e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
+                    e.value = self.blocked.remove(&lot);
+                    self.events.push(e);
+                    let mut e = event(now, EventKind::Store);
+                    e.lot_id = Some(self.lots[lot].id.clone());
+                    e.step_id = Some(self.step_id(lot));
+                    e.location = Some(self.bays[stocker].clone());
+                    self.events.push(e);
+                    let l = &self.lots[lot];
+                    let bay = self.groups[self.step_groups[l.route][l.step]].bay;
+                    self.parked[bay].push((lot, now));
+                    self.unpark(bay, now); // a place may have freed on the way
                 }
                 Action::Hop { vehicle } => self.hop(vehicle, now),
                 Action::Unhold { edge } => self.unhold(edge, now),

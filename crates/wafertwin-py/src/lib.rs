@@ -290,6 +290,13 @@ fn build_loop(layout: &str, speed_m_s: f64, vehicles: u32) -> PyResult<String> {
     Ok(to_json(&wafertwin_amhs::build_loop(&layout, speed_m_s, vehicles)))
 }
 
+/// The network with a buffer stocker `{prefix}-{k}` in the middle of each lane, as JSON.
+#[pyfunction]
+fn add_lane_stockers(graph: &str, prefix: &str) -> PyResult<String> {
+    let graph: AmhsGraph = one("amhs", graph)?;
+    Ok(to_json(&wafertwin_amhs::add_lane_stockers(&graph, prefix).map_err(|e| err("amhs", e))?))
+}
+
 /// The loop with a stocker `name` at `x_m` on its front leg, as JSON.
 #[pyfunction]
 fn add_stocker(graph: &str, name: &str, x_m: f64) -> PyResult<String> {
@@ -605,7 +612,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
-                    solver="bay-grid"))]
+                    solver="bay-grid", bay_buffer=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -625,6 +632,7 @@ fn run(
     rail_blocking_m: Option<f64>,
     ports_on_line: bool,
     solver: &str,
+    bay_buffer: Option<u32>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -643,6 +651,7 @@ fn run(
         rail_blocking_m,
         ports_on_line,
         solver: solver.into(),
+        bay_buffer,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
@@ -662,6 +671,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(flow_distance_m, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(add_stocker, m)?)?;
+    m.add_function(wrap_pyfunction!(add_lane_stockers, m)?)?;
     m.add_function(wrap_pyfunction!(add_intrabay, m)?)?;
     m.add_function(wrap_pyfunction!(rail_graph, m)?)?;
     m.add_function(wrap_pyfunction!(recipe_time_issues, m)?)?;

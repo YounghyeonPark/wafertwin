@@ -129,3 +129,37 @@ fn a_spine_shortens_the_flow_distance_of_the_same_rows() {
     assert!(sp < 0.85 * r, "rows {r}, spine {sp} lot-m a month");
     assert!(!overlaps(&spine) && spine.issues.is_empty());
 }
+
+#[test]
+fn lane_stockers_go_into_every_lane_and_reach_every_bay() {
+    use wafertwin_amhs::add_lane_stockers;
+    use wafertwin_core::NodeKind;
+    let (g, s) = (groups(15), site(50.0));
+    let ctx = SolveContext::default();
+    // bay-rows: 3 rows, a lane each; bay-spine: 3 rows, a spine (2 lanes) and half a spine (1 lane)
+    for (l, lanes) in [
+        (BayRowsSolver { optimize: false }.solve(&g, &s, &ctx), 3),
+        (BaySpineSolver { optimize: false }.solve(&g, &s, &ctx), 3),
+        (BayRowsSolver { optimize: false }.solve(&groups(4), &site(200.0), &ctx), 1),
+    ] {
+        let x = l.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
+        let graph = add_stocker(&build_loop(&l, 3.0, 4), "STOCKER", x).unwrap();
+        let with = add_lane_stockers(&graph, "BUFFER").unwrap();
+        let stockers: Vec<_> =
+            with.nodes.iter().filter(|n| n.kind == NodeKind::Stocker && n.id.starts_with("port-BUFFER")).collect();
+        assert_eq!(stockers.len(), lanes);
+        for st in &stockers {
+            for b in &l.bays {
+                let p = format!("port-{}", b.id);
+                assert!(shortest_path_m(&with, &st.id, &p).is_finite(), "{} -> {p}", st.id);
+                assert!(shortest_path_m(&with, &p, &st.id).is_finite(), "{p} -> {}", st.id);
+            }
+            // in the gap between two bays, not in front of one
+            assert!(l.bays.iter().all(|b| st.x_m <= b.x_m || st.x_m >= b.x_m + b.width_m), "{st:?}");
+        }
+        all_ports_reach_each_other(&l, &with);
+        assert!(add_lane_stockers(&with, "BUFFER").is_err(), "names are taken");
+        let intra = add_intrabay(&with, &l, &g, &BTreeMap::new());
+        assert!(intra.issues.is_empty(), "{:?}", intra.issues);
+    }
+}

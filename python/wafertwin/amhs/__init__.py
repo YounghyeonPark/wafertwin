@@ -31,6 +31,13 @@ def add_stocker(graph: AmhsGraph, name: str, x_m: float) -> AmhsGraph:
     return AmhsGraph.model_validate_json(engine.call(engine.get().add_stocker, engine.js(graph), name, x_m))
 
 
+def add_lane_stockers(graph: AmhsGraph, prefix: str = "BUFFER") -> AmhsGraph:
+    """The network with a buffer stocker ``{prefix}-{k}`` in the middle of each
+    lane that bays hang off, for bay buffers (``Scenario.bay_buffer``). Add
+    intrabay rails afterwards."""
+    return AmhsGraph.model_validate_json(engine.call(engine.get().add_lane_stockers, engine.js(graph), prefix))
+
+
 def add_intrabay(
     graph: AmhsGraph,
     layout: Layout,
@@ -102,6 +109,7 @@ __all__ = [
     "Rail",
     "RailPort",
     "add_intrabay",
+    "add_lane_stockers",
     "add_stocker",
     "build_loop",
     "rail_graph",

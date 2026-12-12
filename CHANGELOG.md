@@ -6,6 +6,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Bay buffers (schema 0.20.0): `Scenario.bay_buffer` (`BayBuffer.lots`,
+  `lots_per_tool`): a bay holds that many lots (queued, held or on their
+  way); a lot whose bay is full waits in the nearest stocker and is fetched
+  when a place frees. Event kinds `store` and `retrieve` (value = minutes
+  stored), `Kpis.storage`, `SimError::BufferWithoutStocker`,
+  `wafertwin_amhs::add_lane_stockers` (Python `amhs.add_lane_stockers`), CLI
+  `--bay-buffer K` (K lots per tool, a buffer stocker per AMHS lane). Off by
+  default: scenarios without it run as before.
 - Spine layouts (schema 0.19.0): `Bay.faces` (`south`, the default, or
   `north`: the front at `y_m + length_m`; `Bay::front_y`), layout solver
   `bay-spine` (`wafertwin_layout::BaySpineSolver`, `SPINE_AISLE_M`, CLI

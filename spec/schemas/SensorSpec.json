@@ -50,7 +50,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.19.0/SensorSpec.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.20.0/SensorSpec.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else `level[state]`)\n         + precursor drift in the `degradation_window_h` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n`gain` and `offset` make each tool of the type a little different\n(`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);\n`time_constant_min` makes the value follow setpoint changes gradually.",
@@ -171,5 +171,5 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "x-wafertwin-schema-version": "0.19.0"
+  "x-wafertwin-schema-version": "0.20.0"
 }

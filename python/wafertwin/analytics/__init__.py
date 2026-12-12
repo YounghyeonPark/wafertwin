@@ -65,6 +65,18 @@ class Transport(BaseModel):
     vehicle_utilization: float
 
 
+class Storage(BaseModel):
+    """Bay buffers: lots put into a stocker because their bay was full."""
+
+    stores: int
+    mean_stored_min: float | None
+    """From ``store`` to ``retrieve``, of the lots retrieved."""
+    max_stored_min: float | None
+    max_stored_lots: int
+    """Most lots in stockers at once."""
+    stored_end: int
+
+
 class Delivery(BaseModel):
     """Due-date performance of the lots shipped or past their due date at the
     end of the run (unshipped late lots count, their lateness runs to the end)."""
@@ -96,6 +108,8 @@ class Kpis(BaseModel):
     transport: Transport | None = None
     """AMHS vehicles; only with vehicle contention."""
     delivery: Delivery | None = None
+    storage: Storage | None = None
+    """Lots stored because their bay was full; only with bay buffers."""
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
         # as the engine writes kpis.json: no "delivery" key without due dates,
@@ -105,6 +119,8 @@ class Kpis(BaseModel):
         exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
         if self.transport is None:
             exclude["transport"] = True
+        if self.storage is None:
+            exclude["storage"] = True
         if self.delivery is None:
             exclude["delivery"] = True
         elif not self.delivery.products:

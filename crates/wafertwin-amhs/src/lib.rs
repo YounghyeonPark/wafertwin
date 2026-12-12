@@ -349,6 +349,61 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
     Ok(g)
 }
 
+/// The network with a buffer stocker `{prefix}-{k}` in the middle of each
+/// lane that bays hang off (`k` from the lowest lane): its junction splits the
+/// lane edge across the gap between the lane's two middle bay junctions (the
+/// first junction's east side for a lane with one bay), its port (kind
+/// `stocker`) stands level with the lane's bay ports. Works on every network
+/// from [`build_loop`], with or without [`add_stocker`]; add intrabay rails
+/// afterwards.
+pub fn add_lane_stockers(graph: &AmhsGraph, prefix: &str) -> Result<AmhsGraph, StockerError> {
+    let at = |id: &str| graph.nodes.iter().find(|n| n.id == id);
+    // bay junctions (an edge to a bay port) and their port's y, per lane y
+    let mut lanes: BTreeMap<i64, (f64, f64, Vec<f64>)> = BTreeMap::new();
+    for e in &graph.edges {
+        let (Some(j), Some(p)) = (at(&e.src), at(&e.dst)) else { continue };
+        if j.kind == NodeKind::Junction && p.kind == NodeKind::Port && p.tool_id.is_none() {
+            let lane = lanes.entry((j.y_m * 1000.0).round() as i64).or_insert((j.y_m, p.y_m, Vec::new()));
+            lane.2.push(j.x_m);
+        }
+    }
+    let mut g = graph.clone();
+    for (k, (y, port_y, mut xs)) in lanes.into_values().enumerate() {
+        xs.sort_by(f64::total_cmp);
+        xs.dedup();
+        let m = xs.len() / 2;
+        let x = if xs.len() >= 2 { (xs[m - 1] + xs[m]) / 2.0 } else { xs[0] + 1.0 };
+        let x = py_round(x, 3);
+        let name = format!("{prefix}-{k}");
+        let port_id = format!("port-{name}");
+        if g.nodes.iter().any(|n| n.id == port_id) {
+            return Err(StockerError::Exists(port_id));
+        }
+        let node_at = |g: &AmhsGraph, id: &str| g.nodes.iter().find(|n| n.id == id).cloned();
+        let split = g.edges.iter().position(|e| {
+            let (Some(a), Some(b)) = (node_at(&g, &e.src), node_at(&g, &e.dst)) else { return false };
+            a.kind == NodeKind::Junction
+                && b.kind == NodeKind::Junction
+                && a.y_m == y
+                && b.y_m == y
+                && a.x_m.min(b.x_m) < x
+                && x < a.x_m.max(b.x_m)
+        });
+        let Some(split) = split else { return Err(StockerError::NotALoop("lane edge at the stocker")) };
+        let e = g.edges.remove(split);
+        let (a, b) = (node_at(&g, &e.src).expect("checked"), node_at(&g, &e.dst).expect("checked"));
+        let j = node(format!("j-{name}"), x, y, NodeKind::Junction);
+        let p = node(port_id, x, port_y, NodeKind::Stocker);
+        g.edges.push(edge(&a, &j, dist(&a, &j)));
+        g.edges.push(edge(&j, &b, dist(&j, &b)));
+        g.edges.push(edge(&j, &p, dist(&j, &p)));
+        g.edges.push(edge(&p, &j, dist(&p, &j)));
+        g.nodes.push(j);
+        g.nodes.push(p);
+    }
+    Ok(g)
+}
+
 fn stocker_on_spine(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph, StockerError> {
     let mut g = graph.clone();
     let at = |id: &str| g.nodes.iter().find(|n| n.id == id);

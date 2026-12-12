@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.19.0"
+SCHEMA_VERSION = "0.20.0"
 
 
 class _Model(BaseModel):
@@ -484,6 +484,17 @@ class RailBlocking(_Model):
     )
 
 
+class BayBuffer(_Model):
+    """Lot room of the bays: ``lots`` + ``lots_per_tool`` x the bay's tools (at
+    least one). Lots waiting at a bay (queued or held by start control) and on
+    their way there count; lots in process do not. A lot that would exceed it
+    goes to the stocker nearest to its bay and is fetched, by rank and then the
+    time it was stored, when a place frees. Super hot lots always go to the bay."""
+
+    lots: int = Field(default=0, ge=0, description="Lots a bay holds whatever its tools (side-track storage)")
+    lots_per_tool: int = Field(default=0, ge=0, description="Lots a bay holds per tool in it (load ports)")
+
+
 class Scenario(_Model):
     id: str
     horizon_h: float = Field(default=24 * 7, gt=0)
@@ -507,6 +518,11 @@ class Scenario(_Model):
         description="Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge,"
         " an edge holds as many as fit at the spacing",
     )
+    bay_buffer: BayBuffer | None = Field(
+        default=None,
+        description="Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it"
+        " (needs a stocker in the AMHS graph)",
+    )
 
 
 # ------------------------------------------------------------- events
@@ -529,6 +545,8 @@ EventKind = Literal[
     "queue_time_violation",
     "condition_alarm",
     "predictive_maintenance",
+    "store",
+    "retrieve",
 ]
 
 

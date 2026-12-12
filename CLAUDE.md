@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `bay-spine` solver (rows facing an AMHS aisle), `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007) |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007), bay buffers with stockers |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 68 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 69 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -335,8 +335,27 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    With room on the rail the ship times equal the non-blocking contention
    model within 1e-6. Mini fab: no blocking to speak of (tests
    `crates/wafertwin-sim/tests/blocking.rs`).
-   Still open: several stockers as buffers, intrabay vehicles, acceleration,
-   overtaking / several lanes.
+   Bay buffers done 2026-12-13, schema 0.20.0: `Scenario.bay_buffer`
+   (`BayBuffer.lots` + `lots_per_tool` x the bay's tools, at least 1; CLI
+   `--bay-buffer K` = K per tool plus lane stockers). Counted per bay: lots
+   whose move there started (incl. gate-held) until track-in. A move to a
+   full bay goes to `park_at[bay]` (stocker with the shortest rail to the
+   bay; all stocker ports, the line's included, registered only with
+   buffers) unless super hot or already there: `Lot.park`, `Action::Park`
+   (move_end at the stocker, event `store`), `parked[bay]`; a track-in
+   frees places and `unpark` sends the top rank, first stored (`retrieve`,
+   value = minutes) through `transport`. `SimError::BufferWithoutStocker`
+   (Python KeyError). `wafertwin_amhs::add_lane_stockers(graph, prefix)`:
+   one `{prefix}-{k}` per lane with bay junctions, in the gap between the
+   two middle bays, port level with the bay ports. `Kpis.storage` (stores,
+   mean/max stored min, max stored lots, stored at end). A fixed small
+   buffer per bay starves batch tools (2 lots, furnace batch 4: line
+   jammed), hence per tool. Large fab spine, 95 % plan, 60 vehicles: 1 per
+   tool 18.9 k stores, mean 22 min, moves +9 %, CT 154.8 -> 155.7 h; 2 per
+   tool 4.2 k stores, CT unchanged (tests
+   `crates/wafertwin-sim/tests/buffer.rs`). Open: stocker capacity and
+   handling time, buffering at the origin (lot stays on the tool's port).
+   Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split
