@@ -8,7 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+wafertwin-capacity.workspace = true
 wafertwin-core.workspace = true
+wafertwin-numeric.workspace = true
 calamine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -16,7 +18,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-wafertwin-capacity.workspace = true
 
 [lints]
 workspace = true

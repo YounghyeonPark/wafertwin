@@ -58,6 +58,40 @@ wafertwin import SMT_2020_Model_Data_-_HVLM.xlsx   # or: convert to a fab spec a
 In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 `capacity.plan`, and `ingest.read_smt2020(path)` also returns the notes.
 
+## A large synthetic fab
+
+The mini fab is too small to congest an AMHS. `wafertwin generate` writes a
+synthetic fab spec of any size: nine process families (litho, etch, CVD,
+PVD, wet, furnace, implant, CMP, metrology) split into `--tool-types` tool
+groups by their share of the work, `--products` routes of `--layers` mask
+layers (front end, contacts, metal), each step on its family's least
+loaded group, process times +/- 20 % drawn from `--seed`, and a cleanroom
+sized for the capacity plan. The numbers are illustrative.
+
+```bash
+wafertwin generate --out large.json      # 30 groups, 3 products x 20 layers (147 steps), 40,000 wafers a month
+wafertwin run large.json --horizon-h 720 --format parquet --scene-hours 24     --vehicles 60 --stocker --intrabay --rail-blocking 2
+```
+
+In Python: `ingest.synthetic_fab(tool_types=30, layers=20, ...)` returns the
+document. The default fab has 251 tools in a 490 m x 36 m cleanroom; 30 days
+(seed 0, with failures) take ~10 s:
+
+| AMHS | lots shipped | mean CT (h) | vehicle wait (min) | vehicle util. | blocked (min) |
+| --- | --- | --- | --- | --- | --- |
+| travel time only | 1,299 | 138.0 | - | - | - |
+| 60 vehicles, stocker | 1,293 | 138.3 | 0.18 | 0.30 | - |
+| 30 vehicles, stocker, intrabay, blocking 2 m | 751 | 257.9 | 69.5 | 0.89 | 0.0 |
+| 40 vehicles, stocker, intrabay | 1,273 | 147.6 | 0.91 | 0.67 | - |
+| 60 vehicles, stocker, intrabay | 1,277 | 145.9 | 0.22 | 0.39 | - |
+| 60 vehicles, ..., blocking 2 m | 1,275 | 146.6 | 0.22 | 0.39 | 0.0 |
+| 120 vehicles, ..., blocking 8 m | 1,273 | 145.9 | 0.04 | 0.19 | 0.02 |
+
+Intrabay transport adds ~8 h over 147 steps (~3 min a step). Too few
+vehicles saturate the fleet and the line (30 vs 40). Rail blocking stays
+negligible because a vehicle loading at a port stands off the rail; ports
+on the main line would change that.
+
 ## From a floor-plan drawing
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
@@ -340,7 +374,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, rail blocking |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, loading that blocks the rail |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |

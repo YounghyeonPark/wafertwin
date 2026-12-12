@@ -206,6 +206,30 @@ fn read_smt2020(path: &str) -> PyResult<String> {
     Ok(import.spec.to_string())
 }
 
+/// A synthetic fab spec (`fabspec-json` document) of any size.
+#[pyfunction]
+#[pyo3(signature = (tool_types=30, layers=20, products=3, wafer_starts_per_month=40_000.0, lot_size=25, seed=0, target_utilization=0.85))]
+fn synthetic_fab(
+    tool_types: usize,
+    layers: u32,
+    products: u32,
+    wafer_starts_per_month: f64,
+    lot_size: u32,
+    seed: u64,
+    target_utilization: f64,
+) -> PyResult<String> {
+    let p = wafertwin_ingest::synthetic::Params {
+        tool_types,
+        layers,
+        products,
+        wafer_starts_per_month,
+        lot_size,
+        seed,
+        target_utilization,
+    };
+    Ok(wafertwin_ingest::synthetic::generate(&p).map_err(|e| err("synthetic", e))?.to_string())
+}
+
 /// Static capacity plan: tool groups (JSON array) for the planned utilization.
 #[pyfunction]
 #[pyo3(signature = (products, routes_, equipment_, target_utilization=0.85))]
@@ -607,6 +631,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(read_smt2020, m)?)?;
+    m.add_function(wrap_pyfunction!(synthetic_fab, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(add_stocker, m)?)?;
     m.add_function(wrap_pyfunction!(add_intrabay, m)?)?;

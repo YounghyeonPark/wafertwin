@@ -38,7 +38,7 @@ runs), plus wafertwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
 `zlib.crc32`, `repr(float)`, `json.dumps` via `py_json`; `math.gamma` and the
 random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
-which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec;
+which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 66 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 67 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -337,6 +337,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `crates/wafertwin-sim/tests/blocking.rs`).
    Still open: several stockers as buffers, intrabay vehicles, acceleration,
    ports on the main line (loading blocks the rail).
+   Synthetic fabs done 2026-12-12: `wafertwin generate`
+   (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
+   ingest now depends on capacity and numeric): nine families, groups split
+   by work share (capped at the family's steps), steps to the least loaded
+   group, +/- 20 % times from `PyRandom(seed)`, site sized from
+   `capacity::plan` (bay 13 m = 2 x 5 m depth + 3 m aisle). Default: 30
+   groups, 251 tools, 441 steps, 490 x 36 m; 30 days ~10 s. Study (README):
+   30 vehicles saturate (wait 70 min, CT 258 h), 40 suffice (0.9 min);
+   intrabay +8 h CT over 147 steps; rail blocking ~0 even at 8 m spacing
+   because loading vehicles leave the rail (tests
+   `crates/wafertwin-cli/tests/synthetic.rs`).
 6. Floor-plan images done 2026-12-12 (Python, ADR 0004: `wafertwin.ingest.floorplan`,
    extra `image` = NumPy + OpenCV, also in the dev group): `read_floorplan`
    reads a drawing convention (black wall, bay frames in `Legend.bay`, tools

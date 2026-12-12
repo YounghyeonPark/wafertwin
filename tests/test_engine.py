@@ -418,6 +418,20 @@ def test_smt2020_workbook_loads_and_simulates():
         ingest.read_smt2020(ROOT / "nope.xlsx")
 
 
+def test_synthetic_fab_plans_and_lays_out(tmp_path):
+    raw = ingest.synthetic_fab(tool_types=12, layers=6, products=2, wafer_starts_per_month=8000)
+    assert raw == ingest.synthetic_fab(tool_types=12, layers=6, products=2, wafer_starts_per_month=8000)
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(raw))
+    fab = ingest.load(path)
+    assert len(fab.equipment) == 12 and len(fab.routes) == 2
+    groups = capacity.plan(fab.products, fab.routes, fab.equipment)
+    assert {g.id for g in groups} == set(fab.equipment)
+    assert not layout.generate(groups, fab.site, equipment=fab.equipment).issues
+    with pytest.raises(ValueError, match="at least 9"):
+        ingest.synthetic_fab(tool_types=5)
+
+
 def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
     groups, line, rails, events = run2
     scenario = Scenario(id="t", horizon_h=48)

@@ -10,6 +10,9 @@ Built-in readers:
   (``FabInputs.tool_groups``), so use those instead of ``capacity.plan``.
   :func:`read_smt2020` also returns notes on what is not modelled yet.
 
+:func:`synthetic_fab` generates fab specs of any size (engine module
+``synthetic``), for studies the mini fab is too small for.
+
 Floor plans: :mod:`wafertwin.ingest.floorplan` reads tools, bays and the
 cleanroom from an image (``image`` extra: NumPy, OpenCV),
 :mod:`wafertwin.ingest.cad` from a DXF drawing (``cad`` extra: ezdxf),
@@ -70,6 +73,34 @@ def read_smt2020(path: str | Path) -> tuple[dict[str, Any], list[str]]:
     that wafertwin does not model yet (PM, setups, rework, priorities, ...)."""
     raw = json.loads(engine.call(engine.get().read_smt2020, str(path)))
     return raw, raw.pop("notes", [])
+
+
+def synthetic_fab(
+    tool_types: int = 30,
+    layers: int = 20,
+    products: int = 3,
+    wafer_starts_per_month: float = 40000.0,
+    lot_size: int = 25,
+    seed: int = 0,
+    target_utilization: float = 0.85,
+) -> dict[str, Any]:
+    """A synthetic fab spec document of any size (``wafertwin generate``):
+    ``tool_types`` tool groups (at least 9) in nine process families,
+    ``products`` routes of ``layers`` mask layers, process times drawn from
+    ``seed``, a cleanroom sized for the capacity plan at ``target_utilization``.
+    Save it as JSON and :func:`load` it, or pass it to ``FabInputs``-building code."""
+    return json.loads(
+        engine.call(
+            engine.get().synthetic_fab,
+            tool_types,
+            layers,
+            products,
+            wafer_starts_per_month,
+            lot_size,
+            seed,
+            target_utilization,
+        )
+    )
 
 
 class Smt2020Xlsx:

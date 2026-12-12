@@ -2,7 +2,8 @@
 //!
 //! Built-in: `fabspec-json` (a single JSON file with products, site, routes,
 //! equipment, and optionally recipes, tool settings and fixed tool groups) and
-//! `smt2020-xlsx` (an SMT2020 testbed workbook, see [`smt2020`]). Add DWG/IFC/drawing
+//! `smt2020-xlsx` (an SMT2020 testbed workbook, see [`smt2020`]); [`synthetic`]
+//! generates fab specs of any size. Add DWG/IFC/drawing
 //! parsers as [`IngestPlugin`]s in `Registry::ingest`; image-based ingest stays
 //! in Python (ADR 0004).
 //!
@@ -11,6 +12,7 @@
 //! errors, as with pydantic).
 
 pub mod smt2020;
+pub mod synthetic;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

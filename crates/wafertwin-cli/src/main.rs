@@ -5,6 +5,9 @@
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
+//!
+//! `wafertwin generate [--tool-types N] [--layers L] [--products P] [--wafer-starts W]
+//! [--lot-size K] [--seed N] [--target-utilization U] [--out SPEC.json]`
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -34,6 +37,14 @@ ride from the bay's port to the tool and back.
 
 Converts an SMT2020 testbed workbook into a fab spec (default: WORKBOOK.json)
 and prints what it does not model yet.
+
+       wafertwin generate [--tool-types N] [--layers L] [--products P] [--wafer-starts W]
+                          [--lot-size K] [--seed N] [--target-utilization U] [--out SPEC.json]
+
+Writes a synthetic fab spec (default: fabspec.json): N tool groups (default 30,
+at least 9) in nine process families, P products (3) with routes of L mask
+layers (20), W wafer starts per month in all (40000), lots of K wafers (25).
+The cleanroom fits the capacity plan at U (0.85), the default of `run`.
 
        wafertwin schema [--out DIR] [--check]
 
@@ -121,6 +132,65 @@ fn import(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin generate`: a synthetic fab spec.
+fn generate(args: &[String]) -> ExitCode {
+    let mut p = wafertwin_ingest::synthetic::Params::default();
+    let mut out = PathBuf::from("fabspec.json");
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let bad = |e: &dyn std::fmt::Display| format!("{a}: {e}");
+            match a.as_str() {
+                "--tool-types" => p.tool_types = v()?.parse().map_err(|e| bad(&e))?,
+                "--layers" => p.layers = v()?.parse().map_err(|e| bad(&e))?,
+                "--products" => p.products = v()?.parse().map_err(|e| bad(&e))?,
+                "--wafer-starts" => p.wafer_starts_per_month = v()?.parse().map_err(|e| bad(&e))?,
+                "--lot-size" => p.lot_size = v()?.parse().map_err(|e| bad(&e))?,
+                "--seed" => p.seed = v()?.parse().map_err(|e| bad(&e))?,
+                "--target-utilization" => p.target_utilization = v()?.parse().map_err(|e| bad(&e))?,
+                "--out" => out = PathBuf::from(v()?),
+                "-h" | "--help" => return Err(String::new()),
+                other => return Err(format!("unexpected argument {other:?}")),
+            }
+        }
+        Ok(())
+    })();
+    match parsed {
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+        Ok(()) => {}
+    }
+    let result = wafertwin_ingest::synthetic::generate(&p).and_then(|spec| {
+        let text = serde_json::to_string_pretty(&spec)?
+            + "
+";
+        std::fs::write(&out, text).map_err(|e| wafertwin_core::CoreError::io(&out, e))?;
+        Ok(spec)
+    });
+    match result {
+        Ok(spec) => {
+            let steps: usize = spec["routes"]
+                .as_array()
+                .map_or(0, |r| r.iter().map(|r| r["steps"].as_array().map_or(0, Vec::len)).sum());
+            println!(
+                "wrote {}: {} tool groups, {} products, {steps} steps",
+                out.display(),
+                spec["equipment"].as_array().map_or(0, Vec::len),
+                spec["products"].as_array().map_or(0, Vec::len)
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn usage_error(e: &str) -> ExitCode {
     eprintln!("wafertwin: {e}\n\n{USAGE}");
     ExitCode::from(2)
@@ -178,6 +248,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("schema") => return schema(&args[1..]),
         Some("import") => return import(&args[1..]),
+        Some("generate") => return generate(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {

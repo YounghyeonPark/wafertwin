@@ -6,6 +6,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Synthetic fabs: `wafertwin generate` (`wafertwin_ingest::synthetic`,
+  Python `ingest.synthetic_fab`) writes a fab spec of any size: nine
+  process families split into N tool groups, P routes of L mask layers,
+  process times from a seed, a cleanroom sized for the capacity plan. README
+  has an AMHS study on the default fab (251 tools, 30 days).
 - Rail blocking (schema 0.17.0): `Scenario.rail_blocking`
   (`RailBlocking.spacing_m`, default 2 m) makes vehicles drive edge by edge;
   an edge holds `max(1, floor(length / spacing))` vehicles, others wait in
