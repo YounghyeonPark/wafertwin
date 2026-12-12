@@ -552,3 +552,21 @@ def test_vehicle_contention(fab, run2, tmp_path):
     assert "vehicles" not in json.loads(WebViewer().export(line, run2[3], tmp_path / "plain").read_text())
     with pytest.raises(ValueError, match="vehicle"):
         sim.run(fab.products, fab.routes, groups, line, scenario)
+
+
+def test_line_stocker(fab, run2, tmp_path):
+    groups, line, _, _ = run2
+    rails = amhs.add_stocker(amhs.build_loop(line, vehicles=3), "STK", -5.0)
+    with pytest.raises(ValueError, match="already"):
+        amhs.add_stocker(rails, "STK", 10.0)
+    assert amhs.travel_time_min(rails, "STK", line.bays[0].id) > 1.0
+    scenario = Scenario(id="t", horizon_h=48, failures=False, vehicle_contention=True)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails)
+    assert all(e.location != "__start__" for e in events if e.kind == "move_start")
+    shipped = {e.lot_id for e in events if e.kind == "lot_ship"}
+    stored = {e.lot_id for e in events if e.kind == "move_end" and e.location == "STK"}
+    assert shipped and shipped == stored
+    scene = json.loads(WebViewer().export(line, events, tmp_path, amhs=rails).read_text())
+    assert scene["stockers"] == [["STK", -5.0, 0.0]]
+    runs = [r for v in scene["vehicles"].values() for r in v]
+    assert any(r[2] == -5.0 or r[4] == -5.0 for r in runs)

@@ -13,6 +13,11 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// Groups A (bay A at x 0) and B (bay B at x 100 m), 2 tools each; route
 /// A, B, A, B of 10 min a step; a lot every 8 min; 3 days.
 fn simulate(vehicles: Option<u32>, amhs: bool) -> Result<Vec<SimEvent>, SimError> {
+    simulate_with(vehicles, amhs, None)
+}
+
+/// [`simulate`], with a stocker at `stocker` m.
+fn simulate_with(vehicles: Option<u32>, amhs: bool, stocker: Option<f64>) -> Result<Vec<SimEvent>, SimError> {
     let products: Vec<ProductSpec> = vec![
         from_value(json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / 8.0}))
             .unwrap(),
@@ -42,7 +47,10 @@ fn simulate(vehicles: Option<u32>, amhs: bool) -> Result<Vec<SimEvent>, SimError
         placements: vec![place("A-01", "A"), place("A-02", "A"), place("B-01", "B"), place("B-02", "B")],
         issues: vec![],
     };
-    let rails: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, vehicles.unwrap_or(10));
+    let mut rails: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, vehicles.unwrap_or(10));
+    if let Some(x) = stocker {
+        rails = wafertwin_amhs::add_stocker(&rails, "STK", x).unwrap();
+    }
     let scenario = Scenario {
         horizon_h: 72.0,
         failures: false,
@@ -134,4 +142,35 @@ fn one_vehicle_carries_one_lot_at_a_time_and_lots_queue_for_it() {
 fn vehicle_contention_needs_vehicles() {
     assert_eq!(simulate(Some(1), false).unwrap_err(), SimError::NoVehicles);
     assert_eq!(simulate(Some(0), true).unwrap_err(), SimError::NoVehicles);
+}
+
+#[test]
+fn lots_start_and_ship_at_the_stocker() {
+    for vehicles in [None, Some(2)] {
+        let events = simulate_with(vehicles, true, Some(-20.0)).unwrap();
+        let starts = of(&events, EventKind::MoveStart);
+        assert!(starts.iter().all(|e| e.location.as_deref() != Some("__start__")));
+        // every lot leaves the stocker first and ships right as it gets back there
+        let first: BTreeMap<&str, &str> =
+            starts.iter().rev().map(|e| (e.lot_id.as_deref().unwrap(), e.location.as_deref().unwrap())).collect();
+        assert!(first.values().all(|&at| at == "STK"), "{vehicles:?}");
+        let ships = of(&events, EventKind::LotShip);
+        assert!(ships.len() > 100);
+        for s in &ships {
+            let end =
+                events.iter().rfind(|e| e.kind == EventKind::MoveEnd && e.lot_id == s.lot_id && e.t <= s.t).unwrap();
+            assert_eq!((end.location.as_deref(), end.t), (Some("STK"), s.t));
+        }
+        // with vehicles they drive empty to the stocker too: no jumps
+        if vehicles.is_some() {
+            assert!(starts.iter().any(|e| e.location.as_deref() == Some("STK") && e.value.unwrap() > 1.0));
+        }
+    }
+    // the moves from and to the stocker lengthen the cycle time
+    let ct = |ev: &[SimEvent]| {
+        let rel: BTreeMap<_, _> = of(ev, EventKind::LotRelease).iter().map(|e| (e.lot_id.clone(), e.t)).collect();
+        let cts: Vec<f64> = of(ev, EventKind::LotShip).iter().map(|e| e.t - rel[&e.lot_id]).collect();
+        cts.iter().sum::<f64>() / cts.len() as f64
+    };
+    assert!(ct(&simulate_with(None, true, Some(-20.0)).unwrap()) > ct(&simulate(None, true).unwrap()));
 }

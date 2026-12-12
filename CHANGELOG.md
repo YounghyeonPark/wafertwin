@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- AMHS line stocker: `wafertwin_amhs::add_stocker` / Python
+  `amhs.add_stocker` adds a `stocker` node on the interbay loop (a junction
+  on the front rail and a port 2 m off it). With one, the simulator releases
+  lots at the stocker and carries them back there before `lot_ship`; CLI
+  `--stocker`, `run(..., stocker=True)`; `scene.json` gains `stockers` (only
+  when there is one). Graphs without a stocker run as before.
 - Viewer: `scene.json` gains `vehicles` (per vehicle, runs
   `[t0, t1, x0, y0, x1, y1, loaded]`) with vehicle contention, and
   `apps/viewer` draws the vehicles above the rail (blue when loaded). The key

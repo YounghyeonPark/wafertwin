@@ -27,6 +27,7 @@
   <span class="sw" style="background:#9aa5b1"></span>IDLE
   <span class="sw" style="background:#d9534f"></span>DOWN
   <span class="sw" style="background:#f0a030;border-radius:50%"></span>Lot in transit
+  <span id="stocker-legend" hidden><span class="sw" style="background:#44546a"></span>Stocker</span>
   <span id="vehicle-legend" hidden>
     <span class="sw" style="background:#2a6fdb"></span>Vehicle loaded
     <span class="sw" style="background:#b8c7e0"></span>empty
@@ -87,6 +88,13 @@ for (const t of data.tools) {
   scene.add(m);
   toolMesh[t.id] = m;
 }
+// stockers (scene.stockers: [name, x, y] of their port), behind the port
+const stockerMat = new THREE.MeshStandardMaterial({ color: 0x44546a });
+for (const [, x, y] of data.stockers || []) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(3, 5, 3), stockerMat);
+  m.position.set(x, 2.5, y + 1.5); scene.add(m);
+}
+if ((data.stockers || []).length) document.getElementById('stocker-legend').hidden = false;
 const railMat = new THREE.LineBasicMaterial({ color: 0xe07b2a });
 for (const [x1, y1, x2, y2] of data.rails) {
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 3.5, y1), new THREE.Vector3(x2, 3.5, y2)]);

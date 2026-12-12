@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use wafertwin_amhs::build_loop;
+use wafertwin_amhs::{add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{CoreError, Layout, Registry, Scenario, SimEvent, write_jsonl};
@@ -59,6 +59,8 @@ pub struct Options {
     pub scene_hours: Option<f64>,
     /// Vehicle contention with this many AMHS vehicles (`None`: travel time only, 10 vehicles drawn).
     pub vehicles: Option<u32>,
+    /// A stocker `STOCKER` 5 m before the first bay: lots start and ship there.
+    pub stocker: bool,
 }
 
 impl Default for Options {
@@ -73,6 +75,7 @@ impl Default for Options {
             format: Format::Text,
             scene_hours: None,
             vehicles: None,
+            stocker: false,
         }
     }
 }
@@ -142,7 +145,11 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             generate(&groups, &fab.site, BayGridSolver::NAME, &registry, &SolveContext { equipment: &fab.equipment }),
         )?,
     };
-    let rails = build_loop(&line, 3.0, opts.vehicles.unwrap_or(10));
+    let mut rails = build_loop(&line, 3.0, opts.vehicles.unwrap_or(10));
+    if opts.stocker {
+        let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
+        rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;
+    }
     let input = SimInput {
         products: &fab.products,
         routes: &fab.routes,

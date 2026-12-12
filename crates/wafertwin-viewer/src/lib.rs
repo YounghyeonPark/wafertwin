@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_core::plugins::{ExportContext, ViewerBackend};
-use wafertwin_core::{Bay, CoreError, EventKind, Layout, Registry, SimEvent};
+use wafertwin_core::{Bay, CoreError, EventKind, Layout, NodeKind, Registry, SimEvent};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_round;
 
@@ -54,15 +54,28 @@ pub struct Scene<'a> {
     /// runs it stands where the last one ended. Absent without vehicles.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub vehicles: BTreeMap<&'a str, Vec<[f64; 7]>>,
+    /// Stockers of the AMHS graph `[name, x, y]` (their port); absent without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stockers: Vec<(&'a str, f64, f64)>,
 }
 
 /// A vehicle's loaded run under way: (vehicle, start, pickup bay center if known).
 type LoadedRun<'a> = (&'a str, f64, Option<(f64, f64)>);
 
 /// The scene of a layout and its events.
-pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext<'_>) -> Scene<'a> {
-    let bay_center: HashMap<&str, (f64, f64)> =
+pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext<'a>) -> Scene<'a> {
+    let stockers: Vec<(&str, f64, f64)> = ctx.amhs.map_or_else(Vec::new, |a| {
+        a.nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Stocker)
+            .filter_map(|n| Some((n.id.strip_prefix("port-")?, n.x_m, n.y_m)))
+            .collect()
+    });
+    let mut bay_center: HashMap<&str, (f64, f64)> =
         layout.bays.iter().map(|b| (b.id.as_str(), (b.x_m + b.width_m / 2.0, 0.0))).collect();
+    for &(name, x, y) in &stockers {
+        bay_center.entry(name).or_insert((x, y));
+    }
     let tools = layout
         .placements
         .iter()
@@ -141,11 +154,11 @@ pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext
             })
             .collect()
     });
-    Scene { bays: &layout.bays, tools, rails, states, moves, vehicles }
+    Scene { bays: &layout.bays, tools, rails, states, moves, vehicles, stockers }
 }
 
 /// `scene.json` text, as Python's `json.dumps(scene, separators=(",", ":"))` writes it.
-pub fn scene_json(layout: &Layout, events: &[SimEvent], ctx: &ExportContext<'_>) -> String {
+pub fn scene_json<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext<'a>) -> String {
     py_json::to_string(&scene(layout, events, ctx), Style::Compact).expect("a scene serializes")
 }
 

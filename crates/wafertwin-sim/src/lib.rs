@@ -93,6 +93,11 @@
 //! that bay. Vehicles start spread over the bays in turn and do not block
 //! each other on the rail.
 //!
+//! The line's stocker: when the AMHS graph has a stocker port
+//! (`wafertwin_amhs::add_stocker`), the first one is where lots are released
+//! and where they go after their last step; they ship on arrival there. Moves
+//! from and to it take their rail time, empty runs included.
+//!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
 //! after the repair (preempt-resume), so no lot is scrapped.
@@ -131,8 +136,8 @@ use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
 };
 use wafertwin_core::{
-    AmhsGraph, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Recipe, Registry,
-    ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
+    AmhsGraph, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, NodeKind, ProductSpec, Recipe,
+    Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -230,6 +235,10 @@ enum Action {
         lot: usize,
         vehicle: usize,
         empty: f64,
+    },
+    /// A finished lot reaches the line's stocker and ships.
+    Store {
+        lot: usize,
     },
     /// A vehicle has delivered its lot.
     VehicleFree {
@@ -430,6 +439,8 @@ struct Sim<'a> {
     carrying: HashMap<usize, usize>,
     /// Empty-run minutes between bays.
     empty: HashMap<(usize, usize), f64>,
+    /// The line's stocker (as a bay): lots start and ship there.
+    stocker: Option<usize>,
 }
 
 /// The tool a lot must run its current step on (LTL dedication), if any.
@@ -590,6 +601,7 @@ impl<'a> Sim<'a> {
             requests: Vec::new(),
             carrying: HashMap::new(),
             empty: HashMap::new(),
+            stocker: None,
             dedicated,
             referenced,
             rework_to,
@@ -699,6 +711,18 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+        }
+
+        // The line's stocker: the AMHS graph's first stocker port.
+        if let Some(name) = input
+            .amhs
+            .and_then(|a| a.nodes.iter().find(|n| n.kind == NodeKind::Stocker).and_then(|n| n.id.strip_prefix("port-")))
+        {
+            let idx = sim.bays.iter().position(|b| b == name).unwrap_or_else(|| {
+                sim.bays.push(name.to_owned());
+                sim.bays.len() - 1
+            });
+            sim.stocker = Some(idx);
         }
 
         // Vehicles, spread over the bays in turn.
@@ -939,18 +963,35 @@ impl<'a> Sim<'a> {
         }
     }
 
-    fn transport(&mut self, lot: usize, now: f64) {
+    /// Where the lot goes: its step's tool group (and that group's bay), or,
+    /// done with its route, the line's stocker.
+    fn destination(&self, lot: usize) -> (Option<usize>, usize) {
         let l = &self.lots[lot];
-        let group = self.step_groups[l.route][l.step];
-        let dst = self.groups[group].bay;
+        match self.step_groups[l.route].get(l.step) {
+            Some(&group) => (Some(group), self.groups[group].bay),
+            None => (None, self.stocker.expect("only lots with a stocker move after their last step")),
+        }
+    }
+
+    /// The action when a move of `lot` ends.
+    fn arrival(lot: usize, group: Option<usize>) -> Action {
+        match group {
+            Some(group) => Action::Arrive { lot, group },
+            None => Action::Store { lot },
+        }
+    }
+
+    fn transport(&mut self, lot: usize, now: f64) {
+        let (group, dst) = self.destination(lot);
+        let l = &self.lots[lot];
+        if let (true, Some(g)) = (l.rank.0, group) {
+            self.groups[g].reserved += 1;
+        }
         if !self.vehicles.is_empty() {
             let mut e = event(now, EventKind::MoveRequest);
             e.lot_id = Some(l.id.clone());
             e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
             self.events.push(e);
-            if l.rank.0 {
-                self.groups[group].reserved += 1;
-            }
             self.requests.push(lot);
             self.dispatch_vehicles(now);
             return;
@@ -961,10 +1002,7 @@ impl<'a> Sim<'a> {
         e.lot_id = Some(l.id.clone());
         e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
         self.events.push(e);
-        if l.rank.0 {
-            self.groups[group].reserved += 1;
-        }
-        self.at(now + dt, Action::Arrive { lot, group });
+        self.at(now + dt, Self::arrival(lot, group));
     }
 
     fn try_start(&mut self, gi: usize, now: f64) {
@@ -1205,7 +1243,11 @@ impl<'a> Sim<'a> {
         }
         if self.lots[lot].step >= steps.len() {
             self.leave_gates(lot, now, |_| true);
-            self.emit_lot(now, EventKind::LotShip, lot, None, false);
+            if self.stocker.is_some() && self.lots[lot].bay != self.stocker {
+                self.transport(lot, now); // to the stocker, ships there
+            } else {
+                self.emit_lot(now, EventKind::LotShip, lot, None, false);
+            }
         } else {
             self.transport(lot, now);
         }
@@ -1325,7 +1367,7 @@ impl<'a> Sim<'a> {
                     let due_t = now + prod.due_flow_factor * self.remaining[route][0];
                     let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
                     let (windows, gates, ran_on) = (Vec::new(), Vec::new(), Vec::new());
-                    let bay = None;
+                    let bay = self.stocker;
                     self.lots.push(Lot {
                         id,
                         route,
@@ -1425,9 +1467,9 @@ impl<'a> Sim<'a> {
                     }
                 }
                 Action::Pickup { lot, vehicle, empty } => {
+                    let (group, dst) = self.destination(lot);
                     let l = &self.lots[lot];
-                    let group = self.step_groups[l.route][l.step];
-                    let (src, dst) = (l.bay, self.groups[group].bay);
+                    let src = l.bay;
                     let mut e = event(now, EventKind::MoveStart);
                     e.lot_id = Some(l.id.clone());
                     e.location = Some(src.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
@@ -1437,8 +1479,17 @@ impl<'a> Sim<'a> {
                     let dt = self.move_min(src, dst);
                     self.vehicles[vehicle].at = Some(dst);
                     self.carrying.insert(lot, vehicle);
-                    self.at(now + dt, Action::Arrive { lot, group });
+                    self.at(now + dt, Self::arrival(lot, group));
                     self.at(now + dt, Action::VehicleFree { vehicle });
+                }
+                Action::Store { lot } => {
+                    self.lots[lot].bay = self.stocker;
+                    let mut e = event(now, EventKind::MoveEnd);
+                    e.lot_id = Some(self.lots[lot].id.clone());
+                    e.location = self.stocker.map(|b| self.bays[b].clone());
+                    e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
+                    self.events.push(e);
+                    self.emit_lot(now, EventKind::LotShip, lot, None, false);
                 }
                 Action::VehicleFree { vehicle } => {
                     self.vehicles[vehicle].busy = false;

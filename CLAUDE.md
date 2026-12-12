@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 47 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 48 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -305,6 +305,10 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    13.19 vs 13.17 h: the mini fab is too small to congest. Viewer draws the
    vehicles (scene.json `vehicles`, only with contention; checked in
    headless Chrome 2026-12-12; tests `crates/wafertwin-viewer/tests/vehicles.rs`).
-   Still open: intrabay rails, stockers, rail blocking, a start/stocker
-   location (fetching from the line start is free, vehicles jump there).
+   Line stocker done 2026-12-12 (no schema change: `NodeKind::Stocker`
+   existed): `wafertwin_amhs::add_stocker`, CLI `--stocker`; lots start at
+   and return to the stocker before shipping, so vehicles no longer jump
+   (example 14 days, 4 vehicles: 0 jumps; tests
+   `crates/wafertwin-amhs/tests/stocker.rs`, `vehicles.rs`).
+   Still open: intrabay rails, several stockers as buffers, rail blocking.
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

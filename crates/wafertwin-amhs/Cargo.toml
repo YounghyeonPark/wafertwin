@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 wafertwin-core.workspace = true
 wafertwin-numeric.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

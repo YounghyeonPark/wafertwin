@@ -1,8 +1,9 @@
 //! wafertwin-amhs (M6): build the OHT network and route on it.
 //!
 //! Built-in network: a one-way interbay loop running past the front of every
-//! bay, with one port per bay. Vehicle dispatching (contention) runs in
-//! wafertwin-sim; intrabay rails and stockers are the next things to add.
+//! bay, with one port per bay. [`add_stocker`] puts a stocker on its front
+//! leg. Vehicle dispatching (contention) runs in wafertwin-sim; intrabay
+//! rails are the next thing to add.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
@@ -66,6 +67,76 @@ pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
     nodes.push(left);
     nodes.push(right);
     AmhsGraph { id, nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+}
+
+/// Why a stocker cannot be added.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum StockerError {
+    /// The graph is not a loop from [`build_loop`].
+    #[error("not a loop from build_loop: no {0} node")]
+    NotALoop(&'static str),
+    /// A node `port-{name}` exists already.
+    #[error("the graph has a port {0:?} already")]
+    Exists(String),
+}
+
+/// The loop with a stocker `name` at `x_m` on its front leg: a stocker port
+/// `port-{name}` (kind `stocker`, at y = 0) on a spur from a new junction
+/// `j-{name}`. Before the first bay or past the last the loop is lengthened
+/// to reach it. Routing treats the stocker like a bay named `name`.
+pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph, StockerError> {
+    let port_id = format!("port-{name}");
+    if graph.nodes.iter().any(|n| n.id == port_id) {
+        return Err(StockerError::Exists(port_id));
+    }
+    let mut g = graph.clone();
+    let pos = |g: &AmhsGraph, id: &str| g.nodes.iter().position(|n| n.id == id);
+    let left = pos(&g, "j-return-left").ok_or(StockerError::NotALoop("j-return-left"))?;
+    let right = pos(&g, "j-return-right").ok_or(StockerError::NotALoop("j-return-right"))?;
+    let mut front: Vec<AmhsNode> = g
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Junction && n.y_m == FRONT_Y && n.id.starts_with("j-") && !n.id.starts_with("j-return")
+        })
+        .cloned()
+        .collect();
+    front.sort_by(|a, b| a.x_m.total_cmp(&b.x_m));
+    let (Some(first), Some(last)) = (front.first().cloned(), front.last().cloned()) else {
+        return Err(StockerError::NotALoop("front junction"));
+    };
+    let j = node(format!("j-{name}"), x_m, FRONT_Y, NodeKind::Junction);
+    let p = node(port_id, x_m, 0.0, NodeKind::Stocker);
+    let without = |g: &mut AmhsGraph, src: &str, dst: &str| g.edges.retain(|e| !(e.src == src && e.dst == dst));
+    if x_m < first.x_m {
+        // move the return leg's left end out to the stocker
+        without(&mut g, "j-return-left", &first.id);
+        g.nodes[left].x_m = x_m;
+        let l = g.nodes[left].clone();
+        g.edges.push(edge(&l, &j, dist(&l, &j)));
+        g.edges.push(edge(&j, &first, dist(&j, &first)));
+    } else if x_m > last.x_m {
+        without(&mut g, &last.id, "j-return-right");
+        g.nodes[right].x_m = x_m;
+        let r = g.nodes[right].clone();
+        g.edges.push(edge(&last, &j, dist(&last, &j)));
+        g.edges.push(edge(&j, &r, dist(&j, &r)));
+    } else {
+        let k = front.windows(2).position(|w| w[0].x_m <= x_m && x_m <= w[1].x_m).unwrap_or(0);
+        let (a, b) = (&front[k], &front[k + 1]);
+        without(&mut g, &a.id, &b.id);
+        g.edges.push(edge(a, &j, dist(a, &j)));
+        g.edges.push(edge(&j, b, dist(&j, b)));
+    }
+    let (l, r) = (g.nodes[left].clone(), g.nodes[right].clone());
+    for e in g.edges.iter_mut().filter(|e| e.src == r.id && e.dst == l.id) {
+        e.length_m = dist(&r, &l);
+    }
+    g.edges.push(edge(&j, &p, FRONT_Y.abs()));
+    g.edges.push(edge(&p, &j, FRONT_Y.abs()));
+    g.nodes.push(j);
+    g.nodes.push(p);
+    Ok(g)
 }
 
 /// Heap entry ordered like Python's `(distance, node)` tuples.

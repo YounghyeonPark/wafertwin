@@ -161,8 +161,13 @@ Reliability and sensors are part of each equipment type in the fab spec:
   mean empty run, mean move time and vehicle utilization, to size the fleet.
   The 3D viewer shows each vehicle above the rail, blue when loaded (from
   `scene.json`'s `vehicles`). Vehicles do not block each other on the rail
-  yet, and fetching a lot from the line's start takes no empty run (they
-  jump there in the viewer).
+  yet. Without a stocker, fetching a lot from the line's start takes no
+  empty run (they jump there in the viewer).
+- Line stocker: `amhs.add_stocker(graph, name, x_m)` (CLI `--stocker`, which
+  puts `STOCKER` in front of the first bay) adds a stocker port on the loop.
+  Lots are released there and carried back there to ship, so every move,
+  the first and the last too, is a real AMHS move with an empty run; the
+  viewer draws the stocker.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
