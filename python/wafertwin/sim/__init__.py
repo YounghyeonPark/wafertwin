@@ -53,8 +53,21 @@ def _check_dispatchers(tool_groups: Sequence[ToolGroup]) -> None:
             )
 
 
+BUILT_IN_POLICIES = ("predictive", "predictive-now")
+"""Maintenance policies the engine runs (``Scenario.maintenance_policy``, ADR 0007)."""
+
+
+def _check_policy(scenario: Scenario) -> None:
+    name = scenario.maintenance_policy
+    if name and name not in BUILT_IN_POLICIES and name in registry.names("maintenance_policies"):
+        raise NotImplementedError(
+            f"maintenance policy {name!r} is a Python plugin; the engine runs only {list(BUILT_IN_POLICIES)}"
+        )
+
+
 def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes):
     _check_dispatchers(tool_groups)
+    _check_policy(scenario)
     return engine.call(
         f,
         engine.js(products),
@@ -111,4 +124,4 @@ def due_allowances(products: Sequence[ProductSpec], routes: dict[str, Route]) ->
     return json.loads(engine.get().due_allowances(engine.js(products), engine.keyed(routes)))
 
 
-__all__ = ["BUILT_IN_DISPATCHERS", "due_allowances", "run", "run_log"]
+__all__ = ["BUILT_IN_DISPATCHERS", "BUILT_IN_POLICIES", "due_allowances", "run", "run_log"]

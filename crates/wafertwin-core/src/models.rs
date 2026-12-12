@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.13.0";
+pub const SCHEMA_VERSION: &str = "0.14.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -165,6 +165,10 @@ string_enum! {
         Rework = "rework",
         /// A lot tracks in after its critical queue time ran out.
         QueueTimeViolation = "queue_time_violation",
+        /// Condition monitoring warns of a coming failure (`EquipmentType::monitoring`).
+        ConditionAlarm = "condition_alarm",
+        /// A maintenance after a condition alarm starts; it averts the failure.
+        PredictiveMaintenance = "predictive_maintenance",
     }
 }
 
@@ -697,6 +701,38 @@ pub struct EquipmentType {
     /// Asset Administration Shell id
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aas_id: Option<String>,
+    /// Condition monitoring: alarms ahead of failures that a maintenance policy may act on
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitoring: Option<ConditionMonitoring>,
+}
+
+/// Condition monitoring of an equipment type (ADR 0007): a detector that
+/// raises a `condition_alarm` `lead_h` before a share `recall` of the
+/// failures. A `Scenario::maintenance_policy` decides whether the tool is
+/// maintained, which averts the failure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionMonitoring {
+    /// Hours before a failure the alarm comes
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub lead_h: f64,
+    /// Share of failures that get an alarm
+    #[serde(default = "d_one_f64", skip_serializing_if = "is_one")]
+    #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 1.0))]
+    pub recall: f64,
+    /// Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub maintenance_h: f64,
+}
+
+impl Validate for ConditionMonitoring {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .gt("lead_h", self.lead_h, 0.0)
+            .ge("recall", self.recall, 0.0)
+            .le("recall", self.recall, 1.0)
+            .gt("maintenance_h", self.maintenance_h, 0.0);
+    }
 }
 
 impl Validate for EquipmentType {
@@ -710,6 +746,9 @@ impl Validate for EquipmentType {
             .each("sensors", &self.sensors)
             .each("pm", &self.pm)
             .each("setup_changes", &self.setup_changes);
+        if let Some(m) = &self.monitoring {
+            m.check(&format!("{path}.monitoring"), issues);
+        }
     }
 }
 
@@ -974,6 +1013,9 @@ pub struct Scenario {
     #[serde(default = "d_sensor_period")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub sensor_period_min: f64,
+    /// Maintenance policy plugin that answers condition alarms (e.g. 'predictive'); none = alarms are only recorded
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance_policy: Option<String>,
 }
 
 impl Scenario {
@@ -987,6 +1029,7 @@ impl Scenario {
             max_batch_wait_min: d_max_batch_wait(),
             failures: true,
             sensor_period_min: d_sensor_period(),
+            maintenance_policy: None,
         }
     }
 }

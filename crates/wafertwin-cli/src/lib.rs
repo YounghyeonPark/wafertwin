@@ -101,7 +101,7 @@ fn registry() -> Registry {
     let mut r = Registry::new();
     wafertwin_ingest::register(&mut r);
     wafertwin_layout::register(&mut r);
-    wafertwin_sim::dispatch::register(&mut r);
+    wafertwin_sim::register(&mut r);
     wafertwin_viewer::register(&mut r);
     r
 }

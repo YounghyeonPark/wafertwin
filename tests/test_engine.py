@@ -16,6 +16,7 @@ import pytest
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
 from wafertwin.core import (
     AmhsGraph,
+    ConditionMonitoring,
     EquipmentType,
     EventLog,
     Layout,
@@ -450,3 +451,36 @@ def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
     assert EventLog.of(events[:5]).to_list() == events[:5] and len(EventLog()) == 0
     with pytest.raises(IndexError):
         log[len(log)]
+
+
+def test_condition_monitoring_and_maintenance_policy(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValueError, match="recall"):
+        ConditionMonitoring(lead_h=2, recall=1.5, maintenance_h=1)
+    watch = ConditionMonitoring(lead_h=2, maintenance_h=1)
+    equipment = {k: e.model_copy(update={"monitoring": watch}) for k, e in fab.equipment.items()}
+    scenario = Scenario(id="t", horizon_h=24 * 20, seed=1)
+
+    def kpis(policy):
+        s = scenario.model_copy(update={"maintenance_policy": policy})
+        events = sim.run(fab.products, fab.routes, groups, line, s, rails, equipment)
+        return events, analytics.compute(events)
+
+    events, reactive = kpis(None)
+    alarms = [e for e in events if e.kind == "condition_alarm"]
+    assert alarms and all(0 < e.value <= 120 for e in alarms)
+    assert sum(g.condition_alarms or 0 for g in reactive.groups) == len(alarms)
+    assert all(g.predictive_maintenances is None for g in reactive.groups)
+
+    events, predictive = kpis("predictive")
+    failures = sum(g.failures for g in predictive.groups)
+    averted = sum(g.predictive_maintenances or 0 for g in predictive.groups)
+    assert averted > 10 * failures and failures < sum(g.failures for g in reactive.groups)
+    assert '"predictive_maintenances"' in predictive.model_dump_json()
+    assert '"condition_alarms"' not in analytics.compute(run2[3]).model_dump_json()
+
+    with pytest.raises(KeyError, match="psychic"):
+        kpis("psychic")
+    registry.register("maintenance_policies", "mine", object())
+    with pytest.raises(NotImplementedError, match="Python plugin"):
+        kpis("mine")

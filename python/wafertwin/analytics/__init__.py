@@ -28,6 +28,10 @@ class GroupKpi(BaseModel):
     """Lots sent back for rework after a step run here; only when there were any."""
     queue_time_violations: int | None = None
     """Track-ins here after a critical queue time ran out; only when there were any."""
+    condition_alarms: int | None = None
+    """Condition monitoring alarms; only when there were any."""
+    predictive_maintenances: int | None = None
+    """Maintenances after condition alarms (each averted a failure); only when there were any."""
 
 
 class ProductDelivery(BaseModel):
@@ -77,7 +81,7 @@ class Kpis(BaseModel):
         # as the engine writes kpis.json: no "delivery" key without due dates,
         # no "products" key without product ids, and none of the optional counts
         # and shares (setups, rework, queue times) that did not occur
-        optional = ("setup_share", "reworks", "queue_time_violations")
+        optional = ("setup_share", "reworks", "queue_time_violations", "condition_alarms", "predictive_maintenances")
         exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
         if self.delivery is None:
             exclude["delivery"] = True

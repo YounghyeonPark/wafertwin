@@ -17,6 +17,9 @@
 //!   sensor (`tool_gain_std`, `tool_offset_std`), reproducible per seed.
 //! - **Setting history**: [`ToolSetting`] entries add offsets and gains from a
 //!   given hour on.
+//! - **Averted failures** (ADR 0007): a `predictive_maintenance` event ends
+//!   the precursor drift of the failure it averted; `minutes_to_failure`
+//!   still counts to that failure until the maintenance.
 //! - **Dynamics**: `time_constant_min` gives a first-order response.
 //! - **Alarms**: while a recipe sets a sensor, limits follow the setpoint;
 //!   otherwise the sensor's absolute limits apply. Edge-triggered, and not
@@ -307,7 +310,7 @@ where
         let tl_t: Vec<f64> = tl.iter().map(|c| c.0).collect();
         let segs: &[Segment<'_>] = index.segments.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let seg_t: Vec<f64> = segs.iter().map(|s| s.t0).collect();
-        let fails: &[f64] = index.failures.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let fails: &[(f64, f64)] = index.failures.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let hist: &[&ToolSetting] = settings.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let hist_t: Vec<f64> = hist.iter().map(|s| s.from_h * 60.0).collect();
         let window = eq.degradation_window_h * 60.0;
@@ -354,8 +357,8 @@ where
                 let target = setpoint.unwrap_or_else(|| level(&spec, state));
 
                 // precursor drift before the next failure
-                let next = fails.partition_point(|&x| x < t);
-                let mtf = fails.get(next).map(|&ft| ft - t);
+                let next = fails.partition_point(|&(_, end)| end < t);
+                let mtf = fails.get(next).map(|&(ft, _)| ft - t);
                 let mut goal = target;
                 if let Some(m) = mtf {
                     if window > 0.0 && m <= window && spec.drift_states.iter().any(|s| s == state) {
@@ -562,7 +565,9 @@ struct Segment<'e> {
 /// What the readings need from the events, per tool.
 struct Index<'e> {
     changes: HashMap<&'e str, Vec<(f64, &'e str)>>,
-    failures: HashMap<&'e str, Vec<f64>>,
+    /// Per tool: (failure time, end of its precursor drift) in time order;
+    /// an averted failure (`predictive_maintenance`) ends at the maintenance.
+    failures: HashMap<&'e str, Vec<(f64, f64)>>,
     segments: HashMap<&'e str, Vec<Segment<'e>>>,
     horizon: f64,
 }
@@ -594,7 +599,11 @@ impl<'e> Index<'e> {
                         job.entry(tool).or_insert((step, 0.0)); // first lot of a batch starts the job
                     }
                 }
-                EventKind::Failure => ix.failures.entry(tool).or_default().push(e.t),
+                EventKind::Failure => ix.failures.entry(tool).or_default().push((e.t, e.t)),
+                EventKind::PredictiveMaintenance => {
+                    let ahead = e.value.unwrap_or(0.0);
+                    ix.failures.entry(tool).or_default().push((e.t + ahead, e.t));
+                }
                 _ => {}
             }
         }

@@ -113,6 +113,38 @@ pub trait Dispatcher: Send + Sync {
     fn pick(&self, queue: &[QueueEntry], now: f64) -> usize;
 }
 
+/// What a maintenance policy sees of a condition alarm (ADR 0007).
+#[derive(Debug, Clone, Copy)]
+pub struct AlarmContext<'a> {
+    /// Tool that raised the alarm.
+    pub tool_id: &'a str,
+    /// Its tool group.
+    pub tool_group: &'a str,
+    /// Its state: `IDLE`, `PROD`, `SETUP` or `PM`.
+    pub state: &'a str,
+    /// Lots waiting in the group's queue.
+    pub queue_lots: usize,
+    /// Simulation time in minutes.
+    pub now: f64,
+}
+
+/// A maintenance policy's answer to a condition alarm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaintenanceAction {
+    /// Carry on; the failure comes.
+    Ignore,
+    /// Maintain once the current job (or PM) ends, at once on an idle tool.
+    AfterJob,
+    /// Maintain at once; a running job pauses and resumes after it.
+    Now,
+}
+
+/// Decides what a condition alarm leads to.
+pub trait MaintenancePolicy: Send + Sync {
+    /// The action for one alarm.
+    fn on_alarm(&self, alarm: &AlarmContext<'_>) -> MaintenanceAction;
+}
+
 /// What a viewer exporter may use besides layout and events.
 #[derive(Debug, Clone, Copy)]
 pub struct ExportContext<'a> {
@@ -246,6 +278,8 @@ pub struct Registry {
     pub layout_solvers: Group<dyn LayoutSolver>,
     /// Queue dispatch rules.
     pub dispatchers: Group<dyn Dispatcher>,
+    /// Answers to condition alarms.
+    pub maintenance_policies: Group<dyn MaintenancePolicy>,
     /// Scene exporters.
     pub viewers: Group<dyn ViewerBackend>,
     /// Real-fab event sources.
@@ -259,6 +293,7 @@ impl Registry {
             ingest: Group::new("ingest"),
             layout_solvers: Group::new("layout_solvers"),
             dispatchers: Group::new("dispatchers"),
+            maintenance_policies: Group::new("maintenance_policies"),
             viewers: Group::new("viewers"),
             live_sources: Group::new("live_sources"),
         }

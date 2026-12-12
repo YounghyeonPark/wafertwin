@@ -39,6 +39,12 @@ pub struct GroupKpi {
     /// Track-ins here after a critical queue time ran out; only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_time_violations: Option<usize>,
+    /// Condition monitoring alarms; only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition_alarms: Option<usize>,
+    /// Maintenances after condition alarms (each averted a failure); only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predictive_maintenances: Option<usize>,
 }
 
 /// Fab KPIs.
@@ -256,6 +262,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut alarms: Vec<usize> = Vec::new();
     let mut reworks: Vec<usize> = Vec::new();
     let mut violations: Vec<usize> = Vec::new();
+    let mut condition_alarms: Vec<usize> = Vec::new();
+    let mut maintenances: Vec<usize> = Vec::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -292,6 +300,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             EventKind::Alarm => *slot(&mut alarms, group_of(tool)?) += 1,
             EventKind::Rework => *slot(&mut reworks, group_of(tool)?) += 1,
             EventKind::QueueTimeViolation => *slot(&mut violations, group_of(tool)?) += 1,
+            EventKind::ConditionAlarm => *slot(&mut condition_alarms, group_of(tool)?) += 1,
+            EventKind::PredictiveMaintenance => *slot(&mut maintenances, group_of(tool)?) += 1,
             _ => {}
         }
     }
@@ -312,6 +322,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let (rework_total, violation_total) = (reworks.iter().sum::<usize>(), violations.iter().sum::<usize>());
     let reworks: HashMap<String, usize> = by_name(&names, reworks);
     let violations: HashMap<String, usize> = by_name(&names, violations);
+    let condition_alarms: HashMap<String, usize> = by_name(&names, condition_alarms);
+    let maintenances: HashMap<String, usize> = by_name(&names, maintenances);
     let some = |n: usize| (n > 0).then_some(n);
 
     let share = |g: &str, state: &str, n: usize| -> f64 {
@@ -343,6 +355,8 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                     .then(|| share(g, "SETUP", n)),
                 reworks: reworks.get(g).copied().and_then(some),
                 queue_time_violations: violations.get(g).copied().and_then(some),
+                condition_alarms: condition_alarms.get(g).copied().and_then(some),
+                predictive_maintenances: maintenances.get(g).copied().and_then(some),
             }
         })
         .collect();

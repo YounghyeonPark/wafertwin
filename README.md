@@ -132,6 +132,21 @@ Reliability and sensors are part of each equipment type in the fab spec:
   "pm": [{"name": "weekly", "every_h": 168, "duration_h": 4, "first_h": 24},
          {"name": "chamber clean", "every_wafers": 2000, "duration_h": 1}]
   ```
+- Condition-based maintenance (ADR 0007): an equipment type's `monitoring`
+  raises a `condition_alarm` `lead_h` before a share `recall` of its
+  failures. The scenario's `maintenance_policy` answers it: `predictive`
+  maintains the tool once its current job ends, `predictive-now` at once
+  (the job resumes afterwards). A maintenance takes `maintenance_h` in state
+  `PM` and averts the failure (a `predictive_maintenance` event); without a
+  policy alarms are only recorded. `kpis.json` counts `condition_alarms` and
+  `predictive_maintenances` per group, so policies can be compared on
+  failures, availability and cycle time.
+
+  ```json
+  "monitoring": {"lead_h": 4, "recall": 0.8, "maintenance_h": 1.5}
+  ```
+  On the example (60 days, every type monitored as above) `predictive` cuts
+  failures from 68 to 17 and mean cycle time from 13.4 h to 12.5 h.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -209,7 +224,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, sampling | Product-specific setup matrices, vehicle contention |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, sampling | Product-specific setup matrices, vehicle contention |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
@@ -224,11 +239,12 @@ my-solver = "my_package.solver:MySolver"
 ```
 
 Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
-`wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
+`wafertwin.maintenance_policies`, `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
 (`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
 (`fifo`, `lifo`, `spt`, `edd`, `cr`, `ls`) so far: a Python dispatcher raises
-`NotImplementedError`. A tool group picks its rule with `dispatch_rule`; due
+`NotImplementedError`; likewise for maintenance policies (built-ins
+`predictive`, `predictive-now`). A tool group picks its rule with `dispatch_rule`; due
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 3) x the route's raw process time.
 

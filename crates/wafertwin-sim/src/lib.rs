@@ -88,6 +88,17 @@
 //! time. A tool that fails while processing is preempted: its batch resumes
 //! after the repair (preempt-resume), so no lot is scrapped.
 //!
+//! Condition monitoring (`EquipmentType::monitoring`, ADR 0007): a failure
+//! the monitoring detects gets a `condition_alarm` event `lead_h` before it
+//! (`value` = minutes to the failure); whether it is detected is drawn from
+//! stream `"monitor"` when `recall` is below one. The scenario's
+//! `maintenance_policy` (registry group `maintenance_policies`) answers the
+//! alarm: ignore, maintain after the current job or PM, or maintain now (the
+//! job resumes afterwards). A maintenance is a `predictive_maintenance` event
+//! (`value` = minutes the averted failure was ahead) and state `PM` for
+//! `maintenance_h`; it cancels the failure and draws a new time to failure
+//! when it ends. A failure that comes first drops it.
+//!
 //! The only output is a list of [`SimEvent`]; viewers, analytics and the
 //! sensor model read that.
 //!
@@ -96,16 +107,19 @@
 //! order, and the same floating-point operations.
 
 pub mod dispatch;
+pub mod maintenance;
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 
 use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
-use wafertwin_core::plugins::{Dispatcher, PluginError, QueueEntry};
+use wafertwin_core::plugins::{
+    AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
+};
 use wafertwin_core::{
-    AmhsGraph, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Recipe, Registry, ReleaseDist, Route,
-    Scenario, SimEvent, Step, ToolGroup,
+    AmhsGraph, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, ProductSpec, Recipe, Registry,
+    ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -155,7 +169,7 @@ pub enum SimError {
         /// The missing group.
         group: String,
     },
-    /// A tool group's dispatch rule is not registered.
+    /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
 }
@@ -178,7 +192,17 @@ enum Action {
         tool: usize,
         epoch: u64,
     },
+    /// Ignored unless `life` is the tool's current one (a maintenance cancels it).
     Fail {
+        tool: usize,
+        life: u64,
+    },
+    /// A condition alarm ahead of the failure of the same `life`.
+    Alarm {
+        tool: usize,
+        life: u64,
+    },
+    MaintEnd {
         tool: usize,
     },
     Repair {
@@ -306,6 +330,14 @@ struct Tool<'a> {
     pm_rng: Option<PyRandom>,
     /// Jobs left in the current setup campaign (`SetupChange::min_runs`).
     campaign_left: u32,
+    /// Bumps whenever a failure is scheduled or cancelled; older `Fail`/`Alarm` actions are stale.
+    life: u64,
+    /// Time of the scheduled failure.
+    fail_t: f64,
+    /// A maintenance after a condition alarm waits for the current job or PM.
+    maint_due: bool,
+    /// Draws whether condition monitoring detects a failure, made at the first draw.
+    monitor_rng: Option<PyRandom>,
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -346,6 +378,8 @@ struct Sim<'a> {
     dedicated: Vec<Vec<Option<usize>>>,
     /// Per route and step: whether a later step is dedicated to it.
     referenced: Vec<Vec<bool>>,
+    /// Answers condition alarms (`Scenario::maintenance_policy`).
+    policy: Option<Box<dyn MaintenancePolicy>>,
 }
 
 /// The tool a lot must run its current step on (LTL dedication), if any.
@@ -353,6 +387,12 @@ fn dedicated_tool(lots: &[Lot], dedicated: &[Vec<Option<usize>>], lot: usize) ->
     let l = &lots[lot];
     let at = dedicated[l.route][l.step]?;
     l.ran_on.iter().find(|r| r.0 == at).map(|r| r.1)
+}
+
+/// Registers the built-in dispatchers and maintenance policies.
+pub fn register(registry: &mut Registry) {
+    dispatch::register(registry);
+    maintenance::register(registry);
 }
 
 /// Runs the scenario and returns its events in time order.
@@ -489,8 +529,13 @@ impl<'a> Sim<'a> {
             })
             .collect();
         let referenced = dedicated.iter().map(|d| (0..d.len()).map(|k| d.contains(&Some(k))).collect()).collect();
+        let policy = match input.scenario.maintenance_policy.as_deref() {
+            Some(name) => Some(registry.maintenance_policies.get(name)?),
+            None => None,
+        };
         let mut sim = Sim {
             input,
+            policy,
             dedicated,
             referenced,
             rework_to,
@@ -552,6 +597,10 @@ impl<'a> Sim<'a> {
                     process_rng: None,
                     pm_rng: None,
                     campaign_left: 0,
+                    life: 0,
+                    fail_t: f64::INFINITY,
+                    maint_due: false,
+                    monitor_rng: None,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -585,7 +634,7 @@ impl<'a> Sim<'a> {
                 sim.events.push(e);
                 if input.scenario.failures && can_fail(sim.tools[tool].eq) {
                     let t = sim.sample_ttf_min(tool);
-                    sim.at(t, Action::Fail { tool });
+                    sim.schedule_failure(tool, 0.0, t);
                 }
                 for (plan, m) in sim.tools[tool].pm.iter().enumerate() {
                     if let Some(every) = m.every_h {
@@ -626,6 +675,105 @@ impl<'a> Sim<'a> {
     fn sample_ttf_min(&mut self, tool: usize) -> f64 {
         let tl = &mut self.tools[tool];
         sample_ttf_h(tl.eq.expect("only tools that can fail are scheduled"), &mut tl.rng).expect("MTBF known") * 60.0
+    }
+
+    /// Schedules the tool's next failure at `t` and, if its condition
+    /// monitoring detects it, the alarm ahead of it.
+    fn schedule_failure(&mut self, tool: usize, now: f64, t: f64) {
+        let seed = self.input.scenario.seed;
+        let tl = &mut self.tools[tool];
+        tl.life += 1;
+        tl.fail_t = t;
+        let life = tl.life;
+        let alarm = tl.eq.and_then(|e| e.monitoring.as_ref()).and_then(|m| {
+            let detected = m.recall >= 1.0
+                || tl.monitor_rng.get_or_insert_with(|| tool_rng(seed, &tl.id, "monitor")).random() < m.recall;
+            detected.then(|| (t - m.lead_h * 60.0).max(now))
+        });
+        self.at(t, Action::Fail { tool, life });
+        if let Some(at) = alarm {
+            self.at(at, Action::Alarm { tool, life });
+        }
+    }
+
+    /// Pauses the tool's job for `pause` minutes (a failure or a maintenance):
+    /// its remaining time, and a setup under way, resume afterwards. Returns
+    /// whether there was a job.
+    fn pause_job(&mut self, tool: usize, now: f64, pause: f64) -> bool {
+        let tl = &mut self.tools[tool];
+        let Some(job) = tl.job.as_mut() else { return false };
+        tl.epoch += 1;
+        job.end = now + pause + (job.end - now);
+        let (end, epoch) = (job.end, tl.epoch);
+        if job.prod_at > now {
+            // paused during a setup: it too resumes afterwards
+            job.prod_at = now + pause + (job.prod_at - now);
+            let prod_at = job.prod_at;
+            self.at(prod_at, Action::SetupDone { tool, epoch });
+        }
+        self.at(end, Action::Done { tool, epoch });
+        true
+    }
+
+    /// Takes the tool out of its group's free list; whether it was free.
+    fn take_free(&mut self, tool: usize) -> bool {
+        let g = &mut self.groups[self.tools[tool].group];
+        let pos = g.free.iter().position(|&t| t == tool);
+        if let Some(pos) = pos {
+            g.free.remove(pos);
+        }
+        pos.is_some()
+    }
+
+    /// A condition alarm: recorded, then answered by the maintenance policy.
+    fn condition_alarm(&mut self, tool: usize, now: f64) {
+        let mut e = event(now, EventKind::ConditionAlarm);
+        e.tool_id = Some(self.tools[tool].id.clone());
+        e.value = Some(self.tools[tool].fail_t - now);
+        self.events.push(e);
+        let Some(policy) = self.policy.as_ref() else { return };
+        let tl = &self.tools[tool];
+        let state = match &tl.job {
+            _ if tl.in_pm => "PM",
+            Some(job) if job.prod_at > now => "SETUP",
+            Some(_) => "PROD",
+            None => "IDLE",
+        };
+        let g = &self.groups[tl.group];
+        let ctx = AlarmContext { tool_id: &tl.id, tool_group: &g.tg.id, state, queue_lots: g.queue.len(), now };
+        let action = policy.on_alarm(&ctx);
+        if action == MaintenanceAction::Ignore {
+            return;
+        }
+        if self.take_free(tool) {
+            self.start_maintenance(tool, now);
+        } else if action == MaintenanceAction::Now && !self.tools[tool].in_pm {
+            let hours = self.monitoring(tool).maintenance_h;
+            self.pause_job(tool, now, hours * 60.0);
+            self.start_maintenance(tool, now);
+        } else {
+            self.tools[tool].maint_due = true;
+        }
+    }
+
+    fn monitoring(&self, tool: usize) -> &'a ConditionMonitoring {
+        self.tools[tool].eq.and_then(|e| e.monitoring.as_ref()).expect("only monitored tools raise alarms")
+    }
+
+    /// Starts a maintenance after a condition alarm: it cancels the coming
+    /// failure, and a new time to failure is drawn when it ends.
+    fn start_maintenance(&mut self, tool: usize, now: f64) {
+        let hours = self.monitoring(tool).maintenance_h;
+        let tl = &mut self.tools[tool];
+        tl.maint_due = false;
+        tl.life += 1;
+        tl.in_pm = true;
+        let mut e = event(now, EventKind::PredictiveMaintenance);
+        e.tool_id = Some(tl.id.clone());
+        e.value = Some(tl.fail_t - now);
+        self.events.push(e);
+        self.emit_tool_state(now, tool, "PM");
+        self.at(now + hours * 60.0, Action::MaintEnd { tool });
     }
 
     fn sample_ttr_min(&mut self, tool: usize) -> f64 {
@@ -1005,6 +1153,10 @@ impl<'a> Sim<'a> {
     /// A tool that has nothing left to do: it starts a due PM, or turns idle
     /// and takes the next job.
     fn release_tool(&mut self, tool: usize, now: f64) {
+        if self.tools[tool].maint_due {
+            self.start_maintenance(tool, now);
+            return;
+        }
         if !self.tools[tool].pm_due.is_empty() {
             self.start_pm(tool, now);
             return;
@@ -1090,33 +1242,20 @@ impl<'a> Sim<'a> {
                     self.count_wafers(tool, wafers);
                     self.release_tool(tool, now);
                 }
-                Action::Fail { tool } if self.tools[tool].in_pm => self.tools[tool].fail_after_pm = true,
-                Action::Fail { tool } => {
+                Action::Fail { tool, life } if life != self.tools[tool].life => {} // averted by a maintenance
+                Action::Fail { tool, .. } if self.tools[tool].in_pm => self.tools[tool].fail_after_pm = true,
+                Action::Fail { tool, .. } => {
+                    self.tools[tool].maint_due = false; // the repair renews the tool
                     let ttr = self.sample_ttr_min(tool);
                     let mut e = event(now, EventKind::Failure);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     e.state = Some("DOWN".into());
                     self.events.push(e);
                     self.emit_tool_state(now, tool, "DOWN");
-                    let tl = &mut self.tools[tool];
-                    if let Some(job) = tl.job.as_mut() {
-                        // preempt: remaining process time resumes after repair
-                        tl.epoch += 1;
-                        job.end = now + ttr + (job.end - now);
-                        let (end, epoch) = (job.end, tl.epoch);
-                        if job.prod_at > now {
-                            // failed during a setup: it too resumes after the repair
-                            job.prod_at = now + ttr + (job.prod_at - now);
-                            let prod_at = job.prod_at;
-                            self.at(prod_at, Action::SetupDone { tool, epoch });
-                        }
-                        self.at(end, Action::Done { tool, epoch });
-                    } else {
+                    // preempt: remaining process time resumes after repair
+                    if !self.pause_job(tool, now, ttr) {
                         // an idle tool is free; one whose failure waited for a PM is not
-                        let g = &mut self.groups[tl.group];
-                        if let Some(pos) = g.free.iter().position(|&t| t == tool) {
-                            g.free.remove(pos);
-                        }
+                        self.take_free(tool);
                     }
                     self.at(now + ttr, Action::Repair { tool });
                 }
@@ -1131,7 +1270,24 @@ impl<'a> Sim<'a> {
                         self.release_tool(tool, now);
                     }
                     let t = now + self.sample_ttf_min(tool);
-                    self.at(t, Action::Fail { tool });
+                    self.schedule_failure(tool, now, t);
+                }
+                Action::Alarm { tool, life } => {
+                    if life == self.tools[tool].life {
+                        self.condition_alarm(tool, now);
+                    }
+                }
+                Action::MaintEnd { tool } => {
+                    self.tools[tool].in_pm = false;
+                    if let Some(job) = &self.tools[tool].job {
+                        // a job paused by the maintenance resumes
+                        let state = if job.prod_at > now { "SETUP" } else { "PROD" };
+                        self.emit_tool_state(now, tool, state);
+                    } else {
+                        self.release_tool(tool, now);
+                    }
+                    let t = now + self.sample_ttf_min(tool);
+                    self.schedule_failure(tool, now, t);
                 }
                 Action::PmDue { tool, plan } => {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
@@ -1151,7 +1307,8 @@ impl<'a> Sim<'a> {
                 Action::PmEnd { tool } => {
                     self.tools[tool].in_pm = false;
                     if std::mem::take(&mut self.tools[tool].fail_after_pm) {
-                        self.at(now, Action::Fail { tool });
+                        let life = self.tools[tool].life;
+                        self.at(now, Action::Fail { tool, life });
                     } else {
                         self.release_tool(tool, now);
                     }

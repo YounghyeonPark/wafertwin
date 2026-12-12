@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "ConditionMonitoring": {
+      "additionalProperties": false,
+      "description": "Condition monitoring of an equipment type (ADR 0007): a detector that\nraises a `condition_alarm` `lead_h` before a share `recall` of the\nfailures. A `Scenario::maintenance_policy` decides whether the tool is\nmaintained, which averts the failure.",
+      "properties": {
+        "lead_h": {
+          "description": "Hours before a failure the alarm comes",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "maintenance_h": {
+          "description": "Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "recall": {
+          "default": 1.0,
+          "description": "Share of failures that get an alarm",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "lead_h",
+        "maintenance_h"
+      ],
+      "type": "object"
+    },
     "FailureDist": {
       "description": "Distribution of time to failure.",
       "oneOf": [
@@ -229,7 +260,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -278,6 +309,17 @@
     "id": {
       "description": "Equipment type id.",
       "type": "string"
+    },
+    "monitoring": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConditionMonitoring"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
     },
     "mtbf_h": {
       "description": "Mean time between failures (calendar hours)",
@@ -364,5 +406,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.13.0"
+  "x-wafertwin-schema-version": "0.14.0"
 }

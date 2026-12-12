@@ -1,5 +1,5 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -19,6 +19,13 @@
     "id": {
       "description": "Scenario id.",
       "type": "string"
+    },
+    "maintenance_policy": {
+      "description": "Maintenance policy plugin that answers condition alarms (e.g. 'predictive'); none = alarms are only recorded",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "max_batch_wait_min": {
       "default": 60.0,
@@ -55,5 +62,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.13.0"
+  "x-wafertwin-schema-version": "0.14.0"
 }

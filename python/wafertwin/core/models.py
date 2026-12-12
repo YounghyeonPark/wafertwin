@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.13.0"
+SCHEMA_VERSION = "0.14.0"
 
 
 class _Model(BaseModel):
@@ -316,6 +316,20 @@ class SetupChange(_Model):
     )
 
 
+class ConditionMonitoring(_Model):
+    """Condition monitoring of an equipment type (ADR 0007): a detector that
+    raises a ``condition_alarm`` ``lead_h`` before a share ``recall`` of the
+    failures. A ``Scenario.maintenance_policy`` decides whether the tool is
+    maintained, which averts the failure."""
+
+    lead_h: float = Field(gt=0, description="Hours before a failure the alarm comes")
+    recall: float = Field(default=1.0, ge=0, le=1, description="Share of failures that get an alarm")
+    maintenance_h: float = Field(
+        gt=0,
+        description="Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair",
+    )
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -340,6 +354,9 @@ class EquipmentType(_Model):
     # assets
     usd_asset: str | None = Field(default=None, description="Path/URI of the USD asset")
     aas_id: str | None = Field(default=None, description="Asset Administration Shell id")
+    monitoring: ConditionMonitoring | None = Field(
+        default=None, description="Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
+    )
 
 
 # ---------------------------------------------------------- capacity (M4)
@@ -417,6 +434,11 @@ class Scenario(_Model):
     max_batch_wait_min: float = Field(default=60.0, ge=0, description="Longest a batch tool waits for a full batch")
     failures: bool = Field(default=True, description="Simulate breakdowns from MTBF/MTTR")
     sensor_period_min: float = Field(default=5.0, gt=0, description="Default sensor sampling period")
+    maintenance_policy: str | None = Field(
+        default=None,
+        description="Maintenance policy plugin that answers condition alarms (e.g. 'predictive');"
+        " none = alarms are only recorded",
+    )
 
 
 # ------------------------------------------------------------- events
@@ -436,6 +458,8 @@ EventKind = Literal[
     "alarm",
     "rework",
     "queue_time_violation",
+    "condition_alarm",
+    "predictive_maintenance",
 ]
 
 

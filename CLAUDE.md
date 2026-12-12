@@ -55,7 +55,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -73,6 +73,13 @@ Key decisions (see `docs/adr/`):
   removal of the Python implementations (8c, 2026-12-10), then libm moved to
   the pure-Rust `libm` crate for platform-identical bits (same events as the
   reference, times within 2 ulp; random draws within 4 ulp).
+- 0006: one distribution `wafertwin` (PyPI name).
+- 0007 (amends 0002): condition-based maintenance without sensors in the
+  simulator: `EquipmentType.monitoring` (lead_h, recall, maintenance_h)
+  stands for a detector; `Scenario.maintenance_policy` names a
+  `MaintenancePolicy` plugin (`predictive`, `predictive-now`) answering
+  `condition_alarm` events; a maintenance (`predictive_maintenance`, state
+  PM) averts the failure; sensors end its drift at the maintenance.
 
 ## Rules
 
@@ -121,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 44 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 45 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -266,7 +273,16 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    checked against it by `wafertwin_capacity::recipe_time_issues`, a spec
    issue past 10 % for a full batch; tests `crates/wafertwin-sim/tests/recipe_times.rs`,
    `crates/wafertwin-capacity/tests/recipe_times.rs`).
-3. Maintenance policy / APC plugins that act on alarms (stop, PM, setting changes).
+3. Maintenance policies: done 2026-12-12, schema 0.14.0, ADR 0007
+   (`ConditionMonitoring`, `MaintenancePolicy` trait, registry group
+   `maintenance_policies`, `wafertwin_sim::register`; events
+   `condition_alarm`, `predictive_maintenance`; `GroupKpi.condition_alarms`,
+   `predictive_maintenances`; tests `crates/wafertwin-sim/tests/condition.rs`,
+   `crates/wafertwin-sensors/tests/averted.rs`). Example, 60 days, every type
+   `lead_h` 4 / recall 0.8 / 1.5 h: failures 68 -> 17, CT 13.37 -> 12.45 h.
+   Open: false alarms (roadmap 4), calibrating lead/recall from synthetic
+   sensor alarms, APC (setting changes on alarms), policies with more context
+   (PM due soon, WIP), Python policies run by the engine.
 4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.
 5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

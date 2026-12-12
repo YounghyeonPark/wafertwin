@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "Route": {
   "$defs": {
@@ -309,11 +309,43 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/Route.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Route.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "EquipmentType": {
   "$defs": {
+   "ConditionMonitoring": {
+    "additionalProperties": false,
+    "description": "Condition monitoring of an equipment type (ADR 0007): a detector that\nraises a ``condition_alarm`` ``lead_h`` before a share ``recall`` of the\nfailures. A ``Scenario.maintenance_policy`` decides whether the tool is\nmaintained, which averts the failure.",
+    "properties": {
+     "lead_h": {
+      "description": "Hours before a failure the alarm comes",
+      "exclusiveMinimum": 0,
+      "title": "Lead H",
+      "type": "number"
+     },
+     "recall": {
+      "default": 1.0,
+      "description": "Share of failures that get an alarm",
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Recall",
+      "type": "number"
+     },
+     "maintenance_h": {
+      "description": "Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair",
+      "exclusiveMinimum": 0,
+      "title": "Maintenance H",
+      "type": "number"
+     }
+    },
+    "required": [
+     "lead_h",
+     "maintenance_h"
+    ],
+    "title": "ConditionMonitoring",
+    "type": "object"
+   },
    "Maintenance": {
     "additionalProperties": false,
     "description": "A preventive maintenance plan: every ``every_h`` calendar hours (time\nbased) or every ``every_wafers`` wafers processed (counter based), the tool\nstops for ``duration_h``. A PM that falls due while the tool is busy or\ndown starts when it would turn idle.",
@@ -702,6 +734,18 @@
     "default": null,
     "description": "Asset Administration Shell id",
     "title": "Aas Id"
+   },
+   "monitoring": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/ConditionMonitoring"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
    }
   },
   "required": [
@@ -711,8 +755,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -755,8 +799,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "Layout": {
   "$defs": {
@@ -875,8 +919,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/Layout.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Layout.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -989,8 +1033,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "Scenario": {
   "additionalProperties": false,
@@ -1042,6 +1086,19 @@
     "exclusiveMinimum": 0,
     "title": "Sensor Period Min",
     "type": "number"
+   },
+   "maintenance_policy": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Maintenance policy plugin that answers condition alarms (e.g. 'predictive'); none = alarms are only recorded",
+    "title": "Maintenance Policy"
    }
   },
   "required": [
@@ -1049,8 +1106,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1075,7 +1132,9 @@
      "repair",
      "alarm",
      "rework",
-     "queue_time_violation"
+     "queue_time_violation",
+     "condition_alarm",
+     "predictive_maintenance"
     ],
     "title": "Kind",
     "type": "string"
@@ -1182,8 +1241,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "SensorSpec": {
   "additionalProperties": false,
@@ -1297,8 +1356,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -1392,8 +1451,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "Recipe": {
   "$defs": {
@@ -1491,8 +1550,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.14.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -1543,7 +1602,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.13.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.14.0"
  }
 }

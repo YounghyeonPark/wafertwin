@@ -67,6 +67,16 @@
           "const": "queue_time_violation",
           "description": "A lot tracks in after its critical queue time ran out.",
           "type": "string"
+        },
+        {
+          "const": "condition_alarm",
+          "description": "Condition monitoring warns of a coming failure (`EquipmentType::monitoring`).",
+          "type": "string"
+        },
+        {
+          "const": "predictive_maintenance",
+          "description": "A maintenance after a condition alarm starts; it averts the failure.",
+          "type": "string"
         }
       ]
     },
@@ -86,7 +96,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.13.0/SimEvent.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SimEvent.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One event, from simulation or from the real fab (same schema).",
@@ -162,5 +172,5 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "x-wafertwin-schema-version": "0.13.0"
+  "x-wafertwin-schema-version": "0.14.0"
 }

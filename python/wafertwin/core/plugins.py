@@ -46,6 +46,18 @@ class Dispatcher(Protocol):
 
 
 @runtime_checkable
+class MaintenancePolicy(Protocol):
+    """Answers a condition alarm (ADR 0007): ``"ignore"``, ``"after_job"`` or
+    ``"now"``. ``alarm`` holds ``tool_id``, ``tool_group``, ``state``,
+    ``queue_lots`` and ``now``. The engine runs only its built-ins
+    (``predictive``, ``predictive-now``) so far."""
+
+    name: str
+
+    def on_alarm(self, alarm: dict[str, Any]) -> str: ...
+
+
+@runtime_checkable
 class ViewerBackend(Protocol):
     name: str
 
@@ -61,7 +73,7 @@ class LiveSource(Protocol):
     def stream(self) -> Iterable[SimEvent]: ...
 
 
-GROUPS = ("ingest", "layout_solvers", "dispatchers", "viewers", "live_sources")
+GROUPS = ("ingest", "layout_solvers", "dispatchers", "maintenance_policies", "viewers", "live_sources")
 
 
 class Registry:
@@ -102,6 +114,7 @@ __all__ = [
     "IngestPlugin",
     "LayoutSolver",
     "LiveSource",
+    "MaintenancePolicy",
     "Registry",
     "ViewerBackend",
     "registry",

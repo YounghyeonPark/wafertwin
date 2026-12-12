@@ -4,7 +4,21 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.13.0 (unreleased)
+## Schema 0.14.0 (unreleased)
+
+- Condition-based maintenance (ADR 0007): `EquipmentType.monitoring`
+  (`ConditionMonitoring`: `lead_h`, `recall`, `maintenance_h`) raises a
+  `condition_alarm` event ahead of detected failures;
+  `Scenario.maintenance_policy` names a `MaintenancePolicy` plugin
+  (`wafertwin_core::plugins`, registry group `maintenance_policies`;
+  built-ins `predictive` and `predictive-now`) that answers it. A
+  maintenance (`predictive_maintenance` event, state `PM`) averts the
+  failure and renews the tool. Sensors end the precursor drift of an averted
+  failure at its maintenance. `GroupKpi.condition_alarms` and
+  `predictive_maintenances`. `wafertwin_sim::register` registers dispatchers
+  and policies. Without monitoring nothing changes.
+
+## Schema 0.13.0
 
 - Recipe times: `Recipe.time_min` and `Recipe.wafer_time_min`. A step
   naming such a recipe runs `time_min` + `wafer_time_min` x the job's wafers
