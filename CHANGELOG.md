@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Ingest: floor-plan images (`wafertwin.ingest.floorplan`, extra `image`:
+  NumPy, OpenCV). `read_floorplan` finds the cleanroom wall, bay frames and
+  tools drawn as filled rectangles in their type's legend colour and returns
+  the layout, tool groups and site with a list of drawing issues;
+  `render_floorplan` draws a layout to that convention. Example
+  `examples/minifab/drawing.py` with `floorplan.png`.
 - AMHS line stocker: `wafertwin_amhs::add_stocker` / Python
   `amhs.add_stocker` adds a `stocker` node on the interbay loop (a junction
   on the front rail and a port 2 m off it). With one, the simulator releases

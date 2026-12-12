@@ -58,6 +58,37 @@ wafertwin import SMT_2020_Model_Data_-_HVLM.xlsx   # or: convert to a fab spec a
 In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 `capacity.plan`, and `ingest.read_smt2020(path)` also returns the notes.
 
+## From a floor-plan drawing
+
+`wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
+(`pip install wafertwin[image]`: NumPy and OpenCV). It reads a drawing made to
+a simple convention: a cleanroom wall, a frame around each bay with the
+bays' front (the AMHS side) at the bottom, and each tool as a filled
+rectangle in its equipment type's colour. Text and thin lines are ignored.
+The scale comes from `metres_per_px` or from the cleanroom's known width.
+The result has the layout (in the `bay-grid` solver's coordinates), the
+tool groups and the site; they take the place of `capacity.plan` and
+`layout.generate`:
+
+```python
+from wafertwin.ingest.floorplan import Legend, read_floorplan
+
+legend = Legend(tools={"LITHO": (200, 40, 160), "ETCH": (40, 170, 90)})
+plan = read_floorplan("plan.png", legend, cleanroom_width_m=120, equipment=fab.equipment)
+plan.issues  # tools in no bay, unknown colours, footprints that do not match, touching tools
+events = sim.run(
+    fab.products, fab.routes, plan.tool_groups, plan.layout, scenario, amhs.build_loop(plan.layout), fab.equipment
+)
+```
+
+`render_floorplan` draws a layout to the same convention.
+`examples/minifab/drawing.py` reads `examples/minifab/floorplan.png` (the mini
+fab, 20 px per metre) and simulates it; edit the image to move or add tools.
+A rendered plan reads back exactly; after JPEG compression (quality 60),
+blur and noise, positions are within one pixel. Scanned CAD drawings with
+hatching, symbols and dimension lines need more than this convention; that
+is the next step.
+
 **What is modelled:**
 - tool counts, batching, loading times and cascading tools;
 - exponential breakdowns;
@@ -250,7 +281,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`) | DWG/IFC, drawing-image recognition, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`) | DWG/IFC, scanned CAD drawings, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

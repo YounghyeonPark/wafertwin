@@ -39,6 +39,7 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv sync
       - run: uv run python examples/minifab/run.py
+      - run: uv run python examples/minifab/drawing.py
       - uses: actions/upload-artifact@v4
         with:
           name: minifab-output

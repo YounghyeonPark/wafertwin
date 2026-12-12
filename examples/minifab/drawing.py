@@ -1,0 +1,85 @@
+"""From a floor-plan drawing to a simulation: tools, bays and the cleanroom are
+read from an image instead of being planned (``capacity.plan`` and
+``layout.generate``). Needs the ``image`` extra (NumPy and OpenCV).
+
+uv run python examples/minifab/drawing.py                  # reads examples/minifab/floorplan.png
+uv run python examples/minifab/drawing.py my_plan.png      # your drawing, same legend
+uv run python examples/minifab/drawing.py --render         # redraws floorplan.png from the planned layout
+
+Drawing convention: a black cleanroom wall, a blue frame around each bay
+(front, the AMHS side, at the bottom), each tool a filled rectangle in its
+type's colour from LEGEND, 20 px per metre. Writes out-drawing/ (layout.json,
+tool_groups.json, kpis.json, scene.json for the viewer).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "python"))  # run from source; the engine must be built (pip install .)
+
+from wafertwin import amhs, analytics, capacity, ingest, layout, sim  # noqa: E402
+from wafertwin.core import Scenario  # noqa: E402
+from wafertwin.ingest.floorplan import Legend, read_floorplan, render_floorplan, write_png  # noqa: E402
+from wafertwin.viewer import WebViewer  # noqa: E402
+
+LEGEND = Legend(
+    tools={
+        "FURNACE": (230, 120, 40),
+        "LITHO": (200, 40, 160),
+        "ETCH": (40, 170, 90),
+        "IMPLANT": (150, 90, 40),
+        "WET": (60, 190, 210),
+        "CVD": (130, 130, 30),
+        "CMP": (210, 60, 60),
+        "METRO": (110, 80, 200),
+    }
+)
+PX_PER_M = 20.0
+
+
+def main(drawing: Path = HERE / "floorplan.png", out: Path = HERE / "out-drawing", horizon_h: float = 24 * 14) -> None:
+    fab = ingest.load(HERE / "fabspec.json")
+    plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
+    for issue in plan.issues:
+        print("drawing issue:", issue)
+    planned = {g.id: g.count for g in capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)}
+    print(
+        f"cleanroom {plan.site.cleanroom_width_m:g} x {plan.site.cleanroom_length_m:g} m, {len(plan.layout.bays)} bays"
+    )
+    for g in plan.tool_groups:
+        note = "" if planned.get(g.id) == g.count else f" (capacity plan: {planned.get(g.id, 0)})"
+        print(f"  {g.id}: {g.count} tool{'s' if g.count > 1 else ''}{note}")
+
+    rails = amhs.build_loop(plan.layout)
+    scenario = Scenario(id="drawing", horizon_h=horizon_h)
+    events = sim.run(fab.products, fab.routes, plan.tool_groups, plan.layout, scenario, rails, fab.equipment)
+    kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in plan.layout.placements})
+    print(f"lots shipped {kpis.lots_shipped}, mean cycle time {kpis.mean_cycle_time_h:.2f} h")
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "layout.json").write_text(plan.layout.model_dump_json(indent=2))
+    (out / "tool_groups.json").write_text(json.dumps([g.model_dump() for g in plan.tool_groups], indent=2))
+    (out / "kpis.json").write_text(kpis.model_dump_json(indent=2))
+    WebViewer().export(plan.layout, events, out, fab.equipment, rails)
+    print(f"wrote {out}")
+
+
+def render(path: Path = HERE / "floorplan.png") -> None:
+    fab = ingest.load(HERE / "fabspec.json")
+    groups = capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)
+    line = layout.generate(groups, fab.site, equipment=fab.equipment)
+    write_png(render_floorplan(line, fab.equipment, LEGEND, site=fab.site, px_per_m=PX_PER_M), path)
+    print(f"wrote {path}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args == ["--render"]:
+        render()
+    else:
+        main(Path(args[0])) if args else main()

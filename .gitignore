@@ -16,6 +16,7 @@ site/
 # generated example output
 examples/*/out/
 examples/*/out-rs/
+examples/*/out-drawing/
 
 # never commit real fab data
 data/private/

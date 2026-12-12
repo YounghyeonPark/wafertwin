@@ -10,7 +10,9 @@ Built-in readers:
   (``FabInputs.tool_groups``), so use those instead of ``capacity.plan``.
   :func:`read_smt2020` also returns notes on what is not modelled yet.
 
-Add DWG/IFC/drawing-image parsers as ``wafertwin.ingest`` plugins.
+Floor-plan images: :mod:`wafertwin.ingest.floorplan` reads tools, bays and
+the cleanroom from a drawing (``image`` extra: NumPy, OpenCV). Add DWG/IFC
+parsers as ``wafertwin.ingest`` plugins.
 """
 
 from __future__ import annotations

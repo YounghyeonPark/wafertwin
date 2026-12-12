@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 48 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 53 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -311,4 +311,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    (example 14 days, 4 vehicles: 0 jumps; tests
    `crates/wafertwin-amhs/tests/stocker.rs`, `vehicles.rs`).
    Still open: intrabay rails, several stockers as buffers, rail blocking.
-6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).
+6. Floor-plan images done 2026-12-12 (Python, ADR 0004: `wafertwin.ingest.floorplan`,
+   extra `image` = NumPy + OpenCV, also in the dev group): `read_floorplan`
+   reads a drawing convention (black wall, bay frames in `Legend.bay`, tools
+   filled in their type's colour, AMHS front at the bottom; scale from
+   `metres_per_px` or the cleanroom width) into `FloorPlan` (site,
+   tool_groups, layout in bay-grid coordinates, issues); `render_floorplan`
+   draws one. Lines get 1.5 x the colour tolerance and a 5 x 5 closing, areas
+   a 3 x 3 opening. Round trip exact; JPEG 60 + blur + noise within 1 px
+   (tests `tests/test_floorplan.py`; example `examples/minifab/drawing.py`,
+   `floorplan.png`, run in CI). Open: scanned CAD (hatching, symbols, OCR of
+   tool tags), learned detectors, DWG/IFC; optimisation/RL layout solver (M5).
