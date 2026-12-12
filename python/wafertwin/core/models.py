@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.16.0"
+SCHEMA_VERSION = "0.17.0"
 
 
 class _Model(BaseModel):
@@ -455,6 +455,16 @@ class AmhsGraph(_Model):
 # ---------------------------------------------------------- scenario (M7)
 
 
+class RailBlocking(_Model):
+    """Rail blocking: a rail edge of length ``L`` holds at most ``max(1, floor(L /
+    spacing_m))`` vehicles at a time; a vehicle that cannot enter the next edge
+    waits at the end of its own, blocking the ones behind it."""
+
+    spacing_m: float = Field(
+        default=2.0, gt=0, description="Metres of rail a vehicle takes: its length plus the gap it keeps"
+    )
+
+
 class Scenario(_Model):
     id: str
     horizon_h: float = Field(default=24 * 7, gt=0)
@@ -472,6 +482,11 @@ class Scenario(_Model):
         default=False,
         description="Moves need one of the AMHS graph's vehicles: lots wait for a free one,"
         " which drives empty to fetch them",
+    )
+    rail_blocking: RailBlocking | None = Field(
+        default=None,
+        description="Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge,"
+        " an edge holds as many as fit at the spacing",
     )
 
 

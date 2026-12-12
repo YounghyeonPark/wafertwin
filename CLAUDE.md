@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 65 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 66 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -322,7 +322,21 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    the next move (also the loaded run under contention: a simplification);
    `SimError::NoIntrabayPath`. Example 14 days: CT 13.17 -> 13.53 h (tests
    `crates/wafertwin-amhs/tests/rails.rs`, `crates/wafertwin-sim/tests/intrabay.rs`).
-   Still open: several stockers as buffers, rail blocking, intrabay vehicles.
+   Rail blocking done 2026-12-12, schema 0.17.0: `Scenario.rail_blocking`
+   (`RailBlocking.spacing_m` 2.0; needs contention, else
+   `SimError::BlockingWithoutContention`); sim `RailState` (edge minutes,
+   cap = max(1, floor(len / spacing)), occupancy, FIFO waiters, cached
+   `shortest_path_edges`), `Vehicle.trip/on/waits_for`, `Action::Hop`;
+   vehicles at ports are off the rail; a woken waiter moves at once
+   (`leave` -> `hop`, recursive); fetch then carry, handling + intrabay out
+   time after the loaded run; `move_end.value` = blocked minutes (only in
+   this mode), `Transport.mean_blocked_min`; `stuck_vehicles` (pure, unit
+   test) -> `SimError::RailDeadlock` stops the run (Python RuntimeError).
+   With room on the rail the ship times equal the non-blocking contention
+   model within 1e-6. Mini fab: no blocking to speak of (tests
+   `crates/wafertwin-sim/tests/blocking.rs`).
+   Still open: several stockers as buffers, intrabay vehicles, acceleration,
+   ports on the main line (loading blocks the rail).
 6. Floor-plan images done 2026-12-12 (Python, ADR 0004: `wafertwin.ingest.floorplan`,
    extra `image` = NumPy + OpenCV, also in the dev group): `read_floorplan`
    reads a drawing convention (black wall, bay frames in `Legend.bay`, tools

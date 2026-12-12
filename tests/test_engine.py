@@ -22,6 +22,7 @@ from wafertwin.core import (
     Layout,
     Maintenance,
     QueueTimeLimit,
+    RailBlocking,
     Scenario,
     SensorFault,
     SetupChange,
@@ -585,3 +586,26 @@ def test_rail_graph_from_drawn_rails():
     assert issues == ["port port-A is given twice"]
     _, issues = amhs.rail_graph([amhs.Rail([(0, 0), (10, 0)])], ports)
     assert issues == ["port tool-T is not connected both ways to port-A"]
+
+
+def test_rail_blocking(fab, run2):
+    groups, line, _, _ = run2
+    rails = amhs.build_loop(line, vehicles=4)
+    with pytest.raises(ValueError, match="needs vehicle contention"):
+        sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", rail_blocking=RailBlocking()), rails)
+    # 30 m of rail per vehicle: the 9 m between neighbouring bays hold one at a time
+    scenario = Scenario(id="t", horizon_h=72, vehicle_contention=True, rail_blocking=RailBlocking(spacing_m=30))
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in line.placements})
+    assert kpis.transport.mean_blocked_min is not None and kpis.transport.mean_blocked_min >= 0
+    assert all(e.value is not None for e in events if e.kind == "move_end")
+    free = sim.run(
+        fab.products,
+        fab.routes,
+        groups,
+        line,
+        scenario.model_copy(update={"rail_blocking": None}),
+        rails,
+        fab.equipment,
+    )
+    assert analytics.compute(free).transport.mean_blocked_min is None

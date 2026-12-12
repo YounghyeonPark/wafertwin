@@ -31,7 +31,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.16.0/SensorReading.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.17.0/SensorReading.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One sample of one sensor on one tool (sim or live).\n\n`minutes_to_failure` is a training label for predictive maintenance:\nthe time until this tool's next failure, or None if none follows.",
@@ -114,5 +114,5 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "x-wafertwin-schema-version": "0.16.0"
+  "x-wafertwin-schema-version": "0.17.0"
 }

@@ -240,6 +240,17 @@ Reliability and sensors are part of each equipment type in the fab spec:
   network from drawn rails: points within 5 cm join, a rail ending on another
   splits it, each port gets a spur to the nearest rail; ports cut off from
   the others are reported.
+- Rail blocking: with `Scenario.rail_blocking` (CLI `--rail-blocking M`, with
+  `--vehicles`) vehicles drive their path edge by edge. An edge of length L
+  holds `max(1, floor(L / spacing_m))` vehicles; a vehicle that finds the
+  next edge full waits at the end of its own, in arrival order, holding up
+  the ones behind it. A vehicle at a port stands off the rail. Each move's
+  `move_end.value` is the minutes its vehicle was blocked (fetching and
+  carrying the lot), `kpis.json` `transport.mean_blocked_min` their mean.
+  Vehicles that wait for each other in a circle stop the run with an error
+  (`RuntimeError` in Python). The mini fab hardly blocks (0.0 min a move with
+  4 vehicles at 10 m); on a small two-bay loop with one vehicle an edge, 50
+  of 1,863 moves wait.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -328,7 +339,7 @@ the individual tool:
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
-| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Rail blocking, intrabay vehicles |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, rail blocking |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |

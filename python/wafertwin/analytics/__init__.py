@@ -60,6 +60,8 @@ class Transport(BaseModel):
     """Driving empty to fetch a lot."""
     mean_move_min: float | None
     """From loading to delivery, handling included."""
+    mean_blocked_min: float | None = None
+    """With rail blocking: waiting on the rail for the vehicles ahead, fetching and carrying."""
     vehicle_utilization: float
 
 

@@ -113,4 +113,5 @@ def run(
     vehicles: int | None = None,
     stocker: bool = False,
     intrabay: bool = False,
+    rail_blocking_m: float | None = None,
 ) -> list[str]: ...

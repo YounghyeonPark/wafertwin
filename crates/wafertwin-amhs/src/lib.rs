@@ -467,6 +467,40 @@ pub fn shortest_path_m(graph: &AmhsGraph, src: &str, dst: &str) -> f64 {
     f64::INFINITY
 }
 
+/// The edges (indices into `graph.edges`) of a shortest path from `src` to
+/// `dst`, in order; empty when they are the same node, `None` if unreachable.
+pub fn shortest_path_edges(graph: &AmhsGraph, src: &str, dst: &str) -> Option<Vec<usize>> {
+    let mut adj: HashMap<&str, Vec<(&str, f64, usize)>> = HashMap::new();
+    for (k, e) in graph.edges.iter().enumerate() {
+        adj.entry(&e.src).or_default().push((&e.dst, e.length_m, k));
+    }
+    let mut best: HashMap<&str, (f64, Option<usize>)> = HashMap::from([(src, (0.0, None))]);
+    let mut heap = BinaryHeap::from([Reverse(Item(0.0, src))]);
+    while let Some(Reverse(Item(d, n))) = heap.pop() {
+        if n == dst {
+            let mut path = Vec::new();
+            let mut at = n;
+            while let Some(&(_, Some(k))) = best.get(at) {
+                path.push(k);
+                at = &graph.edges[k].src;
+            }
+            path.reverse();
+            return Some(path);
+        }
+        if d > best.get(n).map_or(f64::INFINITY, |b| b.0) {
+            continue;
+        }
+        for &(m, w, k) in adj.get(n).map(Vec::as_slice).unwrap_or_default() {
+            let nd = d + w;
+            if nd < best.get(m).map_or(f64::INFINITY, |b| b.0) {
+                best.insert(m, (nd, Some(k)));
+                heap.push(Reverse(Item(nd, m)));
+            }
+        }
+    }
+    None
+}
+
 /// Minutes to move a lot from one bay's port to another's, handling included.
 pub fn travel_time_min(graph: &AmhsGraph, src_bay: &str, dst_bay: &str, handling_min: f64) -> f64 {
     if src_bay == dst_bay {

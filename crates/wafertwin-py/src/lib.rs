@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -337,7 +337,11 @@ fn sim_events(
         equipment: &eq,
         recipes: &recipes,
     };
-    py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| err("simulation", e))
+    py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| match e {
+        // not a bad input: the run itself got stuck
+        wafertwin_sim::SimError::RailDeadlock { .. } => PyRuntimeError::new_err(e.to_string()),
+        e => err("simulation", e),
+    })
 }
 
 /// Runs the discrete-event simulation. Returns the events as JSONL.
@@ -555,7 +559,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 #[pyfunction]
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
-                    stocker=false, intrabay=false))]
+                    stocker=false, intrabay=false, rail_blocking_m=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -572,6 +576,7 @@ fn run(
     vehicles: Option<u32>,
     stocker: bool,
     intrabay: bool,
+    rail_blocking_m: Option<f64>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -587,6 +592,7 @@ fn run(
         vehicles,
         stocker,
         intrabay,
+        rail_blocking_m,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

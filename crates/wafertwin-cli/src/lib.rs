@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use wafertwin_amhs::{add_intrabay, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
-use wafertwin_core::{CoreError, Layout, Registry, Scenario, SimEvent, write_jsonl};
+use wafertwin_core::{CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl};
 use wafertwin_layout::{BayGridSolver, export_usda, generate};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
@@ -63,6 +63,8 @@ pub struct Options {
     pub stocker: bool,
     /// Intrabay rails: a rail down each bay's aisle and a load port per tool.
     pub intrabay: bool,
+    /// Rail blocking at this vehicle spacing in metres (needs `vehicles`).
+    pub rail_blocking_m: Option<f64>,
 }
 
 impl Default for Options {
@@ -79,6 +81,7 @@ impl Default for Options {
             vehicles: None,
             stocker: false,
             intrabay: false,
+            rail_blocking_m: None,
         }
     }
 }
@@ -133,6 +136,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         sensor_period_min: opts.sensor_period_min,
         seed: opts.seed,
         vehicle_contention: opts.vehicles.is_some(),
+        rail_blocking: opts.rail_blocking_m.map(|spacing_m| RailBlocking { spacing_m }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
@@ -351,6 +355,9 @@ pub fn report(s: &Summary) -> Vec<String> {
             opt_repr(t.mean_empty_min),
             py_repr(t.vehicle_utilization)
         ));
+        if let Some(b) = t.mean_blocked_min {
+            lines.push(format!("rail blocking: mean {} min a move waiting for vehicles ahead", py_repr(b)));
+        }
     }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",

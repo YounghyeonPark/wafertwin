@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.16.0";
+pub const SCHEMA_VERSION: &str = "0.17.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1078,6 +1078,41 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub vehicle_contention: bool,
+    /// Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge, an edge holds as many as fit at the spacing
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail_blocking: Option<RailBlocking>,
+}
+
+fn d_spacing() -> f64 {
+    2.0
+}
+
+fn is_spacing(v: &f64) -> bool {
+    *v == d_spacing()
+}
+
+/// Rail blocking: a rail edge of length `L` holds at most `max(1, floor(L /
+/// spacing_m))` vehicles at a time; a vehicle that cannot enter the next edge
+/// waits at the end of its own, blocking the ones behind it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RailBlocking {
+    /// Metres of rail a vehicle takes: its length plus the gap it keeps
+    #[serde(default = "d_spacing", skip_serializing_if = "is_spacing")]
+    #[schemars(extend("exclusiveMinimum" = 0, "default" = 2.0))]
+    pub spacing_m: f64,
+}
+
+impl Default for RailBlocking {
+    fn default() -> Self {
+        Self { spacing_m: d_spacing() }
+    }
+}
+
+impl Validate for RailBlocking {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("spacing_m", self.spacing_m, 0.0);
+    }
 }
 
 impl Scenario {
@@ -1093,6 +1128,7 @@ impl Scenario {
             sensor_period_min: d_sensor_period(),
             maintenance_policy: None,
             vehicle_contention: false,
+            rail_blocking: None,
         }
     }
 }
@@ -1103,6 +1139,9 @@ impl Validate for Scenario {
             .gt("horizon_h", self.horizon_h, 0.0)
             .ge("max_batch_wait_min", self.max_batch_wait_min, 0.0)
             .gt("sensor_period_min", self.sensor_period_min, 0.0);
+        if let Some(b) = &self.rail_blocking {
+            b.check(&format!("{path}.rail_blocking"), issues);
+        }
     }
 }
 

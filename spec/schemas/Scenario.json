@@ -1,5 +1,21 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.16.0/Scenario.json",
+  "$defs": {
+    "RailBlocking": {
+      "additionalProperties": false,
+      "description": "Rail blocking: a rail edge of length `L` holds at most `max(1, floor(L /\nspacing_m))` vehicles at a time; a vehicle that cannot enter the next edge\nwaits at the end of its own, blocking the ones behind it.",
+      "properties": {
+        "spacing_m": {
+          "default": 2.0,
+          "description": "Metres of rail a vehicle takes: its length plus the gap it keeps",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.17.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -34,6 +50,17 @@
       "minimum": 0,
       "type": "number"
     },
+    "rail_blocking": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RailBlocking"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge, an edge holds as many as fit at the spacing"
+    },
     "seed": {
       "default": 0,
       "description": "Random seed.",
@@ -67,5 +94,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.16.0"
+  "x-wafertwin-schema-version": "0.17.0"
 }

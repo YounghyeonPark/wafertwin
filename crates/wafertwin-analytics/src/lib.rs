@@ -96,6 +96,10 @@ pub struct Transport {
     pub mean_empty_min: Option<f64>,
     /// Mean minutes from loading to delivery, handling included (2 decimals).
     pub mean_move_min: Option<f64>,
+    /// With rail blocking: mean minutes a lot's vehicle waited on the rail for
+    /// the vehicles ahead, fetching and carrying it (2 decimals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_blocked_min: Option<f64>,
     /// Share of vehicle time driving empty or loaded, over `vehicles` (3 decimals).
     pub vehicle_utilization: f64,
 }
@@ -291,6 +295,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut requested: HashMap<Lot<'_>, f64> = HashMap::new();
     let mut loaded_at: HashMap<Lot<'_>, f64> = HashMap::new();
     let (mut waits_t, mut empties, mut moves_t) = (Vec::new(), Vec::new(), Vec::new());
+    let mut blocked_t: Vec<f64> = Vec::new();
     let mut vehicles: HashSet<&str> = HashSet::new();
     let mut any_request = false;
     for e in events {
@@ -346,6 +351,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             EventKind::MoveEnd => {
                 if let Some(t0) = loaded_at.remove(&e.lot_id.as_deref()) {
                     moves_t.push(e.t - t0);
+                    blocked_t.extend(e.value);
                 }
             }
             EventKind::ConditionAlarm => *slot(&mut condition_alarms, group_of(tool)?) += 1,
@@ -425,6 +431,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             max_wait_min: opt(&waits_t, &|xs| xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
             mean_empty_min: opt(&empties, &|xs| mean(xs)),
             mean_move_min: opt(&moves_t, &|xs| mean(xs)),
+            mean_blocked_min: opt(&blocked_t, &|xs| mean(xs)),
             vehicle_utilization: if n > 0 && horizon > 0.0 { py_round(busy / (n as f64 * horizon), 3) } else { 0.0 },
         }
     });

@@ -137,7 +137,7 @@ pub mod maintenance;
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 
-use wafertwin_amhs::{HANDLING_MIN, shortest_path_m, travel_time_min};
+use wafertwin_amhs::{HANDLING_MIN, shortest_path_edges, shortest_path_m, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
@@ -197,6 +197,17 @@ pub enum SimError {
     /// `Scenario::vehicle_contention` without an AMHS graph that has vehicles.
     #[error("vehicle contention needs an AMHS graph with at least one vehicle")]
     NoVehicles,
+    /// `Scenario::rail_blocking` without `vehicle_contention`.
+    #[error("rail blocking needs vehicle contention")]
+    BlockingWithoutContention,
+    /// Vehicles wait for each other in a circle and can never move again.
+    #[error("rail deadlock at t = {t_min} min: vehicles {vehicles:?} wait for each other")]
+    RailDeadlock {
+        /// When it happened.
+        t_min: f64,
+        /// The vehicles that wait.
+        vehicles: Vec<String>,
+    },
     /// A tool's load port cannot be reached from its bay's port or back.
     #[error("no rail between {bay:?} and the load port {port:?}")]
     NoIntrabayPath {
@@ -257,6 +268,10 @@ enum Action {
     },
     /// A vehicle has delivered its lot.
     VehicleFree {
+        vehicle: usize,
+    },
+    /// A vehicle reached the end of its rail edge (rail blocking).
+    Hop {
         vehicle: usize,
     },
     Repair {
@@ -409,6 +424,38 @@ struct Vehicle {
     /// Bay it stands at or is heading to; `None` at the line's start.
     at: Option<usize>,
     busy: bool,
+    /// With rail blocking: the trip under way, the edge it is on, and the
+    /// edge it waits to enter (since when).
+    trip: Option<Trip>,
+    on: Option<usize>,
+    waits_for: Option<(usize, f64)>,
+}
+
+/// A vehicle's run along rail edges (rail blocking).
+struct Trip {
+    path: Vec<usize>,
+    /// Next edge of `path` to enter.
+    next: usize,
+    start_t: f64,
+    end: TripEnd,
+}
+
+enum TripEnd {
+    /// Driving empty to fetch the lot.
+    Fetch(usize),
+    /// Carrying the lot.
+    Deliver(usize),
+}
+
+/// Rail edges, their capacity and who is on them (rail blocking).
+struct RailState {
+    port: HashMap<String, usize>,
+    /// Minutes to drive each edge.
+    minutes: Vec<f64>,
+    cap: Vec<usize>,
+    occ: Vec<usize>,
+    waiting: Vec<VecDeque<usize>>,
+    paths: HashMap<(usize, usize), Vec<usize>>,
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -461,6 +508,32 @@ struct Sim<'a> {
     empty: HashMap<(usize, usize), f64>,
     /// The line's stocker (as a bay): lots start and ship there.
     stocker: Option<usize>,
+    /// Rail blocking: edges and their occupancy.
+    rail: Option<RailState>,
+    /// Minutes each lot's vehicle was blocked on its way (rail blocking).
+    blocked: HashMap<usize, f64>,
+    /// Set when vehicles deadlock; the run stops.
+    deadlock: Option<SimError>,
+}
+
+/// Vehicles that can never move again: each waits to enter an edge (`waits`)
+/// whose vehicles (`on`) all wait in turn for such edges. An edge with a
+/// moving vehicle on it frees up, and so does the chain behind it.
+fn stuck_vehicles(on: &[Option<usize>], waits: &[Option<usize>]) -> Vec<usize> {
+    let mut stuck: Vec<bool> = waits.iter().map(Option::is_some).collect();
+    loop {
+        let mut changed = false;
+        for v in 0..waits.len() {
+            let Some(edge) = waits[v].filter(|_| stuck[v]) else { continue };
+            if (0..on.len()).any(|o| on[o] == Some(edge) && !stuck[o]) {
+                stuck[v] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            return (0..stuck.len()).filter(|&v| stuck[v]).collect();
+        }
+    }
 }
 
 /// The tool a lot must run its current step on (LTL dedication), if any.
@@ -480,7 +553,10 @@ pub fn register(registry: &mut Registry) {
 pub fn run(input: SimInput<'_>, registry: &Registry) -> Result<Vec<SimEvent>, SimError> {
     let mut sim = Sim::new(input, registry)?;
     sim.run();
-    Ok(sim.events)
+    match sim.deadlock {
+        Some(e) => Err(e),
+        None => Ok(sim.events),
+    }
 }
 
 /// Each product's flow allowance in minutes: a lot released at `t` is due at
@@ -622,6 +698,9 @@ impl<'a> Sim<'a> {
             carrying: HashMap::new(),
             empty: HashMap::new(),
             stocker: None,
+            rail: None,
+            blocked: HashMap::new(),
+            deadlock: None,
             dedicated,
             referenced,
             rework_to,
@@ -779,8 +858,28 @@ impl<'a> Sim<'a> {
                     id: format!("V{:03}", k + 1),
                     at: (bays > 0).then_some(k % bays.max(1)),
                     busy: false,
+                    trip: None,
+                    on: None,
+                    waits_for: None,
                 })
                 .collect();
+        }
+
+        // Rail blocking: edge capacities from the spacing.
+        if let Some(blocking) = &input.scenario.rail_blocking {
+            if !input.scenario.vehicle_contention {
+                return Err(SimError::BlockingWithoutContention);
+            }
+            let amhs = input.amhs.expect("contention has a graph");
+            let per_min = amhs.vehicle_speed_m_s * 60.0;
+            sim.rail = Some(RailState {
+                port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
+                minutes: amhs.edges.iter().map(|e| e.length_m / per_min).collect(),
+                cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
+                occ: vec![0; amhs.edges.len()],
+                waiting: vec![VecDeque::new(); amhs.edges.len()],
+                paths: HashMap::new(),
+            });
         }
 
         // Releases at a steady rate up to the horizon.
@@ -1008,7 +1107,119 @@ impl<'a> Sim<'a> {
             }
             let (empty, vehicle) = best.expect("a vehicle is free");
             self.vehicles[vehicle].busy = true;
-            self.at(now + empty, Action::Pickup { lot, vehicle, empty });
+            if self.rail.is_some() {
+                let from = self.vehicles[vehicle].at;
+                self.start_trip(vehicle, from, src, TripEnd::Fetch(lot), now);
+            } else {
+                self.at(now + empty, Action::Pickup { lot, vehicle, empty });
+            }
+        }
+    }
+
+    /// Sends a vehicle from bay `from` to bay `to` along the rail (rail
+    /// blocking); from or to the line's start it gets there at once.
+    fn start_trip(&mut self, vehicle: usize, from: Option<usize>, to: Option<usize>, end: TripEnd, now: f64) {
+        let path = match (from, to) {
+            (Some(a), Some(b)) if a != b => {
+                let rail = self.rail.as_mut().expect("rail blocking");
+                let port = |b: usize| rail.port.get(&format!("port-{}", self.bays[b])).copied();
+                match (port(a), port(b)) {
+                    (Some(pa), Some(pb)) => {
+                        let amhs = self.input.amhs.expect("contention has a graph");
+                        // an unreachable port gets no path: the vehicle is there at once
+                        let path = rail.paths.entry((pa, pb)).or_insert_with(|| {
+                            shortest_path_edges(amhs, &amhs.nodes[pa].id, &amhs.nodes[pb].id).unwrap_or_default()
+                        });
+                        path.clone()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        self.vehicles[vehicle].trip = Some(Trip { path, next: 0, start_t: now, end });
+        self.hop(vehicle, now);
+    }
+
+    /// A vehicle at the end of its edge (or starting): enters the next edge if
+    /// it has room, else waits for it; at the end of the path the trip ends.
+    fn hop(&mut self, vehicle: usize, now: f64) {
+        let trip = self.vehicles[vehicle].trip.as_ref().expect("a hop belongs to a trip");
+        let Some(&next) = trip.path.get(trip.next) else {
+            if let Some(edge) = self.vehicles[vehicle].on.take() {
+                self.leave(edge, now);
+            }
+            self.end_trip(vehicle, now);
+            return;
+        };
+        let rail = self.rail.as_mut().expect("rail blocking");
+        if rail.occ[next] >= rail.cap[next] {
+            rail.waiting[next].push_back(vehicle);
+            self.vehicles[vehicle].waits_for = Some((next, now));
+            self.check_deadlock(now);
+            return;
+        }
+        rail.occ[next] += 1;
+        let dt = rail.minutes[next];
+        let v = &mut self.vehicles[vehicle];
+        v.trip.as_mut().expect("checked").next += 1;
+        let left = v.on.replace(next);
+        self.at(now + dt, Action::Hop { vehicle });
+        if let Some(edge) = left {
+            self.leave(edge, now);
+        }
+    }
+
+    /// A vehicle leaves `edge`: the first one waiting for it moves on.
+    fn leave(&mut self, edge: usize, now: f64) {
+        let rail = self.rail.as_mut().expect("rail blocking");
+        rail.occ[edge] -= 1;
+        if let Some(w) = rail.waiting[edge].pop_front() {
+            let (_, since) = self.vehicles[w].waits_for.take().expect("a waiting vehicle");
+            if let Some(TripEnd::Deliver(lot) | TripEnd::Fetch(lot)) = self.vehicles[w].trip.as_ref().map(|t| &t.end) {
+                *self.blocked.entry(*lot).or_insert(0.0) += now - since;
+            }
+            self.hop(w, now);
+        }
+    }
+
+    /// Stops the run when waiting vehicles wait only for each other.
+    fn check_deadlock(&mut self, now: f64) {
+        let on: Vec<Option<usize>> = self.vehicles.iter().map(|v| v.on).collect();
+        let waits: Vec<Option<usize>> = self.vehicles.iter().map(|v| v.waits_for.map(|w| w.0)).collect();
+        let stuck = stuck_vehicles(&on, &waits);
+        if !stuck.is_empty() {
+            let vehicles = stuck.iter().map(|&v| self.vehicles[v].id.clone()).collect();
+            self.deadlock = Some(SimError::RailDeadlock { t_min: now, vehicles });
+        }
+    }
+
+    /// The vehicle got there: it loads the lot, or delivers it.
+    fn end_trip(&mut self, vehicle: usize, now: f64) {
+        let trip = self.vehicles[vehicle].trip.take().expect("a trip ends");
+        match trip.end {
+            TripEnd::Fetch(lot) => {
+                let (_, dst) = self.destination(lot);
+                let l = &self.lots[lot];
+                let src = l.bay;
+                let mut e = event(now, EventKind::MoveStart);
+                e.lot_id = Some(l.id.clone());
+                e.location = Some(src.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+                e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
+                e.value = Some(now - trip.start_t);
+                self.events.push(e);
+                self.carrying.insert(lot, vehicle);
+                self.start_trip(vehicle, src, Some(dst), TripEnd::Deliver(lot), now);
+            }
+            TripEnd::Deliver(lot) => {
+                let (group, dst) = self.destination(lot);
+                self.vehicles[vehicle].at = Some(dst);
+                // loading and unloading, and the way out of the tool the lot left
+                let dt = HANDLING_MIN + self.outward_min(lot);
+                self.blocked.entry(lot).or_insert(0.0);
+                self.at(now + dt, Self::arrival(lot, group));
+                self.at(now + dt, Action::VehicleFree { vehicle });
+            }
         }
     }
 
@@ -1414,7 +1625,7 @@ impl<'a> Sim<'a> {
     fn run(&mut self) {
         let horizon = self.horizon();
         while let Some(Reverse(Pending { t: now, action, .. })) = self.heap.pop() {
-            if now > horizon {
+            if now > horizon || self.deadlock.is_some() {
                 break;
             }
             match action {
@@ -1454,6 +1665,7 @@ impl<'a> Sim<'a> {
                     e.lot_id = Some(self.lots[lot].id.clone());
                     e.location = Some(self.bays[bay].clone());
                     e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
+                    e.value = self.blocked.remove(&lot);
                     self.events.push(e);
                     let mut e = event(now, EventKind::Queue);
                     e.lot_id = Some(self.lots[lot].id.clone());
@@ -1548,9 +1760,11 @@ impl<'a> Sim<'a> {
                     e.lot_id = Some(self.lots[lot].id.clone());
                     e.location = self.stocker.map(|b| self.bays[b].clone());
                     e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
+                    e.value = self.blocked.remove(&lot);
                     self.events.push(e);
                     self.emit_lot(now, EventKind::LotShip, lot, None, false);
                 }
+                Action::Hop { vehicle } => self.hop(vehicle, now),
                 Action::VehicleFree { vehicle } => {
                     self.vehicles[vehicle].busy = false;
                     self.dispatch_vehicles(now);
@@ -1601,5 +1815,22 @@ impl<'a> Sim<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod deadlock_tests {
+    use super::stuck_vehicles;
+
+    #[test]
+    fn a_circle_of_waiting_vehicles_is_stuck() {
+        // vehicles 0..3 on edges 0..3 of a ring, each waiting for the next edge
+        let on = [Some(0), Some(1), Some(2)];
+        assert_eq!(stuck_vehicles(&on, &[Some(1), Some(2), Some(0)]), [0, 1, 2]);
+        // vehicle 2 still drives: it frees edge 2, then 1 can go, then 0
+        assert!(stuck_vehicles(&on, &[Some(1), Some(2), None]).is_empty());
+        // a vehicle waiting behind the circle is stuck with it; one off the rail is not
+        let on = [Some(0), Some(1), Some(3), None];
+        assert_eq!(stuck_vehicles(&on, &[Some(1), Some(0), Some(0), None]), [0, 1, 2]);
     }
 }

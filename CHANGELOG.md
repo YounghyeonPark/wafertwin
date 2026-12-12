@@ -6,6 +6,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Rail blocking (schema 0.17.0): `Scenario.rail_blocking`
+  (`RailBlocking.spacing_m`, default 2 m) makes vehicles drive edge by edge;
+  an edge holds `max(1, floor(length / spacing))` vehicles, others wait in
+  order at the end of their edge. `move_end.value` = minutes blocked,
+  `Transport.mean_blocked_min`; `SimError::RailDeadlock` (Python
+  `RuntimeError`) when vehicles wait for each other in a circle; CLI
+  `--rail-blocking M`; `wafertwin_amhs::shortest_path_edges`. Scenarios
+  without it run as before.
 - AMHS intrabay rails: `wafertwin_amhs::add_intrabay` (Python
   `amhs.add_intrabay`, CLI `--intrabay`, `run(..., intrabay=True)`) adds a
   two-way rail down each bay's aisle and a load port per tool (`port` node

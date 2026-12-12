@@ -70,6 +70,8 @@ def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipmen
     _check_policy(scenario)
     if scenario.vehicle_contention and not (amhs and amhs.vehicles):
         raise ValueError("vehicle contention needs an AMHS graph with at least one vehicle")
+    if scenario.rail_blocking and not scenario.vehicle_contention:
+        raise ValueError("rail blocking needs vehicle contention")
     return engine.call(
         f,
         engine.js(products),
