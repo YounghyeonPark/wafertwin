@@ -24,7 +24,7 @@ use parquet::record::Field;
 use parquet::schema::parser::parse_message_type;
 use parquet::schema::types::ColumnPath;
 use std::collections::BTreeMap;
-use wafertwin_core::{CoreError, SensorReading, SimEvent, Source};
+use wafertwin_core::{CoreError, SensorFaultKind, SensorReading, SimEvent, Source};
 
 use wafertwin_core::EquipmentType;
 use wafertwin_sensors::{Context, Reading, Sampling, SensorError, for_each_reading};
@@ -58,6 +58,7 @@ pub const READINGS_SCHEMA: &str = "message sensor_reading {
   OPTIONAL DOUBLE target;
   OPTIONAL DOUBLE minutes_to_failure;
   REQUIRED BYTE_ARRAY source (UTF8);
+  OPTIONAL BYTE_ARRAY sensor_fault (UTF8);
 }";
 
 /// Errors of this crate.
@@ -312,6 +313,7 @@ impl ReadingWriter {
         c[7].push_opt_f64(Some(r.target));
         c[8].push_opt_f64(r.minutes_to_failure);
         c[9].push_str(Source::Sim.as_str());
+        c[10].push_opt_str(r.sensor_fault.map(SensorFaultKind::as_str));
         self.0.row_done()
     }
 
@@ -426,6 +428,7 @@ pub fn read_readings(path: &Path) -> Result<Vec<SensorReading>, Error> {
             phase: str_of(f[6]),
             target: f64_of(f[7]),
             minutes_to_failure: f64_of(f[8]),
+            sensor_fault: str_of(f[10]).map(|k| k.parse().map_err(|e: String| Error::Format(e))).transpose()?,
             source: source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?,
         });
     }

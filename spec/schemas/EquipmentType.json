@@ -4,6 +4,13 @@
       "additionalProperties": false,
       "description": "Condition monitoring of an equipment type (ADR 0007): a detector that\nraises a `condition_alarm` `lead_h` before a share `recall` of the\nfailures. A `Scenario::maintenance_policy` decides whether the tool is\nmaintained, which averts the failure.",
       "properties": {
+        "false_alarms_per_week": {
+          "default": 0.0,
+          "description": "False alarms (no failure coming) per week and tool, on average, while the tool is up",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "lead_h": {
           "description": "Hours before a failure the alarm comes",
           "exclusiveMinimum": 0,
@@ -121,10 +128,65 @@
         }
       ]
     },
+    "SensorFault": {
+      "additionalProperties": false,
+      "description": "Random faults of a sensor (not of the tool): they start at exponential\nintervals, `per_week` on average per tool, and last `duration_h`.",
+      "properties": {
+        "duration_h": {
+          "description": "Hours a fault lasts",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/SensorFaultKind",
+          "default": "stuck",
+          "description": "How the sensor reads during a fault."
+        },
+        "offset": {
+          "default": 0.0,
+          "description": "Error of an `offset` fault (same unit)",
+          "format": "double",
+          "type": "number"
+        },
+        "per_week": {
+          "description": "Faults per week and tool, on average",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "per_week",
+        "duration_h"
+      ],
+      "type": "object"
+    },
+    "SensorFaultKind": {
+      "description": "How a faulty sensor reads.",
+      "oneOf": [
+        {
+          "const": "stuck",
+          "description": "Holds the last reading before the fault.",
+          "type": "string"
+        },
+        {
+          "const": "offset",
+          "description": "Reads `offset` away from the true value.",
+          "type": "string"
+        }
+      ]
+    },
     "SensorSpec": {
       "additionalProperties": false,
       "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else `level[state]`)\n         + precursor drift in the `degradation_window_h` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n`gain` and `offset` make each tool of the type a little different\n(`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);\n`time_constant_min` makes the value follow setpoint changes gradually.",
       "properties": {
+        "aging_per_day": {
+          "default": 0.0,
+          "description": "Ageing: change of the value per day since the tool's last PM or repair, in the drift states (not a failure precursor)",
+          "format": "double",
+          "type": "number"
+        },
         "drift_states": {
           "default": [
             "PROD",
@@ -141,6 +203,17 @@
           "description": "Change reached at the moment of failure",
           "format": "double",
           "type": "number"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SensorFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
         },
         "high_limit": {
           "description": "Upper alarm limit.",
@@ -260,7 +333,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -406,5 +479,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.14.0"
+  "x-wafertwin-schema-version": "0.15.0"
 }

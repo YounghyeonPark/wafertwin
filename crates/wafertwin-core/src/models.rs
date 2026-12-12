@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.14.0";
+pub const SCHEMA_VERSION: &str = "0.15.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -165,7 +165,7 @@ string_enum! {
         Rework = "rework",
         /// A lot tracks in after its critical queue time ran out.
         QueueTimeViolation = "queue_time_violation",
-        /// Condition monitoring warns of a coming failure (`EquipmentType::monitoring`).
+        /// Condition monitoring warns of a coming failure (`EquipmentType::monitoring`); without `value` a false alarm.
         ConditionAlarm = "condition_alarm",
         /// A maintenance after a condition alarm starts; it averts the failure.
         PredictiveMaintenance = "predictive_maintenance",
@@ -601,6 +601,13 @@ pub struct SensorSpec {
     #[serde(default)]
     #[schemars(range(min = 0))]
     pub time_constant_min: f64,
+    /// Ageing: change of the value per day since the tool's last PM or repair, in the drift states (not a failure precursor)
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("default" = 0.0))]
+    pub aging_per_day: f64,
+    /// Faults of the sensor itself: readings labelled `sensor_fault` while one lasts
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<SensorFault>,
 }
 
 impl Validate for SensorSpec {
@@ -611,6 +618,50 @@ impl Validate for SensorSpec {
             .ge("tool_offset_std", self.tool_offset_std, 0.0)
             .ge("tool_gain_std", self.tool_gain_std, 0.0)
             .ge("time_constant_min", self.time_constant_min, 0.0);
+        if let Some(f) = &self.fault {
+            f.check(&format!("{path}.fault"), issues);
+        }
+    }
+}
+
+string_enum! {
+    /// How a faulty sensor reads.
+    #[derive(Default)]
+    SensorFaultKind {
+        /// Holds the last reading before the fault.
+        #[default]
+        Stuck = "stuck",
+        /// Reads `offset` away from the true value.
+        Offset = "offset",
+    }
+}
+
+/// Random faults of a sensor (not of the tool): they start at exponential
+/// intervals, `per_week` on average per tool, and last `duration_h`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SensorFault {
+    /// Faults per week and tool, on average
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub per_week: f64,
+    /// Hours a fault lasts
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub duration_h: f64,
+    /// How the sensor reads during a fault.
+    #[serde(default)]
+    pub kind: SensorFaultKind,
+    /// Error of an `offset` fault (same unit)
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("default" = 0.0))]
+    pub offset: f64,
+}
+
+impl Validate for SensorFault {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("per_week", self.per_week, 0.0).gt("duration_h", self.duration_h, 0.0);
+        if self.kind == SensorFaultKind::Offset && self.offset == 0.0 {
+            Checker::new(path, issues).fail("offset", "an offset fault needs a non-zero offset".into());
+        }
     }
 }
 
@@ -723,6 +774,10 @@ pub struct ConditionMonitoring {
     /// Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub maintenance_h: f64,
+    /// False alarms (no failure coming) per week and tool, on average, while the tool is up
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub false_alarms_per_week: f64,
 }
 
 impl Validate for ConditionMonitoring {
@@ -731,7 +786,8 @@ impl Validate for ConditionMonitoring {
             .gt("lead_h", self.lead_h, 0.0)
             .ge("recall", self.recall, 0.0)
             .le("recall", self.recall, 1.0)
-            .gt("maintenance_h", self.maintenance_h, 0.0);
+            .gt("maintenance_h", self.maintenance_h, 0.0)
+            .ge("false_alarms_per_week", self.false_alarms_per_week, 0.0);
     }
 }
 
@@ -1071,7 +1127,7 @@ pub struct SimEvent {
     /// For 'alarm' events
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor_id: Option<String>,
-    /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit
+    /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     /// Simulated or live.
@@ -1130,6 +1186,9 @@ pub struct SensorReading {
     /// Minutes until this tool's next failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes_to_failure: Option<f64>,
+    /// Kind of the sensor fault under way (`stuck`, `offset`), if any
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_fault: Option<SensorFaultKind>,
     /// Simulated or live.
     #[serde(default)]
     pub source: Source,

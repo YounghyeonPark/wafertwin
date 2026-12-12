@@ -38,10 +38,10 @@ use std::path::Path;
 
 use serde::Serialize;
 use wafertwin_core::{
-    EquipmentType, EventKind, Layout, Recipe, RecipePhase, Route, SensorReading, SensorSpec, SimEvent, Source, Step,
-    ToolGroup, ToolSetting,
+    EquipmentType, EventKind, Layout, Recipe, RecipePhase, Route, SensorFault, SensorFaultKind, SensorReading,
+    SensorSpec, SimEvent, Source, Step, ToolGroup, ToolSetting,
 };
-use wafertwin_equipment::tool_rng;
+use wafertwin_equipment::{PyRandom, tool_rng};
 use wafertwin_numeric::{math, py_repr, py_round, py_sum};
 
 /// Alarms are not checked until a sensor has settled for this many time constants after a target change.
@@ -50,6 +50,31 @@ pub const SETTLE_TAUS: f64 = 3.0;
 /// Columns of [`write_csv`], in order.
 pub const CSV_FIELDS: [&str; 10] =
     ["t", "tool_id", "sensor_id", "value", "state", "recipe_id", "phase", "target", "minutes_to_failure", "source"];
+
+/// [`CSV_FIELDS`] plus `sensor_fault`, the header when any sensor has a `fault` model.
+pub const CSV_FIELDS_WITH_FAULT: [&str; 11] = [
+    "t",
+    "tool_id",
+    "sensor_id",
+    "value",
+    "state",
+    "recipe_id",
+    "phase",
+    "target",
+    "minutes_to_failure",
+    "source",
+    "sensor_fault",
+];
+
+/// Whether any of the tools' sensors has a `fault` model (the CSV then has a `sensor_fault` column).
+pub fn has_sensor_faults(tools: &BTreeMap<String, &EquipmentType>) -> Result<bool, SensorError> {
+    for eq in tools.values() {
+        if sensors_for(Some(eq))?.iter().any(|s| s.fault.is_some()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 /// Errors of sensor synthesis.
 #[derive(Debug, thiserror::Error)]
@@ -134,6 +159,8 @@ pub struct Reading<'a> {
     pub target: f64,
     /// Minutes to the tool's next failure.
     pub minutes_to_failure: Option<f64>,
+    /// Kind of the sensor fault under way, if any.
+    pub sensor_fault: Option<SensorFaultKind>,
 }
 
 impl Reading<'_> {
@@ -149,8 +176,31 @@ impl Reading<'_> {
             phase: self.phase.map(Into::into),
             target: Some(self.target),
             minutes_to_failure: self.minutes_to_failure,
+            sensor_fault: self.sensor_fault,
             source: Source::Sim,
         }
+    }
+
+    /// The reading as one CSV line with the `sensor_fault` column last
+    /// ([`CSV_FIELDS_WITH_FAULT`]).
+    pub fn write_csv_line_with_fault(&self, w: &mut impl Write) -> io::Result<()> {
+        let opt = |x: Option<f64>| x.map(py_repr).unwrap_or_default();
+        writeln_crlf(
+            w,
+            &[
+                &py_repr(self.t),
+                self.tool_id,
+                self.sensor_id,
+                &py_repr(self.value),
+                self.state,
+                self.recipe_id.unwrap_or(""),
+                self.phase.unwrap_or(""),
+                &py_repr(self.target),
+                &opt(self.minutes_to_failure),
+                "sim",
+                self.sensor_fault.map_or("", SensorFaultKind::as_str),
+            ],
+        )
     }
 
     /// The reading as one CSV line (with `\r\n`), as Python's `csv.DictWriter` writes it.
@@ -314,8 +364,18 @@ where
         let hist: &[&ToolSetting] = settings.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let hist_t: Vec<f64> = hist.iter().map(|s| s.from_h * 60.0).collect();
         let window = eq.degradation_window_h * 60.0;
+        // renewals for ageing: the end of each PM, and each repair
+        let mut renewals: Vec<f64> =
+            tl.windows(2).filter(|w| w[0].1 == "PM" && w[1].1 != "PM").map(|w| w[1].0).collect();
+        renewals.extend(index.repairs.get(tool_id.as_str()).map_or(&[][..], Vec::as_slice));
+        renewals.sort_by(f64::total_cmp);
 
         for spec in sensors_for(Some(eq))? {
+            let faults = spec.fault.as_ref().map_or_else(Vec::new, |f| {
+                fault_intervals(f, &mut tool_rng(sampling.seed, tool_id, &format!("fault:{}", spec.id)), index.horizon)
+            });
+            let mut stuck: Option<f64> = None;
+            let mut last_value: Option<f64> = None;
             let step_min = spec.period_min.unwrap_or(sampling.period_min);
             let mut noise = tool_rng(sampling.seed, tool_id, &format!("sensor:{}", spec.id));
             let (base_gain, base_offset) = tool_variation(sampling.seed, tool_id, &spec);
@@ -365,6 +425,12 @@ where
                         goal += spec.drift_to_failure * (1.0 - m / window);
                     }
                 }
+                // ageing since the last PM or repair (not a failure precursor)
+                if spec.aging_per_day != 0.0 && spec.drift_states.iter().any(|s| s == state) {
+                    let r = renewals.partition_point(|&x| x <= t);
+                    let since = if r > 0 { renewals[r - 1] } else { 0.0 };
+                    goal += spec.aging_per_day * (t - since) / 1440.0;
+                }
 
                 // first-order response
                 let yv = match y {
@@ -391,7 +457,21 @@ where
                 if spec.noise_std != 0.0 {
                     value += noise.gauss(0.0, spec.noise_std);
                 }
-                let value = py_round(value, 6);
+                let mut value = py_round(value, 6);
+                // a fault of the sensor itself
+                let next_fault = faults.partition_point(|&(_, end)| end <= t);
+                let sensor_fault = match (spec.fault.as_ref(), faults.get(next_fault)) {
+                    (Some(fault), Some(&(start, _))) if start <= t => Some(fault),
+                    _ => None,
+                };
+                match sensor_fault {
+                    Some(fault) if fault.kind == SensorFaultKind::Stuck => {
+                        value = *stuck.get_or_insert(last_value.unwrap_or(value));
+                    }
+                    Some(fault) => value = py_round(value + fault.offset, 6),
+                    None => stuck = None,
+                }
+                last_value = Some(value);
 
                 if spec.drift_states.iter().any(|s| s == state) && settled {
                     let bad = lo.is_some_and(|l| value < l) || hi.is_some_and(|h| value > h);
@@ -415,11 +495,129 @@ where
                     phase: phase_name,
                     target: py_round(target, 6),
                     minutes_to_failure: mtf.map(|m| py_round(m, 3)),
+                    sensor_fault: sensor_fault.map(|f| f.kind),
                 })?;
             }
         }
     }
     Ok(alarms)
+}
+
+/// How well sensor alarms foretell the failures of one equipment type: the
+/// numbers to calibrate its `ConditionMonitoring` from (ADR 0007).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AlarmStats {
+    /// Equipment type id.
+    pub equipment_type: String,
+    /// Tools of the type.
+    pub tools: usize,
+    /// Failures, averted ones (`predictive_maintenance`) included.
+    pub failures: usize,
+    /// Failures with an alarm in their degradation window before them.
+    pub detected: usize,
+    /// `detected / failures` (3 decimals): the monitoring's `recall`.
+    pub recall: Option<f64>,
+    /// Median hours from a detected failure's first alarm to the failure (2 decimals): its `lead_h`.
+    pub lead_h: Option<f64>,
+    /// Alarms in no failure's degradation window.
+    pub false_alarms: usize,
+    /// False alarms per week and tool (3 decimals): its `false_alarms_per_week`.
+    pub false_alarms_per_week: f64,
+}
+
+/// [`AlarmStats`] per equipment type (sorted by id) from the simulated
+/// events and the sensor `alarm` events of [`for_each_reading`]. An alarm
+/// foretells a failure when it falls in the failure's degradation window,
+/// after the previous failure ended; time runs to the last event.
+pub fn alarm_stats(
+    events: &[SimEvent],
+    alarms: &[SimEvent],
+    tools: &BTreeMap<String, &EquipmentType>,
+) -> Vec<AlarmStats> {
+    let horizon = events.iter().chain(alarms).map(|e| e.t).fold(0.0, f64::max);
+    let mut fails: HashMap<&str, Vec<(f64, f64)>> = HashMap::new();
+    for e in events {
+        let Some(tool) = e.tool_id.as_deref() else { continue };
+        match e.kind {
+            EventKind::Failure => fails.entry(tool).or_default().push((e.t, e.t)),
+            EventKind::PredictiveMaintenance => {
+                fails.entry(tool).or_default().push((e.t + e.value.unwrap_or(0.0), e.t));
+            }
+            _ => {}
+        }
+    }
+    let mut alarm_t: HashMap<&str, Vec<f64>> = HashMap::new();
+    for a in alarms.iter().filter(|a| a.kind == EventKind::Alarm) {
+        if let Some(tool) = a.tool_id.as_deref() {
+            alarm_t.entry(tool).or_default().push(a.t);
+        }
+    }
+    let mut by_type: BTreeMap<&str, (usize, usize, usize, Vec<f64>, usize)> = BTreeMap::new();
+    for (tool, eq) in tools {
+        let entry = by_type.entry(eq.id.as_str()).or_default();
+        entry.0 += 1;
+        let window = eq.degradation_window_h * 60.0;
+        let fs: &[(f64, f64)] = fails.get(tool.as_str()).map_or(&[], Vec::as_slice);
+        let mut ts: Vec<f64> = alarm_t.get(tool.as_str()).cloned().unwrap_or_default();
+        ts.sort_by(f64::total_cmp);
+        let mut foretelling = vec![false; ts.len()];
+        let mut prev_end = f64::NEG_INFINITY;
+        for &(ft, end) in fs {
+            entry.1 += 1;
+            let from = (ft - window).max(prev_end);
+            let first = ts.partition_point(|&t| t < from);
+            let last = ts.partition_point(|&t| t <= end);
+            if first < last {
+                entry.2 += 1;
+                entry.3.push((ft - ts[first]) / 60.0);
+                foretelling[first..last].iter_mut().for_each(|x| *x = true);
+            }
+            prev_end = end;
+        }
+        entry.4 += foretelling.iter().filter(|&&x| !x).count();
+    }
+    let weeks = horizon / (7.0 * 24.0 * 60.0);
+    by_type
+        .into_iter()
+        .map(|(id, (n, failures, detected, mut leads, false_alarms))| {
+            leads.sort_by(f64::total_cmp);
+            let median = (!leads.is_empty()).then(|| {
+                let m = leads.len() / 2;
+                if leads.len() % 2 == 1 { leads[m] } else { (leads[m - 1] + leads[m]) / 2.0 }
+            });
+            AlarmStats {
+                equipment_type: id.to_owned(),
+                tools: n,
+                failures,
+                detected,
+                recall: (failures > 0).then(|| py_round(detected as f64 / failures as f64, 3)),
+                lead_h: median.map(|m| py_round(m, 2)),
+                false_alarms,
+                false_alarms_per_week: if weeks > 0.0 {
+                    py_round(false_alarms as f64 / (n as f64 * weeks), 3)
+                } else {
+                    0.0
+                },
+            }
+        })
+        .collect()
+}
+
+/// (start, end) of a sensor's faults up to `horizon`: exponential gaps of
+/// mean one week / `per_week` between the end of one and the start of the next.
+fn fault_intervals(fault: &SensorFault, rng: &mut PyRandom, horizon: f64) -> Vec<(f64, f64)> {
+    let rate = fault.per_week / (7.0 * 24.0 * 60.0);
+    let mut out = Vec::new();
+    let mut t = 0.0;
+    loop {
+        t += rng.expovariate(rate);
+        if t > horizon {
+            return out;
+        }
+        let end = t + fault.duration_h * 60.0;
+        out.push((t, end));
+        t = end;
+    }
 }
 
 /// All readings and the alarm events, collected.
@@ -445,11 +643,21 @@ pub fn write_csv_to(
     sampling: &Sampling,
     ctx: &Context,
 ) -> Result<(usize, Vec<SimEvent>), SensorError> {
-    writeln_crlf(w, &CSV_FIELDS)?;
+    let faults = has_sensor_faults(tools)?;
+    if faults {
+        writeln_crlf(w, &CSV_FIELDS_WITH_FAULT)?;
+    } else {
+        writeln_crlf(w, &CSV_FIELDS)?;
+    }
     let mut n = 0;
     let alarms = for_each_reading(events, tools, sampling, ctx, |r| {
         n += 1;
-        Ok(r.write_csv_line(w)?)
+        if faults {
+            r.write_csv_line_with_fault(w)?
+        } else {
+            r.write_csv_line(w)?
+        }
+        Ok(())
     })?;
     Ok((n, alarms))
 }
@@ -568,14 +776,21 @@ struct Index<'e> {
     /// Per tool: (failure time, end of its precursor drift) in time order;
     /// an averted failure (`predictive_maintenance`) ends at the maintenance.
     failures: HashMap<&'e str, Vec<(f64, f64)>>,
+    /// Per tool: repair times, in time order.
+    repairs: HashMap<&'e str, Vec<f64>>,
     segments: HashMap<&'e str, Vec<Segment<'e>>>,
     horizon: f64,
 }
 
 impl<'e> Index<'e> {
     fn new(events: &'e [SimEvent], tools: &BTreeMap<String, &EquipmentType>) -> Self {
-        let mut ix =
-            Index { changes: HashMap::new(), failures: HashMap::new(), segments: HashMap::new(), horizon: 0.0 };
+        let mut ix = Index {
+            changes: HashMap::new(),
+            failures: HashMap::new(),
+            repairs: HashMap::new(),
+            segments: HashMap::new(),
+            horizon: 0.0,
+        };
         let mut job: HashMap<&str, (&str, f64)> = HashMap::new(); // tool -> (step_id, elapsed)
         let mut prod_since: HashMap<&str, f64> = HashMap::new();
         for e in events {
@@ -600,6 +815,7 @@ impl<'e> Index<'e> {
                     }
                 }
                 EventKind::Failure => ix.failures.entry(tool).or_default().push((e.t, e.t)),
+                EventKind::Repair => ix.repairs.entry(tool).or_default().push(e.t),
                 EventKind::PredictiveMaintenance => {
                     let ahead = e.value.unwrap_or(0.0);
                     ix.failures.entry(tool).or_default().push((e.t + ahead, e.t));

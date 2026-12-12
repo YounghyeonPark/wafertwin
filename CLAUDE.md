@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 45 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 46 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -283,6 +283,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    Open: false alarms (roadmap 4), calibrating lead/recall from synthetic
    sensor alarms, APC (setting changes on alarms), policies with more context
    (PM due soon, WIP), Python policies run by the engine.
-4. Noisier sensor realism for ML: sensor faults, non-failure drifts, false alarms.
+4. Sensor realism: done 2026-12-12, schema 0.15.0. `SensorSpec.aging_per_day`
+   (since the last PM end or repair), `SensorSpec.fault` (stuck | offset,
+   stream `fault:{sensor}` per tool, intervals to the events' horizon),
+   `SensorReading.sensor_fault` (CSV column only with a fault model, so the
+   CSV parity holds; Parquet column always), false condition alarms
+   (`false_alarms_per_week`, stream "false_alarm", no `value`, only while up),
+   `alarm_stats` (tests `crates/wafertwin-sensors/tests/realism.rs`). Example
+   60 days: sensor alarms detect ~all failures (recall 0.9-1.0, lead 3.5-8.9 h;
+   synthetic precursors are strong), false alarms only FURNACE 2.0 and LITHO
+   0.9 per week; monitoring set from them + `predictive`: failures 68 -> 1,
+   131 maintenances (53 false), CT 13.37 -> 12.57 h. Open: dropout (missing
+   values), noise bursts, KPI for false-alarm maintenances.
 5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

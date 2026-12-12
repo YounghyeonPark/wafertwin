@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use wafertwin_core::{EventKind, SimEvent, read_jsonl};
+use wafertwin_core::{EventKind, SensorFaultKind, SimEvent, read_jsonl};
 use wafertwin_parquet::{Error, EventWriter, ReadingWriter, read_events, read_readings, write_events};
 use wafertwin_sensors::Reading;
 
@@ -44,6 +44,7 @@ fn readings_round_trip_and_files_are_checked() {
             phase: Some("main_etch"),
             target: 1500.0,
             minutes_to_failure: Some(123.5),
+            sensor_fault: Some(SensorFaultKind::Stuck),
         },
         Reading {
             t: 5.0,
@@ -55,6 +56,7 @@ fn readings_round_trip_and_files_are_checked() {
             phase: None,
             target: 0.0,
             minutes_to_failure: None,
+            sensor_fault: None,
         },
     ];
     let dir = tempfile::tempdir().unwrap();

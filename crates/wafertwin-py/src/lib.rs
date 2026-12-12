@@ -456,6 +456,15 @@ fn sensor_catalog(tools_: &str, seed: u64) -> PyResult<String> {
     Ok(to_json(&wafertwin_sensors::sensor_catalog(&tools, seed).map_err(|e| err("sensors", e))?))
 }
 
+/// How well sensor alarms foretell failures, per equipment type (JSON array of `AlarmStats`).
+#[pyfunction]
+fn alarm_stats(events_: &Bound<'_, PyAny>, alarms_: &Bound<'_, PyAny>, tools_: &str) -> PyResult<String> {
+    let (events, alarms) = (events_of(events_)?, events_of(alarms_)?);
+    let owned = tools(tools_)?;
+    let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+    Ok(to_json(&wafertwin_sensors::alarm_stats(&events, &alarms, &tools)))
+}
+
 /// KPIs of an event stream (JSONL); `tool_group_of` is a JSON object tool id -> group.
 /// `due_allowance_min` (JSON object product -> minutes, from [`due_allowances`])
 /// adds the delivery KPIs. Returns `kpis.json` text.
@@ -572,6 +581,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write_sensors_csv, m)?)?;
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
+    m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;

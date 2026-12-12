@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Route.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/Route.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -336,6 +336,13 @@
       "description": "Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair",
       "exclusiveMinimum": 0,
       "title": "Maintenance H",
+      "type": "number"
+     },
+     "false_alarms_per_week": {
+      "default": 0.0,
+      "description": "False alarms (no failure coming) per week and tool, on average, while the tool is up",
+      "minimum": 0,
+      "title": "False Alarms Per Week",
       "type": "number"
      }
     },
@@ -415,6 +422,45 @@
      "duration_h"
     ],
     "title": "Maintenance",
+    "type": "object"
+   },
+   "SensorFault": {
+    "additionalProperties": false,
+    "description": "Random faults of a sensor (not of the tool): they start at exponential\nintervals, ``per_week`` on average per tool, and last ``duration_h``.",
+    "properties": {
+     "per_week": {
+      "description": "Faults per week and tool, on average",
+      "exclusiveMinimum": 0,
+      "title": "Per Week",
+      "type": "number"
+     },
+     "duration_h": {
+      "description": "Hours a fault lasts",
+      "exclusiveMinimum": 0,
+      "title": "Duration H",
+      "type": "number"
+     },
+     "kind": {
+      "default": "stuck",
+      "enum": [
+       "stuck",
+       "offset"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0.0,
+      "description": "Error of an `offset` fault (same unit)",
+      "title": "Offset",
+      "type": "number"
+     }
+    },
+    "required": [
+     "per_week",
+     "duration_h"
+    ],
+    "title": "SensorFault",
     "type": "object"
    },
    "SensorSpec": {
@@ -519,6 +565,24 @@
       "minimum": 0,
       "title": "Time Constant Min",
       "type": "number"
+     },
+     "aging_per_day": {
+      "default": 0.0,
+      "description": "Ageing: change of the value per day since the tool's last PM or repair, in the drift states (not a failure precursor)",
+      "title": "Aging Per Day",
+      "type": "number"
+     },
+     "fault": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SensorFault"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
      }
     },
     "required": [
@@ -755,8 +819,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -799,8 +863,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "Layout": {
   "$defs": {
@@ -919,8 +983,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Layout.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/Layout.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1033,8 +1097,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "Scenario": {
   "additionalProperties": false,
@@ -1106,8 +1170,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1222,7 +1286,7 @@
      }
     ],
     "default": null,
-    "description": "For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit",
+    "description": "For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm)",
     "title": "Value"
    },
    "source": {
@@ -1241,10 +1305,51 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "SensorSpec": {
+  "$defs": {
+   "SensorFault": {
+    "additionalProperties": false,
+    "description": "Random faults of a sensor (not of the tool): they start at exponential\nintervals, ``per_week`` on average per tool, and last ``duration_h``.",
+    "properties": {
+     "per_week": {
+      "description": "Faults per week and tool, on average",
+      "exclusiveMinimum": 0,
+      "title": "Per Week",
+      "type": "number"
+     },
+     "duration_h": {
+      "description": "Hours a fault lasts",
+      "exclusiveMinimum": 0,
+      "title": "Duration H",
+      "type": "number"
+     },
+     "kind": {
+      "default": "stuck",
+      "enum": [
+       "stuck",
+       "offset"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "offset": {
+      "default": 0.0,
+      "description": "Error of an `offset` fault (same unit)",
+      "title": "Offset",
+      "type": "number"
+     }
+    },
+    "required": [
+     "per_week",
+     "duration_h"
+    ],
+    "title": "SensorFault",
+    "type": "object"
+   }
+  },
   "additionalProperties": false,
   "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else ``level[state]``)\n         + precursor drift in the ``degradation_window_h`` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n``gain`` and ``offset`` make each tool of the type a little different\n(``tool_gain_std``, ``tool_offset_std``, plus any ``ToolSetting``);\n``time_constant_min`` makes the value follow setpoint changes gradually.",
   "properties": {
@@ -1346,6 +1451,24 @@
     "minimum": 0,
     "title": "Time Constant Min",
     "type": "number"
+   },
+   "aging_per_day": {
+    "default": 0.0,
+    "description": "Ageing: change of the value per day since the tool's last PM or repair, in the drift states (not a failure precursor)",
+    "title": "Aging Per Day",
+    "type": "number"
+   },
+   "fault": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/SensorFault"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
    }
   },
   "required": [
@@ -1356,8 +1479,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -1432,6 +1555,23 @@
     "default": null,
     "title": "Minutes To Failure"
    },
+   "sensor_fault": {
+    "anyOf": [
+     {
+      "enum": [
+       "stuck",
+       "offset"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Kind of the sensor fault under way (`stuck`, `offset`), if any",
+    "title": "Sensor Fault"
+   },
    "source": {
     "default": "sim",
     "enum": [
@@ -1451,8 +1591,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "Recipe": {
   "$defs": {
@@ -1550,8 +1690,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.15.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -1602,7 +1742,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.14.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.15.0"
  }
 }

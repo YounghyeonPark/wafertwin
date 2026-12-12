@@ -4,7 +4,23 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.14.0 (unreleased)
+## Schema 0.15.0 (unreleased)
+
+- Sensor realism: `SensorSpec.aging_per_day` (drift since the tool's last
+  PM or repair, not a precursor) and `SensorSpec.fault` (`SensorFault`:
+  `per_week`, `duration_h`, `kind` stuck | offset, `offset`); readings carry
+  `SensorReading.sensor_fault` during a fault (CSV column `sensor_fault`
+  only when a sensor has a fault model; Parquet column always). Fault
+  intervals come from their own stream per (tool, sensor), so readings
+  without faults are unchanged.
+- False condition alarms: `ConditionMonitoring.false_alarms_per_week`; a
+  false `condition_alarm` has no `value`, comes only while the tool is up,
+  and a policy acts on it like on any other.
+- `wafertwin_sensors::alarm_stats` (Python `sensors.alarm_stats`): recall,
+  median lead and false alarms per week of sensor alarms per equipment type,
+  to calibrate `monitoring` from synthetic or real alarms.
+
+## Schema 0.14.0
 
 - Condition-based maintenance (ADR 0007): `EquipmentType.monitoring`
   (`ConditionMonitoring`: `lead_h`, `recall`, `maintenance_h`) raises a

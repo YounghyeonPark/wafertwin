@@ -39,7 +39,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from wafertwin.core import (
     EquipmentType,
@@ -58,6 +58,8 @@ SETTLE_TAUS = 3.0  # alarms are not checked until a sensor has settled after a t
 CSV_FIELDS = [
     "t", "tool_id", "sensor_id", "value", "state", "recipe_id", "phase", "target", "minutes_to_failure", "source",
 ]  # fmt: skip
+CSV_FIELDS_WITH_FAULT = [*CSV_FIELDS, "sensor_fault"]
+"""The header when any sensor has a ``fault`` model."""
 
 _SPECS = TypeAdapter(list[SensorSpec])
 _READINGS = TypeAdapter(list[SensorReading])
@@ -186,6 +188,35 @@ def sensor_catalog(tools: dict[str, EquipmentType], seed: int = 0) -> list[dict]
     return json.loads(_call(engine.get().sensor_catalog, {"tools_": engine.js_map(tools), "seed": seed}))
 
 
+class AlarmStats(BaseModel):
+    """How well sensor alarms foretell the failures of one equipment type: the
+    numbers to calibrate its ``ConditionMonitoring`` from (ADR 0007)."""
+
+    equipment_type: str
+    tools: int
+    failures: int
+    """Failures, averted ones (``predictive_maintenance``) included."""
+    detected: int
+    """Failures with an alarm in their degradation window before them."""
+    recall: float | None
+    lead_h: float | None
+    """Median hours from a detected failure's first alarm to the failure."""
+    false_alarms: int
+    """Alarms in no failure's degradation window."""
+    false_alarms_per_week: float
+    """Per tool."""
+
+
+def alarm_stats(
+    events: Iterable[SimEvent], alarms: Iterable[SimEvent], tools: dict[str, EquipmentType]
+) -> list[AlarmStats]:
+    """Recall, lead time and false alarm rate of the sensor ``alarms`` (from
+    ``write_csv`` and friends) against the failures in ``events``, per
+    equipment type (sorted by id)."""
+    out = engine.get().alarm_stats(engine.events_js(events), engine.events_js(alarms), engine.js_map(tools))
+    return [AlarmStats.model_validate(a) for a in json.loads(out)]
+
+
 # ------------------------------------------------------------------ engine
 
 
@@ -208,7 +239,10 @@ def _call(f, kw: dict[str, Any]):
 
 __all__ = [
     "CSV_FIELDS",
+    "CSV_FIELDS_WITH_FAULT",
     "TEMPLATES",
+    "AlarmStats",
+    "alarm_stats",
     "Context",
     "check",
     "iter_readings",

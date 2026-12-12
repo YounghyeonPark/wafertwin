@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "SensorFaultKind": {
+      "description": "How a faulty sensor reads.",
+      "oneOf": [
+        {
+          "const": "stuck",
+          "description": "Holds the last reading before the fault.",
+          "type": "string"
+        },
+        {
+          "const": "offset",
+          "description": "Reads `offset` away from the true value.",
+          "type": "string"
+        }
+      ]
+    },
     "Source": {
       "description": "Where an event or reading came from.",
       "oneOf": [
@@ -16,7 +31,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.14.0/SensorReading.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SensorReading.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One sample of one sensor on one tool (sim or live).\n\n`minutes_to_failure` is a training label for predictive maintenance:\nthe time until this tool's next failure, or None if none follows.",
@@ -42,6 +57,17 @@
         "string",
         "null"
       ]
+    },
+    "sensor_fault": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SensorFaultKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Kind of the sensor fault under way (`stuck`, `offset`), if any"
     },
     "sensor_id": {
       "description": "The sensor.",
@@ -88,5 +114,5 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "x-wafertwin-schema-version": "0.14.0"
+  "x-wafertwin-schema-version": "0.15.0"
 }

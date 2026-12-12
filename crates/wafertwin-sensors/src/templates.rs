@@ -43,6 +43,8 @@ fn s(id: &str, name: &str, unit: &str, level: [(&str, f64); 3], noise: f64, o: O
         tool_offset_std: o.offset.unwrap_or(noise),
         tool_gain_std: o.gain,
         time_constant_min: o.tau,
+        aging_per_day: 0.0,
+        fault: None,
     }
 }
 

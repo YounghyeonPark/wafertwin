@@ -97,7 +97,11 @@
 //! job resumes afterwards). A maintenance is a `predictive_maintenance` event
 //! (`value` = minutes the averted failure was ahead) and state `PM` for
 //! `maintenance_h`; it cancels the failure and draws a new time to failure
-//! when it ends. A failure that comes first drops it.
+//! when it ends. A failure that comes first drops it. With
+//! `false_alarms_per_week` a running tool (not down, not in PM) also raises
+//! alarms without a failure coming, at exponential intervals (stream
+//! `"false_alarm"`); they have no `value`, and a maintenance after one renews
+//! the tool all the same.
 //!
 //! The only output is a list of [`SimEvent`]; viewers, analytics and the
 //! sensor model read that.
@@ -203,6 +207,10 @@ enum Action {
         life: u64,
     },
     MaintEnd {
+        tool: usize,
+    },
+    /// A condition alarm without a failure coming (`false_alarms_per_week`).
+    FalseAlarm {
         tool: usize,
     },
     Repair {
@@ -338,6 +346,10 @@ struct Tool<'a> {
     maint_due: bool,
     /// Draws whether condition monitoring detects a failure, made at the first draw.
     monitor_rng: Option<PyRandom>,
+    /// Draws the intervals between false alarms.
+    false_alarm_rng: Option<PyRandom>,
+    /// Broken down, from failure to repair.
+    down: bool,
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -601,6 +613,8 @@ impl<'a> Sim<'a> {
                     fail_t: f64::INFINITY,
                     maint_due: false,
                     monitor_rng: None,
+                    false_alarm_rng: None,
+                    down: false,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -635,6 +649,7 @@ impl<'a> Sim<'a> {
                 if input.scenario.failures && can_fail(sim.tools[tool].eq) {
                     let t = sim.sample_ttf_min(tool);
                     sim.schedule_failure(tool, 0.0, t);
+                    sim.schedule_false_alarm(tool, 0.0);
                 }
                 for (plan, m) in sim.tools[tool].pm.iter().enumerate() {
                     if let Some(every) = m.every_h {
@@ -696,6 +711,19 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Schedules the tool's next false alarm, if its monitoring has any.
+    fn schedule_false_alarm(&mut self, tool: usize, now: f64) {
+        let seed = self.input.scenario.seed;
+        let tl = &mut self.tools[tool];
+        let Some(m) = tl.eq.and_then(|e| e.monitoring.as_ref()).filter(|m| m.false_alarms_per_week > 0.0) else {
+            return;
+        };
+        let rate = m.false_alarms_per_week / (7.0 * 24.0 * 60.0);
+        let rng = tl.false_alarm_rng.get_or_insert_with(|| tool_rng(seed, &tl.id, "false_alarm"));
+        let t = now + rng.expovariate(rate);
+        self.at(t, Action::FalseAlarm { tool });
+    }
+
     /// Pauses the tool's job for `pause` minutes (a failure or a maintenance):
     /// its remaining time, and a setup under way, resume afterwards. Returns
     /// whether there was a job.
@@ -726,10 +754,11 @@ impl<'a> Sim<'a> {
     }
 
     /// A condition alarm: recorded, then answered by the maintenance policy.
-    fn condition_alarm(&mut self, tool: usize, now: f64) {
+    /// A false one has no `value` (minutes to the failure).
+    fn condition_alarm(&mut self, tool: usize, now: f64, real: bool) {
         let mut e = event(now, EventKind::ConditionAlarm);
         e.tool_id = Some(self.tools[tool].id.clone());
-        e.value = Some(self.tools[tool].fail_t - now);
+        e.value = real.then(|| self.tools[tool].fail_t - now);
         self.events.push(e);
         let Some(policy) = self.policy.as_ref() else { return };
         let tl = &self.tools[tool];
@@ -1246,6 +1275,7 @@ impl<'a> Sim<'a> {
                 Action::Fail { tool, .. } if self.tools[tool].in_pm => self.tools[tool].fail_after_pm = true,
                 Action::Fail { tool, .. } => {
                     self.tools[tool].maint_due = false; // the repair renews the tool
+                    self.tools[tool].down = true;
                     let ttr = self.sample_ttr_min(tool);
                     let mut e = event(now, EventKind::Failure);
                     e.tool_id = Some(self.tools[tool].id.clone());
@@ -1260,6 +1290,7 @@ impl<'a> Sim<'a> {
                     self.at(now + ttr, Action::Repair { tool });
                 }
                 Action::Repair { tool } => {
+                    self.tools[tool].down = false;
                     let mut e = event(now, EventKind::Repair);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
@@ -1274,7 +1305,15 @@ impl<'a> Sim<'a> {
                 }
                 Action::Alarm { tool, life } => {
                     if life == self.tools[tool].life {
-                        self.condition_alarm(tool, now);
+                        self.condition_alarm(tool, now, true);
+                    }
+                }
+                Action::FalseAlarm { tool } => {
+                    self.schedule_false_alarm(tool, now);
+                    let tl = &self.tools[tool];
+                    // only a running tool raises one, and none while a maintenance is pending
+                    if !tl.down && !tl.in_pm && !tl.maint_due {
+                        self.condition_alarm(tool, now, false);
                     }
                 }
                 Action::MaintEnd { tool } => {

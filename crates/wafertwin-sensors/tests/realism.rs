@@ -1,0 +1,116 @@
+//! Sensor realism for ML: ageing, faults of the sensor itself, and alarm
+//! statistics against the failures.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+use wafertwin_core::{EquipmentType, EventKind, SensorFaultKind, SimEvent, from_value};
+use wafertwin_sensors::{CSV_FIELDS_WITH_FAULT, Context, Sampling, alarm_stats, readings, write_csv_to};
+
+fn state(t: f64, s: &str) -> SimEvent {
+    let mut e = SimEvent::new(t, EventKind::ToolState);
+    e.tool_id = Some("E-01".into());
+    e.state = Some(s.into());
+    e
+}
+
+fn equipment(sensor: Value) -> EquipmentType {
+    let mut x = json!({"id": "x", "name": "x", "unit": "u", "level": {"IDLE": 100.0, "PM": 0.0}});
+    x.as_object_mut().unwrap().extend(sensor.as_object().unwrap().clone());
+    from_value(json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0], "sensors": [x]})).unwrap()
+}
+
+fn tools(eq: &EquipmentType) -> BTreeMap<String, &EquipmentType> {
+    [("E-01".to_string(), eq)].into()
+}
+
+#[test]
+fn ageing_runs_from_the_last_pm() {
+    // 1.44 a day = 0.001 a minute
+    let eq = equipment(json!({"aging_per_day": 1.44}));
+    let events = vec![state(0.0, "IDLE"), state(1000.0, "PM"), state(1060.0, "IDLE"), state(2000.0, "IDLE")];
+    let (rows, _) =
+        readings(&events, &tools(&eq), &Sampling { period_min: 10.0, ..Sampling::default() }, &Context::default())
+            .unwrap();
+    let at = |t: f64| rows.iter().find(|r| r.t == t).unwrap().value;
+    assert!((at(500.0) - 100.5).abs() < 1e-9);
+    assert_eq!(at(1030.0), 0.0, "PM: not a drift state");
+    assert!((at(1100.0) - 100.04).abs() < 1e-9);
+    assert!(rows.iter().all(|r| r.minutes_to_failure.is_none() && r.sensor_fault.is_none()));
+}
+
+/// Two weeks idle, sampled each minute.
+fn faulty(fault: Value) -> (Vec<wafertwin_core::SensorReading>, Vec<SimEvent>, EquipmentType) {
+    let eq = equipment(json!({"noise_std": 1.0, "high_limit": 120.0, "fault": fault}));
+    let events = vec![state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")];
+    let (rows, alarms) =
+        readings(&events, &tools(&eq), &Sampling { period_min: 1.0, ..Sampling::default() }, &Context::default())
+            .unwrap();
+    (rows, alarms, eq)
+}
+
+#[test]
+fn offset_faults_shift_readings_and_raise_alarms() {
+    let (rows, alarms, eq) = faulty(json!({"per_week": 10.0, "duration_h": 1.0, "kind": "offset", "offset": 50.0}));
+    let (bad, good): (Vec<_>, Vec<_>) = rows.iter().partition(|r| r.sensor_fault.is_some());
+    // 10 faults of 1 h a week: about 6 % of the time
+    let share = bad.len() as f64 / rows.len() as f64;
+    assert!((0.03..0.10).contains(&share), "{share}");
+    assert!(bad.iter().all(|r| r.sensor_fault == Some(SensorFaultKind::Offset) && r.value > 135.0));
+    assert!(good.iter().all(|r| (r.value - 100.0).abs() < 6.0));
+    // each fault breaks the limit once; no failure foretold them
+    let starts = rows.windows(2).filter(|w| w[0].sensor_fault.is_none() && w[1].sensor_fault.is_some()).count();
+    assert_eq!(alarms.len(), starts);
+    let stats = &alarm_stats(&[state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")], &alarms, &tools(&eq))[0];
+    assert_eq!((stats.failures, stats.recall, stats.false_alarms), (0, None, alarms.len()));
+    assert!((stats.false_alarms_per_week - alarms.len() as f64 / 2.0).abs() < 1e-3);
+
+    // the CSV gains the label column
+    let mut csv = Vec::new();
+    let events = vec![state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")];
+    let sampling = Sampling { period_min: 60.0, ..Sampling::default() };
+    write_csv_to(&mut csv, &events, &tools(&eq), &sampling, &Context::default()).unwrap();
+    let text = String::from_utf8(csv).unwrap();
+    assert_eq!(text.lines().next().unwrap(), CSV_FIELDS_WITH_FAULT.join(","));
+}
+
+#[test]
+fn stuck_sensors_hold_their_last_reading() {
+    let (rows, _, _) = faulty(json!({"per_week": 10.0, "duration_h": 1.0}));
+    let mut faults = 0;
+    for w in rows.windows(2) {
+        if w[1].sensor_fault == Some(SensorFaultKind::Stuck) {
+            assert_eq!(w[1].value, w[0].value, "at {}", w[1].t);
+            faults += usize::from(w[0].sensor_fault.is_none());
+        }
+    }
+    assert!(faults > 10, "{faults}");
+}
+
+#[test]
+fn alarm_stats_measure_recall_lead_and_false_alarms() {
+    let eq: EquipmentType =
+        from_value(json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0], "degradation_window_h": 10.0})).unwrap();
+    let tool = |mut e: SimEvent| {
+        e.tool_id = Some("E-01".into());
+        e
+    };
+    let alarm = |t: f64| tool(SimEvent::new(t, EventKind::Alarm));
+    // failures at 20 h and 50 h, a failure averted at 80 h by a maintenance at 75 h; one week in all
+    let mut pm = tool(SimEvent::new(75.0 * 60.0, EventKind::PredictiveMaintenance));
+    pm.value = Some(5.0 * 60.0);
+    let events = vec![
+        tool(SimEvent::new(20.0 * 60.0, EventKind::Failure)),
+        tool(SimEvent::new(50.0 * 60.0, EventKind::Failure)),
+        pm,
+        state(7.0 * 1440.0, "IDLE"),
+    ];
+    // 16 h and 18 h foretell the first (lead 4 h); 72 h the averted one (lead 8 h);
+    // 2 h (outside the first window) and 100 h are false; none before the second
+    let alarms: Vec<SimEvent> = [2.0, 16.0, 18.0, 72.0, 100.0].iter().map(|h| alarm(h * 60.0)).collect();
+    let stats = alarm_stats(&events, &alarms, &[("E-01".to_string(), &eq)].into());
+    let s = &stats[0];
+    assert_eq!((s.equipment_type.as_str(), s.tools, s.failures, s.detected), ("E", 1, 3, 2));
+    assert_eq!((s.recall, s.lead_h, s.false_alarms), (Some(0.667), Some(6.0), 2));
+    assert_eq!(s.false_alarms_per_week, 2.0);
+}

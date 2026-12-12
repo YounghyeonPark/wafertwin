@@ -147,6 +147,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   ```
   On the example (60 days, every type monitored as above) `predictive` cuts
   failures from 68 to 17 and mean cycle time from 13.4 h to 12.5 h.
+  `false_alarms_per_week` adds alarms without a failure coming (no
+  `value`); a policy acts on them too, so they cost maintenance time.
+  `sensors.alarm_stats(events, alarms, tools)` measures recall, median lead
+  and false alarms per week of the synthetic sensor alarms per equipment
+  type, the numbers to set `monitoring` from.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -172,6 +177,18 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (`t, tool_id, sensor_id, value, state, minutes_to_failure`): value by tool
   state, a drift ramp in the window before each failure, Gaussian noise.
   Leaving a limit raises an `alarm` event.
+- Not every alarm is a precursor. `aging_per_day` lets a sensor creep since
+  the tool's last PM or repair (a drift unrelated to failures), and `fault`
+  gives the sensor faults of its own: `stuck` (holds its last reading) or
+  `offset` (reads `offset` away) for `duration_h`, `per_week` on average per
+  tool. Readings during a fault carry `sensor_fault` (`stuck`, `offset`), a
+  label for sensor fault detection; the CSV gets that column only when some
+  sensor has a fault model.
+
+  ```json
+  {"id": "rf_reflected", "aging_per_day": 0.2,
+   "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}
+  ```
 - `minutes_to_failure` is the label for remaining-useful-life and
   anomaly-detection models. Built-in sensor templates: furnace, litho, etch,
   implant, wet, cvd, cmp, metrology, generic. Their numbers are illustrative;

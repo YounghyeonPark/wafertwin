@@ -23,6 +23,7 @@ from wafertwin.core import (
     Maintenance,
     QueueTimeLimit,
     Scenario,
+    SensorFault,
     SetupChange,
     ToolGroup,
     engine,
@@ -484,3 +485,42 @@ def test_condition_monitoring_and_maintenance_policy(fab, run2):
     registry.register("maintenance_policies", "mine", object())
     with pytest.raises(NotImplementedError, match="Python plugin"):
         kpis("mine")
+
+
+def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValueError, match="offset"):
+        SensorFault(per_week=1, duration_h=1, kind="offset")
+    scenario = Scenario(id="t", horizon_h=24 * 14, seed=2)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    tools = sensors.tool_equipment(line, groups, fab.equipment)
+    _, alarms = sensors.write_csv(events, tools, tmp_path / "plain.csv", period_min=10)
+    assert (tmp_path / "plain.csv").read_text().splitlines()[0] == ",".join(sensors.CSV_FIELDS)
+    stats = {s.equipment_type: s for s in sensors.alarm_stats(events, alarms, tools)}
+    assert set(stats) == {e.id for e in tools.values()}
+    failed = [s for s in stats.values() if s.failures]
+    assert failed and all(s.detected <= s.failures and (s.lead_h or 0) <= 12 for s in failed)
+    assert sum(s.detected for s in stats.values()) > 0
+
+    # a sensor that ages and gets stuck: labelled readings, a CSV column, more false alarms
+    eq = fab.equipment["ETCH"]
+    spec = sensors.sensors_for(eq)[0].model_copy(
+        update={"aging_per_day": 1.0, "fault": SensorFault(per_week=5, duration_h=2, kind="stuck")}
+    )
+    worn = {t: (eq.model_copy(update={"sensors": [spec]}) if e.id == "ETCH" else e) for t, e in tools.items()}
+    _, worn_alarms = sensors.write_csv(events, worn, tmp_path / "worn.csv", period_min=10)
+    assert (tmp_path / "worn.csv").read_text().splitlines()[0].endswith(",source,sensor_fault")
+    rows = [r for r in sensors.iter_readings(events, worn, period_min=10) if r.sensor_fault]
+    assert rows and all(r.sensor_fault == "stuck" and r.sensor_id == spec.id for r in rows)
+    worn_stats = {s.equipment_type: s for s in sensors.alarm_stats(events, worn_alarms, worn)}
+    assert worn_stats["ETCH"].false_alarms >= stats["ETCH"].false_alarms
+
+    # condition monitoring calibrated from the stats raises false alarms too
+    etch = stats["ETCH"]
+    watch = ConditionMonitoring(
+        lead_h=etch.lead_h or 1, recall=etch.recall or 1, maintenance_h=1, false_alarms_per_week=3
+    )
+    equipment = {**fab.equipment, "ETCH": eq.model_copy(update={"monitoring": watch})}
+    watched = sim.run(fab.products, fab.routes, groups, line, scenario, rails, equipment)
+    false = [e for e in watched if e.kind == "condition_alarm" and e.value is None]
+    assert false and all(e.tool_id.startswith("ETCH") for e in false)

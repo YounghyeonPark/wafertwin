@@ -178,3 +178,34 @@ fn an_unknown_policy_is_an_error() {
     let err = simulate(monitoring(1.0), Some("psychic")).unwrap_err();
     assert!(err.to_string().contains("psychic"), "{err}");
 }
+
+#[test]
+fn false_alarms_come_while_the_tool_is_up() {
+    let noisy = || Some(json!({"lead_h": 2.0, "maintenance_h": 1.0, "false_alarms_per_week": 7.0}));
+    let plain = simulate(monitoring(1.0), None).unwrap();
+    let events = simulate(noisy(), None).unwrap();
+    // recorded only: everything else as before
+    let real = |e: &&SimEvent| e.kind != EventKind::ConditionAlarm || e.value.is_some();
+    assert_eq!(events.iter().filter(real).collect::<Vec<_>>(), plain.iter().collect::<Vec<_>>());
+    let false_alarms: Vec<&SimEvent> =
+        events.iter().filter(|e| e.kind == EventKind::ConditionAlarm && e.value.is_none()).collect();
+    // one a day per tool, less the time down: 2 tools x 60 days
+    assert!((80..=140).contains(&false_alarms.len()), "{}", false_alarms.len());
+    for a in &false_alarms {
+        let state =
+            events.iter().rfind(|e| e.kind == EventKind::ToolState && e.tool_id == a.tool_id && e.t <= a.t).unwrap();
+        assert!(
+            !matches!(state.state.as_deref(), Some("DOWN" | "PM")),
+            "false alarm at {} while {:?}",
+            a.t,
+            state.state
+        );
+    }
+
+    // a policy acts on every alarm: more maintenances than with true alarms only
+    let acting = simulate(noisy(), Some("predictive")).unwrap();
+    let truthful = simulate(monitoring(1.0), Some("predictive")).unwrap();
+    let n = |ev: &[SimEvent]| of(ev, EventKind::PredictiveMaintenance).len();
+    assert!(n(&acting) > n(&truthful) + 50, "{} vs {}", n(&acting), n(&truthful));
+    assert!(unavailable_min(&acting) > unavailable_min(&truthful));
+}

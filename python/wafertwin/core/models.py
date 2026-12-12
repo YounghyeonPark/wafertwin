@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.14.0"
+SCHEMA_VERSION = "0.15.0"
 
 
 class _Model(BaseModel):
@@ -222,6 +222,22 @@ class Route(_Model):
 ToolState = Literal["IDLE", "PROD", "DOWN", "SETUP", "PM"]
 
 
+class SensorFault(_Model):
+    """Random faults of a sensor (not of the tool): they start at exponential
+    intervals, ``per_week`` on average per tool, and last ``duration_h``."""
+
+    per_week: float = Field(gt=0, description="Faults per week and tool, on average")
+    duration_h: float = Field(gt=0, description="Hours a fault lasts")
+    kind: Literal["stuck", "offset"] = "stuck"
+    offset: float = Field(default=0.0, description="Error of an `offset` fault (same unit)")
+
+    @model_validator(mode="after")
+    def _offset_needs_a_value(self) -> SensorFault:
+        if self.kind == "offset" and self.offset == 0:
+            raise ValueError("an offset fault needs a non-zero offset")
+        return self
+
+
 class SensorSpec(_Model):
     """One sensor designed into an equipment type.
 
@@ -250,6 +266,14 @@ class SensorSpec(_Model):
     tool_offset_std: float = Field(default=0.0, ge=0, description="Tool-to-tool offset spread (same unit)")
     tool_gain_std: float = Field(default=0.0, ge=0, description="Tool-to-tool gain spread (0.01 = 1 %)")
     time_constant_min: float = Field(default=0.0, ge=0, description="First-order response to setpoint changes")
+    aging_per_day: float = Field(
+        default=0.0,
+        description="Ageing: change of the value per day since the tool's last PM or repair, in the drift states"
+        " (not a failure precursor)",
+    )
+    fault: SensorFault | None = Field(
+        default=None, description="Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
+    )
 
 
 class ToolSetting(_Model):
@@ -327,6 +351,11 @@ class ConditionMonitoring(_Model):
     maintenance_h: float = Field(
         gt=0,
         description="Hours a maintenance after an alarm takes (tool state PM); it renews the tool like a repair",
+    )
+    false_alarms_per_week: float = Field(
+        default=0.0,
+        ge=0,
+        description="False alarms (no failure coming) per week and tool, on average, while the tool is up",
     )
 
 
@@ -476,7 +505,9 @@ class SimEvent(_Model):
     sensor_id: str | None = Field(default=None, description="For 'alarm' events")
     value: float | None = Field(
         default=None,
-        description="For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit",
+        description="For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit;"
+        " for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure"
+        " (none for a false alarm)",
     )
     source: Literal["sim", "live"] = "sim"
 
@@ -497,4 +528,7 @@ class SensorReading(_Model):
     phase: str | None = None
     target: float | None = Field(default=None, description="Nominal setpoint or level, before tool effects")
     minutes_to_failure: float | None = None
+    sensor_fault: Literal["stuck", "offset"] | None = Field(
+        default=None, description="Kind of the sensor fault under way (`stuck`, `offset`), if any"
+    )
     source: Literal["sim", "live"] = "sim"
