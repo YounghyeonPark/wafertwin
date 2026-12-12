@@ -12,7 +12,9 @@ Built-in readers:
 
 Floor plans: :mod:`wafertwin.ingest.floorplan` reads tools, bays and the
 cleanroom from an image (``image`` extra: NumPy, OpenCV),
-:mod:`wafertwin.ingest.cad` from a DXF drawing (``cad`` extra: ezdxf). Add
+:mod:`wafertwin.ingest.cad` from a DXF drawing (``cad`` extra: ezdxf),
+:mod:`wafertwin.ingest.scan` from a scanned line drawing (tags by OCR,
+``ocr`` extra). Add
 IFC parsers as ``wafertwin.ingest`` plugins.
 """
 

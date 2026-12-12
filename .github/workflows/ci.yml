@@ -41,6 +41,7 @@ jobs:
       - run: uv run python examples/minifab/run.py
       - run: uv run python examples/minifab/drawing.py
       - run: uv run python examples/minifab/drawing.py examples/minifab/floorplan.dxf
+      - run: uv run python examples/minifab/drawing.py --scan
       - uses: actions/upload-artifact@v4
         with:
           name: minifab-output

@@ -19,6 +19,13 @@ below record schema and project milestones.
   from `WALL`, units from `$INSUNITS`; same `FloorPlan` as the image reader
   (`FloorPlan.metres_per_px` is now `metres_per_unit`). `write_dxf` writes a
   layout; example `floorplan.dxf`.
+- Ingest: scanned line drawings (`wafertwin.ingest.scan`). `read_scan` nests
+  the regions closed outlines enclose (cleanroom, bays, tools), straightens
+  a skewed scan, measures to the lines' middle and reads each tool's tag by
+  OCR (extra `ocr`: RapidOCR, ONNX Runtime; any callable can stand in),
+  falling back to the footprints the outline fits. `parse_tag` undoes OCR
+  confusions; `render_scan` draws a layout as a line drawing. Example
+  `floorplan_scan.png`, `drawing.py --scan`.
 - AMHS line stocker: `wafertwin_amhs::add_stocker` / Python
   `amhs.add_stocker` adds a `stocker` node on the interbay loop (a junction
   on the front rail and a port 2 m off it). With one, the simulator releases

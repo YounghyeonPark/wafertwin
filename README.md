@@ -91,6 +91,20 @@ attribute for the tool's name; bays are closed polylines on layer `BAY`, the
 cleanroom on `WALL`; units from `$INSUNITS`. Other blocks (doors, columns)
 are skipped and listed in `issues`, as are tools whose block differs from
 the catalogue footprint. `write_dxf` writes a layout that way.
+
+Plotted or scanned line drawings (black outlines, no colours) are read by
+`wafertwin.ingest.scan.read_scan`. The regions closed outlines enclose nest:
+the largest is the cleanroom, one holding tool-sized regions a bay, one
+holding none a tool. A tool's type and name come from the tag written in it
+(`LITHO-02`), read by OCR (`pip install wafertwin[ocr]`: RapidOCR on ONNX
+Runtime, which downloads its models, ~30 MB, on first use; or pass any
+`ocr` callable). OCR's usual confusions (0/O, 1/I) are undone and the type
+is matched to the catalogue. Without a readable tag the type comes from the
+footprints the outline fits; where several fit (ETCH and CVD in the mini
+fab), `issues` says so. A skewed scan is straightened first; the mini fab,
+turned 1.2°, blurred, JPEG-compressed and noisy, reads back to within
+0.1 m with every tag right (`examples/minifab/floorplan_scan.png`,
+`drawing.py --scan`).
 `examples/minifab/drawing.py` reads `examples/minifab/floorplan.png` (the mini
 fab, 20 px per metre) or `floorplan.dxf` and simulates it; edit the drawing
 to move or add tools.
@@ -291,7 +305,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`) and DXF (`cad`) | IFC, scanned CAD drawings, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), scanned line drawings with OCR tags (`scan`) | IFC, drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

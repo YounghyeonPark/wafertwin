@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 56 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 62 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -326,6 +326,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    the insert, `ID`/`TAG`/`TOOL_ID` attribute = tool id; closed polylines on
    `BAY`/`WALL`, layer names case-insensitive; `$INSUNITS`, mm if unset),
    `write_dxf`; both readers share `floorplan.assemble` (world metres, y up,
-   front = lowest bay y). Tests `tests/test_cad.py`. Open: scanned CAD
-   (hatching, symbols, OCR of tool tags), learned detectors, IFC, intrabay
-   detail from CAD (ports, rails); optimisation/RL layout solver (M5).
+   front = lowest bay y). Tests `tests/test_cad.py`. Scanned line drawings
+   done 2026-12-12: `wafertwin.ingest.scan.read_scan` (Otsu, deskew from the
+   largest outline's minAreaRect, 4-connected background regions not
+   touching the border = closed outlines, widened by the measured line width;
+   leaves = tools, their smallest parent = bay, a leaf in the room is a tool
+   if its size fits a footprint else an empty bay; tag OCR via RapidOCR
+   recognition only (`use_det=False`), extra `ocr`, also in dev; its models
+   (~30 MB) download from modelscope.cn on first use; `parse_tag`; footprint
+   fallback, ambiguity reported). Tests `tests/test_scan.py` (OCR tests skip
+   without rapidocr). Open: hatching/symbols, learned detectors, IFC,
+   intrabay detail from CAD (ports, rails); optimisation/RL layout solver (M5).

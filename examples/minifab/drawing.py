@@ -5,14 +5,17 @@ the ``cad`` extra (ezdxf).
 
 uv run python examples/minifab/drawing.py                  # reads examples/minifab/floorplan.png
 uv run python examples/minifab/drawing.py examples/minifab/floorplan.dxf
+uv run python examples/minifab/drawing.py --scan examples/minifab/floorplan_scan.png   # line drawing, OCR tags
 uv run python examples/minifab/drawing.py my_plan.png      # your drawing, same legend
-uv run python examples/minifab/drawing.py --render         # redraws floorplan.png and .dxf from the planned layout
+uv run python examples/minifab/drawing.py --render         # redraws the three drawings from the planned layout
 
 Image convention: a black cleanroom wall, a blue frame around each bay
 (front, the AMHS side, at the bottom), each tool a filled rectangle in its
 type's colour from LEGEND, 20 px per metre. DXF convention: one block per
 equipment type with an ID attribute, bays on layer BAY, the wall on WALL
-(see ``wafertwin.ingest.cad``). Writes out-drawing/ (layout.json,
+(see ``wafertwin.ingest.cad``). Scan convention: black outlines, each tool's
+id written inside it, 40 px per metre (see ``wafertwin.ingest.scan``; OCR
+needs the ``ocr`` extra, without it types come from the footprints). Writes out-drawing/ (layout.json,
 tool_groups.json, kpis.json, scene.json for the viewer).
 """
 
@@ -30,6 +33,7 @@ from wafertwin import amhs, analytics, capacity, ingest, layout, sim  # noqa: E4
 from wafertwin.core import Scenario  # noqa: E402
 from wafertwin.ingest.cad import read_dxf, write_dxf  # noqa: E402
 from wafertwin.ingest.floorplan import Legend, read_floorplan, render_floorplan, write_png  # noqa: E402
+from wafertwin.ingest.scan import read_scan, render_scan  # noqa: E402
 from wafertwin.viewer import WebViewer  # noqa: E402
 
 LEGEND = Legend(
@@ -45,11 +49,19 @@ LEGEND = Legend(
     }
 )
 PX_PER_M = 20.0
+SCAN_PX_PER_M = 40.0
 
 
-def main(drawing: Path = HERE / "floorplan.png", out: Path = HERE / "out-drawing", horizon_h: float = 24 * 14) -> None:
+def main(
+    drawing: Path = HERE / "floorplan.png",
+    out: Path = HERE / "out-drawing",
+    horizon_h: float = 24 * 14,
+    scan: bool = False,
+) -> None:
     fab = ingest.load(HERE / "fabspec.json")
-    if drawing.suffix.lower() == ".dxf":
+    if scan:
+        plan = read_scan(drawing, fab.equipment, metres_per_px=1 / SCAN_PX_PER_M, site_id=fab.site.id)
+    elif drawing.suffix.lower() == ".dxf":
         plan = read_dxf(drawing, equipment=fab.equipment, site_id=fab.site.id)
     else:
         plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
@@ -83,12 +95,16 @@ def render(path: Path = HERE / "floorplan.png") -> None:
     line = layout.generate(groups, fab.site, equipment=fab.equipment)
     write_png(render_floorplan(line, fab.equipment, LEGEND, site=fab.site, px_per_m=PX_PER_M), path)
     write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site)
-    print(f"wrote {path} and {path.with_suffix('.dxf')}")
+    scan = path.with_name(path.stem + "_scan.png")
+    write_png(render_scan(line, fab.equipment, site=fab.site, px_per_m=SCAN_PX_PER_M), scan)
+    print(f"wrote {path}, {path.with_suffix('.dxf')} and {scan}")
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["--render"]:
         render()
+    elif args[:1] == ["--scan"]:
+        main(Path(args[1]) if len(args) > 1 else HERE / "floorplan_scan.png", scan=True)
     else:
         main(Path(args[0])) if args else main()
