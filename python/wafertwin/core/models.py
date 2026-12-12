@@ -6,9 +6,9 @@ backwards compatible and bump ``SCHEMA_VERSION`` (semver) when they are not.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 SCHEMA_VERSION = "0.19.0"
 
@@ -422,6 +422,14 @@ class Bay(_Model):
         description="Which way the front (the AMHS side, where the port is) faces: south = its edge at y_m, "
         "north = at y_m + length_m",
     )
+
+    @model_serializer(mode="wrap")
+    def _skip_south(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # as the engine writes it: layouts without north-facing bays read as before
+        data = handler(self)
+        if data.get("faces") == "south":
+            del data["faces"]
+        return data
 
 
 class Layout(_Model):
