@@ -85,6 +85,36 @@ pub fn recipe_time_issues(
     issues
 }
 
+/// Lot moves per month between tool groups: for each pair of consecutive
+/// steps of a route on different groups, the lots a month that make the move
+/// (rework loops counted by their visits; sampled steps as if always run).
+/// Pairs in order of first occurrence, summed over products.
+pub fn group_flows(
+    products: &[ProductSpec],
+    routes: &BTreeMap<String, Route>,
+) -> Result<Vec<(String, String, f64)>, CapacityError> {
+    let mut flows: Vec<(String, String, f64)> = Vec::new();
+    for p in products {
+        let route = routes
+            .get(&p.route_id)
+            .ok_or_else(|| CapacityError::UnknownRoute { product: p.id.clone(), route: p.route_id.clone() })?;
+        let lots_per_month = p.wafer_starts_per_month / f64::from(p.lot_size);
+        let visits = route.visits();
+        for (k, w) in route.steps.windows(2).enumerate() {
+            let (a, b) = (&w[0].tool_group, &w[1].tool_group);
+            if a == b {
+                continue;
+            }
+            let lots = lots_per_month * visits[k];
+            match flows.iter_mut().find(|(x, y, _)| x == a && y == b) {
+                Some((_, _, f)) => *f += lots,
+                None => flows.push((a.clone(), b.clone(), lots)),
+            }
+        }
+    }
+    Ok(flows)
+}
+
 /// Tools needed so planned utilisation stays at or under `target_utilization`.
 ///
 /// Groups come in order of first use across the products' routes; each group

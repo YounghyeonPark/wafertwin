@@ -36,8 +36,25 @@ fn dist(a: &AmhsNode, b: &AmhsNode) -> f64 {
     py_round(math::hypot(a.x_m - b.x_m, a.y_m - b.y_m), 3)
 }
 
+/// Distance of the turns of a loop through several rows from the bays (m).
+pub const ROW_TURN_M: f64 = 6.0;
+
 /// One-way loop along the bay fronts with a spur to each bay's port.
+///
+/// Bays in one row (all at the same y): the loop runs east along their
+/// fronts ([`FRONT_Y`] below them) and back west further out ([`BACK_Y`]).
+/// Bays in several rows (each facing lower y): a serpentine, east along the
+/// first row's fronts, west along the second's, ..., turning [`ROW_TURN_M`]
+/// beside the outermost bays (corner junctions `k-w{row}`, `k-e{row}`), and
+/// back to the first row along the west side (even rows) or along
+/// [`BACK_Y`] (odd rows).
 pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
+    let mut ys: Vec<f64> = layout.bays.iter().map(|b| b.y_m).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup();
+    if ys.len() > 1 {
+        return build_rows(layout, &ys, speed_m_s, vehicles);
+    }
     let id = format!("amhs-{}", layout.id);
     let mut bays: Vec<_> = layout.bays.iter().collect();
     bays.sort_by(|a, b| a.x_m.total_cmp(&b.x_m)); // stable, like Python's sorted()
@@ -72,6 +89,50 @@ pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
     AmhsGraph { id, nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
 }
 
+fn build_rows(layout: &Layout, ys: &[f64], speed_m_s: f64, vehicles: u32) -> AmhsGraph {
+    let x_w = layout.bays.iter().map(|b| b.x_m).fold(f64::INFINITY, f64::min) - ROW_TURN_M;
+    let x_e = layout.bays.iter().map(|b| b.x_m + b.width_m).fold(f64::NEG_INFINITY, f64::max) + ROW_TURN_M;
+    let (mut nodes, mut edges) = (Vec::new(), Vec::new());
+    // the loop's nodes in driving order
+    let mut lane: Vec<AmhsNode> = Vec::new();
+    for (r, &y) in ys.iter().enumerate() {
+        let lane_y = y + FRONT_Y;
+        let mut bays: Vec<_> = layout.bays.iter().filter(|b| b.y_m == y).collect();
+        bays.sort_by(|a, b| a.x_m.total_cmp(&b.x_m));
+        let east = r % 2 == 0;
+        if !east {
+            bays.reverse();
+        }
+        let w = node(format!("k-w{r}"), x_w, lane_y, NodeKind::Junction);
+        let e = node(format!("k-e{r}"), x_e, lane_y, NodeKind::Junction);
+        lane.push(if east { w.clone() } else { e.clone() });
+        for b in bays {
+            let cx = b.x_m + b.width_m / 2.0;
+            let j = node(format!("j-{}", b.id), cx, lane_y, NodeKind::Junction);
+            let p = node(format!("port-{}", b.id), cx, y, NodeKind::Port);
+            let d = FRONT_Y.abs();
+            edges.push(edge(&j, &p, d));
+            edges.push(edge(&p, &j, d));
+            nodes.push(p);
+            lane.push(j);
+        }
+        lane.push(if east { e } else { w });
+    }
+    if ys.len() % 2 == 1 {
+        // the last row runs east: back along the return leg
+        let right = node("j-return-right".into(), x_e, BACK_Y, NodeKind::Junction);
+        let left = node("j-return-left".into(), x_w, BACK_Y, NodeKind::Junction);
+        lane.push(right);
+        lane.push(left);
+    }
+    for k in 0..lane.len() {
+        let (a, b) = (&lane[k], &lane[(k + 1) % lane.len()]);
+        edges.push(edge(a, b, dist(a, b)));
+    }
+    nodes.extend(lane);
+    AmhsGraph { id: format!("amhs-{}", layout.id), nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+}
+
 /// Why a stocker cannot be added.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum StockerError {
@@ -94,8 +155,8 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
     }
     let mut g = graph.clone();
     let pos = |g: &AmhsGraph, id: &str| g.nodes.iter().position(|n| n.id == id);
-    let left = pos(&g, "j-return-left").ok_or(StockerError::NotALoop("j-return-left"))?;
-    let right = pos(&g, "j-return-right").ok_or(StockerError::NotALoop("j-return-right"))?;
+    let left = pos(&g, "j-return-left");
+    let right = pos(&g, "j-return-right");
     let mut front: Vec<AmhsNode> = g
         .nodes
         .iter()
@@ -111,7 +172,35 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
     let j = node(format!("j-{name}"), x_m, FRONT_Y, NodeKind::Junction);
     let p = node(port_id, x_m, 0.0, NodeKind::Stocker);
     let without = |g: &mut AmhsGraph, src: &str, dst: &str| g.edges.retain(|e| !(e.src == src && e.dst == dst));
-    if x_m < first.x_m {
+    // the loop node before `id` and after it (not its port)
+    let before = |g: &AmhsGraph, id: &str| {
+        g.edges.iter().find(|e| e.dst == id && !e.src.starts_with("port-")).and_then(|e| pos(g, &e.src))
+    };
+    let after = |g: &AmhsGraph, id: &str| {
+        g.edges.iter().find(|e| e.src == id && !e.dst.starts_with("port-")).and_then(|e| pos(g, &e.dst))
+    };
+    // a loop through several rows: put the stocker on the edge to the first bay or from the last
+    let split = |g: &mut AmhsGraph, a: &AmhsNode, b: &AmhsNode, j: &AmhsNode| {
+        without(g, &a.id, &b.id);
+        g.edges.push(edge(a, j, dist(a, j)));
+        g.edges.push(edge(j, b, dist(j, b)));
+    };
+    let into_first = before(&g, &first.id).map(|k| g.nodes[k].clone());
+    let out_of_last = after(&g, &last.id).map(|k| g.nodes[k].clone());
+    if x_m < first.x_m && into_first.as_ref().is_some_and(|a| a.id != "j-return-left") {
+        let a = into_first.expect("checked");
+        if x_m <= a.x_m {
+            return Err(StockerError::NotALoop("rail before the first bay that far out"));
+        }
+        split(&mut g, &a, &first, &j);
+    } else if x_m > last.x_m && out_of_last.as_ref().is_some_and(|b| b.id != "j-return-right") {
+        let b = out_of_last.expect("checked");
+        if x_m >= b.x_m {
+            return Err(StockerError::NotALoop("rail past the last bay that far out"));
+        }
+        split(&mut g, &last, &b, &j);
+    } else if x_m < first.x_m {
+        let left = left.ok_or(StockerError::NotALoop("j-return-left"))?;
         // move the return leg's left end out to the stocker
         without(&mut g, "j-return-left", &first.id);
         g.nodes[left].x_m = x_m;
@@ -119,6 +208,7 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
         g.edges.push(edge(&l, &j, dist(&l, &j)));
         g.edges.push(edge(&j, &first, dist(&j, &first)));
     } else if x_m > last.x_m {
+        let right = right.ok_or(StockerError::NotALoop("j-return-right"))?;
         without(&mut g, &last.id, "j-return-right");
         g.nodes[right].x_m = x_m;
         let r = g.nodes[right].clone();
@@ -131,9 +221,11 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
         g.edges.push(edge(a, &j, dist(a, &j)));
         g.edges.push(edge(&j, b, dist(&j, b)));
     }
-    let (l, r) = (g.nodes[left].clone(), g.nodes[right].clone());
-    for e in g.edges.iter_mut().filter(|e| e.src == r.id && e.dst == l.id) {
-        e.length_m = dist(&r, &l);
+    if let (Some(left), Some(right)) = (left, right) {
+        let (l, r) = (g.nodes[left].clone(), g.nodes[right].clone());
+        for e in g.edges.iter_mut().filter(|e| e.src == r.id && e.dst == l.id) {
+            e.length_m = dist(&r, &l);
+        }
     }
     g.edges.push(edge(&j, &p, FRONT_Y.abs()));
     g.edges.push(edge(&p, &j, FRONT_Y.abs()));

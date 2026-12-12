@@ -1,13 +1,14 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]`
+//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
+//! [--solver bay-grid|bay-rows]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
 //!
 //! `wafertwin generate [--tool-types N] [--layers L] [--products P] [--wafer-starts W]
-//! [--lot-size K] [--seed N] [--target-utilization U] [--out SPEC.json]`
+//! [--lot-size K] [--rows R] [--seed N] [--target-utilization U] [--out SPEC.json]`
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -17,13 +18,15 @@ use wafertwin_cli::{Format, Options, report, run_example};
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
-                   [--ports-on-line] [--stocker] [--intrabay]
+                   [--ports-on-line] [--stocker] [--intrabay] [--solver bay-grid|bay-rows]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
 SPEC is a fab spec (.json) or an SMT2020 workbook (.xlsx). Tool groups fixed in
 the spec replace the capacity plan.
 --layout uses a given layout (e.g. the Python reference's) instead of solving one.
+--solver bay-rows puts the bays in as many rows as the cleanroom's width needs and
+orders them by lot flow (default bay-grid: one row in tool-group order).
 --format parquet writes events.parquet and sensors*.parquet instead of
 events.jsonl and sensors*.csv (much smaller for large fabs).
 --scene-hours puts only the first H hours into scene.json for the 3D viewer.
@@ -42,12 +45,13 @@ Converts an SMT2020 testbed workbook into a fab spec (default: WORKBOOK.json)
 and prints what it does not model yet.
 
        wafertwin generate [--tool-types N] [--layers L] [--products P] [--wafer-starts W]
-                          [--lot-size K] [--seed N] [--target-utilization U] [--out SPEC.json]
+                          [--lot-size K] [--rows R] [--seed N] [--target-utilization U] [--out SPEC.json]
 
 Writes a synthetic fab spec (default: fabspec.json): N tool groups (default 30,
 at least 9) in nine process families, P products (3) with routes of L mask
 layers (20), W wafer starts per month in all (40000), lots of K wafers (25).
-The cleanroom fits the capacity plan at U (0.85), the default of `run`.
+The cleanroom fits the capacity plan at U (0.85), the default of `run`, in R
+rows of bays (1; more rows need `run --solver bay-rows`).
 
        wafertwin schema [--out DIR] [--check]
 
@@ -150,6 +154,7 @@ fn generate(args: &[String]) -> ExitCode {
                 "--products" => p.products = v()?.parse().map_err(|e| bad(&e))?,
                 "--wafer-starts" => p.wafer_starts_per_month = v()?.parse().map_err(|e| bad(&e))?,
                 "--lot-size" => p.lot_size = v()?.parse().map_err(|e| bad(&e))?,
+                "--rows" => p.rows = v()?.parse().map_err(|e| bad(&e))?,
                 "--seed" => p.seed = v()?.parse().map_err(|e| bad(&e))?,
                 "--target-utilization" => p.target_utilization = v()?.parse().map_err(|e| bad(&e))?,
                 "--out" => out = PathBuf::from(v()?),
@@ -221,6 +226,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stocker" => opts.stocker = true,
             "--intrabay" => opts.intrabay = true,
             "--ports-on-line" => opts.ports_on_line = true,
+            "--solver" => opts.solver = value(a)?,
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),

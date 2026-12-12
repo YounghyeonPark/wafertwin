@@ -67,6 +67,8 @@ pub struct Options {
     pub rail_blocking_m: Option<f64>,
     /// With rail blocking: ports on the main line, loading vehicles block it.
     pub ports_on_line: bool,
+    /// Layout solver (`bay-grid`, `bay-rows`); it gets the lot flows between tool groups.
+    pub solver: String,
 }
 
 impl Default for Options {
@@ -85,6 +87,7 @@ impl Default for Options {
             intrabay: false,
             rail_blocking_m: None,
             ports_on_line: false,
+            solver: BayGridSolver::NAME.into(),
         }
     }
 }
@@ -150,11 +153,18 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     } else {
         fab.tool_groups.clone()
     };
+    let flows = step("flows", wafertwin_capacity::group_flows(&fab.products, &fab.routes))?;
     let line = match &opts.layout {
         Some(l) => l.clone(),
         None => step(
             "layout",
-            generate(&groups, &fab.site, BayGridSolver::NAME, &registry, &SolveContext { equipment: &fab.equipment }),
+            generate(
+                &groups,
+                &fab.site,
+                &opts.solver,
+                &registry,
+                &SolveContext { equipment: &fab.equipment, flows: &flows },
+            ),
         )?,
     };
     let mut rails = build_loop(&line, 3.0, opts.vehicles.unwrap_or(10));

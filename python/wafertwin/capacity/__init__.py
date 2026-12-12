@@ -32,6 +32,14 @@ def plan(
     return [ToolGroup.model_validate(g) for g in json.loads(out)]
 
 
+def group_flows(products: list[ProductSpec], routes: dict[str, Route]) -> list[tuple[str, str, float]]:
+    """Lot moves a month between tool groups, ``(from, to, lots)``: consecutive
+    steps of each route on different groups (rework loops by their visits),
+    summed over products. The ``bay-rows`` layout solver orders bays by them."""
+    out = engine.call(engine.get().group_flows, engine.js(products), engine.keyed(routes), error=KeyError)
+    return [(a, b, f) for a, b, f in json.loads(out)]
+
+
 def recipe_time_issues(products: list[ProductSpec], routes: dict[str, Route], recipes: dict[str, Recipe]) -> list[str]:
     """Steps whose planned ``process_time_min`` differs by more than 10 % from
     the time their timed recipe gives a full batch of the product's lots.

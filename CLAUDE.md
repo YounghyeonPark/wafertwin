@@ -53,7 +53,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-equipment | M3 | catalog, reliability sampling (exp/Weibull TTF, lognormal TTR), per-tool RNG |
 | wafertwin-sensors | M3 | sensor templates, synthesis from events: recipe phases, tool offsets/gains, setting history, first-order dynamics, precursor drift, alarms, RUL labels |
 | wafertwin-capacity | M4 | static capacity → tool counts |
-| wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
+| wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
 | wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 67 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 68 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -388,4 +388,20 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    port, else nearest bay's port), `STOCKER`; `FloorPlan.amhs`, `origin_m`;
    ingest calls the engine's `rail_graph` directly (no import of `amhs`);
    `write_dxf(amhs=...)` skips zero-length spurs. Open: hatching/symbols,
-   learned detectors, IFC; optimisation/RL layout solver (M5).
+   learned detectors, IFC.
+7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
+   `SolveContext.flows` is a Rust plugin struct, default empty): rows of
+   bays (per row = floor(width / pitch), spread evenly; row pitch = longest
+   bay + `ROW_GAP_M` 5), all fronts towards lower y, so intrabay rails work
+   unchanged. Order: pairwise-swap local search on sum flow x loop distance
+   between slot ports (distances from `build_loop` on dummy bays of the
+   longest length), from the groups' order and from a greedy chain along the
+   heaviest flows; the better wins. Without flows (or `optimize: false`) and
+   one row it equals `bay-grid` exactly. `build_loop` with several bay y's:
+   serpentine (`k-w{r}`/`k-e{r}` corners `ROW_TURN_M` 6 m outside, even row
+   count closes along the west side, odd along BACK_Y with j-return-*);
+   `add_stocker` splits the edge into the first bay/out of the last when it
+   is not j-return-*. Large fab: flow distance 104 -> 48 M lot-m/month,
+   move 4.62 -> 3.08 min, CT 145.9 -> 141.8 h (tests
+   `crates/wafertwin-layout/tests/rows.rs`). Open: spine (bays facing both
+   sides of one lane, needs a bay front field), RL solvers.

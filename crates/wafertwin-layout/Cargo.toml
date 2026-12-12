@@ -8,12 +8,12 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+wafertwin-amhs.workspace = true
 wafertwin-core.workspace = true
 wafertwin-numeric.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-wafertwin-amhs.workspace = true
 wafertwin-sensors.workspace = true
 serde.workspace = true
 serde_json.workspace = true

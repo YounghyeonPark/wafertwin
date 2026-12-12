@@ -6,6 +6,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Layout solver `bay-rows` (`wafertwin_layout::BayRowsSolver`, CLI
+  `--solver bay-rows`, Python `layout.generate(..., "bay-rows", flows=...)`):
+  bays in as many rows as the cleanroom's width holds, ordered by lot flow
+  (pairwise swaps from two starts on the flow-weighted loop distance).
+  `SolveContext.flows`, `wafertwin_capacity::group_flows`
+  (`capacity.group_flows`), `wafertwin_layout::flow_distance_m`
+  (`layout.flow_distance_m`). `build_loop` snakes through several rows of
+  bays (one row: as before); `add_stocker` works on it. `wafertwin
+  generate --rows R`.
 - Ports on the main line (schema 0.18.0): `RailBlocking.ports_on_line`
   (CLI `--ports-on-line`, Python `run(..., ports_on_line=True)`). A vehicle
   loads and unloads standing on the rail (half the handling minute each),

@@ -46,11 +46,14 @@ pub trait IngestPlugin: Send + Sync {
 pub struct SolveContext<'a> {
     /// Equipment types by id.
     pub equipment: &'a BTreeMap<String, EquipmentType>,
+    /// Lot moves per month between tool groups (from, to, lots), e.g. from
+    /// `wafertwin_capacity::group_flows`; empty when not known.
+    pub flows: &'a [(String, String, f64)],
 }
 
 impl Default for SolveContext<'_> {
     fn default() -> Self {
-        Self { equipment: &NO_EQUIPMENT }
+        Self { equipment: &NO_EQUIPMENT, flows: &[] }
     }
 }
 

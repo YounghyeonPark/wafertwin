@@ -87,7 +87,7 @@ fn layouts_match_python_where_rows_fit() {
         let groups: Vec<ToolGroup> = list(&input["groups"]);
         let site: SiteSpec = from_value(input["site"].clone()).unwrap();
         let equipment = w.equipment(&input["equipment"]);
-        let ctx = SolveContext { equipment };
+        let ctx = SolveContext { equipment, ..SolveContext::default() };
         let ours = generate(&groups, &site, BayGridSolver::NAME, &registry, &ctx).unwrap();
         let python: Layout = from_value(w.fixture["layouts"][name].clone()).unwrap();
         assert_eq!((&ours.id, &ours.site_id, ours.bays.len()), (&python.id, &python.site_id, python.bays.len()));
@@ -130,7 +130,14 @@ fn no_two_tools_overlap() {
         let groups: Vec<ToolGroup> = list(&input["groups"]);
         let site: SiteSpec = from_value(input["site"].clone()).unwrap();
         let equipment = w.equipment(&input["equipment"]);
-        let layout = generate(&groups, &site, BayGridSolver::NAME, &registry, &SolveContext { equipment }).unwrap();
+        let layout = generate(
+            &groups,
+            &site,
+            BayGridSolver::NAME,
+            &registry,
+            &SolveContext { equipment, ..SolveContext::default() },
+        )
+        .unwrap();
         let fp: BTreeMap<&str, (f64, f64)> = groups
             .iter()
             .map(|g| (g.id.as_str(), equipment.get(&g.equipment_type).map_or(DEFAULT_FOOTPRINT_M, |e| e.footprint_m)))
@@ -157,7 +164,7 @@ fn a_tool_deeper_than_the_bay_is_an_issue() {
     let groups: Vec<ToolGroup> = list(&input["groups"]);
     let mut site: SiteSpec = from_value(input["site"].clone()).unwrap();
     site.bay_width_m = 3.0;
-    let ctx = SolveContext { equipment: &w.equipment };
+    let ctx = SolveContext { equipment: &w.equipment, ..SolveContext::default() };
     let layout = generate(&groups, &site, BayGridSolver::NAME, &registry(), &ctx).unwrap();
     assert!(
         layout.issues.iter().any(|s| s == "bay-FURNACE: tool depth 5.0 m exceeds bay width 3.0 m"),

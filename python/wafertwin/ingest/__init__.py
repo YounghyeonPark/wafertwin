@@ -83,11 +83,13 @@ def synthetic_fab(
     lot_size: int = 25,
     seed: int = 0,
     target_utilization: float = 0.85,
+    rows: int = 1,
 ) -> dict[str, Any]:
     """A synthetic fab spec document of any size (``wafertwin generate``):
     ``tool_types`` tool groups (at least 9) in nine process families,
     ``products`` routes of ``layers`` mask layers, process times drawn from
-    ``seed``, a cleanroom sized for the capacity plan at ``target_utilization``.
+    ``seed``, a cleanroom sized for the capacity plan at ``target_utilization``
+    in ``rows`` rows of bays (more than one: lay it out with ``bay-rows``).
     Save it as JSON and :func:`load` it, or pass it to ``FabInputs``-building code."""
     return json.loads(
         engine.call(
@@ -99,6 +101,7 @@ def synthetic_fab(
             lot_size,
             seed,
             target_utilization,
+            rows,
         )
     )
 

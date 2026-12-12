@@ -208,7 +208,8 @@ fn read_smt2020(path: &str) -> PyResult<String> {
 
 /// A synthetic fab spec (`fabspec-json` document) of any size.
 #[pyfunction]
-#[pyo3(signature = (tool_types=30, layers=20, products=3, wafer_starts_per_month=40_000.0, lot_size=25, seed=0, target_utilization=0.85))]
+#[pyo3(signature = (tool_types=30, layers=20, products=3, wafer_starts_per_month=40_000.0, lot_size=25, seed=0, target_utilization=0.85, rows=1))]
+#[allow(clippy::too_many_arguments)]
 fn synthetic_fab(
     tool_types: usize,
     layers: u32,
@@ -217,8 +218,10 @@ fn synthetic_fab(
     lot_size: u32,
     seed: u64,
     target_utilization: f64,
+    rows: u32,
 ) -> PyResult<String> {
     let p = wafertwin_ingest::synthetic::Params {
+        rows,
         tool_types,
         layers,
         products,
@@ -249,16 +252,34 @@ fn recipe_time_issues(products: &str, routes_: &str, recipes_: &str) -> PyResult
     Ok(to_json(&wafertwin_capacity::recipe_time_issues(&products, &routes(routes_)?, &recipes)))
 }
 
-/// Lays out tool groups with a registered solver (`bay-grid`). Returns the layout as JSON.
+/// Lays out tool groups with a registered solver (`bay-grid`, `bay-rows`).
+/// `flows`: JSON list of `[from_group, to_group, lots_a_month]`. Returns the layout as JSON.
 #[pyfunction]
-#[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid"))]
-fn generate_layout(tool_groups: &str, site: &str, equipment_: &str, solver: &str) -> PyResult<String> {
+#[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid", flows="[]"))]
+fn generate_layout(tool_groups: &str, site: &str, equipment_: &str, solver: &str, flows: &str) -> PyResult<String> {
     let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
     let site: SiteSpec = one("site", site)?;
     let eq = equipment(equipment_)?;
-    let layout = wafertwin_layout::generate(&groups, &site, solver, &registry(), &SolveContext { equipment: &eq })
-        .map_err(|e| err("layout", e))?;
+    let flows: Vec<(String, String, f64)> = serde_json::from_str(flows).map_err(|e| err("flows", e))?;
+    let ctx = SolveContext { equipment: &eq, flows: &flows };
+    let layout = wafertwin_layout::generate(&groups, &site, solver, &registry(), &ctx).map_err(|e| err("layout", e))?;
     Ok(to_json(&layout))
+}
+
+/// Lot moves a month between tool groups: JSON list of `[from, to, lots]`.
+#[pyfunction]
+fn group_flows(products: &str, routes_: &str) -> PyResult<String> {
+    let products: Vec<ProductSpec> = list("products", products)?;
+    let flows = wafertwin_capacity::group_flows(&products, &routes(routes_)?).map_err(|e| err("capacity", e))?;
+    Ok(to_json(&flows))
+}
+
+/// Lot-metres a month of `flows` on the layout's loop.
+#[pyfunction]
+fn flow_distance_m(layout: &str, flows: &str) -> PyResult<f64> {
+    let layout: Layout = one("layout", layout)?;
+    let flows: Vec<(String, String, f64)> = serde_json::from_str(flows).map_err(|e| err("flows", e))?;
+    Ok(wafertwin_layout::flow_distance_m(&layout, &flows))
 }
 
 /// The interbay OHT loop of a layout, as JSON.
@@ -583,7 +604,8 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 #[pyfunction]
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
-                    stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false))]
+                    stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
+                    solver="bay-grid"))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -602,6 +624,7 @@ fn run(
     intrabay: bool,
     rail_blocking_m: Option<f64>,
     ports_on_line: bool,
+    solver: &str,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -619,6 +642,7 @@ fn run(
         intrabay,
         rail_blocking_m,
         ports_on_line,
+        solver: solver.into(),
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
@@ -634,6 +658,8 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(read_smt2020, m)?)?;
     m.add_function(wrap_pyfunction!(synthetic_fab, m)?)?;
+    m.add_function(wrap_pyfunction!(group_flows, m)?)?;
+    m.add_function(wrap_pyfunction!(flow_distance_m, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(add_stocker, m)?)?;
     m.add_function(wrap_pyfunction!(add_intrabay, m)?)?;

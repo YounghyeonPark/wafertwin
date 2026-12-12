@@ -432,6 +432,23 @@ def test_synthetic_fab_plans_and_lays_out(tmp_path):
         ingest.synthetic_fab(tool_types=5)
 
 
+def test_bay_rows_orders_bays_by_flow(tmp_path):
+    raw = ingest.synthetic_fab(tool_types=16, layers=6, products=2, wafer_starts_per_month=8000, rows=2)
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(raw))
+    fab = ingest.load(path)
+    groups = capacity.plan(fab.products, fab.routes, fab.equipment)
+    flows = capacity.group_flows(fab.products, fab.routes)
+    assert flows and all(a != b and f > 0 for a, b, f in flows)
+    plain = layout.generate(groups, fab.site, "bay-rows", equipment=fab.equipment)
+    opt = layout.generate(groups, fab.site, "bay-rows", equipment=fab.equipment, flows=flows)
+    assert not plain.issues and not opt.issues
+    assert len({b.y_m for b in opt.bays}) == 2
+    assert layout.flow_distance_m(opt, flows) < layout.flow_distance_m(plain, flows)
+    rails = amhs.build_loop(opt)
+    assert all(amhs.shortest_path_m(rails, f"port-{a.id}", f"port-{b.id}") < 1e9 for a in opt.bays for b in opt.bays)
+
+
 def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
     groups, line, rails, events = run2
     scenario = Scenario(id="t", horizon_h=48)

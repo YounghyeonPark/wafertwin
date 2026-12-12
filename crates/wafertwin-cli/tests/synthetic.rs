@@ -53,3 +53,36 @@ fn a_synthetic_fab_runs_end_to_end_and_fits_its_cleanroom() {
     let t = s.kpis.transport.as_ref().unwrap();
     assert!(t.moves > 0 && t.mean_blocked_min.is_some());
 }
+
+#[test]
+fn a_fab_in_rows_lays_out_by_flow_and_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = dir.path().join("fabspec.json");
+    let p = Params { tool_types: 16, rows: 2, ..small() };
+    std::fs::write(&spec, serde_json::to_string(&generate(&p).unwrap()).unwrap()).unwrap();
+    let opts = Options {
+        horizon_h: 24.0 * 5.0,
+        sensor_period_min: 60.0,
+        format: Format::Parquet,
+        scene_hours: Some(1.0),
+        vehicles: Some(12),
+        stocker: true,
+        intrabay: true,
+        rail_blocking_m: Some(2.0),
+        ports_on_line: true,
+        solver: "bay-rows".into(),
+        ..Options::default()
+    };
+    let s = run_example(&spec, &dir.path().join("out"), &opts).unwrap();
+    assert!(s.layout_issues.is_empty(), "{:?}", s.layout_issues);
+    let layout: wafertwin_core::Layout =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("out/layout.json")).unwrap()).unwrap();
+    let mut ys: Vec<f64> = layout.bays.iter().map(|b| b.y_m).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup();
+    assert_eq!(ys.len(), 2, "two rows of bays");
+    assert!(s.kpis.lots_shipped > 0);
+    // a single row of the same groups needs a wider cleanroom
+    let one = generate(&Params { tool_types: 16, ..small() }).unwrap();
+    assert!(one["site"]["cleanroom_width_m"].as_f64() > generate(&p).unwrap()["site"]["cleanroom_width_m"].as_f64());
+}

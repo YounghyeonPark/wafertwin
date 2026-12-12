@@ -36,6 +36,8 @@ pub struct Params {
     pub seed: u64,
     /// Planned utilization the cleanroom is sized for.
     pub target_utilization: f64,
+    /// Rows of bays the cleanroom is sized for (the `bay-rows` solver; 1 for `bay-grid`).
+    pub rows: u32,
 }
 
 impl Default for Params {
@@ -48,6 +50,7 @@ impl Default for Params {
             lot_size: 25,
             seed: 0,
             target_utilization: 0.85,
+            rows: 1,
         }
     }
 }
@@ -143,8 +146,8 @@ pub fn generate(p: &Params) -> Result<Value, CoreError> {
     if p.tool_types < FAMILIES.len() {
         return bad(&format!("tool_types must be at least {}", FAMILIES.len()));
     }
-    if p.layers == 0 || p.products == 0 || p.lot_size == 0 {
-        return bad("layers, products and lot_size must be positive");
+    if p.layers == 0 || p.products == 0 || p.lot_size == 0 || p.rows == 0 {
+        return bad("layers, products, lot_size and rows must be positive");
     }
     if p.wafer_starts_per_month.is_nan() || p.wafer_starts_per_month <= 0.0 {
         return bad("wafer_starts_per_month must be positive");
@@ -225,10 +228,13 @@ pub fn generate(p: &Params) -> Result<Value, CoreError> {
         let (w, _) = eq_by_id[&tg.equipment_type].footprint_m;
         length = length.max(f64::from(tg.count.div_ceil(2)) * (w + 1.0) + 1.0);
     }
+    // rows as the bay-rows solver lays them: the same number of bays a row, 5 m between rows
+    let rows = (p.rows as usize).min(plan.len().max(1));
+    let per_row = plan.len().div_ceil(rows);
     let site = json!({
         "id": "synthetic-site",
-        "cleanroom_width_m": (plan.len() as f64 * (bay_width + aisle) + 10.0).ceil(),
-        "cleanroom_length_m": (length + 10.0).ceil(),
+        "cleanroom_width_m": (per_row as f64 * (bay_width + aisle) + 10.0).ceil(),
+        "cleanroom_length_m": (rows as f64 * (length + 5.0) - 5.0 + 10.0).ceil(),
         "bay_width_m": bay_width,
         "aisle_width_m": aisle,
     });
