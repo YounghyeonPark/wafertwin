@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.17.0";
+pub const SCHEMA_VERSION: &str = "0.18.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1101,11 +1101,17 @@ pub struct RailBlocking {
     #[serde(default = "d_spacing", skip_serializing_if = "is_spacing")]
     #[schemars(extend("exclusiveMinimum" = 0, "default" = 2.0))]
     pub spacing_m: f64,
+    /// Ports stand on the main line: a vehicle loading or unloading stops on
+    /// the rail, and the vehicles behind it wait until it is done (each move's
+    /// handling minute splits into half at the pickup and half at the drop).
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub ports_on_line: bool,
 }
 
 impl Default for RailBlocking {
     fn default() -> Self {
-        Self { spacing_m: d_spacing() }
+        Self { spacing_m: d_spacing(), ports_on_line: false }
     }
 }
 

@@ -623,3 +623,7 @@ def test_rail_blocking(fab, run2):
         fab.equipment,
     )
     assert analytics.compute(free).transport.mean_blocked_min is None
+    # ports on the main line: vehicles stop on the rail to load, the ones behind wait
+    on_line = scenario.model_copy(update={"rail_blocking": RailBlocking(spacing_m=0.5, ports_on_line=True)})
+    stops = sim.run(fab.products, fab.routes, groups, line, on_line, rails, fab.equipment)
+    assert analytics.compute(stops).transport.mean_blocked_min > 0

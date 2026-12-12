@@ -6,6 +6,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Ports on the main line (schema 0.18.0): `RailBlocking.ports_on_line`
+  (CLI `--ports-on-line`, Python `run(..., ports_on_line=True)`). A vehicle
+  loads and unloads standing on the rail (half the handling minute each),
+  and the vehicles behind it wait; their waits count in `move_end.value`.
+  Off by default: scenarios without it run as before.
 - Synthetic fabs: `wafertwin generate` (`wafertwin_ingest::synthetic`,
   Python `ingest.synthetic_fab`) writes a fab spec of any size: nine
   process families split into N tool groups, P routes of L mask layers,

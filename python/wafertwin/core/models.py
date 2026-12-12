@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.17.0"
+SCHEMA_VERSION = "0.18.0"
 
 
 class _Model(BaseModel):
@@ -462,6 +462,12 @@ class RailBlocking(_Model):
 
     spacing_m: float = Field(
         default=2.0, gt=0, description="Metres of rail a vehicle takes: its length plus the gap it keeps"
+    )
+    ports_on_line: bool = Field(
+        default=False,
+        description="Ports stand on the main line: a vehicle loading or unloading stops on the rail, and the "
+        "vehicles behind it wait until it is done (each move's handling minute splits into half at the pickup "
+        "and half at the drop).",
     )
 
 

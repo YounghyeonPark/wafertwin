@@ -65,6 +65,8 @@ pub struct Options {
     pub intrabay: bool,
     /// Rail blocking at this vehicle spacing in metres (needs `vehicles`).
     pub rail_blocking_m: Option<f64>,
+    /// With rail blocking: ports on the main line, loading vehicles block it.
+    pub ports_on_line: bool,
 }
 
 impl Default for Options {
@@ -82,6 +84,7 @@ impl Default for Options {
             stocker: false,
             intrabay: false,
             rail_blocking_m: None,
+            ports_on_line: false,
         }
     }
 }
@@ -136,7 +139,9 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         sensor_period_min: opts.sensor_period_min,
         seed: opts.seed,
         vehicle_contention: opts.vehicles.is_some(),
-        rail_blocking: opts.rail_blocking_m.map(|spacing_m| RailBlocking { spacing_m }),
+        rail_blocking: opts
+            .rail_blocking_m
+            .map(|spacing_m| RailBlocking { spacing_m, ports_on_line: opts.ports_on_line }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan

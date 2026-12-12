@@ -14,6 +14,10 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// A, B of 10 min a step; a lot every `every` min; 3 days; 1 m/s. The loop:
 /// 100 m front, 2 m down, 100 m back, 2 m up, and 2 m spurs to the ports.
 fn simulate(vehicles: u32, spacing: Option<f64>, every: f64) -> Result<Vec<SimEvent>, SimError> {
+    simulate_with(vehicles, spacing.map(|spacing_m| RailBlocking { spacing_m, ..RailBlocking::default() }), every)
+}
+
+fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> Result<Vec<SimEvent>, SimError> {
     let products: Vec<ProductSpec> = vec![
         from_value(
             json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
@@ -50,7 +54,7 @@ fn simulate(vehicles: u32, spacing: Option<f64>, every: f64) -> Result<Vec<SimEv
         horizon_h: 72.0,
         failures: false,
         vehicle_contention: true,
-        rail_blocking: spacing.map(|spacing_m| RailBlocking { spacing_m }),
+        rail_blocking: blocking,
         ..Scenario::new("blocking")
     };
     let mut registry = Registry::new();
@@ -113,6 +117,38 @@ fn one_vehicle_per_edge_makes_vehicles_wait_for_each_other() {
 fn more_vehicles_more_blocking() {
     let total = |n| blocked(&simulate(n, Some(150.0), 2.0).unwrap()).iter().sum::<f64>();
     assert!(total(8) > total(3));
+}
+
+fn on_line(spacing_m: f64) -> Option<RailBlocking> {
+    Some(RailBlocking { spacing_m, ports_on_line: true })
+}
+
+#[test]
+fn ports_on_the_line_split_the_handling_but_keep_a_lone_vehicles_times() {
+    // one vehicle: nobody behind it, and half + half the handling ends where it did
+    let (off, on) = (simulate(1, Some(0.01), 8.0).unwrap(), simulate_with(1, on_line(0.01), 8.0).unwrap());
+    let (a, b) = (shipped(&off), shipped(&on));
+    assert!(a.len() > 100);
+    assert_eq!(a.len(), b.len());
+    for (lot, t) in &a {
+        assert!((b[lot] - t).abs() < 1e-6, "{lot}: {t} vs {}", b[lot]);
+    }
+    assert!(blocked(&on).iter().all(|&m| m == 0.0));
+}
+
+#[test]
+fn a_vehicle_loading_on_the_line_holds_up_the_ones_behind() {
+    // room for every vehicle on the rail: only loading on the line blocks
+    let off = blocked(&simulate(3, Some(0.01), 8.0).unwrap());
+    let on = blocked(&simulate_with(3, on_line(0.01), 8.0).unwrap());
+    assert_eq!(off.iter().sum::<f64>(), 0.0);
+    // 14 of 1,863 moves wait behind a stop, 4.2 min in all; a stop lasts half a minute
+    assert_eq!(on.iter().filter(|&&m| m > 0.0).count(), 14);
+    assert!((on.iter().sum::<f64>() - 4.2).abs() < 1e-6);
+    assert!(on.iter().all(|&m| m <= 0.5));
+    // with 8 vehicles the nearest one is mostly at the lot's bay already: fewer pass a stop
+    let more = blocked(&simulate_with(8, on_line(0.01), 8.0).unwrap());
+    assert!(more.iter().sum::<f64>() < on.iter().sum::<f64>());
 }
 
 #[test]

@@ -336,7 +336,7 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    model within 1e-6. Mini fab: no blocking to speak of (tests
    `crates/wafertwin-sim/tests/blocking.rs`).
    Still open: several stockers as buffers, intrabay vehicles, acceleration,
-   ports on the main line (loading blocks the rail).
+   overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split
@@ -348,6 +348,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    intrabay +8 h CT over 147 steps; rail blocking ~0 even at 8 m spacing
    because loading vehicles leave the rail (tests
    `crates/wafertwin-cli/tests/synthetic.rs`).
+   Ports on the line done 2026-12-12, schema 0.18.0:
+   `RailBlocking.ports_on_line` (CLI `--ports-on-line`, needs
+   `--rail-blocking`): at a fetch the vehicle stands HANDLING_MIN/2 then
+   `Action::Carry`; at a delivery HANDLING_MIN/2 (+ intrabay out) instead of
+   HANDLING_MIN, so a lone vehicle's times are unchanged; meanwhile the edge
+   it stands at the end of is held (`RailState.held`, `Action::Unhold`):
+   vehicles reaching that edge's end wait in `stopped` (not counted by the
+   deadlock check). The held edge is the one into the spur's junction when
+   the port ends a spur (`spur_end`), else the edge into the port. Large
+   fab, 60 vehicles: blocked 0.0 -> 0.12 min a move, CT 145.9 -> 146.3 h
+   (tests `crates/wafertwin-sim/tests/blocking.rs`).
 6. Floor-plan images done 2026-12-12 (Python, ADR 0004: `wafertwin.ingest.floorplan`,
    extra `image` = NumPy + OpenCV, also in the dev group): `read_floorplan`
    reads a drawing convention (black wall, bay frames in `Legend.bay`, tools

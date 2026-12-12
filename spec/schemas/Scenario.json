@@ -4,6 +4,11 @@
       "additionalProperties": false,
       "description": "Rail blocking: a rail edge of length `L` holds at most `max(1, floor(L /\nspacing_m))` vehicles at a time; a vehicle that cannot enter the next edge\nwaits at the end of its own, blocking the ones behind it.",
       "properties": {
+        "ports_on_line": {
+          "default": false,
+          "description": "Ports stand on the main line: a vehicle loading or unloading stops on\nthe rail, and the vehicles behind it wait until it is done (each move's\nhandling minute splits into half at the pickup and half at the drop).",
+          "type": "boolean"
+        },
         "spacing_m": {
           "default": 2.0,
           "description": "Metres of rail a vehicle takes: its length plus the gap it keeps",
@@ -15,7 +20,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.17.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.18.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -94,5 +99,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.17.0"
+  "x-wafertwin-schema-version": "0.18.0"
 }

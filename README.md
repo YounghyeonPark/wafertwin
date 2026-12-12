@@ -86,11 +86,16 @@ document. The default fab has 251 tools in a 490 m x 36 m cleanroom; 30 days
 | 60 vehicles, stocker, intrabay | 1,277 | 145.9 | 0.22 | 0.39 | - |
 | 60 vehicles, ..., blocking 2 m | 1,275 | 146.6 | 0.22 | 0.39 | 0.0 |
 | 120 vehicles, ..., blocking 8 m | 1,273 | 145.9 | 0.04 | 0.19 | 0.02 |
+| 40 vehicles, ..., blocking 2 m, ports on the line | 1,267 | 148.7 | 1.39 | 0.71 | 0.15 |
+| 60 vehicles, ..., blocking 2 m, ports on the line | 1,274 | 146.3 | 0.28 | 0.40 | 0.12 |
+| 120 vehicles, ..., blocking 2 m, ports on the line | 1,275 | 146.1 | 0.05 | 0.19 | 0.07 |
 
 Intrabay transport adds ~8 h over 147 steps (~3 min a step). Too few
 vehicles saturate the fleet and the line (30 vs 40). Rail blocking stays
-negligible because a vehicle loading at a port stands off the rail; ports
-on the main line would change that.
+negligible while a vehicle loading at a port stands off the rail. With ports
+on the main line, moves wait 0.07-0.15 min for vehicles stopped ahead
+(about 3 % of a 4.6 min move, ~0.4 h of cycle time over 147 steps); the
+loop has one lane, so there is no overtaking.
 
 ## From a floor-plan drawing
 
@@ -284,7 +289,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Vehicles that wait for each other in a circle stop the run with an error
   (`RuntimeError` in Python). The mini fab hardly blocks (0.0 min a move with
   4 vehicles at 10 m); on a small two-bay loop with one vehicle an edge, 50
-  of 1,863 moves wait.
+  of 1,863 moves wait. With `RailBlocking.ports_on_line` (CLI
+  `--ports-on-line`) the ports stand on the main line: a vehicle loading or
+  unloading stops on the rail for half the handling minute each, and the
+  vehicles behind it wait (a spur port counts as standing at its junction).
+  A lone vehicle's times stay the same.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -374,7 +383,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, loading that blocks the rail |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |

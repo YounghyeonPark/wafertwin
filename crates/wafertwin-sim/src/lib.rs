@@ -274,6 +274,15 @@ enum Action {
     Hop {
         vehicle: usize,
     },
+    /// A vehicle done loading on the line lets the ones behind it go (ports on the line).
+    Unhold {
+        edge: usize,
+    },
+    /// A vehicle has loaded its lot on the line and sets off (ports on the line).
+    Carry {
+        vehicle: usize,
+        lot: usize,
+    },
     Repair {
         tool: usize,
     },
@@ -429,6 +438,8 @@ struct Vehicle {
     trip: Option<Trip>,
     on: Option<usize>,
     waits_for: Option<(usize, f64)>,
+    /// Since when it waits behind a vehicle loading on the line (ports on the line).
+    stopped_since: Option<f64>,
 }
 
 /// A vehicle's run along rail edges (rail blocking).
@@ -456,6 +467,16 @@ struct RailState {
     occ: Vec<usize>,
     waiting: Vec<VecDeque<usize>>,
     paths: HashMap<(usize, usize), Vec<usize>>,
+    /// Ports on the main line (`RailBlocking::ports_on_line`).
+    on_line: bool,
+    /// Per edge: vehicles loading at its end (none may leave the edge), and
+    /// the vehicles waiting at its end for them, in order.
+    held: Vec<u32>,
+    stopped: Vec<VecDeque<usize>>,
+    /// Per edge: the node it ends at; per node: whether it ends a spur
+    /// (every edge out of it goes back where the edge in came from).
+    edge_dst: Vec<usize>,
+    spur_end: Vec<bool>,
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -861,6 +882,7 @@ impl<'a> Sim<'a> {
                     trip: None,
                     on: None,
                     waits_for: None,
+                    stopped_since: None,
                 })
                 .collect();
         }
@@ -872,7 +894,25 @@ impl<'a> Sim<'a> {
             }
             let amhs = input.amhs.expect("contention has a graph");
             let per_min = amhs.vehicle_speed_m_s * 60.0;
+            let index: HashMap<&str, usize> = amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+            let edge_dst: Vec<usize> =
+                amhs.edges.iter().map(|e| index.get(e.dst.as_str()).copied().unwrap_or(0)).collect();
+            let spur_end = amhs
+                .nodes
+                .iter()
+                .map(|n| {
+                    let mut out = amhs.edges.iter().filter(|e| e.src == n.id).map(|e| &e.dst);
+                    let first = out.next();
+                    first
+                        .is_some_and(|f| out.all(|d| d == f) && amhs.edges.iter().all(|e| e.dst != n.id || e.src == *f))
+                })
+                .collect();
             sim.rail = Some(RailState {
+                on_line: blocking.ports_on_line,
+                held: vec![0; amhs.edges.len()],
+                stopped: vec![VecDeque::new(); amhs.edges.len()],
+                edge_dst,
+                spur_end,
                 port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
                 minutes: amhs.edges.iter().map(|e| e.length_m / per_min).collect(),
                 cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
@@ -1144,6 +1184,15 @@ impl<'a> Sim<'a> {
     /// A vehicle at the end of its edge (or starting): enters the next edge if
     /// it has room, else waits for it; at the end of the path the trip ends.
     fn hop(&mut self, vehicle: usize, now: f64) {
+        if let Some(edge) = self.vehicles[vehicle].on {
+            let rail = self.rail.as_mut().expect("rail blocking");
+            if rail.held[edge] > 0 {
+                // a vehicle loads on the line ahead: wait behind it
+                rail.stopped[edge].push_back(vehicle);
+                self.vehicles[vehicle].stopped_since = Some(now);
+                return;
+            }
+        }
         let trip = self.vehicles[vehicle].trip.as_ref().expect("a hop belongs to a trip");
         let Some(&next) = trip.path.get(trip.next) else {
             if let Some(edge) = self.vehicles[vehicle].on.take() {
@@ -1183,6 +1232,35 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Ports on the line: a vehicle at the end of `path` loads or unloads on
+    /// the main line for `minutes`; nobody leaves the edge it stands at the
+    /// end of (the edge into the spur's junction, or into the port itself).
+    fn hold(&mut self, path: &[usize], minutes: f64, now: f64) {
+        let rail = self.rail.as_mut().expect("rail blocking");
+        let Some(&last) = path.last() else { return };
+        let edge = if rail.spur_end[rail.edge_dst[last]] && path.len() >= 2 { path[path.len() - 2] } else { last };
+        rail.held[edge] += 1;
+        self.at(now + minutes, Action::Unhold { edge });
+    }
+
+    /// A vehicle done loading on the line: the ones behind it drive on.
+    fn unhold(&mut self, edge: usize, now: f64) {
+        let rail = self.rail.as_mut().expect("rail blocking");
+        rail.held[edge] -= 1;
+        loop {
+            let rail = self.rail.as_mut().expect("rail blocking");
+            if rail.held[edge] > 0 {
+                break;
+            }
+            let Some(w) = rail.stopped[edge].pop_front() else { break };
+            let since = self.vehicles[w].stopped_since.take().expect("a stopped vehicle");
+            if let Some(TripEnd::Deliver(lot) | TripEnd::Fetch(lot)) = self.vehicles[w].trip.as_ref().map(|t| &t.end) {
+                *self.blocked.entry(*lot).or_insert(0.0) += now - since;
+            }
+            self.hop(w, now);
+        }
+    }
+
     /// Stops the run when waiting vehicles wait only for each other.
     fn check_deadlock(&mut self, now: f64) {
         let on: Vec<Option<usize>> = self.vehicles.iter().map(|v| v.on).collect();
@@ -1208,6 +1286,12 @@ impl<'a> Sim<'a> {
                 e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
                 e.value = Some(now - trip.start_t);
                 self.events.push(e);
+                if self.rail.as_ref().is_some_and(|r| r.on_line) {
+                    // loading takes half the handling, standing on the line
+                    self.hold(&trip.path, HANDLING_MIN / 2.0, now);
+                    self.at(now + HANDLING_MIN / 2.0, Action::Carry { vehicle, lot });
+                    return;
+                }
                 self.carrying.insert(lot, vehicle);
                 self.start_trip(vehicle, src, Some(dst), TripEnd::Deliver(lot), now);
             }
@@ -1215,7 +1299,13 @@ impl<'a> Sim<'a> {
                 let (group, dst) = self.destination(lot);
                 self.vehicles[vehicle].at = Some(dst);
                 // loading and unloading, and the way out of the tool the lot left
-                let dt = HANDLING_MIN + self.outward_min(lot);
+                let mut handling = HANDLING_MIN;
+                if self.rail.as_ref().is_some_and(|r| r.on_line) {
+                    // unloading: the other half, standing on the line
+                    handling = HANDLING_MIN / 2.0;
+                    self.hold(&trip.path, handling, now);
+                }
+                let dt = handling + self.outward_min(lot);
                 self.blocked.entry(lot).or_insert(0.0);
                 self.at(now + dt, Self::arrival(lot, group));
                 self.at(now + dt, Action::VehicleFree { vehicle });
@@ -1765,6 +1855,13 @@ impl<'a> Sim<'a> {
                     self.emit_lot(now, EventKind::LotShip, lot, None, false);
                 }
                 Action::Hop { vehicle } => self.hop(vehicle, now),
+                Action::Unhold { edge } => self.unhold(edge, now),
+                Action::Carry { vehicle, lot } => {
+                    self.carrying.insert(lot, vehicle);
+                    let src = self.lots[lot].bay;
+                    let (_, dst) = self.destination(lot);
+                    self.start_trip(vehicle, src, Some(dst), TripEnd::Deliver(lot), now);
+                }
                 Action::VehicleFree { vehicle } => {
                     self.vehicles[vehicle].busy = false;
                     self.dispatch_vehicles(now);

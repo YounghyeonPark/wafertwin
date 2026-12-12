@@ -1,6 +1,6 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--stocker] [--intrabay]`
+//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -16,7 +16,8 @@ use wafertwin_cli::{Format, Options, report, run_example};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-                   [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--stocker] [--intrabay]
+                   [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
+                   [--ports-on-line] [--stocker] [--intrabay]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -29,6 +30,8 @@ events.jsonl and sensors*.csv (much smaller for large fabs).
 --vehicles simulates N AMHS vehicles: moves wait for a free one (vehicle contention).
 --rail-blocking with --vehicles makes vehicles drive edge by edge and wait for
 the ones ahead: a rail edge holds one vehicle per M metres.
+--ports-on-line with --rail-blocking puts the ports on the main line: a vehicle
+loading or unloading stops on the rail and the ones behind it wait.
 --stocker adds a stocker before the first bay where lots start and ship.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
@@ -217,6 +220,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--no-failures" => opts.failures = false,
             "--stocker" => opts.stocker = true,
             "--intrabay" => opts.intrabay = true,
+            "--ports-on-line" => opts.ports_on_line = true,
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),
@@ -237,6 +241,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             s if spec.is_none() => spec = Some(PathBuf::from(s)),
             s => return Err(format!("unexpected argument {s:?}")),
         }
+    }
+    if opts.ports_on_line && opts.rail_blocking_m.is_none() {
+        return Err("--ports-on-line needs --rail-blocking".into());
     }
     let spec = spec.ok_or("missing SPEC")?;
     let out = out.unwrap_or_else(|| spec.parent().unwrap_or(".".as_ref()).join("out"));
