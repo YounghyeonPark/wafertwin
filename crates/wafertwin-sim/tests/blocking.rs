@@ -33,7 +33,14 @@ fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> R
         [("R".to_string(), from_value(json!({"id": "R", "steps": steps})).unwrap())].into();
     let groups: Vec<_> =
         ["A", "B"].iter().map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 2})).unwrap()).collect();
-    let bay = |id: &str, x: f64| Bay { id: id.into(), x_m: x, y_m: 0.0, width_m: 10.0, length_m: 20.0 };
+    let bay = |id: &str, x: f64| Bay {
+        id: id.into(),
+        x_m: x,
+        y_m: 0.0,
+        width_m: 10.0,
+        length_m: 20.0,
+        faces: Default::default(),
+    };
     let place = |tool: &str, group: &str| Placement {
         tool_id: tool.into(),
         tool_group: group.into(),

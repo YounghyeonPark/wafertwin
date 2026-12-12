@@ -117,6 +117,24 @@ stocker, intrabay:
 Ordering by flow halves the distance and saves ~3 h of cycle time; rows
 save a little more on top.
 
+The `bay-spine` solver (`--solver bay-spine`) pairs the rows: the first
+row of a pair faces north (`Bay.faces`), the second south, across a 6 m
+aisle (a spine). Each aisle has a racetrack, east past one side and west
+past the other, with crossovers at every bay column, so a move rarely goes
+round the loop; spines are joined at the west and east ends. Same fab, 30
+days, 60 vehicles, stocker, intrabay, both ordered by flow:
+
+| layout | flow distance (M lot-m a month) | mean move (min) | mean CT (h) |
+| --- | --- | --- | --- |
+| `bay-rows`, two rows (250 m x 67 m) | 33.5 | 2.93 | 141.3 |
+| `bay-spine`, one spine | 12.5 | 2.36 | 139.7 |
+| `bay-rows`, four rows (138 m x 129 m) | 43.7 | 3.02 | 141.5 |
+| `bay-spine`, two spines | 17.5 | 2.48 | 140.2 |
+
+The spine cuts the distance by ~60 % and vehicle utilization by a fifth
+(0.25 -> 0.20); with rail blocking and ports on the line moves are blocked
+0.1 min each, with no deadlock at the crossovers.
+
 ## From a floor-plan drawing
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
@@ -401,7 +419,7 @@ the individual tool:
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
-| `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `.usda` export | Spine layouts with bays on both sides, RL solvers |
+| `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL or global solvers, area and bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |

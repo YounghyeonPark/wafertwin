@@ -4,6 +4,11 @@
       "additionalProperties": false,
       "description": "A rectangular bay.",
       "properties": {
+        "faces": {
+          "$ref": "#/$defs/Facing",
+          "default": "south",
+          "description": "Which way the front (the AMHS side, where the port is) faces: south = its edge at y_m, north = at y_m + length_m"
+        },
         "id": {
           "description": "Bay id.",
           "type": "string"
@@ -37,6 +42,21 @@
         "length_m"
       ],
       "type": "object"
+    },
+    "Facing": {
+      "description": "Which way a bay's front (its AMHS side, where its port is) faces.",
+      "oneOf": [
+        {
+          "const": "south",
+          "description": "Towards lower y: the front is the bay's edge at `y_m`.",
+          "type": "string"
+        },
+        {
+          "const": "north",
+          "description": "Towards higher y: the front is the bay's edge at `y_m + length_m`.",
+          "type": "string"
+        }
+      ]
     },
     "Placement": {
       "additionalProperties": false,
@@ -81,7 +101,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.18.0/Layout.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.19.0/Layout.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Bays and tool placements of one site.",
@@ -125,5 +145,5 @@
   ],
   "title": "Layout",
   "type": "object",
-  "x-wafertwin-schema-version": "0.18.0"
+  "x-wafertwin-schema-version": "0.19.0"
 }

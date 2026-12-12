@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::validate::Issue;
-use wafertwin_core::{AmhsEdge, AmhsGraph, AmhsNode, EquipmentType, Layout, NodeKind, ToolGroup, Validate};
+use wafertwin_core::{AmhsEdge, AmhsGraph, AmhsNode, EquipmentType, Facing, Layout, NodeKind, ToolGroup, Validate};
 use wafertwin_numeric::{math, py_round};
 
 /// y of the loop's front leg (metres; bays start at y = 0).
@@ -48,7 +48,11 @@ pub const ROW_TURN_M: f64 = 6.0;
 /// beside the outermost bays (corner junctions `k-w{row}`, `k-e{row}`), and
 /// back to the first row along the west side (even rows) or along
 /// [`BACK_Y`] (odd rows).
+/// Bays facing north (spines): see [`build_spines`].
 pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
+    if layout.bays.iter().any(|b| b.faces == Facing::North) {
+        return build_spines(layout, speed_m_s, vehicles);
+    }
     let mut ys: Vec<f64> = layout.bays.iter().map(|b| b.y_m).collect();
     ys.sort_by(f64::total_cmp);
     ys.dedup();
@@ -133,6 +137,112 @@ fn build_rows(layout: &Layout, ys: &[f64], speed_m_s: f64, vehicles: u32) -> Amh
     AmhsGraph { id: format!("amhs-{}", layout.id), nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
 }
 
+/// A spine's racetrack: its south leg runs east at `south_y`, its north leg
+/// west at `north_y`; bays beside each leg.
+struct Spine<'a> {
+    south_y: f64,
+    north_y: f64,
+    south: Vec<&'a wafertwin_core::Bay>,
+    north: Vec<&'a wafertwin_core::Bay>,
+}
+
+/// The network of a layout with bays facing north: bay rows grouped into
+/// spines, a north-facing row with the south-facing row whose front lies
+/// more than `2 |FRONT_Y|` above it (their aisle), else a row alone. Each
+/// spine gets a racetrack: east along its south leg (`|FRONT_Y|` above the
+/// north-facing fronts), west along its north leg (`|FRONT_Y|` below the
+/// south-facing fronts), turning at [`ROW_TURN_M`] beside the outermost bays
+/// (corners `k{s}-sw`, `k{s}-se`, `k{s}-ne`, `k{s}-nw`); a lone row's other
+/// leg runs 2 m further out. Two-way crossovers join the legs at every bay
+/// column (junctions `x{s}-{c}-s`/`-n` where a leg has no bay), so a move
+/// rarely goes round the racetrack. Spines are joined by trunks: north
+/// along the west side (`k{s}-nw` to `k{s+1}-sw`) and south along the east
+/// side (`k{s+1}-se` to `k{s}-ne`).
+pub fn build_spines(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
+    let id = format!("amhs-{}", layout.id);
+    let d = FRONT_Y.abs();
+    // the bay rows: (front y, facing), bottom to top
+    let mut sides: Vec<(f64, Facing)> = layout.bays.iter().map(|b| (b.front_y(), b.faces)).collect();
+    sides.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1 == Facing::South).cmp(&(b.1 == Facing::South))));
+    sides.dedup();
+    let row = |side: (f64, Facing)| {
+        let mut bays: Vec<_> = layout.bays.iter().filter(|b| b.faces == side.1 && b.front_y() == side.0).collect();
+        bays.sort_by(|a, b| a.x_m.total_cmp(&b.x_m));
+        bays
+    };
+    let mut spines = Vec::new();
+    let mut k = 0;
+    while k < sides.len() {
+        let (y, faces) = sides[k];
+        if faces == Facing::North {
+            if let Some(&(y2, Facing::South)) = sides.get(k + 1).filter(|s| s.0 - y > 2.0 * d) {
+                spines.push(Spine { south_y: y + d, north_y: y2 - d, south: row(sides[k]), north: row(sides[k + 1]) });
+                k += 2;
+                continue;
+            }
+            spines.push(Spine { south_y: y + d, north_y: y + 2.0 * d, south: row(sides[k]), north: vec![] });
+        } else {
+            spines.push(Spine { south_y: y - 2.0 * d, north_y: y - d, south: vec![], north: row(sides[k]) });
+        }
+        k += 1;
+    }
+    let x_w = layout.bays.iter().map(|b| b.x_m).fold(f64::INFINITY, f64::min) - ROW_TURN_M;
+    let x_e = layout.bays.iter().map(|b| b.x_m + b.width_m).fold(f64::NEG_INFINITY, f64::max) + ROW_TURN_M;
+    let (mut nodes, mut edges) = (Vec::new(), Vec::new());
+    let centre = |b: &wafertwin_core::Bay| b.x_m + b.width_m / 2.0;
+    for (s, sp) in spines.iter().enumerate() {
+        // bay columns of the spine, west to east
+        let mut cols: Vec<f64> = sp.south.iter().chain(&sp.north).map(|b| centre(b)).collect();
+        cols.sort_by(f64::total_cmp);
+        cols.dedup();
+        let mut legs = Vec::new();
+        for (leg, bays, y, tag) in [("s", &sp.south, sp.south_y, "s"), ("n", &sp.north, sp.north_y, "n")] {
+            let mut lane = vec![node(format!("k{s}-{leg}w"), x_w, y, NodeKind::Junction)];
+            for (c, &x) in cols.iter().enumerate() {
+                let j = match bays.iter().find(|b| centre(b) == x) {
+                    Some(b) => {
+                        let j = node(format!("j-{}", b.id), x, y, NodeKind::Junction);
+                        let p = node(format!("port-{}", b.id), x, b.front_y(), NodeKind::Port);
+                        edges.push(edge(&j, &p, dist(&j, &p)));
+                        edges.push(edge(&p, &j, dist(&p, &j)));
+                        nodes.push(p);
+                        j
+                    }
+                    None => node(format!("x{s}-{c}-{tag}"), x, y, NodeKind::Junction),
+                };
+                lane.push(j);
+            }
+            lane.push(node(format!("k{s}-{leg}e"), x_e, y, NodeKind::Junction));
+            legs.push(lane);
+        }
+        let (south, mut north) = (legs.remove(0), legs.remove(0));
+        // crossovers both ways at every column
+        for c in 1..south.len() - 1 {
+            edges.push(edge(&south[c], &north[c], dist(&south[c], &north[c])));
+            edges.push(edge(&north[c], &south[c], dist(&north[c], &south[c])));
+        }
+        north.reverse(); // driving order: east to west
+        for lane in [&south, &north] {
+            for w in lane.windows(2) {
+                edges.push(edge(&w[0], &w[1], dist(&w[0], &w[1])));
+            }
+        }
+        let (se, ne, nw, sw) = (&south[south.len() - 1], &north[0], &north[north.len() - 1], &south[0]);
+        edges.push(edge(se, ne, dist(se, ne)));
+        edges.push(edge(nw, sw, dist(nw, sw)));
+        nodes.extend(south);
+        nodes.extend(north);
+    }
+    let at = |nodes: &[AmhsNode], id: String| nodes.iter().find(|n| n.id == id).cloned().expect("corner");
+    for s in 1..spines.len() {
+        let (nw, sw) = (at(&nodes, format!("k{}-nw", s - 1)), at(&nodes, format!("k{s}-sw")));
+        let (se, ne) = (at(&nodes, format!("k{s}-se")), at(&nodes, format!("k{}-ne", s - 1)));
+        edges.push(edge(&nw, &sw, dist(&nw, &sw)));
+        edges.push(edge(&se, &ne, dist(&se, &ne)));
+    }
+    AmhsGraph { id, nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+}
+
 /// Why a stocker cannot be added.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum StockerError {
@@ -148,10 +258,15 @@ pub enum StockerError {
 /// `port-{name}` (kind `stocker`, at y = 0) on a spur from a new junction
 /// `j-{name}`. Before the first bay or past the last the loop is lengthened
 /// to reach it. Routing treats the stocker like a bay named `name`.
+/// On a network from [`build_spines`] the stocker goes on the first spine's
+/// south leg (between its corners), its port [`FRONT_Y`] below the leg.
 pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph, StockerError> {
     let port_id = format!("port-{name}");
     if graph.nodes.iter().any(|n| n.id == port_id) {
         return Err(StockerError::Exists(port_id));
+    }
+    if graph.nodes.iter().any(|n| n.id == "k0-sw") {
+        return stocker_on_spine(graph, name, x_m);
     }
     let mut g = graph.clone();
     let pos = |g: &AmhsGraph, id: &str| g.nodes.iter().position(|n| n.id == id);
@@ -227,6 +342,35 @@ pub fn add_stocker(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph,
             e.length_m = dist(&r, &l);
         }
     }
+    g.edges.push(edge(&j, &p, FRONT_Y.abs()));
+    g.edges.push(edge(&p, &j, FRONT_Y.abs()));
+    g.nodes.push(j);
+    g.nodes.push(p);
+    Ok(g)
+}
+
+fn stocker_on_spine(graph: &AmhsGraph, name: &str, x_m: f64) -> Result<AmhsGraph, StockerError> {
+    let mut g = graph.clone();
+    let at = |id: &str| g.nodes.iter().find(|n| n.id == id);
+    let y = at("k0-sw").expect("checked").y_m;
+    // the south leg's edges run east between two nodes at its y
+    let on_leg = |id: &str| at(id).is_some_and(|n| n.y_m == y && n.kind == NodeKind::Junction);
+    let k = g
+        .edges
+        .iter()
+        .position(|e| {
+            on_leg(&e.src) && on_leg(&e.dst) && {
+                let (a, b) = (at(&e.src).expect("on leg"), at(&e.dst).expect("on leg"));
+                a.x_m < x_m && x_m < b.x_m
+            }
+        })
+        .ok_or(StockerError::NotALoop("south leg of spine 0 at that x"))?;
+    let e = g.edges.remove(k);
+    let (a, b) = (at(&e.src).expect("on leg").clone(), at(&e.dst).expect("on leg").clone());
+    let j = node(format!("j-{name}"), x_m, y, NodeKind::Junction);
+    let p = node(format!("port-{name}"), x_m, y + FRONT_Y, NodeKind::Stocker);
+    g.edges.push(edge(&a, &j, dist(&a, &j)));
+    g.edges.push(edge(&j, &b, dist(&j, &b)));
     g.edges.push(edge(&j, &p, FRONT_Y.abs()));
     g.edges.push(edge(&p, &j, FRONT_Y.abs()));
     g.nodes.push(j);
@@ -490,8 +634,12 @@ pub fn add_intrabay(
             edge_x = edge_x.max(s.1);
         }
         let ax = py_round(best.1, 3);
-        let top = spans.iter().map(|s| s.2).fold(bay.y_m, f64::max);
-        rails.push(Rail { points: vec![[port.x_m, port.y_m], [ax, bay.y_m], [ax, top]], two_way: true });
+        // from the front to the farthest tool
+        let far = match bay.faces {
+            Facing::South => spans.iter().map(|s| s.2).fold(bay.y_m, f64::max),
+            Facing::North => spans.iter().map(|s| s.2).fold(bay.front_y(), f64::min),
+        };
+        rails.push(Rail { points: vec![[port.x_m, port.y_m], [ax, bay.front_y()], [ax, far]], two_way: true });
         for (x0, x1, y, id) in spans {
             let face = if (x0 + x1) / 2.0 < ax { x1 } else { x0 };
             ports.push(RailPort {

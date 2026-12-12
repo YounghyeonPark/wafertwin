@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use wafertwin_amhs::{build_loop, shortest_path_m};
 use wafertwin_core::plugins::{LayoutSolver, SolveContext};
-use wafertwin_core::{Bay, Layout, SiteSpec, ToolGroup};
+use wafertwin_core::{Bay, Facing, Layout, SiteSpec, ToolGroup};
 use wafertwin_numeric::py_repr;
 
 use crate::{bay_shape, fill_bay};
@@ -45,7 +45,8 @@ impl LayoutSolver for BayRowsSolver {
         let slot = |k: usize| ((k % per_row) as f64 * pitch, (k / per_row) as f64 * row_pitch);
 
         let order = if self.optimize && !ctx.flows.is_empty() && n > 2 {
-            optimize(tool_groups, ctx.flows, &(0..n).map(slot).collect::<Vec<_>>(), site, longest)
+            let slots: Vec<_> = (0..n).map(|k| (slot(k).0, slot(k).1, Facing::South)).collect();
+            optimize(tool_groups, ctx.flows, &slots, site, longest)
         } else {
             (0..n).collect()
         };
@@ -53,7 +54,7 @@ impl LayoutSolver for BayRowsSolver {
         let (mut bays, mut placements, mut issues) = (Vec::new(), Vec::new(), Vec::new());
         for (k, &g) in order.iter().enumerate() {
             let (x, y) = slot(k);
-            bays.push(fill_bay(&tool_groups[g], x, y, site, ctx, &mut placements, &mut issues));
+            bays.push(fill_bay(&tool_groups[g], x, y, Facing::South, site, ctx, &mut placements, &mut issues));
         }
         let width = per_row as f64 * pitch;
         if width > site.cleanroom_width_m {
@@ -70,14 +71,15 @@ impl LayoutSolver for BayRowsSolver {
     }
 }
 
-/// Group of each slot (`order[slot] = group`): pairwise swaps that shorten
+/// Group of each slot (`order[slot] = group`; a slot is its bay's left edge x,
+/// front y and facing): pairwise swaps that shorten
 /// the flow-weighted port-to-port distance (first improvement first), from
 /// two starts: the groups' order, and the groups strung along the loop by
 /// following the heaviest flows. The better result wins (the first on a tie).
-fn optimize(
+pub(crate) fn optimize(
     groups: &[ToolGroup],
     flows: &[(String, String, f64)],
-    slots: &[(f64, f64)],
+    slots: &[(f64, f64, Facing)],
     site: &SiteSpec,
     longest: f64,
 ) -> Vec<usize> {
@@ -89,12 +91,13 @@ fn optimize(
         bays: slots
             .iter()
             .enumerate()
-            .map(|(k, &(x, y))| Bay {
+            .map(|(k, &(x, front, faces))| Bay {
                 id: format!("s{k}"),
                 x_m: x,
-                y_m: y,
+                y_m: if faces == Facing::North { front - longest } else { front },
                 width_m: site.bay_width_m,
                 length_m: longest,
+                faces,
             })
             .collect(),
         placements: vec![],

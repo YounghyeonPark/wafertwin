@@ -53,7 +53,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-equipment | M3 | catalog, reliability sampling (exp/Weibull TTF, lognormal TTR), per-tool RNG |
 | wafertwin-sensors | M3 | sensor templates, synthesis from events: recipe phases, tool offsets/gains, setting history, first-order dynamics, precursor drift, alarms, RUL labels |
 | wafertwin-capacity | M4 | static capacity → tool counts |
-| wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `.usda` export (tools, rails, sensor prims) |
+| wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `bay-spine` solver (rows facing an AMHS aisle), `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
 | wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
@@ -403,5 +403,23 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `add_stocker` splits the edge into the first bay/out of the last when it
    is not j-return-*. Large fab: flow distance 104 -> 48 M lot-m/month,
    move 4.62 -> 3.08 min, CT 145.9 -> 141.8 h (tests
-   `crates/wafertwin-layout/tests/rows.rs`). Open: spine (bays facing both
-   sides of one lane, needs a bay front field), RL solvers.
+   `crates/wafertwin-layout/tests/rows.rs`).
+   Spine done 2026-12-13, schema 0.19.0: `Bay.faces` (south default, skipped
+   when south, so all fixtures hold; north = front at y_m + length_m,
+   `Bay::front_y`; `fill_bay(tg, x, front_y, faces, ...)`, the first tools
+   nearest the front). `bay-spine`: rows as in bay-rows, even rows face
+   north, odd rows south `SPINE_AISLE_M` 6 above, spine pitch 2 x longest +
+   6 + `ROW_GAP_M`; same optimiser (slots = (x, front y, facing)).
+   `build_loop` -> `build_spines` when any bay faces north: a north row
+   pairs with the south row more than 4 m above its front, else alone;
+   per spine a south leg east at front + 2, a north leg west at front - 2,
+   corners `k{s}-sw/se/ne/nw` at bays +/- 6 m, two-way crossovers at every
+   bay column (`x{s}-{c}-s/n` where a leg has no bay), trunks `k{s}-nw` ->
+   `k{s+1}-sw` and `k{s+1}-se` -> `k{s}-ne`. `add_stocker` on it: split the
+   spine 0 south leg, port 2 m below. `add_intrabay`: rail from the front
+   to the farthest tool either way. Large fab, flow-ordered, 60 vehicles:
+   2 rows 33.5 -> 12.5 M lot-m/month, move 2.93 -> 2.36 min, CT 141.3 ->
+   139.7 h; 4 rows 43.7 -> 17.5, CT 141.5 -> 140.2 h; blocking + ports on
+   the line: 0.1 min blocked, no deadlock (tests
+   `crates/wafertwin-layout/tests/spine.rs`). Open: RL/global solvers,
+   area and bay-length objectives.

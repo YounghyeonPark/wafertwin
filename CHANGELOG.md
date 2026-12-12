@@ -6,6 +6,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Spine layouts (schema 0.19.0): `Bay.faces` (`south`, the default, or
+  `north`: the front at `y_m + length_m`; `Bay::front_y`), layout solver
+  `bay-spine` (`wafertwin_layout::BaySpineSolver`, `SPINE_AISLE_M`, CLI
+  `--solver bay-spine`, Python `layout.BaySpineSolver`): rows in pairs
+  facing each other across an aisle, ordered by lot flow as in `bay-rows`.
+  `wafertwin_amhs::build_spines` (called by `build_loop` when a bay faces
+  north): a racetrack per aisle with crossovers at every bay column, trunks
+  between spines; `add_stocker` and `add_intrabay` work on it. Layouts
+  without north-facing bays are unchanged.
 - Layout solver `bay-rows` (`wafertwin_layout::BayRowsSolver`, CLI
   `--solver bay-rows`, Python `layout.generate(..., "bay-rows", flows=...)`):
   bays in as many rows as the cleanroom's width holds, ordered by lot flow

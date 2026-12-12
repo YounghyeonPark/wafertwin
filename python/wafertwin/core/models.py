@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.18.0"
+SCHEMA_VERSION = "0.19.0"
 
 
 class _Model(BaseModel):
@@ -417,6 +417,11 @@ class Bay(_Model):
     y_m: float
     width_m: float
     length_m: float
+    faces: Literal["south", "north"] = Field(
+        default="south",
+        description="Which way the front (the AMHS side, where the port is) faces: south = its edge at y_m, "
+        "north = at y_m + length_m",
+    )
 
 
 class Layout(_Model):

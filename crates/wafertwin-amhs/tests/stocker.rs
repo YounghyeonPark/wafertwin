@@ -5,7 +5,14 @@ use wafertwin_core::{AmhsGraph, Bay, Layout, NodeKind};
 
 /// Bays A at x 0..10 and B at 100..110: front junctions at x 5 and 105.
 fn rails() -> AmhsGraph {
-    let bay = |id: &str, x: f64| Bay { id: id.into(), x_m: x, y_m: 0.0, width_m: 10.0, length_m: 20.0 };
+    let bay = |id: &str, x: f64| Bay {
+        id: id.into(),
+        x_m: x,
+        y_m: 0.0,
+        width_m: 10.0,
+        length_m: 20.0,
+        faces: Default::default(),
+    };
     let layout = Layout {
         id: "l".into(),
         site_id: "s".into(),

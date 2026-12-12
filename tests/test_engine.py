@@ -448,6 +448,13 @@ def test_bay_rows_orders_bays_by_flow(tmp_path):
     rails = amhs.build_loop(opt)
     assert all(amhs.shortest_path_m(rails, f"port-{a.id}", f"port-{b.id}") < 1e9 for a in opt.bays for b in opt.bays)
 
+    # the same rows facing each other across an aisle
+    spine = layout.generate(groups, fab.site, "bay-spine", equipment=fab.equipment, flows=flows)
+    assert not spine.issues and {b.faces for b in spine.bays} == {"north", "south"}
+    assert layout.flow_distance_m(spine, flows) < layout.flow_distance_m(opt, flows)
+    rails = amhs.add_stocker(amhs.build_loop(spine), "STOCKER", -2.0)
+    assert all(amhs.shortest_path_m(rails, "port-STOCKER", f"port-{b.id}") < 1e9 for b in spine.bays)
+
 
 def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
     groups, line, rails, events = run2

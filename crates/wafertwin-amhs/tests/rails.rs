@@ -42,7 +42,14 @@ fn bad_rails_and_ports_are_reported() {
 
 #[test]
 fn intrabay_rails_run_down_the_aisle_to_every_tool() {
-    let bay = |id: &str, x: f64| Bay { id: id.into(), x_m: x, y_m: 0.0, width_m: 10.0, length_m: 20.0 };
+    let bay = |id: &str, x: f64| Bay {
+        id: id.into(),
+        x_m: x,
+        y_m: 0.0,
+        width_m: 10.0,
+        length_m: 20.0,
+        faces: Default::default(),
+    };
     let place = |id: &str, bay: &str, x: f64, y: f64, rot: f64| Placement {
         tool_id: id.into(),
         tool_group: bay.into(),

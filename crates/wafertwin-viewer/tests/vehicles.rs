@@ -17,7 +17,14 @@ fn ev(t: f64, kind: EventKind, lot: &str, at: &str, vehicle: Option<&str>, value
 
 #[test]
 fn vehicle_runs_join_up() {
-    let bay = |id: &str, x: f64| Bay { id: id.into(), x_m: x, y_m: 0.0, width_m: 10.0, length_m: 20.0 };
+    let bay = |id: &str, x: f64| Bay {
+        id: id.into(),
+        x_m: x,
+        y_m: 0.0,
+        width_m: 10.0,
+        length_m: 20.0,
+        faces: Default::default(),
+    };
     let layout = Layout {
         id: "l".into(),
         site_id: "s".into(),

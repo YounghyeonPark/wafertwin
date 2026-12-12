@@ -5,7 +5,10 @@ bays side by side across the cleanroom, tools in two rows facing the aisle,
 or one row when two rows of the deepest tool do not fit the bay.
 ``bay-rows``: the same bays in as many rows as the cleanroom's width needs,
 ordered by lot flow (``flows=capacity.group_flows(...)``) to shorten the
-flow-weighted distance on the AMHS loop (:func:`flow_distance_m`). Register
+flow-weighted distance on the AMHS loop (:func:`flow_distance_m`).
+``bay-spine``: the rows in pairs facing each other across an aisle (bays with
+``faces="north"`` and ``"south"``), each aisle served by a racetrack with
+crossovers at every bay column, ordered by lot flow the same way. Register
 other solvers (RL, ...) as ``wafertwin.layout_solvers``.
 The built-in solvers run on the engine (crate ``wafertwin-layout``).
 """
@@ -45,6 +48,10 @@ class BayRowsSolver(BayGridSolver):
     name = "bay-rows"
 
 
+class BaySpineSolver(BayGridSolver):
+    name = "bay-spine"
+
+
 def flow_distance_m(layout: Layout, flows: Sequence[tuple[str, str, float]]) -> float:
     """Lot-metres a month: each flow times the distance between its groups'
     bay ports on ``amhs.build_loop(layout)``."""
@@ -53,6 +60,7 @@ def flow_distance_m(layout: Layout, flows: Sequence[tuple[str, str, float]]) -> 
 
 registry.register("layout_solvers", BayGridSolver.name, BayGridSolver)
 registry.register("layout_solvers", BayRowsSolver.name, BayRowsSolver)
+registry.register("layout_solvers", BaySpineSolver.name, BaySpineSolver)
 
 
 def generate(
@@ -64,4 +72,4 @@ def generate(
     return registry.get("layout_solvers", solver).solve(tool_groups, site, **kw)
 
 
-__all__ = ["BayGridSolver", "BayRowsSolver", "export_usda", "flow_distance_m", "generate"]
+__all__ = ["BayGridSolver", "BayRowsSolver", "BaySpineSolver", "export_usda", "flow_distance_m", "generate"]

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.18.0";
+pub const SCHEMA_VERSION: &str = "0.19.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -108,6 +108,22 @@ string_enum! {
 
 fn is_constant(d: &ReleaseDist) -> bool {
     *d == ReleaseDist::Constant
+}
+
+string_enum! {
+    /// Which way a bay's front (its AMHS side, where its port is) faces.
+    #[derive(Default)]
+    Facing {
+        /// Towards lower y: the front is the bay's edge at `y_m`.
+        #[default]
+        South = "south",
+        /// Towards higher y: the front is the bay's edge at `y_m + length_m`.
+        North = "north",
+    }
+}
+
+fn is_south(f: &Facing) -> bool {
+    *f == Facing::South
 }
 
 string_enum! {
@@ -965,6 +981,20 @@ pub struct Bay {
     pub width_m: f64,
     /// Extent along y.
     pub length_m: f64,
+    /// Which way the front (the AMHS side, where the port is) faces: south = its edge at y_m, north = at y_m + length_m
+    #[serde(default, skip_serializing_if = "is_south")]
+    #[schemars(extend("default" = "south"))]
+    pub faces: Facing,
+}
+
+impl Bay {
+    /// y of the bay's front edge (where its port is).
+    pub fn front_y(&self) -> f64 {
+        match self.faces {
+            Facing::South => self.y_m,
+            Facing::North => self.y_m + self.length_m,
+        }
+    }
 }
 
 /// Bays and tool placements of one site.
