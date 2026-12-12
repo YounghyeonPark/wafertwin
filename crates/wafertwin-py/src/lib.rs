@@ -526,7 +526,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 /// returns the report lines.
 #[pyfunction]
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
-                    target_utilization=0.85, layout=None, parquet=false, scene_hours=None))]
+                    target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -540,6 +540,7 @@ fn run(
     layout: Option<&str>,
     parquet: bool,
     scene_hours: Option<f64>,
+    vehicles: Option<u32>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -552,6 +553,7 @@ fn run(
         layout,
         format,
         scene_hours,
+        vehicles,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

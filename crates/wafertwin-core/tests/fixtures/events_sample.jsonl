@@ -211,3 +211,5 @@
 {"t":1250.0000000000002,"kind":"queue_time_violation","lot_id":"P1-L00003","tool_id":"ETCH-02","step_id":"s09","value":17.25,"source":"sim"}
 {"t":1300.5,"kind":"condition_alarm","tool_id":"ETCH-01","value":720.0,"source":"sim"}
 {"t":1310.25,"kind":"predictive_maintenance","tool_id":"ETCH-01","value":709.75,"source":"sim"}
+{"t":1320.0,"kind":"move_request","lot_id":"P1-L00004","location":"bay-ETCH","source":"sim"}
+{"t":1322.5,"kind":"move_start","lot_id":"P1-L00004","location":"bay-ETCH","value":2.5,"vehicle_id":"V003","source":"sim"}

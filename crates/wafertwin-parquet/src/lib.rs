@@ -44,6 +44,7 @@ pub const EVENTS_SCHEMA: &str = "message sim_event {
   OPTIONAL BYTE_ARRAY sensor_id (UTF8);
   OPTIONAL DOUBLE value;
   REQUIRED BYTE_ARRAY source (UTF8);
+  OPTIONAL BYTE_ARRAY vehicle_id (UTF8);
 }";
 
 /// Schema of a sensor readings file.
@@ -268,6 +269,7 @@ impl EventWriter {
         c[7].push_opt_str(e.sensor_id.as_deref());
         c[8].push_opt_f64(e.value);
         c[9].push_str(e.source.as_str());
+        c[10].push_opt_str(e.vehicle_id.as_deref());
         self.0.row_done()
     }
 
@@ -405,6 +407,7 @@ pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
         e.sensor_id = str_of(f[7]);
         e.value = f64_of(f[8]);
         e.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
+        e.vehicle_id = str_of(f[10]);
         out.push(e);
     }
     Ok(out)

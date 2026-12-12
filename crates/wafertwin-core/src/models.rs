@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.15.0";
+pub const SCHEMA_VERSION: &str = "0.16.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -147,8 +147,10 @@ string_enum! {
         TrackIn = "track_in",
         /// A lot finishes processing.
         TrackOut = "track_out",
-        /// A lot starts moving.
+        /// A lot is loaded onto a vehicle and starts moving.
         MoveStart = "move_start",
+        /// A lot asks for a vehicle (with vehicle contention); `move_start` follows once one has fetched it.
+        MoveRequest = "move_request",
         /// A lot arrives.
         MoveEnd = "move_end",
         /// A tool changes state.
@@ -1072,6 +1074,10 @@ pub struct Scenario {
     /// Maintenance policy plugin that answers condition alarms (e.g. 'predictive'); none = alarms are only recorded
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance_policy: Option<String>,
+    /// Moves need one of the AMHS graph's vehicles: lots wait for a free one, which drives empty to fetch them
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub vehicle_contention: bool,
 }
 
 impl Scenario {
@@ -1086,6 +1092,7 @@ impl Scenario {
             failures: true,
             sensor_period_min: d_sensor_period(),
             maintenance_policy: None,
+            vehicle_contention: false,
         }
     }
 }
@@ -1127,9 +1134,12 @@ pub struct SimEvent {
     /// For 'alarm' events
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor_id: Option<String>,
-    /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm)
+    /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm); for 'move_start' events with vehicle contention the minutes the vehicle drove empty to the lot
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
+    /// Vehicle of 'move_start' and 'move_end' events, with vehicle contention
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_id: Option<String>,
     /// Simulated or live.
     #[serde(default)]
     pub source: Source,
@@ -1148,6 +1158,7 @@ impl SimEvent {
             state: None,
             sensor_id: None,
             value: None,
+            vehicle_id: None,
             source: Source::Sim,
         }
     }

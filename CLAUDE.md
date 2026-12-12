@@ -54,7 +54,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-sensors | M3 | sensor templates, synthesis from events: recipe phases, tool offsets/gains, setting history, first-order dynamics, precursor drift, alarms, RUL labels |
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `.usda` export (tools, rails, sensor prims) |
-| wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time |
+| wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
 | wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007) |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 46 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 47 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -295,5 +295,13 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    0.9 per week; monitoring set from them + `predictive`: failures 68 -> 1,
    131 maintenances (53 false), CT 13.37 -> 12.57 h. Open: dropout (missing
    values), noise bursts, KPI for false-alarm maintenances.
-5. Intrabay rails, stockers, vehicle contention (M6/M7); setups, hot lots.
+5. Vehicle contention done 2026-12-12, schema 0.16.0
+   (`Scenario.vehicle_contention`, `AmhsGraph.vehicles`, CLI `--vehicles N`;
+   nearest free vehicle to the highest-rank, oldest request; empty runs on
+   the shortest path without handling, none from the line start or with a
+   fixed `transport_min`; vehicles start spread over the bays; no rail
+   blocking; `Kpis.transport`; tests `crates/wafertwin-sim/tests/vehicles.rs`).
+   Example 14 days: 2 vehicles wait 0.31 min mean (utilization 0.12), CT
+   13.19 vs 13.17 h: the mini fab is too small to congest. Still open:
+   intrabay rails, stockers, rail blocking, vehicle positions in scene.json.
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

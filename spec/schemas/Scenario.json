@@ -1,5 +1,5 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.16.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -55,6 +55,11 @@
         "number",
         "null"
       ]
+    },
+    "vehicle_contention": {
+      "default": false,
+      "description": "Moves need one of the AMHS graph's vehicles: lots wait for a free one, which drives empty to fetch them",
+      "type": "boolean"
     }
   },
   "required": [
@@ -62,5 +67,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.15.0"
+  "x-wafertwin-schema-version": "0.16.0"
 }

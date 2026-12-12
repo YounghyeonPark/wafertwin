@@ -152,6 +152,14 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `sensors.alarm_stats(events, alarms, tools)` measures recall, median lead
   and false alarms per week of the synthetic sensor alarms per equipment
   type, the numbers to set `monitoring` from.
+- Vehicle contention: with `Scenario.vehicle_contention` (CLI `--vehicles
+  N`) every move needs one of the AMHS graph's `vehicles`. A lot asks for
+  one (`move_request`); the free vehicle nearest to it drives empty to its
+  bay, loads it (`move_start` with `vehicle_id`) and delivers it. When none
+  is free, lots wait, the highest priority first, then in request order.
+  `kpis.json` gets a `transport` section: moves, mean and longest wait,
+  mean empty run, mean move time and vehicle utilization, to size the fleet.
+  Vehicles do not block each other on the rail yet.
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -237,11 +245,11 @@ the individual tool:
 | `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`) | DWG/IFC, drawing-image recognition, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
-| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, alarms, RUL labels | Recipe-dependent signals, sensor faults |
+| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `.usda` export | Constraint checks, optimisation/RL solvers |
-| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers, vehicle dispatching |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, sampling | Product-specific setup matrices, vehicle contention |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, shortest-path travel time | Intrabay rails, stockers |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, rail blocking |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |

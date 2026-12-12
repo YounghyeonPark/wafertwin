@@ -68,6 +68,8 @@ def _check_policy(scenario: Scenario) -> None:
 def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes):
     _check_dispatchers(tool_groups)
     _check_policy(scenario)
+    if scenario.vehicle_contention and not (amhs and amhs.vehicles):
+        raise ValueError("vehicle contention needs an AMHS graph with at least one vehicle")
     return engine.call(
         f,
         engine.js(products),

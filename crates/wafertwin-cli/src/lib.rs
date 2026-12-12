@@ -57,6 +57,8 @@ pub struct Options {
     pub format: Format,
     /// Only the first hours go into `scene.json` (whole run when `None`).
     pub scene_hours: Option<f64>,
+    /// Vehicle contention with this many AMHS vehicles (`None`: travel time only, 10 vehicles drawn).
+    pub vehicles: Option<u32>,
 }
 
 impl Default for Options {
@@ -70,6 +72,7 @@ impl Default for Options {
             layout: None,
             format: Format::Text,
             scene_hours: None,
+            vehicles: None,
         }
     }
 }
@@ -123,6 +126,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         failures: opts.failures,
         sensor_period_min: opts.sensor_period_min,
         seed: opts.seed,
+        vehicle_contention: opts.vehicles.is_some(),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
@@ -138,7 +142,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             generate(&groups, &fab.site, BayGridSolver::NAME, &registry, &SolveContext { equipment: &fab.equipment }),
         )?,
     };
-    let rails = build_loop(&line, 3.0, 10);
+    let rails = build_loop(&line, 3.0, opts.vehicles.unwrap_or(10));
     let input = SimInput {
         products: &fab.products,
         routes: &fab.routes,
@@ -319,6 +323,17 @@ pub fn report(s: &Summary) -> Vec<String> {
             "reworks {}, critical queue time violations {}",
             k.reworks.unwrap_or(0),
             k.queue_time_violations.unwrap_or(0)
+        ));
+    }
+    if let Some(t) = &k.transport {
+        lines.push(format!(
+            "vehicles {}: {} moves, mean wait {} min (max {}), mean empty run {} min, utilization {}",
+            t.vehicles,
+            t.moves,
+            opt_repr(t.mean_wait_min),
+            opt_repr(t.max_wait_min),
+            opt_repr(t.mean_empty_min),
+            py_repr(t.vehicle_utilization)
         ));
     }
     lines.push(format!(

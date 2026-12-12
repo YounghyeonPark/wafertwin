@@ -107,4 +107,5 @@ def run(
     layout: str | None = None,
     parquet: bool = False,
     scene_hours: float | None = None,
+    vehicles: int | None = None,
 ) -> list[str]: ...

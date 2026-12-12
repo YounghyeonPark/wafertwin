@@ -1,8 +1,8 @@
 //! wafertwin-amhs (M6): build the OHT network and route on it.
 //!
 //! Built-in network: a one-way interbay loop running past the front of every
-//! bay, with one port per bay. Intrabay rails, stockers and vehicle
-//! dispatching are the next things to add.
+//! bay, with one port per bay. Vehicle dispatching (contention) runs in
+//! wafertwin-sim; intrabay rails and stockers are the next things to add.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};

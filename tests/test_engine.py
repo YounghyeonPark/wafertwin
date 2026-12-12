@@ -524,3 +524,24 @@ def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
     watched = sim.run(fab.products, fab.routes, groups, line, scenario, rails, equipment)
     false = [e for e in watched if e.kind == "condition_alarm" and e.value is None]
     assert false and all(e.tool_id.startswith("ETCH") for e in false)
+
+
+def test_vehicle_contention(fab, run2):
+    groups, line, _, _ = run2
+    scenario = Scenario(id="t", horizon_h=48, failures=False, vehicle_contention=True)
+
+    def run(n):
+        events = sim.run(fab.products, fab.routes, groups, line, scenario, amhs.build_loop(line, vehicles=n))
+        return events, analytics.compute(events)
+
+    events, one = run(1)
+    assert one.transport and one.transport.vehicles == 1
+    starts = [e for e in events if e.kind == "move_start"]
+    assert starts and all(e.vehicle_id == "V001" and e.value >= 0 for e in starts)
+    assert sum(e.kind == "move_request" for e in events) >= len(starts)
+    _, many = run(20)
+    assert many.transport.mean_wait_min < one.transport.mean_wait_min
+    assert one.transport.vehicle_utilization > many.transport.vehicle_utilization
+    assert '"transport"' not in analytics.compute(run2[3]).model_dump_json()
+    with pytest.raises(ValueError, match="vehicle"):
+        sim.run(fab.products, fab.routes, groups, line, scenario)

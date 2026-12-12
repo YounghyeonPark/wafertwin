@@ -25,7 +25,12 @@
         },
         {
           "const": "move_start",
-          "description": "A lot starts moving.",
+          "description": "A lot is loaded onto a vehicle and starts moving.",
+          "type": "string"
+        },
+        {
+          "const": "move_request",
+          "description": "A lot asks for a vehicle (with vehicle contention); `move_start` follows once one has fetched it.",
           "type": "string"
         },
         {
@@ -96,7 +101,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.15.0/SimEvent.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.16.0/SimEvent.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One event, from simulation or from the real fab (same schema).",
@@ -158,10 +163,17 @@
       ]
     },
     "value": {
-      "description": "For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm)",
+      "description": "For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm); for 'move_start' events with vehicle contention the minutes the vehicle drove empty to the lot",
       "format": "double",
       "type": [
         "number",
+        "null"
+      ]
+    },
+    "vehicle_id": {
+      "description": "Vehicle of 'move_start' and 'move_end' events, with vehicle contention",
+      "type": [
+        "string",
         "null"
       ]
     }
@@ -172,5 +184,5 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "x-wafertwin-schema-version": "0.15.0"
+  "x-wafertwin-schema-version": "0.16.0"
 }

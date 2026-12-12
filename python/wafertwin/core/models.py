@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.15.0"
+SCHEMA_VERSION = "0.16.0"
 
 
 class _Model(BaseModel):
@@ -468,6 +468,11 @@ class Scenario(_Model):
         description="Maintenance policy plugin that answers condition alarms (e.g. 'predictive');"
         " none = alarms are only recorded",
     )
+    vehicle_contention: bool = Field(
+        default=False,
+        description="Moves need one of the AMHS graph's vehicles: lots wait for a free one,"
+        " which drives empty to fetch them",
+    )
 
 
 # ------------------------------------------------------------- events
@@ -479,6 +484,7 @@ EventKind = Literal[
     "track_in",
     "track_out",
     "move_start",
+    "move_request",
     "move_end",
     "tool_state",
     "lot_ship",
@@ -507,7 +513,11 @@ class SimEvent(_Model):
         default=None,
         description="For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit;"
         " for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure"
-        " (none for a false alarm)",
+        " (none for a false alarm); for 'move_start' events with vehicle contention the minutes the vehicle"
+        " drove empty to the lot",
+    )
+    vehicle_id: str | None = Field(
+        default=None, description="Vehicle of 'move_start' and 'move_end' events, with vehicle contention"
     )
     source: Literal["sim", "live"] = "sim"
 

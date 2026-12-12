@@ -84,6 +84,15 @@
 //! (`tool_rng(seed, tool, "process")`, `"pm"`), each product from
 //! `tool_rng(seed, product, "release")`; without offsets nothing is drawn.
 //!
+//! Vehicle contention (`Scenario::vehicle_contention`): a move asks for one
+//! of the AMHS graph's `vehicles` (`move_request`). The lot of the highest
+//! rank that asked first gets the free vehicle nearest to it; the vehicle
+//! drives empty to the lot's bay (no time from or to the line's start, none
+//! with a fixed `transport_min`), loads it (`move_start` with `vehicle_id` and
+//! `value` = empty minutes), delivers it (`move_end`) and is free again at
+//! that bay. Vehicles start spread over the bays in turn and do not block
+//! each other on the rail.
+//!
 //! Breakdowns follow each equipment type's reliability model in calendar
 //! time. A tool that fails while processing is preempted: its batch resumes
 //! after the repair (preempt-resume), so no lot is scrapped.
@@ -116,7 +125,7 @@ pub mod maintenance;
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 
-use wafertwin_amhs::{HANDLING_MIN, travel_time_min};
+use wafertwin_amhs::{HANDLING_MIN, shortest_path_m, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
@@ -173,6 +182,9 @@ pub enum SimError {
         /// The missing group.
         group: String,
     },
+    /// `Scenario::vehicle_contention` without an AMHS graph that has vehicles.
+    #[error("vehicle contention needs an AMHS graph with at least one vehicle")]
+    NoVehicles,
     /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
@@ -212,6 +224,16 @@ enum Action {
     /// A condition alarm without a failure coming (`false_alarms_per_week`).
     FalseAlarm {
         tool: usize,
+    },
+    /// A vehicle has driven `empty` minutes to the lot and loads it.
+    Pickup {
+        lot: usize,
+        vehicle: usize,
+        empty: f64,
+    },
+    /// A vehicle has delivered its lot.
+    VehicleFree {
+        vehicle: usize,
     },
     Repair {
         tool: usize,
@@ -352,6 +374,14 @@ struct Tool<'a> {
     down: bool,
 }
 
+/// An AMHS vehicle (`Scenario::vehicle_contention`).
+struct Vehicle {
+    id: String,
+    /// Bay it stands at or is heading to; `None` at the line's start.
+    at: Option<usize>,
+    busy: bool,
+}
+
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
 fn uniform(rng: &mut PyRandom, mean: f64, offset: f64) -> f64 {
     let (a, b) = (mean - offset, mean + offset);
@@ -392,6 +422,14 @@ struct Sim<'a> {
     referenced: Vec<Vec<bool>>,
     /// Answers condition alarms (`Scenario::maintenance_policy`).
     policy: Option<Box<dyn MaintenancePolicy>>,
+    /// AMHS vehicles, with vehicle contention.
+    vehicles: Vec<Vehicle>,
+    /// Lots waiting for a vehicle, in request order.
+    requests: Vec<usize>,
+    /// The vehicle carrying each lot on its way.
+    carrying: HashMap<usize, usize>,
+    /// Empty-run minutes between bays.
+    empty: HashMap<(usize, usize), f64>,
 }
 
 /// The tool a lot must run its current step on (LTL dedication), if any.
@@ -548,6 +586,10 @@ impl<'a> Sim<'a> {
         let mut sim = Sim {
             input,
             policy,
+            vehicles: Vec::new(),
+            requests: Vec::new(),
+            carrying: HashMap::new(),
+            empty: HashMap::new(),
             dedicated,
             referenced,
             rework_to,
@@ -657,6 +699,22 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+        }
+
+        // Vehicles, spread over the bays in turn.
+        if input.scenario.vehicle_contention {
+            let n = input.amhs.map_or(0, |a| a.vehicles);
+            if n == 0 {
+                return Err(SimError::NoVehicles);
+            }
+            let bays = sim.bays.len();
+            sim.vehicles = (0..n as usize)
+                .map(|k| Vehicle {
+                    id: format!("V{:03}", k + 1),
+                    at: (bays > 0).then_some(k % bays.max(1)),
+                    busy: false,
+                })
+                .collect();
         }
 
         // Releases at a steady rate up to the horizon.
@@ -830,18 +888,75 @@ impl<'a> Sim<'a> {
         self.events.push(e);
     }
 
-    fn transport(&mut self, lot: usize, now: f64) {
-        let l = &self.lots[lot];
-        let group = self.step_groups[l.route][l.step];
-        let dst = self.groups[group].bay;
-        let dt = match (self.input.scenario.transport_min, self.input.amhs, l.bay) {
+    /// Minutes of a loaded move from `src` (`None`: the line's start) to `dst`, handling included.
+    fn move_min(&mut self, src: Option<usize>, dst: usize) -> f64 {
+        match (self.input.scenario.transport_min, self.input.amhs, src) {
             (Some(dt), _, _) => dt,
             (None, Some(amhs), Some(src)) => *self
                 .travel
                 .entry((src, dst))
                 .or_insert_with(|| travel_time_min(amhs, &self.bays[src], &self.bays[dst], HANDLING_MIN)),
             _ => 1.0,
-        };
+        }
+    }
+
+    /// Minutes a vehicle drives empty from `from` to `to`; nothing from or to
+    /// the line's start, or with a fixed transport time.
+    fn empty_min(&mut self, from: Option<usize>, to: Option<usize>) -> f64 {
+        match (self.input.scenario.transport_min, self.input.amhs, from, to) {
+            (None, Some(amhs), Some(a), Some(b)) if a != b => *self.empty.entry((a, b)).or_insert_with(|| {
+                let d = shortest_path_m(amhs, &format!("port-{}", self.bays[a]), &format!("port-{}", self.bays[b]));
+                d / amhs.vehicle_speed_m_s / 60.0
+            }),
+            _ => 0.0,
+        }
+    }
+
+    /// Sends free vehicles to waiting lots: the lot of the highest rank that
+    /// asked first gets the free vehicle nearest to it (the lowest index on a tie).
+    fn dispatch_vehicles(&mut self, now: f64) {
+        while !self.requests.is_empty() {
+            let free: Vec<usize> = (0..self.vehicles.len()).filter(|&v| !self.vehicles[v].busy).collect();
+            if free.is_empty() {
+                return;
+            }
+            let lots = &self.lots;
+            let k = (0..self.requests.len())
+                .min_by_key(|&k| (Reverse(lots[self.requests[k]].rank), k))
+                .expect("requests are not empty");
+            let lot = self.requests.remove(k);
+            let src = self.lots[lot].bay;
+            let mut best: Option<(f64, usize)> = None;
+            for v in free {
+                let d = self.empty_min(self.vehicles[v].at, src);
+                if best.is_none_or(|(b, _)| d < b) {
+                    best = Some((d, v));
+                }
+            }
+            let (empty, vehicle) = best.expect("a vehicle is free");
+            self.vehicles[vehicle].busy = true;
+            self.at(now + empty, Action::Pickup { lot, vehicle, empty });
+        }
+    }
+
+    fn transport(&mut self, lot: usize, now: f64) {
+        let l = &self.lots[lot];
+        let group = self.step_groups[l.route][l.step];
+        let dst = self.groups[group].bay;
+        if !self.vehicles.is_empty() {
+            let mut e = event(now, EventKind::MoveRequest);
+            e.lot_id = Some(l.id.clone());
+            e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+            self.events.push(e);
+            if l.rank.0 {
+                self.groups[group].reserved += 1;
+            }
+            self.requests.push(lot);
+            self.dispatch_vehicles(now);
+            return;
+        }
+        let dt = self.move_min(l.bay, dst);
+        let l = &self.lots[lot];
         let mut e = event(now, EventKind::MoveStart);
         e.lot_id = Some(l.id.clone());
         e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
@@ -1237,6 +1352,7 @@ impl<'a> Sim<'a> {
                     let mut e = event(now, EventKind::MoveEnd);
                     e.lot_id = Some(self.lots[lot].id.clone());
                     e.location = Some(self.bays[bay].clone());
+                    e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
                     self.events.push(e);
                     let mut e = event(now, EventKind::Queue);
                     e.lot_id = Some(self.lots[lot].id.clone());
@@ -1307,6 +1423,26 @@ impl<'a> Sim<'a> {
                     if life == self.tools[tool].life {
                         self.condition_alarm(tool, now, true);
                     }
+                }
+                Action::Pickup { lot, vehicle, empty } => {
+                    let l = &self.lots[lot];
+                    let group = self.step_groups[l.route][l.step];
+                    let (src, dst) = (l.bay, self.groups[group].bay);
+                    let mut e = event(now, EventKind::MoveStart);
+                    e.lot_id = Some(l.id.clone());
+                    e.location = Some(src.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+                    e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
+                    e.value = Some(empty);
+                    self.events.push(e);
+                    let dt = self.move_min(src, dst);
+                    self.vehicles[vehicle].at = Some(dst);
+                    self.carrying.insert(lot, vehicle);
+                    self.at(now + dt, Action::Arrive { lot, group });
+                    self.at(now + dt, Action::VehicleFree { vehicle });
+                }
+                Action::VehicleFree { vehicle } => {
+                    self.vehicles[vehicle].busy = false;
+                    self.dispatch_vehicles(now);
                 }
                 Action::FalseAlarm { tool } => {
                     self.schedule_false_alarm(tool, now);

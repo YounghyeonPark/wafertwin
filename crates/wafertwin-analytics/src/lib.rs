@@ -72,9 +72,32 @@ pub struct Kpis {
     /// Critical queue time violations; only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_time_violations: Option<usize>,
+    /// AMHS vehicle performance; only with vehicle contention (`move_request` events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<Transport>,
     /// Due-date performance; only when due dates are given ([`with_delivery`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
+}
+
+/// AMHS vehicles with vehicle contention: how long lots wait for one and how
+/// busy they are. Moves count once loaded (`move_start` with a vehicle).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Transport {
+    /// Loaded moves started.
+    pub moves: usize,
+    /// Vehicles that moved a lot.
+    pub vehicles: usize,
+    /// Mean minutes from `move_request` to loading (2 decimals).
+    pub mean_wait_min: Option<f64>,
+    /// Longest such wait (2 decimals).
+    pub max_wait_min: Option<f64>,
+    /// Mean minutes a vehicle drove empty to fetch a lot (2 decimals).
+    pub mean_empty_min: Option<f64>,
+    /// Mean minutes from loading to delivery, handling included (2 decimals).
+    pub mean_move_min: Option<f64>,
+    /// Share of vehicle time driving empty or loaded, over `vehicles` (3 decimals).
+    pub vehicle_utilization: f64,
 }
 
 /// Due-date performance of the lots whose outcome is known at the end of the
@@ -264,6 +287,12 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut violations: Vec<usize> = Vec::new();
     let mut condition_alarms: Vec<usize> = Vec::new();
     let mut maintenances: Vec<usize> = Vec::new();
+    // transport with vehicle contention
+    let mut requested: HashMap<Lot<'_>, f64> = HashMap::new();
+    let mut loaded_at: HashMap<Lot<'_>, f64> = HashMap::new();
+    let (mut waits_t, mut empties, mut moves_t) = (Vec::new(), Vec::new(), Vec::new());
+    let mut vehicles: HashSet<&str> = HashSet::new();
+    let mut any_request = false;
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -300,6 +329,25 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
             EventKind::Alarm => *slot(&mut alarms, group_of(tool)?) += 1,
             EventKind::Rework => *slot(&mut reworks, group_of(tool)?) += 1,
             EventKind::QueueTimeViolation => *slot(&mut violations, group_of(tool)?) += 1,
+            EventKind::MoveRequest => {
+                any_request = true;
+                requested.insert(e.lot_id.as_deref(), e.t);
+            }
+            EventKind::MoveStart => {
+                if let Some(v) = e.vehicle_id.as_deref() {
+                    vehicles.insert(v);
+                    if let Some(t0) = requested.remove(&e.lot_id.as_deref()) {
+                        waits_t.push(e.t - t0);
+                    }
+                    empties.push(e.value.unwrap_or(0.0));
+                    loaded_at.insert(e.lot_id.as_deref(), e.t);
+                }
+            }
+            EventKind::MoveEnd => {
+                if let Some(t0) = loaded_at.remove(&e.lot_id.as_deref()) {
+                    moves_t.push(e.t - t0);
+                }
+            }
             EventKind::ConditionAlarm => *slot(&mut condition_alarms, group_of(tool)?) += 1,
             EventKind::PredictiveMaintenance => *slot(&mut maintenances, group_of(tool)?) += 1,
             _ => {}
@@ -366,8 +414,23 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
         Some(b) if b.utilization >= k.utilization => Some(b),
         _ => Some(k),
     });
+    let transport = any_request.then(|| {
+        let opt = |xs: &[f64], f: &dyn Fn(&[f64]) -> f64| (!xs.is_empty()).then(|| py_round(f(xs), 2));
+        let busy = py_sum(empties.iter().copied()) + py_sum(moves_t.iter().copied());
+        let n = vehicles.len();
+        Transport {
+            moves: empties.len(),
+            vehicles: n,
+            mean_wait_min: opt(&waits_t, &|xs| mean(xs)),
+            max_wait_min: opt(&waits_t, &|xs| xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
+            mean_empty_min: opt(&empties, &|xs| mean(xs)),
+            mean_move_min: opt(&moves_t, &|xs| mean(xs)),
+            vehicle_utilization: if n > 0 && horizon > 0.0 { py_round(busy / (n as f64 * horizon), 3) } else { 0.0 },
+        }
+    });
     Ok(Kpis {
         horizon_min: horizon,
+        transport,
         lots_released: release.len(),
         lots_shipped: ship.items.len(),
         wip_end: release.len() as i64 - ship.items.len() as i64,

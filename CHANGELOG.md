@@ -4,7 +4,16 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.15.0 (unreleased)
+## Schema 0.16.0 (unreleased)
+
+- Vehicle contention: `Scenario.vehicle_contention` makes every move take
+  one of `AmhsGraph.vehicles`; event kind `move_request`, `move_start` /
+  `move_end` carry the new `SimEvent.vehicle_id` (`move_start.value` = empty
+  run minutes); `Kpis.transport` (moves, waits, empty runs, move time,
+  vehicle utilization); `wafertwin run --vehicles N` (Python
+  `run(..., vehicles=N)`). Events Parquet gains a `vehicle_id` column.
+
+## Schema 0.15.0
 
 - Sensor realism: `SensorSpec.aging_per_day` (drift since the tool's last
   PM or repair, not a precursor) and `SensorSpec.fault` (`SensorFault`:

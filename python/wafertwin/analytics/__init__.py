@@ -47,6 +47,22 @@ class ProductDelivery(BaseModel):
     max_lateness_h: float | None
 
 
+class Transport(BaseModel):
+    """AMHS vehicles with vehicle contention: how long lots wait for one and
+    how busy they are."""
+
+    moves: int
+    vehicles: int
+    mean_wait_min: float | None
+    """From ``move_request`` to loading."""
+    max_wait_min: float | None
+    mean_empty_min: float | None
+    """Driving empty to fetch a lot."""
+    mean_move_min: float | None
+    """From loading to delivery, handling included."""
+    vehicle_utilization: float
+
+
 class Delivery(BaseModel):
     """Due-date performance of the lots shipped or past their due date at the
     end of the run (unshipped late lots count, their lateness runs to the end)."""
@@ -75,6 +91,8 @@ class Kpis(BaseModel):
     """Rework events; only when there were any."""
     queue_time_violations: int | None = None
     """Critical queue time violations; only when there were any."""
+    transport: Transport | None = None
+    """AMHS vehicles; only with vehicle contention."""
     delivery: Delivery | None = None
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
@@ -83,6 +101,8 @@ class Kpis(BaseModel):
         # and shares (setups, rework, queue times) that did not occur
         optional = ("setup_share", "reworks", "queue_time_violations", "condition_alarms", "predictive_maintenances")
         exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
+        if self.transport is None:
+            exclude["transport"] = True
         if self.delivery is None:
             exclude["delivery"] = True
         elif not self.delivery.products:
@@ -113,4 +133,4 @@ def compute(
     return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, due, error=KeyError))
 
 
-__all__ = ["Delivery", "GroupKpi", "Kpis", "ProductDelivery", "compute"]
+__all__ = ["Delivery", "GroupKpi", "Kpis", "ProductDelivery", "Transport", "compute"]
