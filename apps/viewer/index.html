@@ -27,6 +27,10 @@
   <span class="sw" style="background:#9aa5b1"></span>IDLE
   <span class="sw" style="background:#d9534f"></span>DOWN
   <span class="sw" style="background:#f0a030;border-radius:50%"></span>Lot in transit
+  <span id="vehicle-legend" hidden>
+    <span class="sw" style="background:#2a6fdb"></span>Vehicle loaded
+    <span class="sw" style="background:#b8c7e0"></span>empty
+  </span>
 </div>
 <div id="hud">
   <button id="play" type="button">Pause</button>
@@ -92,7 +96,9 @@ for (const [x1, y1, x2, y2] of data.rails) {
 // --- timelines
 const byTool = {};
 for (const [t, id, s] of data.states) (byTool[id] ||= []).push([t, s]);
-const tMax = Math.max(...data.states.map(s => s[0]), ...data.moves.map(m => m[1]), 1);
+const vehicles = Object.entries(data.vehicles || {});  // [id, [[t0, t1, x0, y0, x1, y1, loaded], ...]]
+const tMax = Math.max(...data.states.map(s => s[0]), ...data.moves.map(m => m[1]),
+                      ...vehicles.map(([, runs]) => runs.length ? runs[runs.length - 1][1] : 0), 1);
 const slider = document.getElementById('t');
 slider.max = tMax;
 
@@ -105,6 +111,25 @@ const LOTS = 400;
 const lotGeo = new THREE.SphereGeometry(0.4, 12, 8), lotMat = new THREE.MeshStandardMaterial({ color: 0xf0a030 });
 const lotPool = new THREE.InstancedMesh(lotGeo, lotMat, LOTS); scene.add(lotPool);
 const tmp = new THREE.Object3D();
+
+// AMHS vehicles (scene.vehicles, with vehicle contention): a box above the rail
+const vehicleGeo = new THREE.BoxGeometry(1.2, 0.5, 0.7);
+const vehicleMesh = vehicles.map(() => {
+  const m = new THREE.Mesh(vehicleGeo, new THREE.MeshStandardMaterial({ color: 0xb8c7e0 }));
+  m.visible = false; scene.add(m); return m;
+});
+if (vehicles.length) document.getElementById('vehicle-legend').hidden = false;
+function placeVehicle(mesh, runs, t) {
+  // the last run started at or before t (binary search on t0)
+  let lo = 0, hi = runs.length - 1, k = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (runs[mid][0] <= t) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (k < 0) { mesh.visible = false; return; }  // not seen before its first run
+  const [t0, t1, x1, y1, x2, y2, loaded] = runs[k];
+  const f = t >= t1 ? 1 : (t1 > t0 ? (t - t0) / (t1 - t0) : 1);
+  mesh.position.set(x1 + (x2 - x1) * f, 4.1, -2 + (y1 + (y2 - y1) * f));
+  mesh.material.color.setHex(loaded && t < t1 ? 0x2a6fdb : 0xb8c7e0);
+  mesh.visible = true;
+}
 
 function show(t) {
   for (const [id, list] of Object.entries(byTool)) {
@@ -119,6 +144,7 @@ function show(t) {
     tmp.updateMatrix(); lotPool.setMatrixAt(n++, tmp.matrix);
   }
   lotPool.count = n; lotPool.instanceMatrix.needsUpdate = true;
+  vehicles.forEach(([, runs], i) => placeVehicle(vehicleMesh[i], runs, t));
   document.getElementById('clock').textContent = `${(t / 60).toFixed(1)} h`;
 }
 

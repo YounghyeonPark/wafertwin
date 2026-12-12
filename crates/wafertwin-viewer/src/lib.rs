@@ -1,13 +1,14 @@
 //! wafertwin-viewer (M8): export a scene for the web viewer.
 //!
-//! Writes `scene.json` (bays, tools, rails, tool-state and lot-move timelines)
+//! Writes `scene.json` (bays, tools, rails, tool-state, lot-move and, with
+//! vehicle contention, vehicle-run timelines)
 //! that `apps/viewer/index.html` plays back in 3D.
 //!
 //! Port of the Python reference `wafertwin.viewer`; `scene.json` is identical
 //! byte for byte (checked by `tests/parity.rs`). As there, a tool's equipment
 //! type is looked up by its tool group id.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -48,7 +49,15 @@ pub struct Scene<'a> {
     pub states: Vec<(f64, Option<&'a str>, Option<&'a str>)>,
     /// Lot moves between bay centers `[t0, t1, x0, y0, x1, y1]`.
     pub moves: Vec<[f64; 6]>,
+    /// Per AMHS vehicle (with vehicle contention), its runs between bay
+    /// centers `[t0, t1, x0, y0, x1, y1, loaded]` (loaded 1, empty 0); between
+    /// runs it stands where the last one ended. Absent without vehicles.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub vehicles: BTreeMap<&'a str, Vec<[f64; 7]>>,
 }
+
+/// A vehicle's loaded run under way: (vehicle, start, pickup bay center if known).
+type LoadedRun<'a> = (&'a str, f64, Option<(f64, f64)>);
 
 /// The scene of a layout and its events.
 pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext<'_>) -> Scene<'a> {
@@ -74,7 +83,37 @@ pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext
     let mut states = Vec::new();
     let mut moves = Vec::new();
     let mut open_moves: HashMap<Option<&str>, (f64, Option<&str>)> = HashMap::new();
+    let mut vehicles: BTreeMap<&str, Vec<[f64; 7]>> = BTreeMap::new();
+    // where each vehicle last delivered, and the loaded run under way per lot;
+    // a lot fetched from the line's start (no bay) is drawn from its destination
+    let mut parked: HashMap<&str, (f64, f64)> = HashMap::new();
+    let mut loaded: HashMap<Option<&str>, LoadedRun<'_>> = HashMap::new();
     for e in events {
+        if let Some(v) = e.vehicle_id.as_deref() {
+            let at = e.location.as_deref().and_then(|s| bay_center.get(s)).copied();
+            match (e.kind, at) {
+                (EventKind::MoveStart, _) => {
+                    if let (Some(at), Some(&from)) = (at, parked.get(v)) {
+                        // the empty run to the lot, from where the vehicle last delivered
+                        let t0 = e.t - e.value.unwrap_or(0.0);
+                        if e.t > t0 {
+                            let run = [py_round(t0, 2), py_round(e.t, 2), from.0, from.1, at.0, at.1, 0.0];
+                            vehicles.entry(v).or_default().push(run);
+                        }
+                    }
+                    loaded.insert(e.lot_id.as_deref(), (v, e.t, at));
+                }
+                (EventKind::MoveEnd, Some(at)) => {
+                    if let Some((v0, t0, from)) = loaded.remove(&e.lot_id.as_deref()) {
+                        let from = from.unwrap_or(at);
+                        let run = [py_round(t0, 2), py_round(e.t, 2), from.0, from.1, at.0, at.1, 1.0];
+                        vehicles.entry(v0).or_default().push(run);
+                        parked.insert(v0, at);
+                    }
+                }
+                _ => {}
+            }
+        }
         match e.kind {
             EventKind::ToolState => states.push((py_round(e.t, 2), e.tool_id.as_deref(), e.state.as_deref())),
             EventKind::MoveStart => {
@@ -102,7 +141,7 @@ pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext
             })
             .collect()
     });
-    Scene { bays: &layout.bays, tools, rails, states, moves }
+    Scene { bays: &layout.bays, tools, rails, states, moves, vehicles }
 }
 
 /// `scene.json` text, as Python's `json.dumps(scene, separators=(",", ":"))` writes it.

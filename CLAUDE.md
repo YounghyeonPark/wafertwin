@@ -302,6 +302,9 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    fixed `transport_min`; vehicles start spread over the bays; no rail
    blocking; `Kpis.transport`; tests `crates/wafertwin-sim/tests/vehicles.rs`).
    Example 14 days: 2 vehicles wait 0.31 min mean (utilization 0.12), CT
-   13.19 vs 13.17 h: the mini fab is too small to congest. Still open:
-   intrabay rails, stockers, rail blocking, vehicle positions in scene.json.
+   13.19 vs 13.17 h: the mini fab is too small to congest. Viewer draws the
+   vehicles (scene.json `vehicles`, only with contention; checked in
+   headless Chrome 2026-12-12; tests `crates/wafertwin-viewer/tests/vehicles.rs`).
+   Still open: intrabay rails, stockers, rail blocking, a start/stocker
+   location (fetching from the line start is free, vehicles jump there).
 6. DWG/IFC + drawing-image parsers (M1); optimisation/RL layout solver (M5).

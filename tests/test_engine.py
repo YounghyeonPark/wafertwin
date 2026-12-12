@@ -29,6 +29,7 @@ from wafertwin.core import (
     engine,
     registry,
 )
+from wafertwin.viewer import WebViewer
 
 ROOT = Path(__file__).parents[1]
 SPEC = ROOT / "examples" / "minifab" / "fabspec.json"
@@ -526,7 +527,7 @@ def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
     assert false and all(e.tool_id.startswith("ETCH") for e in false)
 
 
-def test_vehicle_contention(fab, run2):
+def test_vehicle_contention(fab, run2, tmp_path):
     groups, line, _, _ = run2
     scenario = Scenario(id="t", horizon_h=48, failures=False, vehicle_contention=True)
 
@@ -543,5 +544,11 @@ def test_vehicle_contention(fab, run2):
     assert many.transport.mean_wait_min < one.transport.mean_wait_min
     assert one.transport.vehicle_utilization > many.transport.vehicle_utilization
     assert '"transport"' not in analytics.compute(run2[3]).model_dump_json()
+    # the viewer draws each vehicle's runs; none without contention
+    scene_dir = tmp_path / "scene"
+    path = WebViewer().export(line, events, scene_dir)
+    runs = json.loads(path.read_text())["vehicles"]["V001"]
+    assert len(runs) >= len(starts) and {r[6] for r in runs} <= {0.0, 1.0}
+    assert "vehicles" not in json.loads(WebViewer().export(line, run2[3], tmp_path / "plain").read_text())
     with pytest.raises(ValueError, match="vehicle"):
         sim.run(fab.products, fab.routes, groups, line, scenario)

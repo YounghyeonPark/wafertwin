@@ -4,7 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
-## Schema 0.16.0 (unreleased)
+## Unreleased
+
+- Viewer: `scene.json` gains `vehicles` (per vehicle, runs
+  `[t0, t1, x0, y0, x1, y1, loaded]`) with vehicle contention, and
+  `apps/viewer` draws the vehicles above the rail (blue when loaded). The key
+  is absent otherwise, so other scenes are byte for byte as before.
+
+## Schema 0.16.0
 
 - Vehicle contention: `Scenario.vehicle_contention` makes every move take
   one of `AmhsGraph.vehicles`; event kind `move_request`, `move_start` /

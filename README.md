@@ -159,7 +159,10 @@ Reliability and sensors are part of each equipment type in the fab spec:
   is free, lots wait, the highest priority first, then in request order.
   `kpis.json` gets a `transport` section: moves, mean and longest wait,
   mean empty run, mean move time and vehicle utilization, to size the fleet.
-  Vehicles do not block each other on the rail yet.
+  The 3D viewer shows each vehicle above the rail, blue when loaded (from
+  `scene.json`'s `vehicles`). Vehicles do not block each other on the rail
+  yet, and fetching a lot from the line's start takes no empty run (they
+  jump there in the viewer).
 - A step with `sampling_probability` p < 1 runs for that share of lots
   (metrology sampling); the others skip it. Capacity planning and due dates
   use the expected time.
@@ -252,7 +255,7 @@ the individual tool:
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, sampling | Product-specific setup matrices, rail blocking |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
-| `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js) | Omniverse backend |
+| `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |
 
 ## Extending
 
