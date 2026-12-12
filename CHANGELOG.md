@@ -12,6 +12,13 @@ below record schema and project milestones.
   the layout, tool groups and site with a list of drawing issues;
   `render_floorplan` draws a layout to that convention. Example
   `examples/minifab/drawing.py` with `floorplan.png`.
+- Ingest: DXF floor plans (`wafertwin.ingest.cad`, extra `cad`: ezdxf).
+  `read_dxf` takes tools from block inserts (block name or `blocks` mapping
+  = equipment type, block extent = footprint, insert rotation, `ID`
+  attribute = tool name), bays from closed polylines on `BAY`, the cleanroom
+  from `WALL`, units from `$INSUNITS`; same `FloorPlan` as the image reader
+  (`FloorPlan.metres_per_px` is now `metres_per_unit`). `write_dxf` writes a
+  layout; example `floorplan.dxf`.
 - AMHS line stocker: `wafertwin_amhs::add_stocker` / Python
   `amhs.add_stocker` adds a `stocker` node on the interbay loop (a junction
   on the front rail and a port 2 m off it). With one, the simulator releases

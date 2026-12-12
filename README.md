@@ -82,8 +82,18 @@ events = sim.run(
 ```
 
 `render_floorplan` draws a layout to the same convention.
+
+CAD drawings are read from DXF (export DWG to DXF;
+`pip install wafertwin[cad]`) by `wafertwin.ingest.cad.read_dxf`: each tool
+is an insert of a block named after its equipment type (or mapped to one,
+`blocks={"ASML_NXT": "LITHO"}`), whose extent is the footprint, with an `ID`
+attribute for the tool's name; bays are closed polylines on layer `BAY`, the
+cleanroom on `WALL`; units from `$INSUNITS`. Other blocks (doors, columns)
+are skipped and listed in `issues`, as are tools whose block differs from
+the catalogue footprint. `write_dxf` writes a layout that way.
 `examples/minifab/drawing.py` reads `examples/minifab/floorplan.png` (the mini
-fab, 20 px per metre) and simulates it; edit the image to move or add tools.
+fab, 20 px per metre) or `floorplan.dxf` and simulates it; edit the drawing
+to move or add tools.
 A rendered plan reads back exactly; after JPEG compression (quality 60),
 blur and noise, positions are within one pixel. Scanned CAD drawings with
 hatching, symbols and dimension lines need more than this convention; that
@@ -281,7 +291,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`) | DWG/IFC, scanned CAD drawings, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`) and DXF (`cad`) | IFC, scanned CAD drawings, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

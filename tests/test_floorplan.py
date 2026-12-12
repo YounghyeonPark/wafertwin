@@ -35,7 +35,7 @@ def test_a_rendered_layout_reads_back_exactly(plant, tmp_path):
     write_png(img, path)
     plan = read_floorplan(path, legend, cleanroom_width_m=120, equipment=fab.equipment, site_id=fab.site.id)
     assert plan.issues == []
-    assert plan.metres_per_px == 0.05
+    assert plan.metres_per_unit == 0.05
     assert plan.site == fab.site
     assert counts(plan.tool_groups) == counts(groups)
     assert plan.layout.bays == line.bays

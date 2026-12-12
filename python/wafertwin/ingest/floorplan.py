@@ -61,7 +61,8 @@ class FloorPlan:
     site: SiteSpec
     tool_groups: list[ToolGroup]
     layout: Layout
-    metres_per_px: float
+    #: Metres per pixel (images) or per drawing unit (CAD).
+    metres_per_unit: float
     issues: list[str] = field(default_factory=list)
 
 
@@ -159,21 +160,14 @@ def read_floorplan(
     s = metres_per_px
     min_px = max(4, int(min_tool_area_m2 / (s * s)))
 
-    # Bays: the regions their frames enclose, left to right.
-    bays_px = sorted(_interiors(bays_mask, min_px), key=lambda b: (b[0], b[1]))
-    if not bays_px:
-        issues.append("no bays found")
-    x0 = min((b[0] for b in bays_px), default=room[0])
-    front = max((b[1] + b[3] for b in bays_px), default=room[1] + room[3])
+    # Bays: the regions their frames enclose. World metres from here on, y up.
+    def box(x: int, y: int, w: int, h: int) -> Box:
+        return (x * s, -(y + h) * s, (x + w) * s, -y * s)
 
-    def xm(px: float) -> float:
-        return _snap((px - x0) * s, snap_m)
-
-    def ym(py: float) -> float:
-        return _snap((front - py) * s, snap_m)
+    bays = [box(*b) for b in _interiors(bays_mask, min_px)]
 
     # Tools: connected regions of each tool colour.
-    tools: list[tuple[str, float, float, float, float, int | None]] = []  # type, x, y, ex, ey, bay
+    tools: list[_Tool] = []
     for k, etype in enumerate(legend.tools, start=3):
         solid = _morph(cls == k, cv2.MORPH_OPEN)  # drops fringes, text strokes and noise
         n, _, stats, _ = cv2.connectedComponentsWithStats(solid.astype(np.uint8), connectivity=8)
@@ -181,72 +175,134 @@ def read_floorplan(
             issues.append(f"legend type {etype} is not in the equipment catalogue")
         for i in range(1, n):
             x, y, w, h, area = (int(v) for v in stats[i])
-            if area < min_px:
-                continue
-            cx, cy = x + w / 2, y + h / 2
-            bay = next(
-                (j for j, (bx, by, bw, bh) in enumerate(bays_px) if bx <= cx < bx + bw and by <= cy < by + bh), None
-            )
-            tools.append((etype, xm(cx), ym(cy), _snap(w * s, snap_m), _snap(h * s, snap_m), bay))
+            if area >= min_px:
+                tools.append(_Tool(etype, (x + w / 2) * s, -(y + h / 2) * s, w * s, h * s))
 
     # Unknown colours of tool size (solid areas, not anti-aliased lines or text).
     solid = _morph(cls == -1, cv2.MORPH_OPEN, 5)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(solid.astype(np.uint8), connectivity=8)
     unknown = [(int(stats[i][4]), i) for i in range(1, n) if stats[i][4] >= min_px]
+    notes = []
     for _, i in sorted(unknown, reverse=True)[:5]:
         x, y, w, h, _ = stats[i]
-        cx, cy = x + w / 2, y + h / 2
         r, g, b = (int(v) for v in np.median(img[labels == i], axis=0))
-        issues.append(f"unknown colour ({r}, {g}, {b}) at x {xm(cx):g} m, y {ym(cy):g} m")
+        notes.append((f"unknown colour ({r}, {g}, {b})", (x + w / 2) * s, -(y + h / 2) * s))
+
+    return assemble(
+        tools, bays, box(*room), equipment=equipment, site_id=site_id, snap_m=snap_m, scale=s, issues=issues,
+        notes=notes,
+    )  # fmt: skip
+
+
+Box = tuple[float, float, float, float]
+"""(x0, y0, x1, y1) in metres, y up."""
+
+
+@dataclass
+class _Tool:
+    etype: str
+    #: Centre, metres, y away from the bays' front.
+    x: float
+    y: float
+    #: Extent along x and y.
+    ex: float
+    ey: float
+    #: Rotation as drawn (CAD blocks); None: taken from the footprint.
+    rot: float | None = None
+    #: (width, depth) as drawn, before rotation (CAD blocks).
+    size: tuple[float, float] | None = None
+    tool_id: str | None = None
+
+
+def assemble(
+    tools: list[_Tool],
+    bay_boxes: list[Box],
+    room: Box,
+    *,
+    equipment: dict[str, EquipmentType] | None,
+    site_id: str,
+    snap_m: float,
+    scale: float,
+    issues: list[str],
+    notes: list[tuple[str, float, float]] = (),  # type: ignore[assignment]
+) -> FloorPlan:
+    """Tools and bays found in a drawing (world metres, y up, the bays' front
+    the lowest y) as a :class:`FloorPlan` in bay-grid coordinates."""
+    bay_boxes = sorted(bay_boxes)
+    if not bay_boxes:
+        issues.append("no bays found")
+    ox = min((b[0] for b in bay_boxes), default=room[0])
+    front = min((b[1] for b in bay_boxes), default=room[1])
+
+    def xm(v: float) -> float:
+        return _snap(v - ox, snap_m)
+
+    def ym(v: float) -> float:
+        return _snap(v - front, snap_m)
+
+    for text, x, y in notes:
+        issues.append(f"{text} at x {xm(x):g} m, y {ym(y):g} m")
+
+    def bay_of(t: _Tool) -> int | None:
+        return next((j for j, (x0, y0, x1, y1) in enumerate(bay_boxes) if x0 <= t.x < x1 and y0 <= t.y < y1), None)
+
+    in_bay = [bay_of(t) for t in tools]
 
     # Bay ids: bay-{type} when a bay holds one type only.
     types_in: dict[int, set[str]] = defaultdict(set)
-    for etype, *_, bay in tools:
+    for t, bay in zip(tools, in_bay, strict=True):
         if bay is not None:
-            types_in[bay].add(etype)
+            types_in[bay].add(t.etype)
     bay_ids = []
-    for j, (bx, *_) in enumerate(bays_px):
+    for j, (x0, *_) in enumerate(bay_boxes):
         held = types_in.get(j, set())
         bay_ids.append(f"bay-{next(iter(held))}" if len(held) == 1 else f"bay-{j + 1}")
         if not held:
-            issues.append(f"{bay_ids[-1]} at x {xm(bx):g} m holds no tools")
+            issues.append(f"{bay_ids[-1]} at x {xm(x0):g} m holds no tools")
     if len(set(bay_ids)) < len(bay_ids):  # one type in several bays: number them all
-        bay_ids = [f"bay-{j + 1}" for j in range(len(bays_px))]
+        bay_ids = [f"bay-{j + 1}" for j in range(len(bay_boxes))]
     bays = [
-        Bay(id=bay_ids[j], x_m=xm(bx), y_m=ym(by + bh), width_m=_snap(bw * s, snap_m), length_m=_snap(bh * s, snap_m))
-        for j, (bx, by, bw, bh) in enumerate(bays_px)
+        Bay(id=bay_ids[j], x_m=xm(x0), y_m=ym(y0), width_m=_snap(x1 - x0, snap_m), length_m=_snap(y1 - y0, snap_m))
+        for j, (x0, y0, x1, y1) in enumerate(bay_boxes)
     ]
 
     # Placements, grouped by type, numbered along x then y as bay-grid does.
-    by_type: dict[str, list[tuple[float, float, float, float, int | None]]] = defaultdict(list)
-    for etype, *rest in tools:
-        by_type[etype].append(tuple(rest))  # type: ignore[arg-type]
+    by_type: dict[str, list[tuple[float, float, _Tool, int | None]]] = defaultdict(list)
+    for t, bay in zip(tools, in_bay, strict=True):
+        by_type[t.etype].append((xm(t.x), ym(t.y), t, bay))
     placements: list[Placement] = []
     order: dict[str, float] = {}
     for etype, items in by_type.items():
-        items.sort(key=lambda t: (t[0], t[1]))
-        order[etype] = min(t[0] for t in items)
+        items.sort(key=lambda i: (i[0], i[1]))
+        order[etype] = items[0][0]
         fp = equipment[etype].footprint_m if equipment and etype in equipment else None
         used_bays = []
-        for n_, (x, y, ex, ey, bay) in enumerate(items, start=1):
-            tool_id = f"{etype}-{n_:02}"
-            rot = 0.0
-            if fp is not None:
-                fw, fd = fp
-                along_y = abs(ex - fd) + abs(ey - fw) < abs(ex - fw) + abs(ey - fd)
-                want = (fd, fw) if along_y else (fw, fd)
-                if (
-                    abs(ex - want[0]) > FOOTPRINT_TOLERANCE * want[0]
-                    or abs(ey - want[1]) > FOOTPRINT_TOLERANCE * want[1]
-                ):
-                    many = ex * ey / (fw * fd)
-                    hint = f"; {many:.1f} footprints: touching tools?" if many > 1.5 else ""
-                    issues.append(f"{tool_id}: drawn {ex:g} x {ey:g} m, footprint {fw:g} x {fd:g} m{hint}")
-                if along_y:
-                    rot = 90.0
-                    if bay is not None:
-                        b = bays[bay]
-                        rot = 90.0 if x < b.x_m + b.width_m / 2 else 270.0
+        for n, (x, y, t, bay) in enumerate(items, start=1):
+            tool_id = t.tool_id or f"{etype}-{n:02}"
+            if t.rot is not None:
+                rot = round(t.rot % 360, 3)
+                if fp is not None and t.size is not None:
+                    w, d = (_snap(v, snap_m) for v in t.size)
+                    if abs(w - fp[0]) > FOOTPRINT_TOLERANCE * fp[0] or abs(d - fp[1]) > FOOTPRINT_TOLERANCE * fp[1]:
+                        issues.append(f"{tool_id}: drawn {w:g} x {d:g} m, footprint {fp[0]:g} x {fp[1]:g} m")
+            else:
+                rot = 0.0
+                if fp is not None:
+                    ex, ey = _snap(t.ex, snap_m), _snap(t.ey, snap_m)
+                    fw, fd = fp
+                    along_y = abs(ex - fd) + abs(ey - fw) < abs(ex - fw) + abs(ey - fd)
+                    want = (fd, fw) if along_y else (fw, fd)
+                    if (
+                        abs(ex - want[0]) > FOOTPRINT_TOLERANCE * want[0]
+                        or abs(ey - want[1]) > FOOTPRINT_TOLERANCE * want[1]
+                    ):
+                        many = ex * ey / (fw * fd)
+                        hint = f"; {many:.1f} footprints: touching tools?" if many > 1.5 else ""
+                        issues.append(f"{tool_id}: drawn {ex:g} x {ey:g} m, footprint {fw:g} x {fd:g} m{hint}")
+                    if along_y:  # facing the bay's aisle, as bay-grid turns them
+                        rot = 90.0
+                        if bay is not None:
+                            rot = 90.0 if x < bays[bay].x_m + bays[bay].width_m / 2 else 270.0
             if bay is None:
                 issues.append(f"{tool_id} at x {x:g} m, y {y:g} m is in no bay")
                 bay_id = f"bay-{etype}"
@@ -259,19 +315,25 @@ def read_floorplan(
             issues.append(f"{etype} stands in {', '.join(used_bays)}; the simulator moves its lots to the last")
 
     groups = [ToolGroup(id=t, equipment_type=t, count=len(by_type[t])) for t in sorted(by_type, key=order.get)]
-    placements.sort(key=lambda p: ([g.id for g in groups].index(p.tool_group), p.tool_id))
+    rank = {g.id: i for i, g in enumerate(groups)}
+    placements.sort(key=lambda p: (rank[p.tool_group], p.x_m, p.y_m))
+    seen: set[str] = set()
+    for p in placements:
+        if p.tool_id in seen:
+            issues.append(f"tool id {p.tool_id} is used twice")
+        seen.add(p.tool_id)
 
     widths = [b.width_m for b in bays]
     gaps = [b.x_m - a.x_m - a.width_m for a, b in zip(bays, bays[1:], strict=False)]
     site = SiteSpec(
         id=site_id,
-        cleanroom_width_m=_snap(room[2] * s, snap_m),
-        cleanroom_length_m=_snap(room[3] * s, snap_m),
+        cleanroom_width_m=_snap(room[2] - room[0], snap_m),
+        cleanroom_length_m=_snap(room[3] - room[1], snap_m),
         bay_width_m=_snap(median(widths), snap_m) if widths else 6.0,
         aisle_width_m=_snap(median(gaps), snap_m) if gaps and median(gaps) > 0 else 3.0,
     )
     layout = Layout(id=f"layout-{site_id}", site_id=site_id, bays=bays, placements=placements, issues=[])
-    return FloorPlan(site=site, tool_groups=groups, layout=layout, metres_per_px=s, issues=issues)
+    return FloorPlan(site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues)
 
 
 def render_floorplan(

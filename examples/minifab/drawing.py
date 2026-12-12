@@ -1,14 +1,18 @@
 """From a floor-plan drawing to a simulation: tools, bays and the cleanroom are
-read from an image instead of being planned (``capacity.plan`` and
-``layout.generate``). Needs the ``image`` extra (NumPy and OpenCV).
+read from an image or a DXF instead of being planned (``capacity.plan`` and
+``layout.generate``). Images need the ``image`` extra (NumPy, OpenCV), DXF
+the ``cad`` extra (ezdxf).
 
 uv run python examples/minifab/drawing.py                  # reads examples/minifab/floorplan.png
+uv run python examples/minifab/drawing.py examples/minifab/floorplan.dxf
 uv run python examples/minifab/drawing.py my_plan.png      # your drawing, same legend
-uv run python examples/minifab/drawing.py --render         # redraws floorplan.png from the planned layout
+uv run python examples/minifab/drawing.py --render         # redraws floorplan.png and .dxf from the planned layout
 
-Drawing convention: a black cleanroom wall, a blue frame around each bay
+Image convention: a black cleanroom wall, a blue frame around each bay
 (front, the AMHS side, at the bottom), each tool a filled rectangle in its
-type's colour from LEGEND, 20 px per metre. Writes out-drawing/ (layout.json,
+type's colour from LEGEND, 20 px per metre. DXF convention: one block per
+equipment type with an ID attribute, bays on layer BAY, the wall on WALL
+(see ``wafertwin.ingest.cad``). Writes out-drawing/ (layout.json,
 tool_groups.json, kpis.json, scene.json for the viewer).
 """
 
@@ -24,6 +28,7 @@ sys.path.insert(0, str(ROOT / "python"))  # run from source; the engine must be 
 
 from wafertwin import amhs, analytics, capacity, ingest, layout, sim  # noqa: E402
 from wafertwin.core import Scenario  # noqa: E402
+from wafertwin.ingest.cad import read_dxf, write_dxf  # noqa: E402
 from wafertwin.ingest.floorplan import Legend, read_floorplan, render_floorplan, write_png  # noqa: E402
 from wafertwin.viewer import WebViewer  # noqa: E402
 
@@ -44,7 +49,10 @@ PX_PER_M = 20.0
 
 def main(drawing: Path = HERE / "floorplan.png", out: Path = HERE / "out-drawing", horizon_h: float = 24 * 14) -> None:
     fab = ingest.load(HERE / "fabspec.json")
-    plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
+    if drawing.suffix.lower() == ".dxf":
+        plan = read_dxf(drawing, equipment=fab.equipment, site_id=fab.site.id)
+    else:
+        plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
     for issue in plan.issues:
         print("drawing issue:", issue)
     planned = {g.id: g.count for g in capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)}
@@ -74,7 +82,8 @@ def render(path: Path = HERE / "floorplan.png") -> None:
     groups = capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)
     line = layout.generate(groups, fab.site, equipment=fab.equipment)
     write_png(render_floorplan(line, fab.equipment, LEGEND, site=fab.site, px_per_m=PX_PER_M), path)
-    print(f"wrote {path}")
+    write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site)
+    print(f"wrote {path} and {path.with_suffix('.dxf')}")
 
 
 if __name__ == "__main__":

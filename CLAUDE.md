@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 53 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 56 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -320,5 +320,12 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    draws one. Lines get 1.5 x the colour tolerance and a 5 x 5 closing, areas
    a 3 x 3 opening. Round trip exact; JPEG 60 + blur + noise within 1 px
    (tests `tests/test_floorplan.py`; example `examples/minifab/drawing.py`,
-   `floorplan.png`, run in CI). Open: scanned CAD (hatching, symbols, OCR of
-   tool tags), learned detectors, DWG/IFC; optimisation/RL layout solver (M5).
+   `floorplan.png`, run in CI). DXF done 2026-12-12: `wafertwin.ingest.cad`
+   (extra `cad`, ezdxf also in dev): `read_dxf` (tools = block inserts,
+   block name or `blocks` map = type, block extent = footprint, rotation from
+   the insert, `ID`/`TAG`/`TOOL_ID` attribute = tool id; closed polylines on
+   `BAY`/`WALL`, layer names case-insensitive; `$INSUNITS`, mm if unset),
+   `write_dxf`; both readers share `floorplan.assemble` (world metres, y up,
+   front = lowest bay y). Tests `tests/test_cad.py`. Open: scanned CAD
+   (hatching, symbols, OCR of tool tags), learned detectors, IFC, intrabay
+   detail from CAD (ports, rails); optimisation/RL layout solver (M5).
