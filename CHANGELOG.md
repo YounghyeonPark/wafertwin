@@ -6,6 +6,9 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Parquet events are read a column chunk at a time instead of as row
+  records (`for_each_event`, `read_events`): the streamed 365-day run takes
+  116 s instead of 136 s, with the same output.
 - Groups in several bays: a tool placed outside its group's bay (the last
   placement's) keeps its own bay. Lots it ran leave from there, and its
   intrabay out time runs to that bay's port. Groups in one bay are

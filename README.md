@@ -416,8 +416,8 @@ and keeps only what the sensors need: tool states, track-ins, failures,
 repairs and maintenances. A second pass over the file then merges in the
 sensor alarms, writes `events.parquet` and computes the KPIs. The output is
 the same byte for byte. On the same 365-day run, the peak drops from 4.5 GB
-to 2.5 GB and the run takes 136 s instead of 101 s, because the second pass
-reads the file back.
+to 2.5 GB and the run takes 116 s instead of 101 s, because the events are
+written twice and read back once.
 
 In Python, `sim.run_log(...)` keeps the events in the engine as an
 `EventLog`:

@@ -382,13 +382,6 @@ fn str_of(f: &Field) -> Option<String> {
     }
 }
 
-fn name_of(names: &mut Names, f: &Field) -> Option<Name> {
-    match f {
-        Field::Str(s) => Some(names.name(s)),
-        _ => None,
-    }
-}
-
 fn need<T>(v: Option<T>, what: &str) -> Result<T, Error> {
     v.ok_or_else(|| Error::Format(format!("missing or mistyped {what}")))
 }
@@ -408,27 +401,89 @@ pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
 pub fn for_each_event<E: From<Error>>(path: &Path, mut each: impl FnMut(SimEvent) -> Result<(), E>) -> Result<(), E> {
     let reader = reader(path, EVENTS_SCHEMA)?;
     let mut names = Names::default();
-    for row in reader.get_row_iter(None).map_err(Error::from)? {
-        let row = row.map_err(Error::from)?;
-        let f: Vec<&Field> = row.get_column_iter().map(|(_, f)| f).collect();
-        let kind = need(str_of(f[1]), "kind")?;
-        let source = need(str_of(f[9]), "source")?;
-        let mut e = SimEvent::new(
-            need(f64_of(f[0]), "t")?,
-            kind.parse().map_err(|_| Error::Format(format!("unknown event kind {kind:?}")))?,
-        );
-        e.lot_id = name_of(&mut names, f[2]);
-        e.tool_id = name_of(&mut names, f[3]);
-        e.step_id = name_of(&mut names, f[4]);
-        e.location = name_of(&mut names, f[5]);
-        e.state = name_of(&mut names, f[6]);
-        e.sensor_id = name_of(&mut names, f[7]);
-        e.value = f64_of(f[8]);
-        e.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
-        e.vehicle_id = name_of(&mut names, f[10]);
-        each(e)?;
+    // column by column, a row group at a time (much faster than row records)
+    for g in 0..reader.num_row_groups() {
+        let group = reader.get_row_group(g).map_err(Error::from)?;
+        let rows = usize::try_from(group.metadata().num_rows()).unwrap_or(0);
+        let column = |i: usize| group.get_column_reader(i).map_err(Error::from);
+        let t = doubles(column(0)?, rows, false)?;
+        let kind = strings(column(1)?, rows, false, &mut names)?;
+        let mut text: Vec<Vec<Option<Name>>> = Vec::with_capacity(6);
+        for i in 2..8 {
+            text.push(strings(column(i)?, rows, true, &mut names)?);
+        }
+        let value = doubles(column(8)?, rows, true)?;
+        let source = strings(column(9)?, rows, false, &mut names)?;
+        let vehicle = strings(column(10)?, rows, true, &mut names)?;
+        let mut text: Vec<std::vec::IntoIter<Option<Name>>> = text.into_iter().map(Vec::into_iter).collect();
+        let mut next = |c: usize| text[c].next().flatten();
+        for (r, ((t, kind), (source, vehicle))) in
+            t.into_iter().zip(kind).zip(source.into_iter().zip(vehicle)).enumerate()
+        {
+            let kind = need(kind, "kind")?;
+            let source = need(source, "source")?;
+            let mut e = SimEvent::new(
+                need(t, "t")?,
+                kind.parse().map_err(|_| Error::Format(format!("unknown event kind {kind:?}")))?,
+            );
+            e.lot_id = next(0);
+            e.tool_id = next(1);
+            e.step_id = next(2);
+            e.location = next(3);
+            e.state = next(4);
+            e.sensor_id = next(5);
+            e.value = value[r];
+            e.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
+            e.vehicle_id = vehicle;
+            each(e)?;
+        }
     }
     Ok(())
+}
+
+/// All `rows` values of a column chunk (missing ones `None`; `optional`:
+/// the column has definition levels).
+fn column_values<T: parquet::data_type::DataType>(
+    mut r: parquet::column::reader::ColumnReaderImpl<T>,
+    rows: usize,
+    optional: bool,
+) -> Result<Vec<Option<T::T>>, Error> {
+    let (mut values, mut levels) = (Vec::with_capacity(rows), Vec::with_capacity(rows));
+    let mut got = 0;
+    while got < rows {
+        let (records, _, _) = r.read_records(rows - got, optional.then_some(&mut levels), None, &mut values)?;
+        if records == 0 {
+            return Err(Error::Format(format!("a column ends after {got} of {rows} rows")));
+        }
+        got += records;
+    }
+    if !optional {
+        return Ok(values.into_iter().map(Some).collect());
+    }
+    let mut values = values.into_iter();
+    Ok(levels.into_iter().map(|l| if l > 0 { values.next() } else { None }).collect())
+}
+
+fn doubles(c: parquet::column::reader::ColumnReader, rows: usize, optional: bool) -> Result<Vec<Option<f64>>, Error> {
+    match c {
+        parquet::column::reader::ColumnReader::DoubleColumnReader(r) => column_values(r, rows, optional),
+        _ => Err(Error::Format("expected a DOUBLE column".into())),
+    }
+}
+
+fn strings(
+    c: parquet::column::reader::ColumnReader,
+    rows: usize,
+    optional: bool,
+    names: &mut Names,
+) -> Result<Vec<Option<Name>>, Error> {
+    let parquet::column::reader::ColumnReader::ByteArrayColumnReader(r) = c else {
+        return Err(Error::Format("expected a BYTE_ARRAY column".into()));
+    };
+    column_values(r, rows, optional)?
+        .into_iter()
+        .map(|b| b.map(|b| b.as_utf8().map(|s| names.name(s))).transpose().map_err(Error::from))
+        .collect()
 }
 
 /// Reads a readings file written by [`ReadingWriter`].

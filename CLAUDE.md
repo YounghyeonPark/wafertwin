@@ -228,8 +228,9 @@ publishing the crates to crates.io (not decided).
    writes `events.parquet`, pushes into `wafertwin_analytics::Kpi` (the
    accumulator behind `compute`) and keeps the scene window. Same bytes
    (test `crates/wafertwin-cli/tests/stream.rs`); 365 days 4.5 -> 2.5 GB,
-   101 -> 136 s (the row-by-row Parquet read). Left: a faster column
-   reader, streaming sensors. PM
+   101 -> 116 s since `for_each_event` reads column chunks per row group
+   (`column_values`, `doubles`, `strings`; was 136 s with row records).
+   Left: streaming sensors. PM
    (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
    during a PM waits for its end, state `PM` counts against availability) and
    per-lot sampling (`Step.sampling_probability`, one RNG stream per run) done
