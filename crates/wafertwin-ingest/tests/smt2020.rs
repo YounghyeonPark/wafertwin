@@ -135,7 +135,7 @@ fn mini_workbook_converts() {
         "2 sequence-dependent setup times",
         "1 setup campaigns (MINMAL NUMBER OF RUNS as min_runs)",
         "setups no step needs: SU9",
-        "not read: Setup_Matrix_Litho_Gas",
+        "setup matrix not read: Setup_Matrix_Litho_Gas",
         "1 tool groups with Setupavoidancerule use ls",
         "1 steps with rework (REWORK PROBABILITY, back to STEP FOR REWORK)",
         "2 critical queue times (STEP FOR CRITICAL QUEUE TIME, CQT; 1 given at their end step)",
@@ -203,4 +203,8 @@ fn engineering_lots_are_released_at_their_mean_interval() {
     let notes = import.notes.join("\n");
     assert!(notes.contains("Engineering_A (5 lots over 2 days, 5.00 wafers a lot)"), "{notes}");
     assert!(notes.contains("not released: Ghost_A"), "{notes}");
+    // its LTL dedication is given at step 3, pointing forward: the same as 4 -> 3
+    let ltl: Vec<Option<&str>> = fab.routes["Route_A"].steps.iter().map(|s| s.dedicated_to.as_deref()).collect();
+    assert_eq!(ltl, [None, None, None, Some("Route_A-003"), None]);
+    assert!(!notes.contains("LTL dedication to"), "{notes}");
 }

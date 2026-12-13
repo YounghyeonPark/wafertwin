@@ -297,8 +297,15 @@ hand). Still open: publishing the crates to crates.io (not decided).
    SMT2020 `STEP FOR LTL DEDICATION`); a free tool takes the queue's foremost
    lot it may run, batch waits count only those, dispatchers see their top
    rank; groups without dedication run the old code path (tests
-   `crates/wafertwin-sim/tests/dedication.rs`). Missing in the sim:
-   `Setup_Matrix_*` sheets, random setup/transport times.
+   `crates/wafertwin-sim/tests/dedication.rs`). The published workbooks
+   give STEP FOR LTL DEDICATION at the earlier step pointing forward; the
+   import read only backward ones and dropped all until 2026-12-14 (now
+   either way, the later step gets `dedicated_to`; HVLM 18, LVHM 73,
+   HVLM_E 29, LVHM_E 105). Same day: `Least Setuptime` ranking -> `ls` in
+   groups with setups (none in HVLM besides the 3 avoidance groups);
+   `check_matrix` compares `Setup_Matrix_*` with the setup changes (237 of
+   238 agree, noted). Setup times are all constant in the workbooks.
+   Missing: random transport times (fixed `transport_min` mode only).
    SMAT2022 done 2026-12-13 (`wafertwin_ingest::smat2022`, CLI `--smat`,
    py `run(smat=)`; workbooks from github.com/kwoo-lee/SMAT2022, public, no
    license: never commit, synthetic `smat2022_mini.xlsx` +
@@ -330,10 +337,10 @@ hand). Still open: publishing the crates to crates.io (not decided).
    move, utilization 5 %: ZCUs left out on purpose (nothing to resolve).
    Open: delivering straight to a tool in another bay (vehicle leg).
    All four models done 2026-12-14 (90 days, FIFO; shipped / CT h):
-   HVLM gen 2,683/781.1, SMAT 2,662/780.3, +500 veh 2,642/784.7; LVHM
-   3,010/694.7, 2,965/691.3, 2,957/692.2; HVLM_E 3,558/699.7,
-   3,475/709.7, 3,448/712.3; LVHM_E 3,951/641.1, 3,831/652.0,
-   3,837/654.2; moves ~3.16 min, vehicles 7-10 % busy. The `_E` SMT2020
+   with LTL read (2026-12-14): HVLM gen 2,637/791.4, SMAT 2,620/786.9,
+   +500 veh 2,628/792.8; LVHM 2,987/699.3, 2,949/699.9, 2,942/696.0;
+   HVLM_E 3,538/711.7, 3,445/718.4, 3,444/716.7; LVHM_E 3,893/651.5,
+   3,840/657.7, 3,792/663.5; moves ~3.16 min, vehicles 7-10 % busy. The `_E` SMT2020
    workbooks list engineering lots on `Lotrelease ... Engineering`
    (`engineering_lots`: type = lot name minus `_n`; interval = span /
    (lots - 1), lot_size = round(mean wafers), due = mean allowance; rows

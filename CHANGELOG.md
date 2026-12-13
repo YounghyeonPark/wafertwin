@@ -86,6 +86,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- SMT2020 import: LTL dedications given at the earlier step (pointing
+  forward, as in all four published workbooks) are read; before they were
+  all dropped with a note. Groups with setups and a `Least Setuptime`
+  ranking dispatch with `ls`. The `Setup_Matrix_*` sheets are checked
+  against the setup states (237 of 238 cells agree) instead of noted as
+  not read. HVLM 90 days: 2,683 / 781.1 h -> 2,637 / 791.4 h.
+
 - `--alarms-apart` (`Options.alarms_apart`, Python `run(alarms_apart=)`):
   sensor alarms go to `alarms.parquet` / `alarms.jsonl` (time order), the
   events file keeps only the simulator's events; KPIs and scene unchanged.

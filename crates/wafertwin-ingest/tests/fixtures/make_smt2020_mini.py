@@ -123,6 +123,12 @@ ENGINEERING = {
         ]
         for k, wafers in enumerate([4, 6, 5, 5, 5])
     ],
+    # LTL dedication given at the earlier step, pointing forward (as in the
+    # published workbooks): step 3 -> 4 instead of 4 -> 3
+    "Route_A": [
+        row[:20] + [{"3": "4", "4": None}.get(row[1], row[20])] + row[21:] if len(row) > 20 else row
+        for row in SHEETS["Route_A"]
+    ],
 }
 
 

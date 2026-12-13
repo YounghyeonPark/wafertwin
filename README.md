@@ -104,10 +104,10 @@ cycle time in hours:
 
 | model | tools | generated layout, travel times | SMAT2022 rails, travel times | SMAT2022 rails, 500 vehicles | move (min) | vehicles busy |
 | --- | --- | --- | --- | --- | --- | --- |
-| HVLM | 1,443 | 2,683 / 781.1 | 2,662 / 780.3 | 2,642 / 784.7 | 3.17 | 8 % |
-| LVHM | 1,313 | 3,010 / 694.7 | 2,965 / 691.3 | 2,957 / 692.2 | 3.16 | 7 % |
-| HVLM_E | 1,535 | 3,558 / 699.7 | 3,475 / 709.7 | 3,448 / 712.3 | 3.17 | 10 % |
-| LVHM_E | 1,468 | 3,951 / 641.1 | 3,831 / 652.0 | 3,837 / 654.2 | 3.15 | 10 % |
+| HVLM | 1,443 | 2,637 / 791.4 | 2,620 / 786.9 | 2,628 / 792.8 | 3.17 | 8 % |
+| LVHM | 1,313 | 2,987 / 699.3 | 2,949 / 699.9 | 2,942 / 696.0 | 3.16 | 7 % |
+| HVLM_E | 1,535 | 3,538 / 711.7 | 3,445 / 718.4 | 3,444 / 716.7 | 3.17 | 10 % |
+| LVHM_E | 1,468 | 3,893 / 651.5 | 3,840 / 657.7 | 3,792 / 663.5 | 3.15 | 10 % |
 
 A run takes 6-11 s with travel times only and 18-24 s with vehicles.
 Transport limits none of the four fabs. The SMAT2022 floor costs at most
@@ -400,17 +400,26 @@ is the next step.
   mean duration;
 - lot priorities (`PRIORITY`) and super hot lots (`SUPERHOTLOT`);
 - setups: each step's setup state and time, the sequence-dependent times of
-  sheet `Setups`, and `Setupavoidancerule` as the `ls` dispatcher;
+  sheet `Setups` with their minimal runs (setup campaigns), and
+  `Setupavoidancerule` as the `ls` dispatcher (so is a `Least Setuptime`
+  ranking in a group with setups). The `Setup_Matrix_*` sheets give setup
+  times from step to step; the import checks them against the setup states
+  and notes the result (in the published workbooks 237 of 238 agree);
+- LTL dedication (`STEP FOR LTL DEDICATION`): the later of the two steps
+  runs on the tool that ran the earlier one. The published workbooks give
+  it at the earlier step, pointing forward (HVLM 18 steps, LVHM 73, HVLM_E
+  29, LVHM_E 105);
 - rework (`REWORK PROBABILITY`, back to `STEP FOR REWORK`) and critical queue
   times (`CQT`): a late track-in is recorded as a `queue_time_violation`
   event and counted in the KPIs; the lot carries on;
 - random times: uniform process times and PM durations (mean +/- `OFFSET`)
   and exponential release intervals.
 
-**Not modelled yet** (listed by `import`): the `Setup_Matrix_*` sheets and
-setup campaigns (minimal numbers of runs), the groups' other dispatching
-rules, LTL dedication, random setup and transport times, and other
-distributions (their means are used).
+**Not modelled yet** (listed by `import`): the reservation part of
+`SuperHotLotFIRST_and_Reservation` beyond holding a free tool for a super
+hot lot, random transport times (the AMHS model sets them; all setup times
+in the workbooks are constant), and other distributions (their means are
+used).
 
 At this scale, write Parquet and keep the 3D scene short:
 

@@ -29,17 +29,23 @@
 //! `CURRENT SETUP`, or from any state when it is empty, to `NEW SETUP`)
 //! become `setup_changes` of the groups that use those states, with `MINMAL
 //! NUMBER OF RUNS` as their `min_runs` (a setup campaign). Groups with
-//! `Setupavoidancerule` dispatch with `ls`, the others with `fifo`.
+//! `Setupavoidancerule` dispatch with `ls`; so do groups whose steps need
+//! setups and whose `Ranking` columns name `Least Setuptime` (priorities come
+//! first in every group anyway); the others with `fifo`.
 //!
 //! Rework: `REWORK PROBABILITY in %` becomes `rework_probability` and `STEP
 //! FOR REWORK` (this or an earlier step) `rework_to`. Critical queue times:
 //! `CQT` (with `CQTUNITS`) and `STEP FOR CRITICAL QUEUE TIME` become a
 //! `queue_time_limit` on the earlier of the two steps, ending at the later.
-//! LTL dedication: `STEP FOR LTL DEDICATION` (an earlier step of the same
-//! tool group) becomes `dedicated_to`.
+//! LTL dedication: `STEP FOR LTL DEDICATION` names another step of the same
+//! tool group; the later of the two gets `dedicated_to` the earlier (the
+//! published workbooks give it at the earlier step, pointing forward).
 //!
-//! Not modelled yet, and reported in [`Import::notes`]: the
-//! `Setup_Matrix_*` sheets,
+//! The `Setup_Matrix_*` sheets (setup times from step to step) are checked
+//! against the setup states' changes and the result noted; in the published
+//! workbooks they agree but for one cell.
+//!
+//! Not modelled yet, and reported in [`Import::notes`]:
 //! the groups' other dispatching rules (wafertwin always puts priorities first) and the `Transport` sheet (the AMHS model
 //! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
@@ -267,8 +273,61 @@ struct Group {
     setups: BTreeSet<String>,
     /// `SetupChange`s as JSON
     setup_changes: Vec<Value>,
-    /// The workbook's rule mapped to a built-in dispatcher
-    dispatch_rule: &'static str,
+    /// `Setupavoidancerule`: always `ls`
+    avoid_setups: bool,
+    /// A `Ranking` column says `Least Setuptime`: `ls` when its steps need setups
+    least_setup: bool,
+}
+
+impl Group {
+    /// The workbook's rule mapped to a built-in dispatcher.
+    fn dispatch_rule(&self) -> &'static str {
+        if self.avoid_setups || (self.least_setup && !self.setups.is_empty()) { "ls" } else { "fifo" }
+    }
+}
+
+/// A `Setup_Matrix_*` sheet (per tool group, setup times from step to step)
+/// against the group's setup changes: (cells compared, cells that differ).
+/// A block starts at a row naming a tool group; the row with `Setup` in it
+/// gives the columns' (to) states; each row below gives its (from) state in
+/// the same column as `Setup` and the times to the right.
+fn check_matrix(range: &Range<Data>, groups: &BTreeMap<String, Group>) -> (usize, usize) {
+    let (mut cells, mut differ) = (0, 0);
+    let mut group: Option<&Group> = None;
+    let mut header: Option<(usize, Vec<Option<String>>)> = None;
+    for row in range.rows() {
+        let texts: Vec<Option<String>> = row.iter().map(text).collect();
+        let first = texts.iter().flatten().next();
+        if let Some(g) = first.and_then(|f| groups.get(f)) {
+            (group, header) = (Some(g), None);
+            continue;
+        }
+        let Some(g) = group else { continue };
+        if let Some(at) = texts.iter().position(|t| t.as_deref() == Some("Setup")) {
+            header = Some((at, texts[at + 1..].to_vec()));
+            continue;
+        }
+        let Some((at, to)) = &header else { continue };
+        let Some(from) = texts.get(*at).cloned().flatten() else { continue };
+        for (k, cell) in row.iter().skip(at + 1).enumerate() {
+            let (Some(v), Some(Some(to))) = (num(cell), to.get(k)) else { continue };
+            let want = if *to == from {
+                Some(0.0)
+            } else {
+                let time = |c: &&Value| c["to"] == json!(to);
+                let changes = &g.setup_changes;
+                changes
+                    .iter()
+                    .filter(time)
+                    .find(|c| c["from"] == json!(from))
+                    .or_else(|| changes.iter().filter(time).find(|c| c.get("from").is_none()))
+                    .and_then(|c| c["setup_min"].as_f64())
+            };
+            cells += 1;
+            differ += usize::from(want != Some(v));
+        }
+    }
+    (cells, differ)
 }
 
 /// The `Setups` sheet: sequence-dependent setup times, given to every tool
@@ -317,9 +376,17 @@ fn read_setups(
             notes.push(format!("setups no step needs: {}", unused.join(", ")));
         }
     }
-    let matrices: Vec<&str> = sheets.keys().filter(|n| n.starts_with("Setup_Matrix")).map(String::as_str).collect();
-    if !matrices.is_empty() {
-        notes.push(format!("setup matrices by product and step not read: {}", matrices.join(", ")));
+    for (name, range) in sheets.iter().filter(|(n, _)| n.starts_with("Setup_Matrix")) {
+        let (cells, differ) = check_matrix(range, groups);
+        if cells == 0 {
+            notes.push(format!("setup matrix not read: {name}"));
+        } else if differ == 0 {
+            notes.push(format!("{name}: all {cells} setup times by step agree with the setup states' changes"));
+        } else {
+            notes.push(format!(
+                "{name}: {differ} of {cells} setup times by step differ from the setup states' changes, which are used"
+            ));
+        }
     }
     Ok(())
 }
@@ -341,6 +408,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             + tg.minutes(row, "UNLOADINGTIME", "ULT UNITS")?.unwrap_or(0.0);
         let rule = tg.text(row, "DISPATCHING");
         let avoid_setups = rule.as_deref().is_some_and(|r| r.to_lowercase().contains("setupavoidance"));
+        let least_setup = ["Ranking 1", "Ranking 2", "Ranking 3"]
+            .iter()
+            .any(|c| tg.text(row, c).is_some_and(|r| r.to_lowercase().contains("least setup")));
         if let Some(rule) = rule.filter(|_| !avoid_setups) {
             *rules.entry(rule).or_default() += 1;
         }
@@ -353,22 +423,16 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             pm: Vec::new(),
             setups: BTreeSet::new(),
             setup_changes: Vec::new(),
-            dispatch_rule: if avoid_setups { "ls" } else { "fifo" },
+            avoid_setups,
+            least_setup,
         };
         if groups.insert(id.clone(), group).is_none() {
             group_order.push(id);
         }
     }
-    let avoiding = groups.values().filter(|g| g.dispatch_rule == "ls").count();
+    let avoiding = groups.values().filter(|g| g.avoid_setups).count();
     if avoiding > 0 {
         notes.push(format!("{avoiding} tool groups with Setupavoidancerule use ls (least setup)"));
-    }
-    if !rules.is_empty() {
-        let list: Vec<String> = rules.iter().map(|(r, n)| format!("{r} ({n})")).collect();
-        notes.push(format!(
-            "dispatching rules not modelled, tool groups use fifo: {}; set dispatch_rule (e.g. cr) to change",
-            list.join(", ")
-        ));
     }
 
     // ---- breakdowns
@@ -612,12 +676,18 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
                 _ => unread.push(format!("{rid} {} rework to {to}", names[k])),
             }
         }
+        // given at the later step (pointing back) or at the earlier one (forward,
+        // as in the published workbooks): the later step runs on the earlier's tool
         for (k, to) in ltls {
-            match index(&to) {
-                Some(j) if j < k && steps[j]["tool_group"] == steps[k]["tool_group"] => {
-                    steps[k]["dedicated_to"] = steps[j]["id"].clone();
+            let pair = index(&to)
+                .filter(|&j| j != k && steps[j]["tool_group"] == steps[k]["tool_group"])
+                .map(|j| (j.min(k), j.max(k)));
+            match pair {
+                Some((first, later)) if steps[later].get("dedicated_to").is_none() => {
+                    steps[later]["dedicated_to"] = steps[first]["id"].clone();
                     ltl += 1;
                 }
+                Some((first, later)) if steps[later]["dedicated_to"] == steps[first]["id"] => {}
                 _ => unread.push(format!("{rid} {} LTL dedication to {to}", names[k])),
             }
         }
@@ -796,6 +866,21 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         }
     }
 
+    // known only once the routes are read: which groups have setups
+    let ranked = groups.values().filter(|g| !g.avoid_setups && g.dispatch_rule() == "ls").count();
+    if ranked > 0 {
+        notes.push(format!(
+            "{ranked} tool groups with setups and a Least Setuptime ranking use ls (priority, least setup, FIFO)"
+        ));
+    }
+    if !rules.is_empty() {
+        let list: Vec<String> = rules.iter().map(|(r, n)| format!("{r} ({n})")).collect();
+        notes.push(format!(
+            "dispatching rules not modelled, tool groups without setups use fifo: {}; set dispatch_rule (e.g. cr) to change",
+            list.join(", ")
+        ));
+    }
+
     // ---- equipment and tool groups
     let mut equipment = Vec::new();
     let mut tool_groups = Vec::new();
@@ -820,7 +905,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             eq["setup_changes"] = json!(g.setup_changes);
         }
         equipment.push(eq);
-        tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count, "dispatch_rule": g.dispatch_rule}));
+        tool_groups.push(json!({"id": id, "equipment_type": id, "count": g.count, "dispatch_rule": g.dispatch_rule()}));
         tools += g.count;
         // bay-grid: two facing rows of tools 3 m deep in a 6 m bay
         length = length.max(f64::from(g.count.div_ceil(2)) * (w + 1.0) + 1.0);
