@@ -436,6 +436,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   small: 139.8 -> 139.4 h at 85 % planned utilization, 154.7 -> 154.5 h at
   95 %. Its batches fill quickly anyway. The look-ahead sees one step back,
   so a lot still waiting upstream counts only once its job has started.
+- The `winq` dispatcher (work in next queue) picks the lot whose next
+  step's tool group has the least work waiting per tool: what its running
+  jobs have left, plus the lots queued there or on their way. It keeps tools
+  downstream from starving where routes split. In a job shop where one tool
+  feeds two others, it cuts the mean cycle time by ~9 % (80 -> 72 min,
+  test `crates/wafertwin-sim/tests/winq.rs`). CLI `--dispatch RULE` sets
+  one rule for every group. On the large synthetic fab (re-entrant, 147
+  steps, 95 % planned, 30 days) no rule beats FIFO:
+
+  | rule | lots shipped | mean CT (h) |
+  | --- | --- | --- |
+  | `fifo` | 1,243 | 154.7 |
+  | `winq` | 1,201 | 164.1 |
+  | `edd` | 1,180 | 166.3 |
+  | `lifo` | 991 | 161.7 |
+  | `spt` | 833 | 242.1 |
+  | `cr` | 846 | 344.6 |
+
+  Rules that favour short steps or urgent lots starve the long ones, and
+  WIP piles up in front of them. In a re-entrant line FIFO keeps the flow
+  even. Variants tried and dropped: process time + WINQ (936 lots, 216.8 h),
+  and FIFO with lots for a nearly idle next group first (154.6 h, no gain).
+  In such lines the cycle time is set more by how lots are released than by
+  how they are dispatched.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change
@@ -517,7 +541,7 @@ the individual tool:
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first, work in next queue), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |
@@ -535,7 +559,7 @@ Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 `wafertwin.maintenance_policies`, `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
 (`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
-(`fifo`, `lifo`, `spt`, `edd`, `cr`, `ls`) so far: a Python dispatcher raises
+(`fifo`, `lifo`, `spt`, `edd`, `cr`, `ls`, `cqt`, `winq`) so far: a Python dispatcher raises
 `NotImplementedError`; likewise for maintenance policies (built-ins
 `predictive`, `predictive-now`). A tool group picks its rule with `dispatch_rule`; due
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default

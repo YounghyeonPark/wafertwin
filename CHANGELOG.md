@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Dispatcher `winq` (work in next queue): `QueueEntry.next_work_min`
+  (filled in only when `Dispatcher::needs_next_work`, a new trait method
+  with default `false`), CLI `--dispatch RULE` for every group. In a split
+  job shop it cuts the mean cycle time by ~9 %. On the large re-entrant
+  synthetic fab FIFO stays best (winq 164.1 h vs 154.7 h; spt and cr far
+  worse).
 - Look-ahead batching (schema 0.23.0): `Scenario.batch_policy`
   (`max_wait`, the default, or `look_ahead`; CLI `--batch-policy`). With
   `look_ahead`, a batch that is not full starts at once unless waiting for

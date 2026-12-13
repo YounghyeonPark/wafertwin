@@ -391,6 +391,8 @@ struct Lot {
     placed: bool,
     /// The batching group it is due at (`BatchPolicy::LookAhead`).
     due_at: Option<usize>,
+    /// The group whose waiting work it counts in, and its minutes there.
+    work_at: Option<(usize, f64)>,
 }
 
 /// Look-ahead batching: whether a batch of `waiting` lots (at most
@@ -432,6 +434,8 @@ struct Group<'a> {
     has_setups: bool,
     /// Whether any step run here has LTL dedication.
     has_dedication: bool,
+    /// Whether its dispatcher reads `QueueEntry::next_work_min`.
+    wants_next_work: bool,
 }
 
 struct Job {
@@ -599,6 +603,12 @@ struct Sim<'a> {
     handling: f64,
     /// `BatchPolicy::LookAhead`: per group whether it batches, and the lots
     /// due there with their expected arrival.
+    /// WINQ: whether any group needs the work waiting at others, each
+    /// group's tools, and per group the process minutes of the lots queued
+    /// there or on their way.
+    track_work: bool,
+    members: Vec<Vec<usize>>,
+    work: Vec<f64>,
     look_ahead: bool,
     batching: Vec<bool>,
     due: Vec<HashMap<usize, f64>>,
@@ -806,6 +816,9 @@ impl<'a> Sim<'a> {
             crane_free: Vec::new(),
             stocker_room: usize::MAX,
             handling: 0.0,
+            track_work: false,
+            members: Vec::new(),
+            work: Vec::new(),
             look_ahead: false,
             batching: Vec::new(),
             due: Vec::new(),
@@ -902,9 +915,16 @@ impl<'a> Sim<'a> {
                     .routes
                     .iter()
                     .any(|r| r.steps.iter().any(|s| s.tool_group == tg.id && s.dedicated_to.is_some())),
+                wants_next_work: false,
             });
+            let g = sim.groups.last_mut().expect("just pushed");
+            g.wants_next_work = g.dispatcher.needs_next_work();
+            sim.track_work |= g.wants_next_work;
+            sim.members.push(ids.clone());
             group_tools.push(ids);
         }
+
+        sim.work = vec![0.0; sim.groups.len()];
 
         // Initial state and first failures, in Python's order.
         for (gi, ids) in group_tools.into_iter().enumerate() {
@@ -1555,6 +1575,18 @@ impl<'a> Sim<'a> {
         self.unpark(bay, now); // a place may have freed on the way
     }
 
+    /// WINQ: minutes of work a tool of the group of `lot`'s next step has
+    /// waiting (running jobs' rest plus the lots queued there or on their
+    /// way, over the group's tools); 0 after its last step.
+    fn next_work(&self, lot: usize, now: f64) -> f64 {
+        let l = &self.lots[lot];
+        let Some(&g) = self.step_groups[l.route].get(l.step + 1) else { return 0.0 };
+        let tools = &self.members[g];
+        let running: f64 =
+            tools.iter().filter_map(|&t| self.tools[t].job.as_ref()).map(|j| (j.end - now).max(0.0)).sum();
+        (running + self.work[g].max(0.0)) / tools.len().max(1) as f64
+    }
+
     /// Look-ahead batching: `lot` is due at `group` (if it batches) at `eta`,
     /// and no longer at the one it was due at.
     fn expect(&mut self, lot: usize, group: Option<usize>, eta: f64) {
@@ -1604,6 +1636,13 @@ impl<'a> Sim<'a> {
             }
         }
         let (group, dst) = self.destination(lot);
+        if let (true, Some(g), None) = (self.track_work, group, self.lots[lot].work_at) {
+            let l = &self.lots[lot];
+            let s = &self.routes[l.route].steps[l.step];
+            let minutes = s.process_time_min / f64::from(s.batch_size_lots.max(1));
+            self.work[g] += minutes;
+            self.lots[lot].work_at = Some((g, minutes));
+        }
         if self.look_ahead {
             // due at its group, unless it goes to a stocker first
             let due = if self.lots[lot].park.is_some() { None } else { group };
@@ -1701,9 +1740,18 @@ impl<'a> Sim<'a> {
                     return;
                 }
             }
+            // WINQ: the work waiting at each queued lot's next group
+            let next_work: Option<Vec<f64>> = self.groups[gi]
+                .wants_next_work
+                .then(|| self.groups[gi].queue_lots.iter().map(|&l| self.next_work(l, now)).collect());
             let (lots, routes, tools, dedicated) = (&self.lots, &self.routes, &self.tools, &self.dedicated);
             let step_of = |lot: usize| &routes[lots[lot].route].steps[lots[lot].step];
             let g = &mut self.groups[gi];
+            if let Some(w) = next_work {
+                for (q, w) in g.queue.iter_mut().zip(w) {
+                    q.next_work_min = w;
+                }
+            }
             // with setups, a free tool already set up for the head lot's step, if there is one
             let want = step.setup.as_deref();
             let pos = match (want, chosen) {
@@ -1815,6 +1863,9 @@ impl<'a> Sim<'a> {
                 }
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
                 self.close_windows(lot, tool, now);
+                if let Some((g, minutes)) = self.lots[lot].work_at.take() {
+                    self.work[g] -= minutes;
+                }
             }
             let prod_at = now + setup_min.max(deliver_min);
             let end = prod_at + process_time;
@@ -2051,6 +2102,7 @@ impl<'a> Sim<'a> {
                         park: None,
                         placed: false,
                         due_at: None,
+                        work_at: None,
                     });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);

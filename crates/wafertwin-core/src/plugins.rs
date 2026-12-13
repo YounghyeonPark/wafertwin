@@ -88,6 +88,12 @@ pub struct QueueEntry {
     /// When the critical queue time ending at the step it waits for runs out
     /// (infinity when there is none).
     pub queue_deadline_t: f64,
+    /// Work waiting at the tool group of the lot's next step, in minutes per
+    /// tool there: what its running jobs have left plus the process minutes
+    /// (per lot) of the lots queued there or on their way. 0 for a lot at its
+    /// last step. Filled in only for dispatchers whose
+    /// [`Dispatcher::needs_next_work`] is true (else 0).
+    pub next_work_min: f64,
 }
 
 impl QueueEntry {
@@ -104,6 +110,7 @@ impl QueueEntry {
             priority: 0,
             setup_min: 0.0,
             queue_deadline_t: f64::INFINITY,
+            next_work_min: 0.0,
         }
     }
 }
@@ -114,6 +121,12 @@ impl QueueEntry {
 pub trait Dispatcher: Send + Sync {
     /// Index into `queue` (never empty) of the lot to run next.
     fn pick(&self, queue: &[QueueEntry], now: f64) -> usize;
+
+    /// Whether the rule reads [`QueueEntry::next_work_min`], which costs the
+    /// simulator a look at the next steps' tool groups on every decision.
+    fn needs_next_work(&self) -> bool {
+        false
+    }
 }
 
 /// What a maintenance policy sees of a condition alarm (ADR 0007).

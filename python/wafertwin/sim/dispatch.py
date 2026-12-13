@@ -10,6 +10,7 @@ plugins are not supported by the engine yet (ADR 0005).
 ``cr``     smallest critical ratio, (due - now) / remaining process time
 ``ls``     least setup time on the tool being loaded
 ``cqt``    earliest critical queue time deadline, FIFO among the others
+``winq``   least work waiting per tool at the next step's tool group
 =========  ==========================================================
 
 A lot is due at release + ``ProductSpec.due_flow_factor`` x the route's raw
@@ -82,7 +83,13 @@ class QueueTimeFirst(_EngineOnly):
     name = "cqt"
 
 
-BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup, QueueTimeFirst)
+class WorkInNextQueue(_EngineOnly):
+    """Least work waiting per tool at the next step's tool group (starvation avoidance), FIFO among equals."""
+
+    name = "winq"
+
+
+BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup, QueueTimeFirst, WorkInNextQueue)
 
 for _d in BUILT_IN:
     registry.register("dispatchers", _d.name, _d)

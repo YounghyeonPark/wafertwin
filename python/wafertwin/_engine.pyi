@@ -142,4 +142,5 @@ def run(
     stocker_cranes: int = 1,
     layout_rows: str | None = None,
     batch_policy: str = "max_wait",
+    dispatch_rule: str | None = None,
 ) -> list[str]: ...

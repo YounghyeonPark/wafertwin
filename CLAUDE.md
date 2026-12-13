@@ -386,6 +386,18 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    queue 24 -> 0 min); large fab ~0.3 h (tests
    `crates/wafertwin-sim/tests/batching.rs`). Open: seeing further back
    than one step, a batch rule that weighs lot waiting time.
+   Dispatcher `winq` done 2026-12-13 (no schema change; plugin API:
+   `QueueEntry.next_work_min`, `Dispatcher::needs_next_work` default false):
+   sim keeps `work[g]` (process min per lot of lots moving to / queued at g:
+   added in `transport` once per step via `Lot.work_at`, removed at
+   track-in) and `members[g]`; `next_work` = (running jobs' rest + work) /
+   tools, set on the queue entries before a pick only in groups whose
+   dispatcher wants it. CLI `--dispatch RULE`. Split job shop: CT 80 -> 72
+   min (tests `crates/wafertwin-sim/tests/winq.rs`). Large re-entrant fab,
+   95 %: fifo 154.7 h is best; winq 164.1, edd 166.3, lifo 161.7 (991
+   lots), spt 242.1 (833), cr 344.6 (846); PT+WINQ 216.8 and thresholded
+   WINQ 154.6 dropped. Conclusion: release control (CONWIP, workload),
+   not dispatching, is the lever for CT here.
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

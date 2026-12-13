@@ -10,6 +10,7 @@
 //! | `cr` | the smallest critical ratio, (due - now) / remaining process time | on-time delivery, adapts to progress |
 //! | `ls` | the least setup time on the tool being loaded | setup avoidance: runs lots of the tool's setup state first |
 //! | `cqt` | the earliest critical queue time deadline, else the earliest arrival | fewer queue time violations |
+//! | `winq` | the least work waiting at its next step's tool group, per tool | starvation avoidance: feeds idle tools downstream |
 //!
 //! Due dates come from `ProductSpec::due_flow_factor`. Ties go to the lot that
 //! joined the queue first, so every rule is deterministic (`ls` is FIFO among
@@ -100,6 +101,22 @@ impl Dispatcher for QueueTimeFirst {
     }
 }
 
+/// Work in next queue (WINQ): the lot whose next step's tool group has the
+/// least work waiting per tool (`QueueEntry::next_work_min`), FIFO among
+/// equals. Lots at their last step count as having none, so they go first.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WorkInNextQueue;
+
+impl Dispatcher for WorkInNextQueue {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        argmin(queue, |q| q.next_work_min)
+    }
+
+    fn needs_next_work(&self) -> bool {
+        true
+    }
+}
+
 /// Index of the smallest key; the first one on ties (and when keys are NaN).
 fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
     let mut best = (0, key(&queue[0]));
@@ -113,7 +130,7 @@ fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
 }
 
 /// Names of the built-in rules.
-pub const BUILT_IN: [&str; 7] = ["fifo", "lifo", "spt", "edd", "cr", "ls", "cqt"];
+pub const BUILT_IN: [&str; 8] = ["fifo", "lifo", "spt", "edd", "cr", "ls", "cqt", "winq"];
 
 /// Registers the built-in rules.
 pub fn register(registry: &mut Registry) {
@@ -124,4 +141,5 @@ pub fn register(registry: &mut Registry) {
     registry.dispatchers.register("cr", |_| Ok(Box::new(CriticalRatio)));
     registry.dispatchers.register("ls", |_| Ok(Box::new(LeastSetup)));
     registry.dispatchers.register("cqt", |_| Ok(Box::new(QueueTimeFirst)));
+    registry.dispatchers.register("winq", |_| Ok(Box::new(WorkInNextQueue)));
 }

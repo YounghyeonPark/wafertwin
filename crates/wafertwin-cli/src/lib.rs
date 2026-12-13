@@ -76,6 +76,8 @@ pub struct Options {
     pub layout_rows: Option<String>,
     /// Batch policy (`max_wait` or `look_ahead`).
     pub batch_policy: BatchPolicy,
+    /// Dispatching rule for every tool group (`None`: each group's own).
+    pub dispatch_rule: Option<String>,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
     /// With bay buffers: lots a stocker holds (0: no limit).
@@ -105,6 +107,7 @@ impl Default for Options {
             solver: BayGridSolver::NAME.into(),
             layout_rows: None,
             batch_policy: BatchPolicy::MaxWait,
+            dispatch_rule: None,
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
@@ -177,11 +180,16 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
-    let groups = if fab.tool_groups.is_empty() {
+    let mut groups = if fab.tool_groups.is_empty() {
         step("capacity", wafertwin_capacity::plan(&fab.products, &fab.routes, &fab.equipment, opts.target_utilization))?
     } else {
         fab.tool_groups.clone()
     };
+    if let Some(rule) = &opts.dispatch_rule {
+        for g in &mut groups {
+            g.dispatch_rule.clone_from(rule);
+        }
+    }
     let flows = step("flows", wafertwin_capacity::group_flows(&fab.products, &fab.routes))?;
     let line = match &opts.layout {
         Some(l) => l.clone(),
