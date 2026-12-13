@@ -199,9 +199,11 @@ Docs (mkdocs plus `spec/schemas` at their `$id`
 when the repo is public and Pages uses GitHub Actions).
 
 Public since 2026-12-13 (conduct reports to the address in
-CODE_OF_CONDUCT.md; Pages via GitHub Actions). Still open: setting up the
-PyPI trusted publisher for `wafertwin` (on pypi.org, by the owner);
-publishing the crates to crates.io (not decided).
+CODE_OF_CONDUCT.md; Pages via GitHub Actions). First release 0.1.0 on PyPI
+2026-12-14 (trusted publisher, environment `pypi`; flow: run Release ->
+release-please PR -> merge -> run Release with `publish`; the PR put its
+entry before the old "## 0.3.0 (unreleased)" heading, moved to the top by
+hand). Still open: publishing the crates to crates.io (not decided).
 
 ## Next steps discussed
 

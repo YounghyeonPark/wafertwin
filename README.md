@@ -25,7 +25,8 @@ plugin registry and event bus. The schema is published as JSON Schema in
 
 One distribution, `wafertwin`: the Python API (`python/wafertwin`) and the
 Rust engine (`crates/`) as the extension module `wafertwin._engine`.
-Releases will ship prebuilt wheels (`pip install wafertwin`; not on PyPI yet).
+Prebuilt wheels are on PyPI for Linux (x86_64, aarch64), Windows and macOS
+(arm64, x86_64), Python 3.11 and later: `pip install wafertwin`.
 From a checkout, building the engine needs a Rust toolchain
 (<https://rustup.rs>).
 
