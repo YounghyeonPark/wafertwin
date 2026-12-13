@@ -179,7 +179,7 @@ fn simulation_is_reproducible() {
         w.run(&Scenario { horizon_h: 240.0, seed, ..Scenario::new("t") })
             .into_iter()
             .filter(|e| matches!(e.kind, EventKind::Failure | EventKind::Repair))
-            .map(|e| (e.t.to_bits(), e.kind, e.tool_id))
+            .map(|e| (e.t.to_bits(), e.kind, e.tool_id.map(|t| t.to_string())))
             .collect()
     };
     let (a, b, c) = (breakdowns(7), breakdowns(7), breakdowns(8));
@@ -193,7 +193,7 @@ fn no_work_on_a_down_tool_and_lots_are_conserved() {
     let mut down: HashMap<String, f64> = HashMap::new();
     let (mut released, mut shipped) = (0, 0);
     for e in &events {
-        let tool = e.tool_id.clone().unwrap_or_default();
+        let tool = e.tool_id.as_deref().unwrap_or_default().to_string();
         match e.kind {
             EventKind::Failure => {
                 down.insert(tool, e.t);

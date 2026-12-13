@@ -86,7 +86,7 @@ fn mean_cycle(events: &[SimEvent]) -> f64 {
     let mut release = BTreeMap::new();
     let mut ct = Vec::new();
     for e in events {
-        let lot = e.lot_id.clone().unwrap_or_default();
+        let lot = e.lot_id.as_deref().unwrap_or_default().to_string();
         match e.kind {
             EventKind::LotRelease => drop(release.insert(lot, e.t)),
             EventKind::LotShip => ct.push(e.t - release[&lot]),

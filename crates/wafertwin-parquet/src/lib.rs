@@ -24,7 +24,7 @@ use parquet::record::Field;
 use parquet::schema::parser::parse_message_type;
 use parquet::schema::types::ColumnPath;
 use std::collections::BTreeMap;
-use wafertwin_core::{CoreError, SensorFaultKind, SensorReading, SimEvent, Source};
+use wafertwin_core::{CoreError, Interner as Names, Name, SensorFaultKind, SensorReading, SimEvent, Source};
 
 use wafertwin_core::EquipmentType;
 use wafertwin_sensors::{Context, Reading, Sampling, SensorError, for_each_reading};
@@ -382,6 +382,13 @@ fn str_of(f: &Field) -> Option<String> {
     }
 }
 
+fn name_of(names: &mut Names, f: &Field) -> Option<Name> {
+    match f {
+        Field::Str(s) => Some(names.name(s)),
+        _ => None,
+    }
+}
+
 fn need<T>(v: Option<T>, what: &str) -> Result<T, Error> {
     v.ok_or_else(|| Error::Format(format!("missing or mistyped {what}")))
 }
@@ -390,6 +397,7 @@ fn need<T>(v: Option<T>, what: &str) -> Result<T, Error> {
 pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
     let reader = reader(path, EVENTS_SCHEMA)?;
     let mut out = Vec::with_capacity(usize::try_from(reader.metadata().file_metadata().num_rows()).unwrap_or(0));
+    let mut names = Names::default();
     for row in reader.get_row_iter(None)? {
         let row = row?;
         let f: Vec<&Field> = row.get_column_iter().map(|(_, f)| f).collect();
@@ -399,15 +407,15 @@ pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
             need(f64_of(f[0]), "t")?,
             kind.parse().map_err(|_| Error::Format(format!("unknown event kind {kind:?}")))?,
         );
-        e.lot_id = str_of(f[2]);
-        e.tool_id = str_of(f[3]);
-        e.step_id = str_of(f[4]);
-        e.location = str_of(f[5]);
-        e.state = str_of(f[6]);
-        e.sensor_id = str_of(f[7]);
+        e.lot_id = name_of(&mut names, f[2]);
+        e.tool_id = name_of(&mut names, f[3]);
+        e.step_id = name_of(&mut names, f[4]);
+        e.location = name_of(&mut names, f[5]);
+        e.state = name_of(&mut names, f[6]);
+        e.sensor_id = name_of(&mut names, f[7]);
         e.value = f64_of(f[8]);
         e.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
-        e.vehicle_id = str_of(f[10]);
+        e.vehicle_id = name_of(&mut names, f[10]);
         out.push(e);
     }
     Ok(out)

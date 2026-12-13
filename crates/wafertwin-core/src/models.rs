@@ -1326,6 +1326,43 @@ impl Validate for Scenario {
 
 // ------------------------------------------------------------- events
 
+/// A shared text of an event (an id, a state): events of a run share one
+/// allocation per distinct value.
+pub type Name = std::sync::Arc<str>;
+
+/// Hands out one [`Name`] per distinct text, for readers of many events.
+#[derive(Debug, Default)]
+pub struct Interner(std::collections::HashSet<Name>);
+
+impl Interner {
+    /// The shared name for `text`.
+    pub fn name(&mut self, text: &str) -> Name {
+        if let Some(n) = self.0.get(text) {
+            return n.clone();
+        }
+        let n: Name = text.into();
+        self.0.insert(n.clone());
+        n
+    }
+
+    /// Replaces the event's texts by shared ones.
+    pub fn intern(&mut self, e: &mut SimEvent) {
+        for field in [
+            &mut e.lot_id,
+            &mut e.tool_id,
+            &mut e.step_id,
+            &mut e.location,
+            &mut e.state,
+            &mut e.sensor_id,
+            &mut e.vehicle_id,
+        ] {
+            if let Some(text) = field.as_deref() {
+                *field = Some(self.name(text));
+            }
+        }
+    }
+}
+
 /// One event, from simulation or from the real fab (same schema).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1336,28 +1373,28 @@ pub struct SimEvent {
     pub kind: EventKind,
     /// The lot, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lot_id: Option<String>,
+    pub lot_id: Option<Name>,
     /// The tool, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_id: Option<String>,
+    pub tool_id: Option<Name>,
     /// The route step, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub step_id: Option<String>,
+    pub step_id: Option<Name>,
     /// Where it happened (bay, port, stocker).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub location: Option<String>,
+    pub location: Option<Name>,
     /// New tool state, for 'tool_state' events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<Name>,
     /// For 'alarm' events
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sensor_id: Option<String>,
+    pub sensor_id: Option<Name>,
     /// For 'alarm' events the reading; for 'queue_time_violation' events the minutes over the limit; for 'condition_alarm' and 'predictive_maintenance' events the minutes to the failure (none for a false alarm); for 'move_start' events with vehicle contention the minutes the vehicle drove empty to the lot
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     /// Vehicle of 'move_start' and 'move_end' events, with vehicle contention
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vehicle_id: Option<String>,
+    pub vehicle_id: Option<Name>,
     /// Simulated or live.
     #[serde(default)]
     pub source: Source,

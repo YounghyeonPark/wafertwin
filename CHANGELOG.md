@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Memory: `SimEvent`'s text fields are shared `Arc<str>` (`wafertwin_core::Name`;
+  JSON and schema unchanged; Rust API: `Option<Name>` instead of
+  `Option<String>`). The simulator and the Parquet/JSONL readers intern them
+  (`wafertwin_core::Interner`), and `merge_alarms` merges in place. Large
+  synthetic fab, 365 days: peak 9.9 -> 4.6 GB, simulation 4.5 -> 2.5 s,
+  same output.
 - Origin holding (schema 0.26.0): `BayBuffer.hold_at_origin` (CLI
   `--hold-at-origin`, Python `run(hold_at_origin=)`): a lot for a full bay
   waits where it is (the bay it left, or the start) instead of in a

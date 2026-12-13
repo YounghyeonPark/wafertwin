@@ -85,7 +85,7 @@ fn simulate(steps: &[(&str, u32, u32, f64)], every: f64, max_wait: f64, policy: 
 fn jobs(events: &[SimEvent], group: &str) -> Vec<usize> {
     let mut by: BTreeMap<(String, u64), usize> = BTreeMap::new();
     for e in events.iter().filter(|e| e.kind == EventKind::TrackIn) {
-        let tool = e.tool_id.clone().unwrap();
+        let tool = e.tool_id.as_deref().unwrap().to_string();
         if tool.starts_with(&format!("{group}-")) {
             *by.entry((tool, e.t.to_bits())).or_default() += 1;
         }
@@ -98,7 +98,8 @@ fn mean_queue(events: &[SimEvent]) -> f64 {
     let mut since: HashMap<(String, String), f64> = HashMap::new();
     let mut waits = Vec::new();
     for e in events {
-        let key = (e.lot_id.clone().unwrap_or_default(), e.step_id.clone().unwrap_or_default());
+        let key =
+            (e.lot_id.as_deref().unwrap_or_default().to_string(), e.step_id.as_deref().unwrap_or_default().to_string());
         match e.kind {
             EventKind::Queue => drop(since.insert(key, e.t)),
             EventKind::TrackIn => waits.push(e.t - since[&key]),

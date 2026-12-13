@@ -65,16 +65,21 @@ fn routes(text: &str) -> PyResult<BTreeMap<String, Route>> {
     Ok(list::<Route>("routes", text)?.into_iter().map(|r| (r.id.clone(), r)).collect())
 }
 
-/// Events as JSONL, or as one JSON array (what pydantic's bulk `dump_json` writes).
+/// Events as JSONL, or as one JSON array (what pydantic's bulk `dump_json`
+/// writes), their texts shared ([`wafertwin_core::Interner`]).
 fn events(text: &str) -> PyResult<Vec<SimEvent>> {
-    if text.trim_start().starts_with('[') {
-        return list("events", text);
-    }
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(i, l)| from_json(l).map_err(|e| err(&format!("events line {}", i + 1), e)))
-        .collect()
+    let mut events: Vec<SimEvent> = if text.trim_start().starts_with('[') {
+        list("events", text)?
+    } else {
+        text.lines()
+            .enumerate()
+            .filter(|(_, l)| !l.trim().is_empty())
+            .map(|(i, l)| from_json(l).map_err(|e| err(&format!("events line {}", i + 1), e)))
+            .collect::<PyResult<_>>()?
+    };
+    let mut names = wafertwin_core::Interner::default();
+    events.iter_mut().for_each(|e| names.intern(e));
+    Ok(events)
 }
 
 /// Events held in Rust, shared without copies.

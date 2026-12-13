@@ -177,8 +177,8 @@ use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
 };
 use wafertwin_core::{
-    AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, NodeKind, ProductSpec,
-    Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
+    AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, Name, NodeKind,
+    ProductSpec, Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -407,7 +407,7 @@ impl Ord for Pending {
 }
 
 struct Lot {
-    id: String,
+    id: Name,
     route: usize,
     step: usize,
     /// Bay index; `None` before the first move.
@@ -490,7 +490,7 @@ struct Job {
 }
 
 struct Tool<'a> {
-    id: String,
+    id: Name,
     group: usize,
     eq: Option<&'a EquipmentType>,
     rng: PyRandom,
@@ -533,7 +533,7 @@ struct Tool<'a> {
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
 struct Vehicle {
-    id: String,
+    id: Name,
     /// Bay it stands at or is heading to; `None` at the line's start.
     at: Option<usize>,
     busy: bool,
@@ -598,7 +598,12 @@ struct Sim<'a> {
     step_groups: Vec<Vec<usize>>,
     /// Process time of each step and all later ones, per route (`[0]` is the raw process time).
     remaining: Vec<Vec<f64>>,
-    bays: Vec<String>,
+    bays: Vec<Name>,
+    /// Shared texts of the events: `START_BAY`, the steps' ids (per route
+    /// and step) and the tool states.
+    start: Name,
+    step_names: Vec<Vec<Name>>,
+    states: HashMap<&'static str, Name>,
     groups: Vec<Group<'a>>,
     tools: Vec<Tool<'a>>,
     lots: Vec<Lot>,
@@ -909,6 +914,9 @@ impl<'a> Sim<'a> {
             product_route,
             step_groups,
             bays: Vec::new(),
+            start: START_BAY.into(),
+            step_names: Vec::new(),
+            states: HashMap::new(),
             groups: Vec::new(),
             tools: Vec::new(),
             lots: Vec::new(),
@@ -922,10 +930,10 @@ impl<'a> Sim<'a> {
         let mut group_tools: Vec<Vec<usize>> = Vec::new();
         for (gi, tg) in input.tool_groups.iter().enumerate() {
             let bay_name = bay_by_group.get(tg.id.as_str()).map_or_else(|| format!("bay-{}", tg.id), |b| b.to_string());
-            let bay = match sim.bays.iter().position(|b| *b == bay_name) {
+            let bay = match sim.bays.iter().position(|b| **b == *bay_name) {
                 Some(i) => i,
                 None => {
-                    sim.bays.push(bay_name);
+                    sim.bays.push(bay_name.into());
                     sim.bays.len() - 1
                 }
             };
@@ -940,7 +948,7 @@ impl<'a> Sim<'a> {
                 let rng = tool_rng(seed, &name, "reliability");
                 let pm = eq.map_or(&[][..], |e| e.pm.as_slice());
                 sim.tools.push(Tool {
-                    id: name,
+                    id: name.into(),
                     group: gi,
                     eq,
                     rng,
@@ -991,6 +999,7 @@ impl<'a> Sim<'a> {
         }
 
         sim.work = vec![0.0; sim.groups.len()];
+        sim.step_names = sim.routes.iter().map(|r| r.steps.iter().map(|s| s.id.as_str().into()).collect()).collect();
 
         // Workload release: the bottleneck and the work ahead of each step.
         if let Some(rc) = &input.scenario.release_control
@@ -1042,8 +1051,8 @@ impl<'a> Sim<'a> {
             .amhs
             .and_then(|a| a.nodes.iter().find(|n| n.kind == NodeKind::Stocker).and_then(|n| n.id.strip_prefix("port-")))
         {
-            let idx = sim.bays.iter().position(|b| b == name).unwrap_or_else(|| {
-                sim.bays.push(name.to_owned());
+            let idx = sim.bays.iter().position(|b| **b == *name).unwrap_or_else(|| {
+                sim.bays.push(name.into());
                 sim.bays.len() - 1
             });
             sim.stocker = Some(idx);
@@ -1058,8 +1067,8 @@ impl<'a> Sim<'a> {
             let mut stockers = Vec::new();
             for n in nodes.iter().filter(|n| n.kind == NodeKind::Stocker && !b.hold_at_origin) {
                 let Some(name) = n.id.strip_prefix("port-") else { continue };
-                let idx = sim.bays.iter().position(|b| b == name).unwrap_or_else(|| {
-                    sim.bays.push(name.to_owned());
+                let idx = sim.bays.iter().position(|b| **b == *name).unwrap_or_else(|| {
+                    sim.bays.push(name.into());
                     sim.bays.len() - 1
                 });
                 stockers.push(idx);
@@ -1123,7 +1132,7 @@ impl<'a> Sim<'a> {
                 .collect();
             let per_min = amhs.vehicle_speed_m_s * 60.0;
             for t in 0..sim.tools.len() {
-                let Some(&port) = ports.get(sim.tools[t].id.as_str()) else { continue };
+                let Some(&port) = ports.get(&*sim.tools[t].id) else { continue };
                 let bay = format!("port-{}", sim.bays[sim.groups[sim.tools[t].group].bay]);
                 let (inward, outward) = (shortest_path_m(amhs, &bay, port), shortest_path_m(amhs, port, &bay));
                 if !(inward.is_finite() && outward.is_finite()) {
@@ -1142,7 +1151,7 @@ impl<'a> Sim<'a> {
             let bays = sim.bays.len();
             sim.vehicles = (0..n as usize)
                 .map(|k| Vehicle {
-                    id: format!("V{:03}", k + 1),
+                    id: format!("V{:03}", k + 1).into(),
                     at: (bays > 0).then_some(k % bays.max(1)),
                     busy: false,
                     trip: None,
@@ -1357,16 +1366,21 @@ impl<'a> Sim<'a> {
         sample_ttr_h(tl.eq.expect("only tools that can fail are scheduled"), &mut tl.rng).expect("MTTR known") * 60.0
     }
 
-    fn step_id(&self, lot: usize) -> String {
+    fn step_id(&self, lot: usize) -> Name {
         let l = &self.lots[lot];
-        self.routes[l.route].steps[l.step].id.clone()
+        self.step_names[l.route][l.step].clone()
     }
 
-    fn emit_tool_state(&mut self, t: f64, tool: usize, state: &str) {
+    fn emit_tool_state(&mut self, t: f64, tool: usize, state: &'static str) {
         let mut e = event(t, EventKind::ToolState);
         e.tool_id = Some(self.tools[tool].id.clone());
-        e.state = Some(state.into());
+        e.state = Some(self.state_name(state));
         self.events.push(e);
+    }
+
+    /// The shared text of a tool state.
+    fn state_name(&mut self, state: &'static str) -> Name {
+        self.states.entry(state).or_insert_with(|| state.into()).clone()
     }
 
     /// Releases lot `n` of `product` into the line; `planned`: when it was
@@ -1374,7 +1388,7 @@ impl<'a> Sim<'a> {
     fn release(&mut self, product: usize, n: u64, now: f64, planned: Option<f64>) {
         let prod = &self.input.products[product];
         let route = self.product_route[product];
-        let id = format!("{}-L{n:05}", prod.id);
+        let id: Name = format!("{}-L{n:05}", prod.id).into();
         let due_t = now + prod.due_flow_factor * self.remaining[route][0];
         let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
         let (windows, gates, ran_on) = (Vec::new(), Vec::new(), Vec::new());
@@ -1629,7 +1643,7 @@ impl<'a> Sim<'a> {
         let waits: Vec<Option<usize>> = self.vehicles.iter().map(|v| v.waits_for.map(|w| w.0)).collect();
         let stuck = stuck_vehicles(&on, &waits);
         if !stuck.is_empty() {
-            let vehicles = stuck.iter().map(|&v| self.vehicles[v].id.clone()).collect();
+            let vehicles = stuck.iter().map(|&v| self.vehicles[v].id.to_string()).collect();
             self.halt = Some(SimError::RailDeadlock { t_min: now, vehicles });
         }
     }
@@ -1644,7 +1658,7 @@ impl<'a> Sim<'a> {
                 let src = l.bay;
                 let mut e = event(now, EventKind::MoveStart);
                 e.lot_id = Some(l.id.clone());
-                e.location = Some(src.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+                e.location = Some(self.place(src));
                 e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
                 e.value = Some(now - trip.start_t);
                 self.events.push(e);
@@ -1741,8 +1755,13 @@ impl<'a> Sim<'a> {
     }
 
     /// Where the lot is: its bay (or stocker), or the start.
-    fn location(&self, lot: usize) -> String {
-        self.lots[lot].bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone())
+    fn location(&self, lot: usize) -> Name {
+        self.place(self.lots[lot].bay)
+    }
+
+    /// A bay's (or stocker's) name, or the start's.
+    fn place(&self, bay: Option<usize>) -> Name {
+        bay.map_or_else(|| self.start.clone(), |b| self.bays[b].clone())
     }
 
     /// A stored lot leaves its stocker for its bay.
@@ -1864,7 +1883,7 @@ impl<'a> Sim<'a> {
         if !self.vehicles.is_empty() {
             let mut e = event(now, EventKind::MoveRequest);
             e.lot_id = Some(l.id.clone());
-            e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+            e.location = Some(self.place(l.bay));
             self.events.push(e);
             self.requests.push(lot);
             self.dispatch_vehicles(now);
@@ -1874,7 +1893,7 @@ impl<'a> Sim<'a> {
         let l = &self.lots[lot];
         let mut e = event(now, EventKind::MoveStart);
         e.lot_id = Some(l.id.clone());
-        e.location = Some(l.bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+        e.location = Some(self.place(l.bay));
         self.events.push(e);
         let arrive = self.arrival(lot, group);
         self.at(now + dt, arrive);
@@ -2219,7 +2238,7 @@ impl<'a> Sim<'a> {
     /// higher rank, and starts what can start.
     fn enqueue(&mut self, lot: usize, group: usize, arrival_t: f64, now: f64) {
         let l = &self.lots[lot];
-        let mut entry = QueueEntry::new(l.id.clone(), arrival_t);
+        let mut entry = QueueEntry::new(&*l.id, arrival_t);
         entry.release_t = l.release_t;
         entry.due_t = l.due_t;
         entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
@@ -2398,7 +2417,7 @@ impl<'a> Sim<'a> {
                     let src = l.bay;
                     let mut e = event(now, EventKind::MoveStart);
                     e.lot_id = Some(l.id.clone());
-                    e.location = Some(src.map_or(START_BAY.to_string(), |b| self.bays[b].clone()));
+                    e.location = Some(self.place(src));
                     e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
                     e.value = Some(empty);
                     self.events.push(e);

@@ -161,7 +161,7 @@ fn most_stored(events: &[SimEvent]) -> BTreeMap<String, i32> {
             EventKind::Retrieve => -1,
             _ => continue,
         };
-        let at = e.location.clone().unwrap();
+        let at = e.location.as_deref().unwrap().to_string();
         let n = now.entry(at.clone()).or_default();
         *n += d;
         let m = most.entry(at).or_default();
@@ -246,7 +246,9 @@ fn two_cranes_work_side_by_side() {
 fn stockers_per_step(events: &[SimEvent]) -> BTreeMap<String, std::collections::BTreeSet<String>> {
     let mut by: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
     for e in events.iter().filter(|e| e.kind == EventKind::Store) {
-        by.entry(e.step_id.clone().unwrap()).or_default().insert(e.location.clone().unwrap());
+        by.entry(e.step_id.as_deref().unwrap().to_string())
+            .or_default()
+            .insert(e.location.as_deref().unwrap().to_string());
     }
     by
 }

@@ -323,21 +323,29 @@ pub fn due_of(allowance: &BTreeMap<String, f64>) -> impl Fn(&str, f64) -> Option
 /// `events` (in time order, as the simulator returns them) with `alarms`
 /// merged in: the same order as Python's stable `sorted(events + alarms)`,
 /// alarms after events of the same time, without sorting millions of events.
-pub fn merge_alarms(events: Vec<SimEvent>, mut alarms: Vec<SimEvent>) -> Vec<SimEvent> {
+/// In place: no second copy of the events (the vector grows by the alarms,
+/// usually into the room it has).
+pub fn merge_alarms(mut events: Vec<SimEvent>, mut alarms: Vec<SimEvent>) -> Vec<SimEvent> {
     if alarms.is_empty() {
         return events;
     }
     alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable
-    let mut out = Vec::with_capacity(events.len() + alarms.len());
-    let mut alarms = alarms.into_iter().peekable();
-    for e in events {
-        while alarms.peek().is_some_and(|a| a.t.total_cmp(&e.t).is_lt()) {
-            out.extend(alarms.next());
+    // each alarm goes after the events up to its time
+    let at: Vec<usize> = alarms.iter().map(|a| events.partition_point(|e| e.t.total_cmp(&a.t).is_le())).collect();
+    let n = events.len();
+    events.resize_with(n + alarms.len(), || SimEvent::new(0.0, wafertwin_core::EventKind::Alarm));
+    // from the back: shift the events after an alarm's place up, then put it in
+    let (mut i, mut w) = (n, events.len());
+    for (a, pos) in alarms.into_iter().zip(at).rev() {
+        while i > pos {
+            i -= 1;
+            w -= 1;
+            events.swap(i, w);
         }
-        out.push(e);
+        w -= 1;
+        events[w] = a;
     }
-    out.extend(alarms);
-    out
+    events
 }
 
 /// The events (sorted by time) up to `hours`, or all of them.

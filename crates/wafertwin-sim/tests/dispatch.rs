@@ -113,7 +113,7 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
             .iter()
             .filter(|e| e.kind == EventKind::LotRelease)
             .map(|e| {
-                let lot = e.lot_id.clone().unwrap();
+                let lot = e.lot_id.as_deref().unwrap().to_string();
                 let product = wafertwin_sim::product_of_lot(&lot).unwrap();
                 (lot.clone(), e.t + allowance[product])
             })

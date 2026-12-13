@@ -163,7 +163,7 @@ fn the_predictive_now_policy_maintains_at_the_alarm() {
     let mut start: BTreeMap<String, f64> = BTreeMap::new();
     let mut lengths = Vec::new();
     for e in &events {
-        let lot = e.lot_id.clone().unwrap_or_default();
+        let lot = e.lot_id.as_deref().unwrap_or_default().to_string();
         match e.kind {
             EventKind::TrackIn => {
                 start.insert(lot, e.t);

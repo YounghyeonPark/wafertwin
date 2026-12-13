@@ -30,7 +30,7 @@ wafertwin-sim = { path = "crates/wafertwin-sim" }
 wafertwin-viewer = { path = "crates/wafertwin-viewer" }
 schemars = "1"
 sha2 = "0.10"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 # float_roundtrip: exact float parsing. Without it serde_json may change the last
 # bit of a value (found by the events parity test against the Python reference).
 serde_json = { version = "1", features = ["float_roundtrip"] }

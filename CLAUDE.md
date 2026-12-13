@@ -211,8 +211,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `WAFERTWIN_SMT2020=<file or dir>`, the real ones). HVLM 180 days: 10,298
    lots released, 8,910 shipped, CT 578 h; with `--format parquet
    --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
-   200 MB vs 3.9 GB JSONL). Memory: all events are held (31 M SimEvents,
-   several GB); interning ids or streaming would cut that. PM
+   200 MB vs 3.9 GB JSONL). Memory: all events are held; since 2026-12-13
+   `SimEvent`'s 7 text fields are `Option<Name>` (`Name = Arc<str>`, serde
+   `rc`; same JSON and schema), the sim interns lot/tool/bay/vehicle ids,
+   `step_names` and `states`, readers use `wafertwin_core::Interner`
+   (parquet, py `events`), `merge_alarms` merges in place. Large fab 365
+   days (19 M events): sim held 4.9 -> 2.7 GB (~145 B/event), sim 4.5 ->
+   2.5 s; CLI peak 9.9 -> 4.6 GB, outputs byte-identical. Left: the Vec's
+   doubling (peak ~1.7x held), streaming. PM
    (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
    during a PM waits for its end, state `PM` counts against availability) and
    per-lot sampling (`Step.sampling_probability`, one RNG stream per run) done

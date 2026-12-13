@@ -477,8 +477,8 @@ where
                     let bad = lo.is_some_and(|l| value < l) || hi.is_some_and(|h| value > h);
                     if bad && !out_of_limits {
                         let mut e = SimEvent::new(t, EventKind::Alarm);
-                        e.tool_id = Some(tool_id.clone());
-                        e.sensor_id = Some(spec.id.clone());
+                        e.tool_id = Some(tool_id.as_str().into());
+                        e.sensor_id = Some(spec.id.as_str().into());
                         e.value = Some(value);
                         e.state = Some(state.into());
                         alarms.push(e);

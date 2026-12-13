@@ -60,8 +60,8 @@ fn intervals(events: &[SimEvent]) -> Vec<(String, String, f64, f64)> {
     let mut open: BTreeMap<String, (String, f64)> = BTreeMap::new();
     let mut out = Vec::new();
     for e in events.iter().filter(|e| e.kind == EventKind::ToolState) {
-        let tool = e.tool_id.clone().unwrap();
-        if let Some((state, t0)) = open.insert(tool.clone(), (e.state.clone().unwrap(), e.t)) {
+        let tool = e.tool_id.as_deref().unwrap().to_string();
+        if let Some((state, t0)) = open.insert(tool.clone(), (e.state.as_deref().unwrap().to_string(), e.t)) {
             out.push((tool, state, t0, e.t));
         }
     }
@@ -219,7 +219,7 @@ fn a_setup_campaign_keeps_the_state_for_its_minimal_runs() {
     let mut waiting: BTreeMap<String, ()> = BTreeMap::new();
     let (mut state, mut run) = (String::new(), 0);
     for e in &campaign {
-        let lot = e.lot_id.clone().unwrap_or_default();
+        let lot = e.lot_id.as_deref().unwrap_or_default().to_string();
         match e.kind {
             EventKind::Queue => {
                 waiting.insert(lot, ());
