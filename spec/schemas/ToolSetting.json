@@ -1,5 +1,5 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.24.0/ToolSetting.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.25.0/ToolSetting.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one physical tool from a point in time (calibration, matching, a setpoint change).\n\nSeveral entries for the same tool form its setting history; the latest\n`from_h` at or before a sample applies.",
@@ -46,5 +46,5 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "x-wafertwin-schema-version": "0.24.0"
+  "x-wafertwin-schema-version": "0.25.0"
 }

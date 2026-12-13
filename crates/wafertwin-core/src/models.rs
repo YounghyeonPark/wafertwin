@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.24.0";
+pub const SCHEMA_VERSION: &str = "0.25.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1142,26 +1142,44 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "is_max_wait")]
     #[schemars(extend("default" = "max_wait"))]
     pub batch_policy: BatchPolicy,
-    /// Release control (CONWIP): planned releases wait while the line holds this many lots
+    /// Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while the work waiting for the bottleneck exceeds bottleneck_h hours a tool
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_control: Option<ReleaseControl>,
 }
 
-/// CONWIP release control: the products' planned releases are orders; an
-/// order waits (first planned, first released) while `wip_lots` lots are
-/// between release and ship, and is released when a lot ships. The release
-/// event's `value` is then the minutes it waited.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// Release control: the products' planned releases are orders; an order
+/// waits (first planned, first released) while the line is full and goes in
+/// when it is not. Full: `wip_lots` lots between release and ship (CONWIP),
+/// or the bottleneck's work not yet started (the expected minutes of its
+/// steps still ahead of the lots in the line, per tool) at `bottleneck_h`
+/// hours or more (workload regulation). The release event's `value` is the
+/// minutes it waited.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseControl {
-    /// Most lots in the line at once
+    /// Most lots in the line at once (CONWIP)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1))]
-    pub wip_lots: u32,
+    pub wip_lots: Option<u32>,
+    /// Most hours of work per bottleneck tool in the line not yet started at the bottleneck (workload regulation)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub bottleneck_h: Option<f64>,
+    /// The bottleneck's tool group; none = the group of the highest planned utilization (else of the most work per tool)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottleneck: Option<String>,
 }
 
 impl Validate for ReleaseControl {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).ge("wip_lots", f64::from(self.wip_lots), 1.0);
+        let mut c = Checker::new(path, issues);
+        c.ge_opt("wip_lots", self.wip_lots.map(f64::from), 1.0).gt_opt("bottleneck_h", self.bottleneck_h, 0.0);
+        if self.wip_lots.is_none() && self.bottleneck_h.is_none() {
+            c.fail("wip_lots", "set wip_lots or bottleneck_h".into());
+        }
+        if self.bottleneck.is_some() && self.bottleneck_h.is_none() {
+            c.fail("bottleneck", "needs bottleneck_h".into());
+        }
     }
 }
 

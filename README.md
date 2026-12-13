@@ -460,35 +460,47 @@ Reliability and sensors are part of each equipment type in the fab spec:
   and FIFO with lots for a nearly idle next group first (154.6 h, no gain).
   In such lines the cycle time is set more by how lots are released than by
   how they are dispatched.
-- CONWIP release control: `Scenario.release_control.wip_lots` (CLI
-  `--conwip N`) caps the lots in the line, from release to ship. A release
-  due while the line is full becomes an order. When a lot ships, the oldest
-  order goes in. Its `lot_release` event carries the wait in minutes, and
-  `kpis.json` gives `release_hold`: released, held, mean and max hold. The
-  cap moves waiting from inside the fab to before its door. The cycle time
-  is counted from the actual release, so the time a lot waits before
-  release is not in it. A cap above the line's natural WIP never binds and
-  changes nothing.
+- Release control (`Scenario.release_control`) holds planned releases back
+  as orders while the line is full. When it has room again, the oldest
+  order goes in. "Full" is one of two limits, or both:
+  - `wip_lots` (CLI `--conwip N`, CONWIP): N lots between release and ship.
+  - `bottleneck_h` (CLI `--bottleneck-h H`, workload regulation): H hours of
+    work per bottleneck tool that the lots in the line still bring to the
+    bottleneck and it has not started. `bottleneck` (`--bottleneck GROUP`)
+    names the group; the default is the one of the highest planned
+    utilization. A lot counts the expected minutes of all its bottleneck
+    steps still ahead, every re-entrant visit, so H must cover several
+    visits per lot.
 
-  | case | cap | shipped | mean CT (h) | mean hold (min) |
-  | --- | --- | --- | --- | --- |
-  | mini fab, 60 days | none | 1,587 | 13.37 | - |
-  | | 18 | 1,587 | 13.00 | 42 |
-  | | 15 | 1,585 | 13.10 | 263 |
-  | mini fab, exponential releases | none | 1,583 | 15.00 | - |
-  | | 20 | 1,583 | 13.81 | 85 |
-  | | 15 | 1,582 | 13.27 | 856 |
-  | large fab, 95 % plan, 90 days | none | 4,440 | 163.2 | - |
-  | | 350 | 4,399 | 158.8 | 721 |
-  | | 300 | 4,141 | 146.0 | 4,538 |
-  | large fab, 85 % plan, 90 days | none | 4,491 | 139.9 | - |
-  | | 300 | 4,371 | 138.8 | - |
+  The `lot_release` event carries the wait in minutes. `kpis.json` gives
+  `release_hold`: released, held, mean and max hold, and the mean lead time
+  from planned release to ship. The cycle time counts from the actual
+  release, so it leaves out the wait before release; the lead time does
+  not. A limit above the line's natural load never binds and changes
+  nothing.
 
-  Random (exponential) releases gain the most, because the cap smooths
-  their bursts. A cap just below the natural WIP cuts the cycle time by a
-  few per cent at the same output. Tighter caps cost throughput, and lots
-  wait hours before release. Releasing by the work queued at the
-  bottleneck (rather than a lot count) is not built yet.
+  | case | limit | shipped | CT (h) | hold (min) | lead time (h) |
+  | --- | --- | --- | --- | --- | --- |
+  | mini fab, 60 days | none | 1,587 | 13.37 | - | 13.37 |
+  | | CONWIP 18 | 1,587 | 13.00 | 42 | 13.70 |
+  | | FURNACE 7 h | 1,587 | 12.95 | 43 | 13.68 |
+  | mini fab, exponential releases | none | 1,583 | 15.00 | - | 15.00 |
+  | | CONWIP 20 | 1,583 | 13.81 | 85 | 15.25 |
+  | | FURNACE 8 h | 1,583 | 13.68 | 89 | 15.17 |
+  | | CONWIP 15 | 1,582 | 13.27 | 856 | 27.67 |
+  | large fab, 95 % plan, 90 days | none | 4,440 | 163.2 | - | 163.2 |
+  | | CONWIP 350 | 4,399 | 158.8 | 721 | 169.5 |
+  | | bottleneck 104 h | 4,406 | 157.9 | 598 | 167.0 |
+  | | CONWIP 300 | 4,141 | 146.0 | 4,538 | - |
+
+  Both limits move waiting from inside the fab to before its door. The
+  cycle time drops by a few per cent at the same output, but in these
+  synthetic fabs the lead time does not: no limit beat the uncontrolled
+  line. The gain is less WIP on the floor (fewer lots exposed to queue-time
+  limits, smaller stockers) for a slightly longer quoted time. At the same
+  output the workload limit is a little better than CONWIP. Too tight a
+  limit starves the bottleneck's batches and the output drops (mini fab
+  FURNACE 4 h: 1,287 lots).
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

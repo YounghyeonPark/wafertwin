@@ -22,6 +22,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
+                   [--bottleneck-h H [--bottleneck GROUP]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N]]
 
@@ -37,6 +38,9 @@ aisle, each aisle served by a racetrack with crossovers at every bay.
 Both order the bays by simulated annealing on the flow-weighted distance.
 --conwip N holds planned releases back while N lots are in the line (CONWIP);
 each ship lets the oldest waiting order in.
+--bottleneck-h H holds them back while the lots in the line bring more than H
+hours of work per tool to the bottleneck (--bottleneck GROUP, default the group
+of the highest planned utilization) that it has not started yet.
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
 ls, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
@@ -258,6 +262,10 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--layout-rows" => opts.layout_rows = Some(value(a)?),
             "--dispatch" => opts.dispatch_rule = Some(value(a)?),
             "--conwip" => opts.conwip = Some(value(a)?.parse().map_err(|e| format!("--conwip: {e}"))?),
+            "--bottleneck-h" => {
+                opts.bottleneck_h = Some(value(a)?.parse().map_err(|e| format!("--bottleneck-h: {e}"))?)
+            }
+            "--bottleneck" => opts.bottleneck = Some(value(a)?),
             "--batch-policy" => {
                 opts.batch_policy = match value(a)?.as_str() {
                     "max_wait" | "max-wait" => wafertwin_core::BatchPolicy::MaxWait,

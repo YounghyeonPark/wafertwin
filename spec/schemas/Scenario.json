@@ -78,22 +78,38 @@
     },
     "ReleaseControl": {
       "additionalProperties": false,
-      "description": "CONWIP release control: the products' planned releases are orders; an\norder waits (first planned, first released) while `wip_lots` lots are\nbetween release and ship, and is released when a lot ships. The release\nevent's `value` is then the minutes it waited.",
+      "description": "Release control: the products' planned releases are orders; an order\nwaits (first planned, first released) while the line is full and goes in\nwhen it is not. Full: `wip_lots` lots between release and ship (CONWIP),\nor the bottleneck's work not yet started (the expected minutes of its\nsteps still ahead of the lots in the line, per tool) at `bottleneck_h`\nhours or more (workload regulation). The release event's `value` is the\nminutes it waited.",
       "properties": {
+        "bottleneck": {
+          "description": "The bottleneck's tool group; none = the group of the highest planned utilization (else of the most work per tool)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bottleneck_h": {
+          "description": "Most hours of work per bottleneck tool in the line not yet started at the bottleneck (workload regulation)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "wip_lots": {
-          "description": "Most lots in the line at once",
+          "description": "Most lots in the line at once (CONWIP)",
           "format": "uint32",
           "minimum": 1,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
-      "required": [
-        "wip_lots"
-      ],
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.24.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.25.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -164,7 +180,7 @@
           "type": "null"
         }
       ],
-      "description": "Release control (CONWIP): planned releases wait while the line holds this many lots"
+      "description": "Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while the work waiting for the bottleneck exceeds bottleneck_h hours a tool"
     },
     "seed": {
       "default": 0,
@@ -199,5 +215,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.24.0"
+  "x-wafertwin-schema-version": "0.25.0"
 }

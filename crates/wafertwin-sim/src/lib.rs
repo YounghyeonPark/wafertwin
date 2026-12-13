@@ -99,11 +99,19 @@
 //! and where they go after their last step; they ship on arrival there. Moves
 //! from and to it take their rail time, empty runs included.
 //!
-//! Release control (`Scenario::release_control`, CONWIP): the planned
-//! releases are orders; one waits while `wip_lots` lots are between release
-//! and ship and goes in when a lot ships (first planned, first released;
-//! `lot_release.value` = minutes it waited, 0 when it went in on time). Due
-//! dates count from the actual release.
+//! Release control (`Scenario::release_control`): the planned releases are
+//! orders; one waits while the line is full and goes in when it is not
+//! (first planned, first released; `lot_release.value` = minutes it waited,
+//! 0 when it went in on time). Full: `wip_lots` lots between release and
+//! ship (CONWIP), or the bottleneck's work not yet started at `bottleneck_h`
+//! hours a tool or more (workload regulation). That work is the sum over
+//! the lots in the line of the expected minutes per lot
+//! (`expected_min / batch_size_lots`) of their bottleneck steps from the
+//! current one on; a track-in at a step sets it to the steps after it, a
+//! rework to the steps from the rework step on. The check runs when a lot
+//! ships and, after a track-in lowered the work, at the same time step.
+//! Due dates count from the actual release. Look-ahead batching still
+//! expects the releases at their planned times.
 //!
 //! Bay buffers (`Scenario::bay_buffer`): a bay holds `BayBuffer::capacity`
 //! of its tools' count in lots, counting those queued or held there and those
@@ -245,6 +253,12 @@ pub enum SimError {
         /// The tool's load port.
         port: String,
     },
+    /// `ReleaseControl::bottleneck` is not a tool group of the plan.
+    #[error("release control bottleneck {group:?} is not a planned tool group")]
+    UnknownBottleneck {
+        /// The missing group.
+        group: String,
+    },
     /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
@@ -328,6 +342,8 @@ enum Action {
     Repair {
         tool: usize,
     },
+    /// The bottleneck's work went down: release the orders that fit.
+    Open,
     PmDue {
         tool: usize,
         plan: usize,
@@ -399,6 +415,8 @@ struct Lot {
     due_at: Option<usize>,
     /// The group whose waiting work it counts in, and its minutes there.
     work_at: Option<(usize, f64)>,
+    /// Its bottleneck minutes counted in `bn_load` (workload release).
+    bn_left: f64,
 }
 
 /// Look-ahead batching: whether a batch of `waiting` lots (at most
@@ -614,11 +632,19 @@ struct Sim<'a> {
     /// there or on their way.
     track_work: bool,
     members: Vec<Vec<usize>>,
-    /// Release control (CONWIP): the most lots in the line, the lots in it,
-    /// and the orders waiting (product, lot number, planned release).
+    /// Release control: whether it is on, the most lots in the line
+    /// (CONWIP), the lots in it, and the orders waiting (product, lot
+    /// number, planned release); workload release: the cap on the
+    /// bottleneck's work not yet started (minutes, all its tools), that
+    /// work, and per route and step the bottleneck minutes per lot from
+    /// that step on (one more entry: 0).
+    control: bool,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
+    bn_cap: Option<f64>,
+    bn_load: f64,
+    bn_after: Vec<Vec<f64>>,
     work: Vec<f64>,
     look_ahead: bool,
     batching: Vec<bool>,
@@ -829,9 +855,13 @@ impl<'a> Sim<'a> {
             handling: 0.0,
             track_work: false,
             members: Vec::new(),
-            wip_cap: input.scenario.release_control.as_ref().map(|r| r.wip_lots.max(1) as usize),
+            control: input.scenario.release_control.is_some(),
+            wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
+            bn_cap: None,
+            bn_load: 0.0,
+            bn_after: Vec::new(),
             work: Vec::new(),
             look_ahead: false,
             batching: Vec::new(),
@@ -939,6 +969,30 @@ impl<'a> Sim<'a> {
         }
 
         sim.work = vec![0.0; sim.groups.len()];
+
+        // Workload release: the bottleneck and the work ahead of each step.
+        if let Some(rc) = &input.scenario.release_control
+            && let Some(h) = rc.bottleneck_h
+        {
+            let g = match &rc.bottleneck {
+                Some(id) => (sim.groups.iter().position(|g| g.tg.id == *id))
+                    .ok_or_else(|| SimError::UnknownBottleneck { group: id.clone() })?,
+                None => bottleneck(&sim, input.products),
+            };
+            sim.bn_cap = Some(h * 60.0 * sim.members[g].len().max(1) as f64);
+            sim.bn_after = (sim.routes.iter().zip(&sim.step_groups))
+                .map(|(r, groups)| {
+                    let mut after = vec![0.0; r.steps.len() + 1];
+                    for k in (0..r.steps.len()).rev() {
+                        let s = &r.steps[k];
+                        let own =
+                            if groups[k] == g { s.expected_min() / f64::from(s.batch_size_lots.max(1)) } else { 0.0 };
+                        after[k] = after[k + 1] + own;
+                    }
+                    after
+                })
+                .collect();
+        }
 
         // Initial state and first failures, in Python's order.
         for (gi, ids) in group_tools.into_iter().enumerate() {
@@ -1308,28 +1362,54 @@ impl<'a> Sim<'a> {
             placed: false,
             due_at: None,
             work_at: None,
+            bn_left: 0.0,
         });
         let lot = self.lots.len() - 1;
         let mut e = event(now, EventKind::LotRelease);
         e.lot_id = Some(self.lots[lot].id.clone());
-        if self.wip_cap.is_some() {
+        if self.control {
             self.in_line += 1;
             e.value = Some(now - planned.unwrap_or(now));
+            self.bottleneck_left(lot, 0);
         }
         self.events.push(e);
         self.next_step(lot, now);
     }
 
-    /// A lot has shipped: with release control, the first order waiting
-    /// takes its place.
+    /// A lot has shipped: with release control, the first orders waiting
+    /// take its place.
     fn ship(&mut self, lot: usize, now: f64) {
         self.emit_lot(now, EventKind::LotShip, lot, None, false);
-        if self.wip_cap.is_some() {
+        if self.control {
             self.in_line -= 1;
-            if let Some((product, n, planned)) = self.orders.pop_front() {
-                self.release(product, n, now, Some(planned));
-            }
+            self.lots[lot].bn_left = 0.0; // its last steps were counted at their track-ins
+            self.admit(now);
         }
+    }
+
+    /// Whether the line has room for another lot (release control).
+    fn has_room(&self) -> bool {
+        self.wip_cap.is_none_or(|cap| self.in_line < cap) && self.bn_cap.is_none_or(|cap| self.bn_load < cap)
+    }
+
+    /// Releases the orders waiting while the line has room.
+    fn admit(&mut self, now: f64) {
+        while self.has_room() {
+            let Some((product, n, planned)) = self.orders.pop_front() else { break };
+            self.release(product, n, now, Some(planned));
+        }
+    }
+
+    /// Workload release: counts the lot's bottleneck work from `step` on;
+    /// true when that lowered the work.
+    fn bottleneck_left(&mut self, lot: usize, step: usize) -> bool {
+        if self.bn_cap.is_none() {
+            return false;
+        }
+        let left = self.bn_after[self.lots[lot].route][step];
+        let old = std::mem::replace(&mut self.lots[lot].bn_left, left);
+        self.bn_load += left - old;
+        left < old
     }
 
     fn emit_lot(&mut self, t: f64, kind: EventKind, lot: usize, tool: Option<usize>, step: bool) {
@@ -1919,6 +1999,7 @@ impl<'a> Sim<'a> {
                 "PROD"
             };
             self.emit_tool_state(now, tool, state);
+            let mut opened = false;
             for &lot in &batch {
                 let l = &mut self.lots[lot];
                 if self.referenced[l.route][l.step] {
@@ -1931,6 +2012,13 @@ impl<'a> Sim<'a> {
                 if let Some((g, minutes)) = self.lots[lot].work_at.take() {
                     self.work[g] -= minutes;
                 }
+                let next = self.lots[lot].step + 1;
+                if self.bottleneck_left(lot, next) {
+                    opened = true;
+                }
+            }
+            if opened {
+                self.at(now, Action::Open);
             }
             let prod_at = now + setup_min.max(deliver_min);
             let end = prod_at + process_time;
@@ -2001,6 +2089,7 @@ impl<'a> Sim<'a> {
                 let l = &mut self.lots[lot];
                 l.windows.retain(|&(start, _, _)| start < to);
                 l.step = to;
+                self.bottleneck_left(lot, to);
                 self.next_step(lot, now);
                 return;
             }
@@ -2143,10 +2232,14 @@ impl<'a> Sim<'a> {
                 break;
             }
             match action {
-                Action::Release { product, n } => match self.wip_cap {
-                    Some(cap) if self.in_line >= cap => self.orders.push_back((product, n, now)),
-                    _ => self.release(product, n, now, None),
-                },
+                Action::Release { product, n } => {
+                    if self.control && (!self.orders.is_empty() || !self.has_room()) {
+                        self.orders.push_back((product, n, now));
+                    } else {
+                        self.release(product, n, now, None);
+                    }
+                }
+                Action::Open => self.admit(now),
                 Action::Arrive { lot, group } => {
                     self.expect(lot, None, now);
                     let bay = self.groups[group].bay;
@@ -2335,6 +2428,33 @@ impl<'a> Sim<'a> {
             }
         }
     }
+}
+
+/// The bottleneck for workload release: the group of the highest planned
+/// utilization; without plans, of the most expected minutes per tool a month
+/// (rework loops by their visits). The first of equals.
+fn bottleneck(sim: &Sim, products: &[ProductSpec]) -> usize {
+    let planned: Vec<Option<f64>> = sim.groups.iter().map(|g| g.tg.utilization_planned).collect();
+    let load: Vec<f64> = if planned.iter().all(Option::is_some) {
+        planned.into_iter().flatten().collect()
+    } else {
+        let mut min = vec![0.0; sim.groups.len()];
+        for (pi, p) in products.iter().enumerate() {
+            let ri = sim.product_route[pi];
+            let lots = p.wafer_starts_per_month / f64::from(p.lot_size);
+            for ((s, v), &g) in sim.routes[ri].steps.iter().zip(sim.routes[ri].visits()).zip(&sim.step_groups[ri]) {
+                min[g] += lots * v * s.expected_min() / f64::from(s.batch_size_lots.max(1));
+            }
+        }
+        min.iter().zip(&sim.members).map(|(m, tools)| m / tools.len().max(1) as f64).collect()
+    };
+    let mut best = 0;
+    for (g, &l) in load.iter().enumerate() {
+        if l > load[best] {
+            best = g;
+        }
+    }
+    best
 }
 
 #[cfg(test)]

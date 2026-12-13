@@ -80,6 +80,10 @@ pub struct Options {
     pub dispatch_rule: Option<String>,
     /// CONWIP release control: at most this many lots in the line.
     pub conwip: Option<u32>,
+    /// Workload release: at most this many hours of work per bottleneck tool not yet started there.
+    pub bottleneck_h: Option<f64>,
+    /// The bottleneck tool group for `bottleneck_h` (`None`: the highest planned utilization).
+    pub bottleneck: Option<String>,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
     /// With bay buffers: lots a stocker holds (0: no limit).
@@ -111,6 +115,8 @@ impl Default for Options {
             batch_policy: BatchPolicy::MaxWait,
             dispatch_rule: None,
             conwip: None,
+            bottleneck_h: None,
+            bottleneck: None,
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
@@ -180,7 +186,11 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             ..BayBuffer::default()
         }),
         batch_policy: opts.batch_policy,
-        release_control: opts.conwip.map(|wip_lots| ReleaseControl { wip_lots }),
+        release_control: (opts.conwip.is_some() || opts.bottleneck_h.is_some()).then(|| ReleaseControl {
+            wip_lots: opts.conwip,
+            bottleneck_h: opts.bottleneck_h,
+            bottleneck: opts.bottleneck.clone(),
+        }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan

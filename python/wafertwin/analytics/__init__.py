@@ -78,7 +78,7 @@ class Storage(BaseModel):
 
 
 class ReleaseHold(BaseModel):
-    """Release control (CONWIP): how long planned releases waited to go in."""
+    """Release control: how long planned releases waited to go in."""
 
     released: int
     held: int
@@ -86,6 +86,8 @@ class ReleaseHold(BaseModel):
     mean_hold_min: float
     """Over all lots released."""
     max_hold_min: float
+    mean_lead_time_h: float | None = None
+    """Planned release to ship, lots shipped: cycle time plus the wait before release."""
 
 
 class Delivery(BaseModel):

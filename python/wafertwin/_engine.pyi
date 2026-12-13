@@ -144,4 +144,6 @@ def run(
     batch_policy: str = "max_wait",
     dispatch_rule: str | None = None,
     conwip: int | None = None,
+    bottleneck_h: float | None = None,
+    bottleneck: str | None = None,
 ) -> list[str]: ...

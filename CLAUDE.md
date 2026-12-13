@@ -408,8 +408,20 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    13.37 -> 13.00 h, hold 42 min; exponential releases cap 20: 15.0 ->
    13.81 h. Large fab 95 %, 90 days: natural WIP ~360; cap 350 CT 163.2 ->
    158.8 h, -1 % output, hold 12 h; caps >= 400 never bind (tests
-   `crates/wafertwin-sim/tests/release.rs`). Open: workload release on the
-   bottleneck.
+   `crates/wafertwin-sim/tests/release.rs`).
+   Workload release done 2026-12-13, schema 0.25.0:
+   `ReleaseControl.bottleneck_h` / `bottleneck` (wip_lots now optional, one
+   required; CLI `--bottleneck-h`, `--bottleneck`); sim `bn_cap` (min, all
+   tools), `bn_load`, `bn_after[route][step]` (expected_min / batch from
+   the step on, all re-entrant visits), `Lot.bn_left` set at release
+   (step 0), track-in (step + 1), rework (to); `Action::Open` at the same
+   time after a track-in lowered it, `admit` at ships; default bottleneck
+   = highest `utilization_planned`, else most minutes per tool
+   (`fn bottleneck`); `SimError::UnknownBottleneck` (Python KeyError).
+   `ReleaseHold.mean_lead_time_h` (planned release to ship). Honest
+   result: no limit beat the uncontrolled lead time (mini 13.37 h vs
+   13.68 workload / 13.70 CONWIP; large 163.2 vs 167.0 / 169.5 at ~-1 %
+   output); CT -3 %. Large fab bottleneck limit binds below ~112 h.
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

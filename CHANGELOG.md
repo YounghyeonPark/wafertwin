@@ -6,6 +6,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Workload release (schema 0.25.0): `ReleaseControl.bottleneck_h` and
+  `bottleneck` (CLI `--bottleneck-h H`, `--bottleneck GROUP`; Python
+  `run(bottleneck_h=, bottleneck=)`): a release waits while the lots in the
+  line bring H hours per tool or more of work to the bottleneck that it has
+  not started (default bottleneck: highest planned utilization).
+  `ReleaseControl.wip_lots` is now optional (one of the two is required).
+  `ReleaseHold.mean_lead_time_h`: planned release to ship. On the synthetic
+  fabs neither limit shortens the lead time; the workload limit cuts the
+  cycle time slightly more than CONWIP at the same output.
 - CONWIP release control (schema 0.24.0): `Scenario.release_control`
   (`ReleaseControl.wip_lots` >= 1; CLI `--conwip N`; Python
   `sim.run(... Scenario(release_control=...))`, `run(conwip=)`). Releases

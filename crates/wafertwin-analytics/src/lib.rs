@@ -98,6 +98,10 @@ pub struct ReleaseHold {
     pub mean_hold_min: f64,
     /// Longest wait (2 decimals).
     pub max_hold_min: f64,
+    /// Mean hours from the planned release to ship of the lots shipped: the
+    /// cycle time plus the wait before release (2 decimals; none without
+    /// shipped lots).
+    pub mean_lead_time_h: Option<f64>,
 }
 
 /// Bay buffers: lots put into a stocker because their bay was full
@@ -339,6 +343,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     let mut stays: Vec<f64> = Vec::new();
     // release control
     let mut holds: Vec<f64> = Vec::new();
+    let mut held_for: HashMap<Option<&str>, f64> = HashMap::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
@@ -346,6 +351,7 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
                 release.insert(e.lot_id.as_deref(), e.t);
                 if let Some(v) = e.value {
                     holds.push(v);
+                    held_for.insert(e.lot_id.as_deref(), v);
                 }
             }
             EventKind::LotShip => ship.insert(e.lot_id.as_deref(), e.t),
@@ -501,6 +507,11 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
         held: holds.iter().filter(|&&h| h > 0.0).count(),
         mean_hold_min: py_round(mean(&holds), 2),
         max_hold_min: py_round(holds.iter().copied().fold(0.0, f64::max), 2),
+        mean_lead_time_h: {
+            let lead: Vec<f64> =
+                (ship.items.iter()).filter_map(|(lot, t)| Some(t - release.get(lot)? + held_for.get(lot)?)).collect();
+            (!lead.is_empty()).then(|| py_round(mean(&lead) / 60.0, 2))
+        },
     });
     Ok(Kpis {
         horizon_min: horizon,

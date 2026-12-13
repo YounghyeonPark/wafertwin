@@ -731,3 +731,16 @@ def test_conwip_release_control(fab, run2):
     assert '"release_hold"' not in analytics.compute(plain).model_dump_json()
     with pytest.raises(ValueError):
         ReleaseControl(wip_lots=0)
+    with pytest.raises(ValueError, match="set wip_lots or bottleneck_h"):
+        ReleaseControl()
+    with pytest.raises(ValueError, match="bottleneck needs bottleneck_h"):
+        ReleaseControl(wip_lots=3, bottleneck="FURNACE")
+    # workload release on the furnaces: their work not yet started stays under 1 h a tool
+    control = ReleaseControl(bottleneck_h=1, bottleneck="FURNACE")
+    scenario = Scenario(id="t", horizon_h=24 * 7, release_control=control)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    hold = analytics.compute(events, tg).release_hold
+    assert hold is not None and hold.held > 0
+    with pytest.raises(KeyError, match="not a planned tool group"):
+        bad = scenario.model_copy(update={"release_control": ReleaseControl(bottleneck_h=4, bottleneck="NOPE")})
+        sim.run(fab.products, fab.routes, groups, line, bad, rails, fab.equipment)

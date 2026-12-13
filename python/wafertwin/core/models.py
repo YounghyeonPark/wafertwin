@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.24.0"
+SCHEMA_VERSION = "0.25.0"
 
 
 class _Model(BaseModel):
@@ -507,12 +507,34 @@ class BayBuffer(_Model):
 
 
 class ReleaseControl(_Model):
-    """CONWIP release control: the products' planned releases are orders; an
-    order waits (first planned, first released) while ``wip_lots`` lots are
-    between release and ship, and is released when a lot ships. The release
-    event's ``value`` is then the minutes it waited."""
+    """Release control: the products' planned releases are orders; an order
+    waits (first planned, first released) while the line is full and goes in
+    when it is not. Full: ``wip_lots`` lots between release and ship (CONWIP),
+    or the bottleneck's work not yet started (the expected minutes of its
+    steps still ahead of the lots in the line, per tool) at ``bottleneck_h``
+    hours or more (workload regulation). The release event's ``value`` is the
+    minutes it waited."""
 
-    wip_lots: int = Field(ge=1, description="Most lots in the line at once")
+    wip_lots: int | None = Field(default=None, ge=1, description="Most lots in the line at once (CONWIP)")
+    bottleneck_h: float | None = Field(
+        default=None,
+        gt=0,
+        description="Most hours of work per bottleneck tool in the line not yet started at the bottleneck"
+        " (workload regulation)",
+    )
+    bottleneck: str | None = Field(
+        default=None,
+        description="The bottleneck's tool group; none = the group of the highest planned utilization"
+        " (else of the most work per tool)",
+    )
+
+    @model_validator(mode="after")
+    def _limits(self) -> ReleaseControl:
+        if self.wip_lots is None and self.bottleneck_h is None:
+            raise ValueError("set wip_lots or bottleneck_h")
+        if self.bottleneck is not None and self.bottleneck_h is None:
+            raise ValueError("bottleneck needs bottleneck_h")
+        return self
 
 
 class Scenario(_Model):
@@ -551,7 +573,8 @@ class Scenario(_Model):
     )
     release_control: ReleaseControl | None = Field(
         default=None,
-        description="Release control (CONWIP): planned releases wait while the line holds this many lots",
+        description="Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while"
+        " the work waiting for the bottleneck exceeds bottleneck_h hours a tool",
     )
 
 
