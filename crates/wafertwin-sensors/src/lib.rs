@@ -38,7 +38,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use wafertwin_core::{
-    EquipmentType, EventKind, Layout, Recipe, RecipePhase, Route, SensorFault, SensorFaultKind, SensorReading,
+    EquipmentType, EventKind, Layout, Name, Recipe, RecipePhase, Route, SensorFault, SensorFaultKind, SensorReading,
     SensorSpec, SimEvent, Source, Step, ToolGroup, ToolSetting,
 };
 use wafertwin_equipment::{PyRandom, tool_rng};
@@ -342,6 +342,26 @@ pub fn for_each_reading<F>(
     tools: &BTreeMap<String, &EquipmentType>,
     sampling: &Sampling,
     ctx: &Context,
+    f: F,
+) -> Result<Vec<SimEvent>, SensorError>
+where
+    F: FnMut(&Reading<'_>) -> Result<(), SensorError>,
+{
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN is rejected, as in Python
+    if !(sampling.period_min > 0.0) {
+        return Err(SensorError::Period(sampling.period_min));
+    }
+    // tools without sensors produce nothing: they are not in the index
+    for_each_reading_indexed(&SensorIndex::of(events, tools), tools, sampling, ctx, f)
+}
+
+/// [`for_each_reading`] from a [`SensorIndex`] of the events, after its
+/// [`SensorIndex::finish`]: the same readings and alarms.
+pub fn for_each_reading_indexed<F>(
+    index: &SensorIndex,
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
     mut f: F,
 ) -> Result<Vec<SimEvent>, SensorError>
 where
@@ -351,14 +371,9 @@ where
     if !(sampling.period_min > 0.0) {
         return Err(SensorError::Period(sampling.period_min));
     }
-    // tools without sensors produce nothing: leave them out of the event index
-    let with_sensors: BTreeMap<String, &EquipmentType> = tools
-        .iter()
-        .filter(|(_, eq)| sensors_for(Some(eq)).map_or(true, |s| !s.is_empty()))
-        .map(|(id, eq)| (id.clone(), *eq))
-        .collect();
+    assert!(index.done, "SensorIndex::finish first");
+    let with_sensors = with_sensors(tools);
     let tools = &with_sensors;
-    let index = Index::new(events, tools);
     let end = sampling.end_min.map_or(index.horizon, |e| e.min(index.horizon));
     let mut settings: HashMap<&str, Vec<&ToolSetting>> = HashMap::new();
     let mut sorted: Vec<&ToolSetting> = ctx.settings.iter().collect();
@@ -368,12 +383,12 @@ where
     }
     let mut phase_tables: HashMap<&str, Option<PhaseTable<'_>>> = HashMap::new();
     let mut alarms = Vec::new();
-    let idle = [(0.0, "IDLE")];
+    let idle: [(f64, Name); 1] = [(0.0, "IDLE".into())];
 
     for (tool_id, eq) in tools {
-        let tl: &[(f64, &str)] = index.changes.get(tool_id.as_str()).map_or(&idle, Vec::as_slice);
+        let tl: &[(f64, Name)] = index.changes.get(tool_id.as_str()).map_or(&idle, Vec::as_slice);
         let tl_t: Vec<f64> = tl.iter().map(|c| c.0).collect();
-        let segs: &[Segment<'_>] = index.segments.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let segs: &[Segment] = index.segments.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let seg_t: Vec<f64> = segs.iter().map(|s| s.t0).collect();
         let fails: &[(f64, f64)] = index.failures.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let hist: &[&ToolSetting] = settings.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
@@ -381,7 +396,7 @@ where
         let window = eq.degradation_window_h * 60.0;
         // renewals for ageing: the end of each PM, and each repair
         let mut renewals: Vec<f64> =
-            tl.windows(2).filter(|w| w[0].1 == "PM" && w[1].1 != "PM").map(|w| w[1].0).collect();
+            tl.windows(2).filter(|w| &*w[0].1 == "PM" && &*w[1].1 != "PM").map(|w| w[1].0).collect();
         renewals.extend(index.repairs.get(tool_id.as_str()).map_or(&[][..], Vec::as_slice));
         renewals.sort_by(f64::total_cmp);
 
@@ -408,7 +423,7 @@ where
                 }
                 k += 1;
                 let i = tl_t.partition_point(|&x| x <= t);
-                let state = if i > 0 { tl[i - 1].1 } else { "IDLE" };
+                let state: &str = if i > 0 { &tl[i - 1].1 } else { "IDLE" };
 
                 // recipe phase, if the tool is processing a step with a recipe
                 let (mut recipe_id, mut phase_name, mut setpoint) = (None, None, None);
@@ -416,12 +431,12 @@ where
                 let j = seg_t.partition_point(|&x| x <= t);
                 if state == "PROD" && j > 0 && segs[j - 1].t0 <= t && t < segs[j - 1].t1 {
                     let seg = &segs[j - 1];
-                    let table = phase_tables.entry(seg.step_id).or_insert_with(|| PhaseTable::of(ctx, seg.step_id));
+                    let table = phase_tables.entry(&seg.step_id).or_insert_with(|| PhaseTable::of(ctx, &seg.step_id));
                     if let Some(table) = table {
                         let elapsed = seg.elapsed0 + (t - seg.t0);
                         let n = table.phases.len();
                         let phase = &table.phases[table.ends.partition_point(|&e| e <= elapsed).min(n - 1)];
-                        recipe_id = ctx.steps[seg.step_id].recipe_id.as_deref();
+                        recipe_id = ctx.steps[&*seg.step_id].recipe_id.as_deref();
                         phase_name = Some(phase.name.as_str());
                         if let Some(&sp) = phase.setpoints.get(&spec.id) {
                             setpoint = Some(sp);
@@ -777,87 +792,131 @@ impl<'c> PhaseTable<'c> {
 }
 
 /// A stretch of processing time on one tool (DOWN splits a job into segments).
-struct Segment<'e> {
+struct Segment {
     t0: f64,
     t1: f64,
-    step_id: &'e str,
+    step_id: Name,
     /// processing minutes already done in this job at `t0`
     elapsed0: f64,
 }
 
-/// What the readings need from the events, per tool.
-struct Index<'e> {
-    changes: HashMap<&'e str, Vec<(f64, &'e str)>>,
+/// What the readings need from the events, per tool: built one event at a
+/// time ([`SensorIndex::push`], in time order), so a run's events need not be
+/// held to make its readings ([`for_each_reading_indexed`]).
+pub struct SensorIndex {
+    /// The tools with sensors.
+    tools: HashSet<String>,
+    changes: HashMap<Name, Vec<(f64, Name)>>,
     /// Per tool: (failure time, end of its precursor drift) in time order;
     /// an averted failure (`predictive_maintenance`) ends at the maintenance.
-    failures: HashMap<&'e str, Vec<(f64, f64)>>,
+    failures: HashMap<Name, Vec<(f64, f64)>>,
     /// Per tool: repair times, in time order.
-    repairs: HashMap<&'e str, Vec<f64>>,
-    segments: HashMap<&'e str, Vec<Segment<'e>>>,
+    repairs: HashMap<Name, Vec<f64>>,
+    segments: HashMap<Name, Vec<Segment>>,
     horizon: f64,
+    /// tool -> (step_id, elapsed) of its current job
+    job: HashMap<Name, (Name, f64)>,
+    prod_since: HashMap<Name, f64>,
+    done: bool,
 }
 
-impl<'e> Index<'e> {
-    fn new(events: &'e [SimEvent], tools: &BTreeMap<String, &EquipmentType>) -> Self {
-        let mut ix = Index {
+impl SensorIndex {
+    /// An empty index for the tools with sensors among `tools`.
+    pub fn new(tools: &BTreeMap<String, &EquipmentType>) -> Self {
+        Self {
+            tools: with_sensors(tools).into_keys().collect(),
             changes: HashMap::new(),
             failures: HashMap::new(),
             repairs: HashMap::new(),
             segments: HashMap::new(),
             horizon: 0.0,
-        };
-        let mut job: HashMap<&str, (&str, f64)> = HashMap::new(); // tool -> (step_id, elapsed)
-        let mut prod_since: HashMap<&str, f64> = HashMap::new();
+            job: HashMap::new(),
+            prod_since: HashMap::new(),
+            done: false,
+        }
+    }
+
+    /// The index of `events` (in time order).
+    pub fn of(events: &[SimEvent], tools: &BTreeMap<String, &EquipmentType>) -> Self {
+        let mut ix = Self::new(tools);
         for e in events {
-            ix.horizon = ix.horizon.max(e.t);
-            let Some(tool) = e.tool_id.as_deref().filter(|t| tools.contains_key(*t)) else { continue };
-            match e.kind {
-                EventKind::ToolState => {
-                    let state = e.state.as_deref().unwrap_or("");
-                    ix.changes.entry(tool).or_default().push((e.t, state));
-                    if state == "PROD" {
-                        prod_since.insert(tool, e.t);
-                    } else {
-                        ix.close(&mut prod_since, &mut job, tool, e.t);
-                        if state == "IDLE" {
-                            job.remove(tool);
-                        }
-                    }
-                }
-                EventKind::TrackIn => {
-                    if let Some(step) = e.step_id.as_deref().filter(|s| !s.is_empty()) {
-                        job.entry(tool).or_insert((step, 0.0)); // first lot of a batch starts the job
-                    }
-                }
-                EventKind::Failure => ix.failures.entry(tool).or_default().push((e.t, e.t)),
-                EventKind::Repair => ix.repairs.entry(tool).or_default().push(e.t),
-                EventKind::PredictiveMaintenance => {
-                    let ahead = e.value.unwrap_or(0.0);
-                    ix.failures.entry(tool).or_default().push((e.t + ahead, e.t));
-                }
-                _ => {}
-            }
+            ix.push(e);
         }
-        let open: Vec<&str> = prod_since.keys().copied().collect();
-        for tool in open {
-            ix.close(&mut prod_since, &mut job, tool, ix.horizon);
-        }
+        ix.finish();
         ix
     }
 
-    fn close(
-        &mut self,
-        prod_since: &mut HashMap<&str, f64>,
-        job: &mut HashMap<&'e str, (&'e str, f64)>,
-        tool: &'e str,
-        t: f64,
-    ) {
-        let Some(t0) = prod_since.remove(tool) else { return };
-        if let Some(&(step_id, elapsed)) = job.get(tool) {
-            if t > t0 {
-                self.segments.entry(tool).or_default().push(Segment { t0, t1: t, step_id, elapsed0: elapsed });
+    /// Takes the next event (any kind; its time may end the readings).
+    pub fn push(&mut self, e: &SimEvent) {
+        self.horizon = self.horizon.max(e.t);
+        if !uses_event(e) {
+            return;
+        }
+        let Some(tool) = e.tool_id.as_ref().filter(|t| self.tools.contains(&***t)) else { return };
+        match e.kind {
+            EventKind::ToolState => {
+                let state = e.state.clone().unwrap_or_else(|| "".into());
+                let prod = &*state == "PROD";
+                let idle = &*state == "IDLE";
+                self.changes.entry(tool.clone()).or_default().push((e.t, state));
+                if prod {
+                    self.prod_since.insert(tool.clone(), e.t);
+                } else {
+                    self.close(tool, e.t);
+                    if idle {
+                        self.job.remove(tool);
+                    }
+                }
             }
-            job.insert(tool, (step_id, elapsed + (t - t0)));
+            EventKind::TrackIn => {
+                if let Some(step) = e.step_id.as_ref().filter(|s| !s.is_empty()) {
+                    // the first lot of a batch starts the job
+                    self.job.entry(tool.clone()).or_insert((step.clone(), 0.0));
+                }
+            }
+            EventKind::Failure => self.failures.entry(tool.clone()).or_default().push((e.t, e.t)),
+            EventKind::Repair => self.repairs.entry(tool.clone()).or_default().push(e.t),
+            EventKind::PredictiveMaintenance => {
+                let ahead = e.value.unwrap_or(0.0);
+                self.failures.entry(tool.clone()).or_default().push((e.t + ahead, e.t));
+            }
+            _ => {}
         }
     }
+
+    /// Ends the jobs still running at the last event's time (once; the
+    /// readings call it).
+    pub fn finish(&mut self) {
+        if std::mem::replace(&mut self.done, true) {
+            return;
+        }
+        let open: Vec<Name> = self.prod_since.keys().cloned().collect();
+        for tool in open {
+            self.close(&tool, self.horizon);
+        }
+    }
+
+    fn close(&mut self, tool: &Name, t: f64) {
+        let Some(t0) = self.prod_since.remove(tool) else { return };
+        if let Some((step_id, elapsed)) = self.job.get(tool).cloned() {
+            if t > t0 {
+                self.segments.entry(tool.clone()).or_default().push(Segment {
+                    t0,
+                    t1: t,
+                    step_id: step_id.clone(),
+                    elapsed0: elapsed,
+                });
+            }
+            self.job.insert(tool.clone(), (step_id, elapsed + (t - t0)));
+        }
+    }
+}
+
+/// The tools of `tools` that have sensors.
+fn with_sensors<'a>(tools: &BTreeMap<String, &'a EquipmentType>) -> BTreeMap<String, &'a EquipmentType> {
+    tools
+        .iter()
+        .filter(|(_, eq)| sensors_for(Some(eq)).map_or(true, |s| !s.is_empty()))
+        .map(|(id, eq)| (id.clone(), *eq))
+        .collect()
 }

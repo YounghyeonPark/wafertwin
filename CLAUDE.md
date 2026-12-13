@@ -230,7 +230,13 @@ publishing the crates to crates.io (not decided).
    (test `crates/wafertwin-cli/tests/stream.rs`); 365 days 4.5 -> 2.5 GB,
    101 -> 116 s since `for_each_event` reads column chunks per row group
    (`column_values`, `doubles`, `strings`; was 136 s with row records).
-   Left: streaming sensors. PM
+   Sensor index done 2026-12-13: `SensorIndex` (owned `Name`s, `push` per
+   event in time order, `finish` closes running jobs at the last event's
+   time; `of(events, tools)`), `for_each_reading_indexed` (asserts
+   finished), parquet `write_readings_indexed`; `stream_events` pushes
+   every event (no kept events, no last-event trick), the Parquet path
+   builds the index once for both sensor files. 365 days streamed: peak
+   2.45 -> 0.98 GB, 112 s; outputs identical. PM
    (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
    during a PM waits for its end, state `PM` counts against availability) and
    per-lot sampling (`Step.sampling_probability`, one RNG stream per run) done

@@ -410,14 +410,14 @@ per event. On the large synthetic fab over 365 days (19 million events, 89
 million sensor readings) the run peaks at 4.6 GB. When every event held its
 own strings, the peak was 9.9 GB, with byte-identical output.
 
-`--stream` (with `--format parquet`; Python `run(stream=True)`) does not
-hold all the events. The simulator writes them to a temporary Parquet file
-and keeps only what the sensors need: tool states, track-ins, failures,
-repairs and maintenances. A second pass over the file then merges in the
-sensor alarms, writes `events.parquet` and computes the KPIs. The output is
-the same byte for byte. On the same 365-day run, the peak drops from 4.5 GB
-to 2.5 GB and the run takes 116 s instead of 101 s, because the events are
-written twice and read back once.
+`--stream` (with `--format parquet`; Python `run(stream=True)`) holds no
+events. The simulator writes them to a temporary Parquet file. Meanwhile,
+each event goes into a per-tool index of what the sensors need: tool states,
+jobs, failures, repairs and maintenances. A second pass over the file then
+merges in the sensor alarms, writes `events.parquet` and computes the KPIs.
+The output is the same byte for byte. On the same 365-day run, the peak
+drops from 4.5 GB to 1.0 GB. The run takes 112 s instead of about 105 s,
+because the events are written twice and read back once.
 
 In Python, `sim.run_log(...)` keeps the events in the engine as an
 `EventLog`:

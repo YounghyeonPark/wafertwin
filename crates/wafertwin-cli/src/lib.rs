@@ -24,8 +24,10 @@ use wafertwin_core::{
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
-use wafertwin_parquet::{EventWriter, for_each_event, write_events, write_readings};
-use wafertwin_sensors::{Context, Sampling, check, sensor_catalog, sensors_for, tool_equipment, uses_event, write_csv};
+use wafertwin_parquet::{EventWriter, for_each_event, write_events, write_readings_indexed};
+use wafertwin_sensors::{
+    Context, Sampling, SensorIndex, check, sensor_catalog, sensors_for, tool_equipment, write_csv,
+};
 use wafertwin_sim::SimInput;
 
 /// Any error of the pipeline, with the step it happened in.
@@ -297,14 +299,15 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     };
     step("output directory", std::fs::create_dir_all(out))?;
     let part = out.join("events.parquet.part");
-    // streaming: only the events the sensors use (all of them otherwise)
-    let events = if opts.stream {
-        step("events", stream_events(input, &registry, &part))?
-    } else {
-        step("simulation", wafertwin_sim::run(input, &registry))?
-    };
-
     let tools = tool_equipment(&line, &groups, &fab.equipment);
+    // streaming: no events held, only what the sensors need from them
+    let (events, index) = if opts.stream {
+        (Vec::new(), step("events", stream_events(input, &registry, &part, SensorIndex::new(&tools)))?)
+    } else {
+        let events = step("simulation", wafertwin_sim::run(input, &registry))?;
+        let index = (opts.format == Format::Parquet).then(|| SensorIndex::of(&events, &tools));
+        (events, index.unwrap_or_else(|| SensorIndex::new(&tools)))
+    };
     let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
     let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
     spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
@@ -314,7 +317,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         Format::Text => {
             write_csv(&out.join(format!("{name}.csv")), &events, &tools, sampling, &ctx).map_err(BoxError::from)
         }
-        Format::Parquet => write_readings(&out.join(format!("{name}.parquet")), &events, &tools, sampling, &ctx)
+        Format::Parquet => write_readings_indexed(&out.join(format!("{name}.parquet")), &index, &tools, sampling, &ctx)
             .map_err(BoxError::from),
     };
     let (readings, alarms) = step("sensors", sensors("sensors", &sampling))?;
@@ -430,21 +433,22 @@ pub fn place_unplaced(
     notes
 }
 
-/// Runs the simulation into the events file `path`; returns the events
-/// [`uses_event`] keeps, plus the last event (its time ends the readings).
-fn stream_events(input: SimInput<'_>, registry: &Registry, path: &Path) -> Result<Vec<SimEvent>, BoxError> {
+/// Runs the simulation into the events file `path`; returns `index` with
+/// every event pushed, finished.
+fn stream_events(
+    input: SimInput<'_>,
+    registry: &Registry,
+    path: &Path,
+    mut index: SensorIndex,
+) -> Result<SensorIndex, BoxError> {
     let mut w = EventWriter::create(path)?;
-    let (mut keep, mut last, mut failed) = (Vec::new(), None, None);
+    let mut failed = None;
     let run = wafertwin_sim::run_with(input, registry, &mut |batch| {
         for e in batch.drain(..) {
             if failed.is_none() {
                 failed = w.push(&e).err();
             }
-            if uses_event(&e) {
-                keep.push(e);
-            } else {
-                last = Some(e);
-            }
+            index.push(&e);
         }
     });
     run.map_err(|e| format!("simulation: {e}"))?;
@@ -452,10 +456,8 @@ fn stream_events(input: SimInput<'_>, registry: &Registry, path: &Path) -> Resul
         return Err(e.into());
     }
     w.finish()?;
-    if let Some(e) = last.filter(|e| keep.last().is_none_or(|k| k.t < e.t)) {
-        keep.push(e);
-    }
-    Ok(keep)
+    index.finish();
+    Ok(index)
 }
 
 /// The second pass of a streamed run: the events of `part` with `alarms`

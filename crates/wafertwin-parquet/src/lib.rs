@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use wafertwin_core::{CoreError, Interner as Names, Name, SensorFaultKind, SensorReading, SimEvent, Source};
 
 use wafertwin_core::EquipmentType;
-use wafertwin_sensors::{Context, Reading, Sampling, SensorError, for_each_reading};
+use wafertwin_sensors::{Context, Reading, Sampling, SensorError, SensorIndex, for_each_reading_indexed};
 
 /// Rows per row group.
 pub const ROW_GROUP_ROWS: usize = 1 << 20;
@@ -333,9 +333,20 @@ pub fn write_readings(
     sampling: &Sampling,
     ctx: &Context,
 ) -> Result<(usize, Vec<SimEvent>), Error> {
+    write_readings_indexed(path, &SensorIndex::of(events, tools), tools, sampling, ctx)
+}
+
+/// [`write_readings`] from a finished [`SensorIndex`] of the events.
+pub fn write_readings_indexed(
+    path: &Path,
+    index: &SensorIndex,
+    tools: &BTreeMap<String, &EquipmentType>,
+    sampling: &Sampling,
+    ctx: &Context,
+) -> Result<(usize, Vec<SimEvent>), Error> {
     let mut w = ReadingWriter::create(path)?;
     let mut failed = None;
-    let alarms = for_each_reading(events, tools, sampling, ctx, |r| {
+    let alarms = for_each_reading_indexed(index, tools, sampling, ctx, |r| {
         w.push(r).map_err(|e| {
             let msg = e.to_string();
             failed = Some(e);

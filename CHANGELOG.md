@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Sensors from an index: `wafertwin_sensors::SensorIndex` (`new`, `push`,
+  `finish`, `of`) holds what the readings need per tool and owns its texts;
+  `for_each_reading_indexed` and `wafertwin_parquet::write_readings_indexed`
+  read from it (`for_each_reading` and `write_readings` build one). The
+  streamed CLI run pushes every event into it instead of keeping the
+  sensors' events: 365 days peak 2.5 -> 1.0 GB, same output.
 - Parquet events are read a column chunk at a time instead of as row
   records (`for_each_event`, `read_events`): the streamed 365-day run takes
   116 s instead of 136 s, with the same output.
