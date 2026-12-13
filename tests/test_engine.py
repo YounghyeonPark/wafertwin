@@ -130,17 +130,74 @@ def test_errors_keep_their_types(fab, run2, tmp_path):
         analytics.compute(events, {"nobody": "X"})
     with pytest.raises(KeyError):
         sim.run(fab.products, {}, groups, line, Scenario(id="t", horizon_h=1))
+    with pytest.raises(KeyError, match="no dispatchers plugin named 'nobody'"):
+        sim.run(fab.products, fab.routes, [groups[0].model_copy(update={"dispatch_rule": "nobody"})], line,
+                Scenario(id="t", horizon_h=1))  # fmt: skip
 
-    class Mine:
-        name = "mine"
 
+class _First:
+    """FIFO through the first protocol: unpacks (lot_id, arrival_t)."""
+
+    def pick(self, queue, now):
+        arrivals = [t for _, t in queue]
+        return arrivals.index(min(arrivals))
+
+
+class _Earliest:
+    """EDD: earliest due date, the first of equals (the engine's ``edd``)."""
+
+    def pick(self, queue, now):
+        return min(range(len(queue)), key=lambda i: queue[i].due_t)
+
+
+class _NextWork:
+    """WINQ: least work per tool at the next group (the engine's ``winq``)."""
+
+    needs_next_work = True
+
+    def pick(self, queue, now):
+        return min(range(len(queue)), key=lambda i: queue[i].next_work_min)
+
+
+def test_python_dispatchers_run_in_the_engine(fab, run2):
+    groups, line, rails, _ = run2
+
+    def events(rule, cls=None):
+        if cls:
+            registry.register("dispatchers", rule, cls)
+        tgs = [g.model_copy(update={"dispatch_rule": rule}) for g in groups]
+        return sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=72), rails, fab.equipment)
+
+    # the same decisions as the built-in rules: the same events
+    assert events("py-fifo", _First) == events("fifo")
+    assert events("py-edd", _Earliest) == events("edd")
+    assert events("py-winq", _NextWork) == events("winq")
+    assert events("py-edd") != events("fifo")
+
+
+def test_a_failing_python_dispatcher_stops_the_run(fab, run2):
+    groups, line, rails, _ = run2
+    seen = []
+
+    class Broken:
         def pick(self, queue, now):
+            seen.append(now)
+            if len(queue) > 1:
+                raise ZeroDivisionError("my bug")
             return 0
 
-    registry.register("dispatchers", "mine", Mine)
-    with pytest.raises(NotImplementedError, match="mine"):
-        sim.run(fab.products, fab.routes, [groups[0].model_copy(update={"dispatch_rule": "mine"})], line,
-                Scenario(id="t", horizon_h=1))  # fmt: skip
+    class OutOfRange:
+        def pick(self, queue, now):
+            return len(queue)
+
+    for name, cls, cause in (("broken", Broken, ZeroDivisionError), ("far", OutOfRange, IndexError)):
+        registry.register("dispatchers", name, cls)
+        tgs = [g.model_copy(update={"dispatch_rule": name}) for g in groups]
+        with pytest.raises(RuntimeError, match=f'dispatcher {name!r}|dispatcher "{name}" failed') as e:
+            sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=24 * 14), rails)
+        assert isinstance(e.value.__cause__, cause)
+    # the run stopped at the first error, not at the horizon
+    assert max(seen) < 24 * 14 * 60
 
 
 def test_every_built_in_dispatcher_runs(fab, run2):

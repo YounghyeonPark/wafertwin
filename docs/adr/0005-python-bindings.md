@@ -118,8 +118,9 @@ All four held on 2026-12-10 (CI green on ubuntu and windows, tag
 - Calls the engine could not take before now go through: `export_usda`
   resolves any `sensors_of` in Python and hands the engine resolved sensor
   lists, and a dict filed under a key other than its model's id gets the key
-  as id. A Python dispatcher raises `NotImplementedError`; Python layout
-  solvers still run, because `generate` only looks them up.
+  as id. A Python dispatcher raised `NotImplementedError` until 2026-12-13;
+  since then the engine calls it for each decision (`QueueEntry` objects).
+  Python layout solvers still run, because `generate` only looks them up.
 - Still Python, because they are small or take Python objects: `ingest`,
   `process`, `equipment` (its sampling takes a `random.Random`),
   `connect.ReplaySource`, and `sensors.Context`, `tool_equipment`, `check`.

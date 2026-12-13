@@ -25,6 +25,22 @@ class Events:
 
 EventsArg = str | Events
 
+class QueueEntry:
+    """A lot waiting in a queue, as the engine passes it to a Python dispatcher."""
+
+    lot_id: str
+    arrival_t: float
+    release_t: float
+    due_t: float
+    step_process_min: float
+    remaining_process_min: float
+    priority: int
+    setup_min: float
+    queue_deadline_t: float
+    next_work_min: float
+    def __len__(self) -> int: ...
+    def __getitem__(self, i: int) -> str | float: ...
+
 def load(path: str, plugin: str | None = None) -> str: ...
 def read_smt2020(path: str) -> str: ...
 def synthetic_fab(
@@ -67,6 +83,7 @@ def simulate(
     amhs: str | None = None,
     equipment_: str = "[]",
     recipes_: str = "[]",
+    dispatchers: dict[str, object] | None = None,
 ) -> str: ...
 def simulate_events(
     products: str,
@@ -77,6 +94,7 @@ def simulate_events(
     amhs: str | None = None,
     equipment_: str = "[]",
     recipes_: str = "[]",
+    dispatchers: dict[str, object] | None = None,
 ) -> Events: ...
 def write_sensors_csv(
     events_: EventsArg,

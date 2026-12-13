@@ -113,8 +113,11 @@ Key decisions (see `docs/adr/`):
   "upward" (sim must not import viewer, layout must not import sensors — pass
   callables instead, as `export_usda(sensors_of=...)`).
 - New algorithms are plugins: traits in `wafertwin_core::plugins` (Rust) and
-  protocols in `wafertwin.core.plugins` (Python). Python dispatchers are not
-  run by the engine yet (`NotImplementedError`); Python layout solvers are.
+  protocols in `wafertwin.core.plugins` (Python). Python dispatchers run in
+  the engine (wafertwin-py `PyDispatcher`: GIL per decision, `QueueEntry`
+  pyclass, errors stop the run via `Dispatcher::failed` ->
+  `SimError::DispatcherFailed` -> RuntimeError with the cause); Python
+  layout solvers run too; Python maintenance policies do not yet.
   The Python classes `Spt`, `Edd`, `CriticalRatio` only name engine rules.
 - Schema changes: bump `SCHEMA_VERSION`, run `cargo run -p wafertwin-cli --
   schema`, commit `spec/schemas/`. Breaking changes need an ADR.
@@ -422,6 +425,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    result: no limit beat the uncontrolled lead time (mini 13.37 h vs
    13.68 workload / 13.70 CONWIP; large 163.2 vs 167.0 / 169.5 at ~-1 %
    output); CT -3 %. Large fab bottleneck limit binds below ~112 h.
+   Python dispatchers run by the engine done 2026-12-13 (no schema change):
+   `simulate(..., dispatchers={rule: obj})`, `sim.run` passes the groups'
+   non-built-in rules; `QueueEntry` pyclass (all fields, `[0]`/`[1]` =
+   (lot_id, arrival_t)); `needs_next_work` attribute honoured; trait
+   `Dispatcher::failed` (default false), sim field `deadlock` renamed
+   `halt`. Python fifo/edd/winq give the built-ins' events exactly; ~1 us
+   a decision (large fab 30 days 0.28 -> 0.47 s). Example
+   `examples/minifab/dispatcher.py` (least slack, in CI).
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

@@ -599,10 +599,31 @@ my-solver = "my_package.solver:MySolver"
 Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 `wafertwin.maintenance_policies`, `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
-(`wafertwin_core::plugins`). The simulator runs only the built-in dispatchers
-(`fifo`, `lifo`, `spt`, `edd`, `cr`, `ls`, `cqt`, `winq`) so far: a Python dispatcher raises
-`NotImplementedError`; likewise for maintenance policies (built-ins
-`predictive`, `predictive-now`). A tool group picks its rule with `dispatch_rule`; due
+(`wafertwin_core::plugins`). Besides the built-in dispatchers (`fifo`, `lifo`,
+`spt`, `edd`, `cr`, `ls`, `cqt`, `winq`, run in Rust), the simulator runs
+dispatchers registered from Python: it calls their `pick(queue, now)` once
+per decision with the queue's `QueueEntry` objects (lot id, arrival,
+release, due date, step and remaining process time, priority, setup
+minutes, queue-time deadline, and with `needs_next_work = True` the work
+waiting at the next step's group). `entry[0]`, `entry[1]` still give
+`(lot_id, arrival_t)`. An exception stops the run as `RuntimeError` with it
+as the cause.
+
+```python
+class LeastSlack:
+    def pick(self, queue, now):
+        return min(range(len(queue)), key=lambda i: queue[i].due_t - now - queue[i].remaining_process_min)
+
+
+registry.register("dispatchers", "least-slack", LeastSlack)
+```
+
+The call costs about 1 us a decision: a Python FIFO takes the large
+synthetic fab's 30 days (208 k decisions) in 0.47 s against 0.28 s for the
+built-in one. Full example: `examples/minifab/dispatcher.py`. Maintenance
+policies from Python are not run yet (built-ins `predictive`,
+`predictive-now`; a Python one raises `NotImplementedError`). A tool group
+picks its rule with `dispatch_rule`; due
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 3) x the route's raw process time.
 

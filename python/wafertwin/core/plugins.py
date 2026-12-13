@@ -36,13 +36,47 @@ class LayoutSolver(Protocol):
     def solve(self, tool_groups: Sequence[ToolGroup], site: SiteSpec, **kw: Any) -> Layout: ...
 
 
+class QueueEntry(Protocol):
+    """A lot waiting in a tool group's queue (the engine's
+    ``wafertwin._engine.QueueEntry``). Times in minutes since the scenario's
+    start. ``entry[0]`` and ``entry[1]`` (and ``lot_id, t = entry``) give
+    ``(lot_id, arrival_t)``, the queue items of the first protocol."""
+
+    lot_id: str
+    arrival_t: float
+    """When it joined the queue."""
+    release_t: float
+    due_t: float
+    """Release + the product's ``due_flow_factor`` x raw process time."""
+    step_process_min: float
+    """Process time of the step it waits for (per batch)."""
+    remaining_process_min: float
+    """Of this and all later steps."""
+    priority: int
+    """The product's; the queue holds only lots of the top rank."""
+    setup_min: float
+    """Setup on the tool being loaded (0 in groups without setups)."""
+    queue_deadline_t: float
+    """End of the critical queue time ending at this step (inf: none)."""
+    next_work_min: float
+    """Work per tool waiting at the next step's group; only when the
+    dispatcher has ``needs_next_work = True`` (else 0)."""
+
+    def __getitem__(self, i: int) -> str | float: ...
+    def __len__(self) -> int: ...
+
+
 @runtime_checkable
 class Dispatcher(Protocol):
-    """Picks the next lot from a queue. ``queue`` holds (lot_id, arrival_t)."""
+    """Picks the next lot from a queue: returns an index into ``queue``
+    (never empty). The engine calls ``pick`` once per dispatch decision
+    (``wafertwin.sim.run``); an exception stops the run with a
+    ``RuntimeError`` caused by it. An optional ``needs_next_work = True``
+    fills ``QueueEntry.next_work_min``."""
 
     name: str
 
-    def pick(self, queue: Sequence[tuple[str, float]], now: float) -> int: ...
+    def pick(self, queue: Sequence[QueueEntry], now: float) -> int: ...
 
 
 @runtime_checkable
@@ -115,6 +149,7 @@ __all__ = [
     "LayoutSolver",
     "LiveSource",
     "MaintenancePolicy",
+    "QueueEntry",
     "Registry",
     "ViewerBackend",
     "registry",

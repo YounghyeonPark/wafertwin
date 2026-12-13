@@ -6,6 +6,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Python dispatchers run in the engine: `sim.run` / `run_log` pass the tool
+  groups' rules registered from Python; the engine calls `pick(queue, now)`
+  per decision with `QueueEntry` objects (all fields of the Rust
+  `QueueEntry`; `entry[0]`, `entry[1]` keep the old `(lot_id, arrival_t)`
+  protocol; `needs_next_work = True` fills `next_work_min`). An exception or
+  an index out of range stops the run (`RuntimeError`, the error as cause;
+  Rust: `Dispatcher::failed`, `SimError::DispatcherFailed`). About 1 us of
+  overhead a decision. Example `examples/minifab/dispatcher.py`.
 - Workload release (schema 0.25.0): `ReleaseControl.bottleneck_h` and
   `bottleneck` (CLI `--bottleneck-h H`, `--bottleneck GROUP`; Python
   `run(bottleneck_h=, bottleneck=)`): a release waits while the lots in the

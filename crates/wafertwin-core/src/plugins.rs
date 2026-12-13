@@ -127,6 +127,13 @@ pub trait Dispatcher: Send + Sync {
     fn needs_next_work(&self) -> bool {
         false
     }
+
+    /// Whether the rule has failed (a plugin in another language raised an
+    /// error; its `pick` then returns 0). The simulator stops the run with
+    /// an error after the decision.
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// What a maintenance policy sees of a condition alarm (ADR 0007).

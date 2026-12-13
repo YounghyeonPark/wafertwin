@@ -1,6 +1,8 @@
 """Built-in dispatching rules, run by the engine (crate ``wafertwin-sim``,
-module ``dispatch``). Python dispatchers registered as ``wafertwin.dispatchers``
-plugins are not supported by the engine yet (ADR 0005).
+module ``dispatch``). Dispatchers registered from Python (``registry.register(
+"dispatchers", name, cls)`` or a ``wafertwin.dispatchers`` entry point) run in the
+engine too: it calls their ``pick(queue, now)`` with the queue's
+``QueueEntry`` objects (``wafertwin.core.plugins.QueueEntry``).
 
 =========  ==========================================================
 ``fifo``   earliest queue arrival (the default)
@@ -16,9 +18,10 @@ plugins are not supported by the engine yet (ADR 0005).
 A lot is due at release + ``ProductSpec.due_flow_factor`` x the route's raw
 process time. Ties go to the lot that joined the queue first.
 
-``Fifo.pick`` and ``Lifo.pick`` work on the Python protocol's
-``(lot_id, arrival_t)`` queue. The other rules need step and due-date data the
-protocol does not carry, so their ``pick`` raises ``NotImplementedError``.
+These classes name the engine's rules, which run in Rust. ``Fifo.pick`` and
+``Lifo.pick`` also work on a plain ``(lot_id, arrival_t)`` queue; the others'
+``pick`` raises ``NotImplementedError`` (write a plugin of your own instead,
+see ``examples/minifab/dispatcher.py``).
 """
 
 from __future__ import annotations

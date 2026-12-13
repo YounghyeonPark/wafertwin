@@ -2,9 +2,10 @@
 
 Runs on the engine (crate ``wafertwin-sim``): a heap of timed events. Modelled
 now: lot release at a steady rate, re-entrant routes, batching with a maximum
-wait (``Scenario.max_batch_wait_min``), the built-in dispatchers ``fifo``,
-``lifo``, ``spt``, ``edd`` and ``cr`` (see :mod:`wafertwin.sim.dispatch`; due
-dates from ``ProductSpec.due_flow_factor``), AMHS transport time, and tool
+wait (``Scenario.max_batch_wait_min``), the built-in dispatchers (see
+:mod:`wafertwin.sim.dispatch`; due dates from ``ProductSpec.due_flow_factor``)
+and dispatchers registered from Python (``wafertwin.core.plugins.Dispatcher``,
+called by the engine for each decision), AMHS transport time, and tool
 breakdowns, preventive maintenance (``EquipmentType.pm``) and per-lot
 sampling (``Step.sampling_probability``). Not yet: setups, hot lots.
 
@@ -43,14 +44,14 @@ from wafertwin.core import (
 from .dispatch import BUILT_IN as BUILT_IN_DISPATCHERS
 
 
-def _check_dispatchers(tool_groups: Sequence[ToolGroup]) -> None:
+def _python_dispatchers(tool_groups: Sequence[ToolGroup]) -> dict[str, object] | None:
+    """The groups' rules registered from Python (built-ins run in Rust)."""
+    found = {}
     for tg in tool_groups:
         rule = registry.get("dispatchers", tg.dispatch_rule)
         if not isinstance(rule, BUILT_IN_DISPATCHERS):
-            raise NotImplementedError(
-                f"tool group {tg.id}: dispatcher {tg.dispatch_rule!r} is a Python plugin; "
-                f"the engine runs only {[d.name for d in BUILT_IN_DISPATCHERS]} (ADR 0005)"
-            )
+            found[tg.dispatch_rule] = rule
+    return found or None
 
 
 BUILT_IN_POLICIES = ("predictive", "predictive-now")
@@ -66,7 +67,7 @@ def _check_policy(scenario: Scenario) -> None:
 
 
 def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes):
-    _check_dispatchers(tool_groups)
+    dispatchers = _python_dispatchers(tool_groups)
     _check_policy(scenario)
     if scenario.vehicle_contention and not (amhs and amhs.vehicles):
         raise ValueError("vehicle contention needs an AMHS graph with at least one vehicle")
@@ -82,6 +83,7 @@ def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipmen
         engine.js(amhs) if amhs else None,
         engine.keyed(equipment or {}),
         engine.js(list((recipes or {}).values())),
+        dispatchers=dispatchers,
         error=KeyError,
     )
 
@@ -97,9 +99,11 @@ def run(
     recipes: dict[str, Recipe] | None = None,
 ) -> list[SimEvent]:
     """Simulate ``scenario``. Raises ``KeyError`` for a route, tool group or
-    dispatcher that does not exist, and ``NotImplementedError`` for a
-    dispatcher registered from Python (the engine runs only its built-ins).
-    A recipe with ``time_min`` or ``wafer_time_min`` times the steps naming it."""
+    dispatcher that does not exist. A dispatcher registered from Python runs
+    in the engine's loop (one call per decision, so slower than the
+    built-ins); an exception it raises stops the run as ``RuntimeError``
+    with it as the cause. A recipe with ``time_min`` or ``wafer_time_min``
+    times the steps naming it."""
     text = _simulate(engine.get().simulate, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes)
     return engine.events_of(text)
 

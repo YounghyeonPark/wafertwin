@@ -11,19 +11,25 @@
 //! `wafertwin_core::from_json` (unknown fields are errors); errors raise
 //! `ValueError`.
 //!
+//! Python dispatchers (`simulate(dispatchers={rule: obj})`) run inside the
+//! simulator: [`PyDispatcher`] takes the GIL back for each decision and
+//! calls `obj.pick(queue, now)` with a list of [`QueueEntry`]. An exception
+//! (or an index out of range) stops the run and is raised as `RuntimeError`
+//! with it as the cause.
+//!
 //! Large runs keep their events in Rust: [`Events`] (Python
 //! `wafertwin.core.EventLog`) is accepted wherever events are, without the
 //! JSON round trip.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use wafertwin_core::plugins::{ExportContext, SolveContext};
+use wafertwin_core::plugins::{Dispatcher, ExportContext, QueueEntry as Entry, SolveContext};
 use wafertwin_core::{
     AmhsGraph, EquipmentType, Layout, ProductSpec, Recipe, Registry, Route, Scenario, SimEvent, SiteSpec, Step,
     ToolGroup, ToolSetting, Validate, from_json, from_value,
@@ -368,6 +374,129 @@ fn templates() -> String {
     to_json(&all)
 }
 
+/// A lot waiting in a tool group's queue, as a Python dispatcher sees it
+/// (`wafertwin_core::plugins::QueueEntry`). Times in minutes since the
+/// scenario's start. `entry[0]`, `entry[1]` (and unpacking) give
+/// `(lot_id, arrival_t)`, the queue items of the original protocol.
+#[pyclass(module = "wafertwin._engine", frozen, get_all)]
+struct QueueEntry {
+    lot_id: String,
+    arrival_t: f64,
+    release_t: f64,
+    due_t: f64,
+    step_process_min: f64,
+    remaining_process_min: f64,
+    priority: u32,
+    setup_min: f64,
+    queue_deadline_t: f64,
+    next_work_min: f64,
+}
+
+#[pymethods]
+impl QueueEntry {
+    fn __len__(&self) -> usize {
+        2
+    }
+
+    fn __getitem__(&self, py: Python<'_>, i: isize) -> PyResult<Py<PyAny>> {
+        match i {
+            0 | -2 => Ok(self.lot_id.clone().into_pyobject(py)?.into_any().unbind()),
+            1 | -1 => Ok(self.arrival_t.into_pyobject(py)?.into_any().unbind()),
+            _ => Err(pyo3::exceptions::PyIndexError::new_err("QueueEntry index out of range")),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!("QueueEntry(lot_id={:?}, arrival_t={})", self.lot_id, self.arrival_t)
+    }
+}
+
+impl From<&Entry> for QueueEntry {
+    fn from(e: &Entry) -> Self {
+        Self {
+            lot_id: e.lot_id.clone(),
+            arrival_t: e.arrival_t,
+            release_t: e.release_t,
+            due_t: e.due_t,
+            step_process_min: e.step_process_min,
+            remaining_process_min: e.remaining_process_min,
+            priority: e.priority,
+            setup_min: e.setup_min,
+            queue_deadline_t: e.queue_deadline_t,
+            next_work_min: e.next_work_min,
+        }
+    }
+}
+
+/// A Python dispatcher, shared by the groups using its rule; keeps the
+/// first error it raised.
+struct PyRule {
+    obj: Py<PyAny>,
+    needs_next_work: bool,
+    error: Mutex<Option<PyErr>>,
+}
+
+struct PyDispatcher(Arc<PyRule>);
+
+impl PyDispatcher {
+    fn try_pick(&self, py: Python<'_>, queue: &[Entry], now: f64) -> PyResult<usize> {
+        let items = queue.iter().map(|e| Py::new(py, QueueEntry::from(e))).collect::<PyResult<Vec<_>>>()?;
+        let i: usize = self.0.obj.call_method1(py, "pick", (items, now))?.extract(py)?;
+        if i >= queue.len() {
+            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                "pick returned {i} for a queue of {}",
+                queue.len()
+            )));
+        }
+        Ok(i)
+    }
+}
+
+impl Dispatcher for PyDispatcher {
+    fn pick(&self, queue: &[Entry], now: f64) -> usize {
+        let mut error = self.0.error.lock().expect("not poisoned");
+        if error.is_some() {
+            return 0;
+        }
+        Python::attach(|py| match self.try_pick(py, queue, now) {
+            Ok(i) => i,
+            Err(e) => {
+                *error = Some(e);
+                0
+            }
+        })
+    }
+
+    fn needs_next_work(&self) -> bool {
+        self.0.needs_next_work
+    }
+
+    fn failed(&self) -> bool {
+        self.0.error.lock().expect("not poisoned").is_some()
+    }
+}
+
+/// The registry with `dispatchers` (rule name -> Python object with
+/// `pick`) added, and their shared state.
+fn with_dispatchers(
+    py: Python<'_>,
+    dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
+) -> PyResult<(Registry, Vec<Arc<PyRule>>)> {
+    let mut registry = registry();
+    let mut rules = Vec::new();
+    for (name, obj) in dispatchers.unwrap_or_default() {
+        let needs_next_work = match obj.getattr(py, "needs_next_work") {
+            Ok(v) => v.is_truthy(py)?,
+            Err(_) => false,
+        };
+        let rule = Arc::new(PyRule { obj, needs_next_work, error: Mutex::new(None) });
+        let shared = rule.clone();
+        registry.dispatchers.register(name, move |_| Ok(Box::new(PyDispatcher(shared.clone()))));
+        rules.push(rule);
+    }
+    Ok((registry, rules))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sim_events(
     py: Python<'_>,
@@ -379,6 +508,7 @@ fn sim_events(
     amhs: Option<&str>,
     equipment_: &str,
     recipes_: &str,
+    dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
 ) -> PyResult<Vec<SimEvent>> {
     let products: Vec<ProductSpec> = list("products", products)?;
     let routes = routes(routes_)?;
@@ -389,7 +519,7 @@ fn sim_events(
     let eq = equipment(equipment_)?;
     let recipes: BTreeMap<String, Recipe> =
         list::<Recipe>("recipes", recipes_)?.into_iter().map(|r| (r.id.clone(), r)).collect();
-    let registry = registry();
+    let (registry, rules) = with_dispatchers(py, dispatchers)?;
     let input = wafertwin_sim::SimInput {
         products: &products,
         routes: &routes,
@@ -400,7 +530,14 @@ fn sim_events(
         equipment: &eq,
         recipes: &recipes,
     };
-    py.detach(|| wafertwin_sim::run(input, &registry)).map_err(|e| match e {
+    let result = py.detach(|| wafertwin_sim::run(input, &registry));
+    if let Err(e @ wafertwin_sim::SimError::DispatcherFailed { .. }) = &result {
+        let cause = rules.iter().find_map(|r| r.error.lock().expect("not poisoned").take());
+        let failed = PyRuntimeError::new_err(e.to_string());
+        failed.set_cause(py, cause);
+        return Err(failed);
+    }
+    result.map_err(|e| match e {
         // not a bad input: the run itself got stuck
         wafertwin_sim::SimError::RailDeadlock { .. } => PyRuntimeError::new_err(e.to_string()),
         e => err("simulation", e),
@@ -409,7 +546,8 @@ fn sim_events(
 
 /// Runs the discrete-event simulation. Returns the events as JSONL.
 #[pyfunction]
-#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]"))]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]",
+                    dispatchers=None))]
 #[allow(clippy::too_many_arguments)]
 fn simulate(
     py: Python<'_>,
@@ -421,13 +559,17 @@ fn simulate(
     amhs: Option<&str>,
     equipment_: &str,
     recipes_: &str,
+    dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
 ) -> PyResult<String> {
-    Ok(jsonl(&sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_)?))
+    let events =
+        sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_, dispatchers)?;
+    Ok(jsonl(&events))
 }
 
 /// Like [`simulate`], keeping the events in Rust.
 #[pyfunction]
-#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]"))]
+#[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]",
+                    dispatchers=None))]
 #[allow(clippy::too_many_arguments)]
 fn simulate_events(
     py: Python<'_>,
@@ -439,8 +581,11 @@ fn simulate_events(
     amhs: Option<&str>,
     equipment_: &str,
     recipes_: &str,
+    dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
 ) -> PyResult<Events> {
-    Ok(Events(Arc::new(sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_)?)))
+    let events =
+        sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_, dispatchers)?;
+    Ok(Events(Arc::new(events)))
 }
 
 /// `{tool_id: equipment type}` as JSON object of objects.
@@ -718,6 +863,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate_events, m)?)?;
     m.add_function(wrap_pyfunction!(write_sensors_parquet, m)?)?;
     m.add_class::<Events>()?;
+    m.add_class::<QueueEntry>()?;
     m.add_function(wrap_pyfunction!(write_sensors_csv, m)?)?;
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;

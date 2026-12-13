@@ -259,6 +259,16 @@ pub enum SimError {
         /// The missing group.
         group: String,
     },
+    /// A tool group's dispatcher failed (`Dispatcher::failed`); the run stopped.
+    #[error("tool group {group:?}: dispatcher {rule:?} failed at t = {t_min} min")]
+    DispatcherFailed {
+        /// The tool group.
+        group: String,
+        /// Its dispatch rule.
+        rule: String,
+        /// When.
+        t_min: f64,
+    },
     /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
@@ -659,8 +669,8 @@ struct Sim<'a> {
     rail: Option<RailState>,
     /// Minutes each lot's vehicle was blocked on its way (rail blocking).
     blocked: HashMap<usize, f64>,
-    /// Set when vehicles deadlock; the run stops.
-    deadlock: Option<SimError>,
+    /// Set when the run must stop: vehicles deadlocked or a dispatcher failed.
+    halt: Option<SimError>,
 }
 
 /// Vehicles that can never move again: each waits to enter an edge (`waits`)
@@ -700,7 +710,7 @@ pub fn register(registry: &mut Registry) {
 pub fn run(input: SimInput<'_>, registry: &Registry) -> Result<Vec<SimEvent>, SimError> {
     let mut sim = Sim::new(input, registry)?;
     sim.run();
-    match sim.deadlock {
+    match sim.halt {
         Some(e) => Err(e),
         None => Ok(sim.events),
     }
@@ -871,7 +881,7 @@ impl<'a> Sim<'a> {
             release_min: Vec::new(),
             rail: None,
             blocked: HashMap::new(),
-            deadlock: None,
+            halt: None,
             dedicated,
             referenced,
             rework_to,
@@ -1595,7 +1605,7 @@ impl<'a> Sim<'a> {
         let stuck = stuck_vehicles(&on, &waits);
         if !stuck.is_empty() {
             let vehicles = stuck.iter().map(|&v| self.vehicles[v].id.clone()).collect();
-            self.deadlock = Some(SimError::RailDeadlock { t_min: now, vehicles });
+            self.halt = Some(SimError::RailDeadlock { t_min: now, vehicles });
         }
     }
 
@@ -1979,6 +1989,11 @@ impl<'a> Sim<'a> {
                 process_time
             };
             let setup_min = setup.map_or(0.0, |(m, _)| m);
+            if self.halt.is_none() && self.groups[gi].dispatcher.failed() {
+                let tg = &self.groups[gi].tg;
+                let (group, rule) = (tg.id.clone(), tg.dispatch_rule.clone());
+                self.halt = Some(SimError::DispatcherFailed { group, rule, t_min: now });
+            }
             // the lots ride the intrabay rail to the tool meanwhile
             let deliver_min = self.tools[tool].intrabay.map_or(0.0, |(inward, _)| inward);
             let tl = &mut self.tools[tool];
@@ -2228,7 +2243,7 @@ impl<'a> Sim<'a> {
     fn run(&mut self) {
         let horizon = self.horizon();
         while let Some(Reverse(Pending { t: now, action, .. })) = self.heap.pop() {
-            if now > horizon || self.deadlock.is_some() {
+            if now > horizon || self.halt.is_some() {
                 break;
             }
             match action {
