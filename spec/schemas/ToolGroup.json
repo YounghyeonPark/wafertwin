@@ -1,5 +1,5 @@
 {
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.20.0/ToolGroup.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.21.0/ToolGroup.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A set of identical tools that share one queue.",
@@ -39,5 +39,5 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "x-wafertwin-schema-version": "0.20.0"
+  "x-wafertwin-schema-version": "0.21.0"
 }

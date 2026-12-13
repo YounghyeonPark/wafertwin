@@ -672,3 +672,10 @@ def test_bay_buffer(fab, run2):
     plain = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": None}), rails)
     assert analytics.compute(plain).storage is None
     assert '"storage"' not in analytics.compute(plain).model_dump_json()
+    # a crane taking 3 min a lot: stores and retrieves at least that far apart
+    slow = scenario.model_copy(update={"bay_buffer": BayBuffer(lots_per_tool=1, stocker_lots=5, handling_min=3.0)})
+    events = sim.run(fab.products, fab.routes, groups, line, slow, rails, fab.equipment)
+    times = [e.t for e in events if e.kind in ("store", "retrieve")]
+    assert times and all(b - a >= 3.0 - 1e-9 for a, b in zip(times, times[1:], strict=False))
+    with pytest.raises(ValueError):
+        BayBuffer(handling_min=-1.0)

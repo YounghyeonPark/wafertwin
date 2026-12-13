@@ -612,7 +612,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
 #[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
-                    solver="bay-grid", bay_buffer=None))]
+                    solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -633,6 +633,8 @@ fn run(
     ports_on_line: bool,
     solver: &str,
     bay_buffer: Option<u32>,
+    stocker_lots: u32,
+    stocker_handling_min: f64,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -652,6 +654,8 @@ fn run(
         ports_on_line,
         solver: solver.into(),
         bay_buffer,
+        stocker_lots,
+        stocker_handling_min,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

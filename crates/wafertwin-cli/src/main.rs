@@ -1,7 +1,8 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
 //! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
-//! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K]`
+//! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
+//! [--stocker-handling MIN]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -19,7 +20,8 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
-                   [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K]
+                   [--solver bay-grid|bay-rows|bay-spine]
+                   [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -41,6 +43,8 @@ loading or unloading stops on the rail and the ones behind it wait.
 --stocker adds a stocker before the first bay where lots start and ship.
 --bay-buffer lets a bay hold K lots per tool (queued or on their way): the others wait
 in a buffer stocker, one in the middle of each AMHS lane, until a place frees.
+--stocker-lots caps a stocker at N lots (a full one passes lots to the next
+nearest); --stocker-handling gives its crane MIN minutes per store or retrieve.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
 
@@ -232,6 +236,8 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--intrabay" => opts.intrabay = true,
             "--ports-on-line" => opts.ports_on_line = true,
             "--bay-buffer" => opts.bay_buffer = Some(value(a)?.parse().map_err(|e| format!("--bay-buffer: {e}"))?),
+            "--stocker-lots" => opts.stocker_lots = value(a)?.parse().map_err(|e| format!("--stocker-lots: {e}"))?,
+            "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
             "--solver" => opts.solver = value(a)?,
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),

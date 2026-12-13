@@ -132,4 +132,6 @@ def run(
     ports_on_line: bool = False,
     solver: str = "bay-grid",
     bay_buffer: int | None = None,
+    stocker_lots: int = 0,
+    stocker_handling_min: float = 0.0,
 ) -> list[str]: ...

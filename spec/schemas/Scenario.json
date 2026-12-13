@@ -2,8 +2,15 @@
   "$defs": {
     "BayBuffer": {
       "additionalProperties": false,
-      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.",
+      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds `stocker_lots` lots (0: no limit; a full one passes the lot\non to the next nearest, and with all full it goes to its bay anyway); its\none crane stores and retrieves one lot at a time, `handling_min` each.",
       "properties": {
+        "handling_min": {
+          "default": 0.0,
+          "description": "Minutes the stocker's crane takes to store or retrieve a lot, one lot at a time",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
         "lots": {
           "default": 0,
           "description": "Lots a bay holds whatever its tools (side-track storage)",
@@ -14,6 +21,13 @@
         "lots_per_tool": {
           "default": 0,
           "description": "Lots a bay holds per tool in it (load ports)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stocker_lots": {
+          "default": 0,
+          "description": "Lots a stocker holds (0: no limit); lots on their way there count",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -41,7 +55,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.20.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.21.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -131,5 +145,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.20.0"
+  "x-wafertwin-schema-version": "0.21.0"
 }

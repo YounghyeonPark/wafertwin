@@ -353,8 +353,19 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    jammed), hence per tool. Large fab spine, 95 % plan, 60 vehicles: 1 per
    tool 18.9 k stores, mean 22 min, moves +9 %, CT 154.8 -> 155.7 h; 2 per
    tool 4.2 k stores, CT unchanged (tests
-   `crates/wafertwin-sim/tests/buffer.rs`). Open: stocker capacity and
-   handling time, buffering at the origin (lot stays on the tool's port).
+   `crates/wafertwin-sim/tests/buffer.rs`). Stocker capacity and handling
+   done 2026-12-13, schema 0.21.0: `BayBuffer.stocker_lots` (counted from
+   the move's start to the crane's hand-out; `park_at[bay]` = stockers
+   nearest first; a full one: the next, but never one farther than the
+   stocker the lot is in; all full: the bay) and `handling_min` (one crane
+   per stocker, `crane_free`, FIFO; `Action::Stored`/`Retrieved`; the bay
+   place is taken at the retrieval request, `Lot.placed`); CLI
+   `--stocker-lots`, `--stocker-handling`. Large spine fab, 2 per tool: a
+   1 min crane costs 0.5 h CT. A 2 min crane collapses the busy aisle's
+   stocker after a burst on day 12: 675 vs 1,244 shipped, because lots
+   waiting for the crane hold bay places. A 20-lot cap spreads the lots
+   and prevents it. Open: several cranes per stocker, buffering at the
+   origin (lot stays on the tool's port).
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

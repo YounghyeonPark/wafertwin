@@ -6,6 +6,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Stocker capacity and handling (schema 0.21.0): `BayBuffer.stocker_lots`
+  (lots a stocker holds, those on their way included; a full one passes the
+  lot to the next nearest, all full: to the bay) and `BayBuffer.handling_min`
+  (one crane per stocker, first come first served; `store` when put away,
+  `retrieve` when handed out). CLI `--stocker-lots N`,
+  `--stocker-handling MIN`. Both off by default: bay buffers without them run
+  as before.
 - Bay buffers (schema 0.20.0): `Scenario.bay_buffer` (`BayBuffer.lots`,
   `lots_per_tool`): a bay holds that many lots (queued, held or on their
   way); a lot whose bay is full waits in the nearest stocker and is fetched

@@ -71,6 +71,10 @@ pub struct Options {
     pub solver: String,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
+    /// With bay buffers: lots a stocker holds (0: no limit).
+    pub stocker_lots: u32,
+    /// With bay buffers: minutes a stocker's crane takes per store or retrieve.
+    pub stocker_handling_min: f64,
 }
 
 impl Default for Options {
@@ -91,6 +95,8 @@ impl Default for Options {
             ports_on_line: false,
             solver: BayGridSolver::NAME.into(),
             bay_buffer: None,
+            stocker_lots: 0,
+            stocker_handling_min: 0.0,
         }
     }
 }
@@ -148,7 +154,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         rail_blocking: opts
             .rail_blocking_m
             .map(|spacing_m| RailBlocking { spacing_m, ports_on_line: opts.ports_on_line }),
-        bay_buffer: opts.bay_buffer.map(|lots_per_tool| BayBuffer { lots_per_tool, ..BayBuffer::default() }),
+        bay_buffer: opts.bay_buffer.map(|lots_per_tool| BayBuffer {
+            lots_per_tool,
+            stocker_lots: opts.stocker_lots,
+            handling_min: opts.stocker_handling_min,
+            ..BayBuffer::default()
+        }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan

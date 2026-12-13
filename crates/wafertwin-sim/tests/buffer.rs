@@ -13,9 +13,10 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 
 /// Group A (2 tools, 10 min, bay A at x 0) and B (1 tool, 30 min, bay B at
 /// x 100 m); route A, B, A; lots at exponential intervals of 34 min on
-/// average, so a queue builds at B now and then; 10 days. With `stockers`,
-/// a buffer stocker in the middle of the loop's lane.
-fn simulate(buffer: Option<BayBuffer>, stockers: bool, vehicles: bool) -> Result<Vec<SimEvent>, SimError> {
+/// average, so a queue builds at B now and then; 10 days. With `stockers`
+/// 1, a buffer stocker in the middle of the loop's lane; 2, also the line's
+/// stocker STK east of bay B.
+fn simulate(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> Result<Vec<SimEvent>, SimError> {
     let products: Vec<ProductSpec> = vec![
         from_value(json!({"id": "P", "name": "P", "route_id": "R", "release_dist": "exponential",
                           "wafer_starts_per_month": 25.0 * MONTH_MIN / 34.0}))
@@ -56,7 +57,10 @@ fn simulate(buffer: Option<BayBuffer>, stockers: bool, vehicles: bool) -> Result
         issues: vec![],
     };
     let mut rails: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 4);
-    if stockers {
+    if stockers >= 2 {
+        rails = wafertwin_amhs::add_stocker(&rails, "STK", 120.0).unwrap();
+    }
+    if stockers >= 1 {
         rails = wafertwin_amhs::add_lane_stockers(&rails, "BUF").unwrap();
     }
     let scenario = Scenario {
@@ -93,8 +97,8 @@ fn per_tool(n: u32) -> Option<BayBuffer> {
 #[test]
 fn a_full_bay_sends_lots_to_the_stocker_and_takes_them_back() {
     for vehicles in [false, true] {
-        let plain = simulate(None, true, vehicles).unwrap();
-        let events = simulate(per_tool(1), true, vehicles).unwrap();
+        let plain = simulate(None, 1, vehicles).unwrap();
+        let events = simulate(per_tool(1), 1, vehicles).unwrap();
         assert_eq!(count(&plain, EventKind::Store), 0);
         let stores = count(&events, EventKind::Store);
         assert!(stores > 20, "{stores} lots stored");
@@ -135,14 +139,76 @@ fn a_full_bay_sends_lots_to_the_stocker_and_takes_them_back() {
 
 #[test]
 fn a_larger_buffer_stores_fewer_lots() {
-    let one = count(&simulate(per_tool(1), true, false).unwrap(), EventKind::Store);
-    let three = count(&simulate(per_tool(3), true, false).unwrap(), EventKind::Store);
-    let fixed = count(&simulate(Some(BayBuffer { lots: 2, lots_per_tool: 1 }), true, false).unwrap(), EventKind::Store);
+    let one = count(&simulate(per_tool(1), 1, false).unwrap(), EventKind::Store);
+    let three = count(&simulate(per_tool(3), 1, false).unwrap(), EventKind::Store);
+    let fixed = BayBuffer { lots: 2, lots_per_tool: 1, ..BayBuffer::default() };
+    let fixed = count(&simulate(Some(fixed), 1, false).unwrap(), EventKind::Store);
     assert!(three < one, "{one} -> {three}");
     assert_eq!(three, fixed, "2 + 1 per tool = 3 per tool for one tool");
 }
 
 #[test]
 fn bay_buffers_need_a_stocker() {
-    assert!(matches!(simulate(per_tool(1), false, false), Err(SimError::BufferWithoutStocker)));
+    assert!(matches!(simulate(per_tool(1), 0, false), Err(SimError::BufferWithoutStocker)));
+}
+
+/// Per stocker: the most lots between their `store` and `retrieve`.
+fn most_stored(events: &[SimEvent]) -> BTreeMap<String, i32> {
+    let (mut now, mut most) = (BTreeMap::<String, i32>::new(), BTreeMap::<String, i32>::new());
+    for e in events {
+        let d = match e.kind {
+            EventKind::Store => 1,
+            EventKind::Retrieve => -1,
+            _ => continue,
+        };
+        let at = e.location.clone().unwrap();
+        let n = now.entry(at.clone()).or_default();
+        *n += d;
+        let m = most.entry(at).or_default();
+        *m = (*m).max(*n);
+    }
+    most
+}
+
+#[test]
+fn a_full_stocker_passes_lots_to_the_next_one() {
+    let open = simulate(per_tool(1), 2, false).unwrap();
+    let most = most_stored(&open);
+    assert!(most.values().any(|&n| n > 1), "unlimited stockers hold several lots: {most:?}");
+
+    let small = BayBuffer { lots_per_tool: 1, stocker_lots: 1, ..BayBuffer::default() };
+    let events = simulate(Some(small), 2, false).unwrap();
+    let most = most_stored(&events);
+    assert_eq!(most.len(), 2, "both stockers take lots: {most:?}");
+    assert!(most.values().all(|&n| n == 1), "a stocker holds one lot: {most:?}");
+    // with no room left lots go to their bays: still about the same shipped
+    let (a, b) = (count(&open, EventKind::LotShip) as f64, count(&events, EventKind::LotShip) as f64);
+    assert!((a - b).abs() <= 0.03 * a, "shipped {a} with open, {b} with small stockers");
+}
+
+#[test]
+fn the_crane_handles_one_lot_at_a_time() {
+    let plain = simulate(per_tool(1), 1, false).unwrap();
+    let slow = BayBuffer { lots_per_tool: 1, handling_min: 2.0, ..BayBuffer::default() };
+    let events = simulate(Some(slow), 1, false).unwrap();
+    assert!(count(&events, EventKind::Store) > 20);
+    // the crane's store and retrieve times are at least its handling apart
+    let times: Vec<f64> =
+        events.iter().filter(|e| matches!(e.kind, EventKind::Store | EventKind::Retrieve)).map(|e| e.t).collect();
+    assert!(times.windows(2).all(|w| w[1] - w[0] >= 2.0 - 1e-9), "crane busy twice at once");
+    // a lot is stored and then retrieved: at least one handling in the stocker
+    for e in events.iter().filter(|e| e.kind == EventKind::Retrieve) {
+        assert!(e.value.unwrap() >= 2.0 - 1e-9, "{e:?}");
+    }
+    let mean = |ev: &[SimEvent]| {
+        let v: Vec<f64> = ev.iter().filter(|e| e.kind == EventKind::Retrieve).map(|e| e.value.unwrap()).collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    assert!(mean(&events) > mean(&plain), "handling makes the stay longer");
+}
+
+#[test]
+fn handling_must_not_be_negative() {
+    let bad = serde_json::json!({"id": "s", "bay_buffer": {"lots_per_tool": 1, "handling_min": -1.0}});
+    assert!(from_value::<Scenario>(bad).is_err());
 }

@@ -151,6 +151,28 @@ utilization, 30 days, 60 vehicles:
 A fixed room smaller than a batch starves batch tools (2 lots a bay jams
 the line at the 4-lot furnaces), hence the room per tool.
 
+Stockers can be limited too: `--stocker-lots N` (`BayBuffer.stocker_lots`)
+caps a stocker at N lots, those on their way included (a full one passes
+the lot to the next nearest; with all full it goes to its bay anyway), and
+`--stocker-handling MIN` (`BayBuffer.handling_min`) gives each stocker one
+crane that stores and retrieves one lot at a time. The spine fab has three
+stockers (the line's and one per aisle); one aisle's buffer takes most
+lots. Same run, 2 lots per tool:
+
+| stockers | lots shipped | lots stored | mean stored (min) | mean CT (h) |
+| --- | --- | --- | --- | --- |
+| no limit, no handling | 1,244 | 4,230 | 31.0 | 154.6 |
+| crane 1 min | 1,239 | 4,330 | 32.9 | 155.1 |
+| crane 2 min | 675 | 7,607 | 1,374 | 191.8 |
+| crane 2 min, 20 lots a stocker | 1,243 | 3,793 | 38.2 | 154.9 |
+| crane 2 min, 50 lots a stocker | 1,176 | 12,392 | 126.5 | 167.4 |
+
+A 2-minute crane at the busy aisle's stocker keeps up until a burst on day
+12. After that, lots waiting for the crane hold their bay places, so more
+lots are stored than it can hand out, and the line does not recover (13,000
+crane moves there against 1,000 at the other stockers). Capping the
+stockers spreads the lots over all three and avoids it.
+
 ## From a floor-plan drawing
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
