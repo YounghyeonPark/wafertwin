@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Origin holding (schema 0.26.0): `BayBuffer.hold_at_origin` (CLI
+  `--hold-at-origin`, Python `run(hold_at_origin=)`): a lot for a full bay
+  waits where it is (the bay it left, or the start) instead of in a
+  stocker, and moves to its bay when a place frees; no stocker needed.
+  `store`/`retrieve` events at that location. Large spine fab: 8 % fewer
+  moves at 1 lot per tool, same cycle time.
 - AMHS from IFC: `read_ifc` reads rails (`ObjectType` `RAIL` / `RAIL2`,
   `Axis` polyline), ports and stockers (`PORT`, `STOCKER`) into
   `FloorPlan.amhs`, as `read_dxf` does (`IfcAmhs` for other names);

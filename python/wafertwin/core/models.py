@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.25.0"
+SCHEMA_VERSION = "0.26.0"
 
 
 class _Model(BaseModel):
@@ -493,7 +493,10 @@ class BayBuffer(_Model):
     A stocker holds ``stocker_lots`` lots (0: no limit; with all full the lot goes
     to its bay anyway); its ``cranes`` store and retrieve one lot at a time
     each, ``handling_min`` a lot. A lot goes to the stocker with room where the
-    cranes' backlog plus the rail minutes to the bay is least."""
+    cranes' backlog plus the rail minutes to the bay is least. With
+    ``hold_at_origin`` a lot for a full bay stays where it is (on the port of
+    the tool it left, or at the line's stocker) instead, and no stocker is
+    needed."""
 
     lots: int = Field(default=0, ge=0, description="Lots a bay holds whatever its tools (side-track storage)")
     lots_per_tool: int = Field(default=0, ge=0, description="Lots a bay holds per tool in it (load ports)")
@@ -504,6 +507,10 @@ class BayBuffer(_Model):
         default=0.0, ge=0, description="Minutes the stocker's crane takes to store or retrieve a lot, one lot at a time"
     )
     cranes: int = Field(default=1, ge=1, description="Cranes per stocker, each handling one lot at a time")
+    hold_at_origin: bool = Field(
+        default=False,
+        description="A lot for a full bay waits where it is (the port of the tool it left) instead of in a stocker",
+    )
 
 
 class ReleaseControl(_Model):

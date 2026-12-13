@@ -858,7 +858,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
-                    stocker_cranes=1, layout_rows=None,
+                    stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
                     bottleneck_h=None, bottleneck=None))]
 #[allow(clippy::too_many_arguments)]
@@ -884,6 +884,7 @@ fn run(
     stocker_lots: u32,
     stocker_handling_min: f64,
     stocker_cranes: u32,
+    hold_at_origin: bool,
     layout_rows: Option<String>,
     batch_policy: &str,
     dispatch_rule: Option<String>,
@@ -912,6 +913,7 @@ fn run(
         stocker_lots,
         stocker_handling_min,
         stocker_cranes,
+        hold_at_origin,
         layout_rows,
         batch_policy: serde_json::from_value(serde_json::Value::String(batch_policy.into()))
             .map_err(|e| err("batch_policy", e))?,

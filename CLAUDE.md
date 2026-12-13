@@ -378,8 +378,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    minutes stocker -> bay) among those with room before the lot's own,
    strict `<` so equals keep the nearest (without handling: unchanged).
    2 per tool, crane 2 min: 1,243 shipped (was 675); 1 per tool, crane
-   2 min: 1,205, with 2 cranes 1,237 (tests `buffer.rs`). Open: buffering
-   at the origin (lot stays on the tool's port).
+   2 min: 1,205, with 2 cranes 1,237 (tests `buffer.rs`). Origin holding
+   done 2026-12-13, schema 0.26.0: `BayBuffer.hold_at_origin` (CLI
+   `--hold-at-origin`, no lane stockers then; no stocker needed, amhs
+   optional): in `transport` a full bay -> `Lot.held`, `store` event at
+   `location(lot)` (bay or `__start__`), `parked[bay]`; `unpark` sends a
+   held lot at once (`retrieve` event, no crane). The held lot does not
+   occupy its tool's port (simplification). Large spine fab 30 days: moves
+   -8 % at 1 per tool, CT within noise (154.4 vs 155.0 h).
    Look-ahead batching done 2026-12-13, schema 0.23.0:
    `Scenario.batch_policy` (`BatchPolicy::MaxWait` default | `LookAhead`;
    CLI `--batch-policy`). Sim: `batching[g]`, `due[g]` (lot -> eta; set in

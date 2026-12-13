@@ -787,6 +787,12 @@ def test_bay_buffer(fab, run2):
     assert kpis.storage.mean_stored_min > 0
     plain = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": None}), rails)
     assert analytics.compute(plain).storage is None
+    # held at origin: no stocker needed, lots wait at the bay they left (or the start)
+    held = BayBuffer(lots_per_tool=1, hold_at_origin=True)
+    loop = amhs.build_loop(line, vehicles=4)
+    origin = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": held}), loop)
+    holds = [e for e in origin if e.kind == "store"]
+    assert holds and all(not e.location.startswith("BUFFER") for e in holds)
     assert '"storage"' not in analytics.compute(plain).model_dump_json()
     # a crane taking 3 min a lot: stores and retrieves at least that far apart
     slow = scenario.model_copy(update={"bay_buffer": BayBuffer(lots_per_tool=1, stocker_lots=5, handling_min=3.0)})

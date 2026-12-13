@@ -199,6 +199,26 @@ it can hand out, and the line does not recover. Weighing the crane backlog
 spreads the lots over the stockers and avoids the collapse. With 1 lot per
 tool a second crane is needed.
 
+`--hold-at-origin` (`BayBuffer.hold_at_origin`) keeps a lot for a full bay
+where it is instead: on the port of the tool it left, or at the line's
+stocker before its first step. It moves straight to its bay when a place
+frees. Its wait is recorded as `store` / `retrieve` at that location, and no
+buffer stockers are needed. A held lot blocks nothing at its tool (in a
+real fab it would take up the load port). Same run, with the current
+layout solver:
+
+| bay buffer | lots stored or held | mean wait (min) | moves | mean CT (h) |
+| --- | --- | --- | --- | --- |
+| none | 0 | - | 207,899 | 154.7 |
+| 1 per tool, stockers | 17,551 | 22.6 | 225,222 | 154.4 |
+| 1 per tool, at origin | 18,792 | 24.1 | 208,079 | 155.0 |
+| 2 per tool, stockers | 4,191 | 32.8 | 212,253 | 155.0 |
+| 2 per tool, at origin | 4,208 | 34.7 | 207,798 | 154.5 |
+
+Holding at the origin saves the detour through a stocker (8 % fewer moves
+at 1 lot per tool) for the same cycle time. A lot then waits a little
+longer, because its trip to the bay starts only when the place frees.
+
 ## From a floor-plan drawing
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image

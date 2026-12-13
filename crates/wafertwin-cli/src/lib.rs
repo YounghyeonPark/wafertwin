@@ -92,6 +92,8 @@ pub struct Options {
     pub stocker_handling_min: f64,
     /// With bay buffers: cranes per stocker.
     pub stocker_cranes: u32,
+    /// With bay buffers: lots for a full bay wait where they are (no buffer stockers).
+    pub hold_at_origin: bool,
 }
 
 impl Default for Options {
@@ -121,6 +123,7 @@ impl Default for Options {
             stocker_lots: 0,
             stocker_handling_min: 0.0,
             stocker_cranes: 1,
+            hold_at_origin: false,
         }
     }
 }
@@ -183,6 +186,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             stocker_lots: opts.stocker_lots,
             handling_min: opts.stocker_handling_min,
             cranes: opts.stocker_cranes,
+            hold_at_origin: opts.hold_at_origin,
             ..BayBuffer::default()
         }),
         batch_policy: opts.batch_policy,
@@ -227,7 +231,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;
     }
-    if opts.bay_buffer.is_some() {
+    if opts.bay_buffer.is_some() && !opts.hold_at_origin {
         rails = step("buffer stockers", add_lane_stockers(&rails, "BUFFER"))?;
     }
     let mut amhs_issues = Vec::new();

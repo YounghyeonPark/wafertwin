@@ -160,6 +160,7 @@ def run(
     stocker_lots: int = 0,
     stocker_handling_min: float = 0.0,
     stocker_cranes: int = 1,
+    hold_at_origin: bool = False,
     layout_rows: str | None = None,
     batch_policy: str = "max_wait",
     dispatch_rule: str | None = None,

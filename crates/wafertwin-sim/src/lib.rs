@@ -429,6 +429,8 @@ struct Lot {
     park: Option<usize>,
     /// Its bay place is already counted (retrieved from a stocker).
     placed: bool,
+    /// Waiting where it is for its full bay (`BayBuffer::hold_at_origin`).
+    held: bool,
     /// The batching group it is due at (`BatchPolicy::LookAhead`).
     due_at: Option<usize>,
     /// The group whose waiting work it counts in, and its minutes there.
@@ -643,6 +645,7 @@ struct Sim<'a> {
     crane_free: Vec<Vec<f64>>,
     stocker_room: usize,
     handling: f64,
+    hold_at_origin: bool,
     /// `BatchPolicy::LookAhead`: per group whether it batches, and the lots
     /// due there with their expected arrival.
     /// WINQ: whether any group needs the work waiting at others, each
@@ -871,6 +874,7 @@ impl<'a> Sim<'a> {
             crane_free: Vec::new(),
             stocker_room: usize::MAX,
             handling: 0.0,
+            hold_at_origin: false,
             track_work: false,
             members: Vec::new(),
             control: input.scenario.release_control.is_some(),
@@ -1047,9 +1051,12 @@ impl<'a> Sim<'a> {
 
         // Bay buffers: every stocker port, and the one nearest to each bay.
         if let Some(b) = &input.scenario.bay_buffer {
-            let amhs = input.amhs.ok_or(SimError::BufferWithoutStocker)?;
+            if input.amhs.is_none() && !b.hold_at_origin {
+                return Err(SimError::BufferWithoutStocker);
+            }
+            let nodes = input.amhs.map_or(&[][..], |a| &a.nodes[..]);
             let mut stockers = Vec::new();
-            for n in amhs.nodes.iter().filter(|n| n.kind == NodeKind::Stocker) {
+            for n in nodes.iter().filter(|n| n.kind == NodeKind::Stocker && !b.hold_at_origin) {
                 let Some(name) = n.id.strip_prefix("port-") else { continue };
                 let idx = sim.bays.iter().position(|b| b == name).unwrap_or_else(|| {
                     sim.bays.push(name.to_owned());
@@ -1057,12 +1064,14 @@ impl<'a> Sim<'a> {
                 });
                 stockers.push(idx);
             }
-            if stockers.is_empty() {
+            if stockers.is_empty() && !b.hold_at_origin {
                 return Err(SimError::BufferWithoutStocker);
             }
+            sim.hold_at_origin = b.hold_at_origin;
             let port = |b: usize| format!("port-{}", sim.bays[b]);
             sim.park_at = (0..sim.bays.len())
                 .map(|bay| {
+                    let Some(amhs) = input.amhs.filter(|_| !stockers.is_empty()) else { return Vec::new() };
                     let mut near: Vec<(f64, usize)> = stockers
                         .iter()
                         .map(|&s| (shortest_path_m(amhs, &port(s), &port(bay)), s))
@@ -1385,6 +1394,7 @@ impl<'a> Sim<'a> {
             ran_on,
             park: None,
             placed: false,
+            held: false,
             due_at: None,
             work_at: None,
             bn_left: 0.0,
@@ -1696,6 +1706,17 @@ impl<'a> Sim<'a> {
             let (lot, since) = self.parked[bay].remove(k);
             self.bay_lots[bay] += 1;
             self.lots[lot].placed = true;
+            if std::mem::take(&mut self.lots[lot].held) {
+                // waited where it was: it sets off at once
+                let mut e = event(now, EventKind::Retrieve);
+                e.lot_id = Some(self.lots[lot].id.clone());
+                e.step_id = Some(self.step_id(lot));
+                e.location = Some(self.location(lot));
+                e.value = Some(now - since);
+                self.events.push(e);
+                self.transport(lot, now);
+                continue;
+            }
             let end = self.crane(lot, now);
             if end > now {
                 self.at(end, Action::Retrieved { lot, since });
@@ -1717,6 +1738,11 @@ impl<'a> Sim<'a> {
         let end = cranes[k].max(now) + self.handling;
         cranes[k] = end;
         end
+    }
+
+    /// Where the lot is: its bay (or stocker), or the start.
+    fn location(&self, lot: usize) -> String {
+        self.lots[lot].bay.map_or(START_BAY.to_string(), |b| self.bays[b].clone())
     }
 
     /// A stored lot leaves its stocker for its bay.
@@ -1781,6 +1807,18 @@ impl<'a> Sim<'a> {
             // full: the bay anyway)
             let bay = self.groups[g].bay;
             let full = self.bay_lots[bay] >= cap[bay] && !self.lots[lot].rank.0;
+            if full && self.hold_at_origin && !self.lots[lot].placed {
+                // it waits where it is until its bay has room
+                self.expect(lot, None, now);
+                self.lots[lot].held = true;
+                let mut e = event(now, EventKind::Store);
+                e.lot_id = Some(self.lots[lot].id.clone());
+                e.step_id = Some(self.step_id(lot));
+                e.location = Some(self.location(lot));
+                self.events.push(e);
+                self.parked[bay].push((lot, now));
+                return;
+            }
             let here = self.lots[lot].bay;
             let mut park: Option<(usize, f64)> = None;
             if full {

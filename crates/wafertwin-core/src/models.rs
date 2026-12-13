@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.25.0";
+pub const SCHEMA_VERSION: &str = "0.26.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1191,7 +1191,10 @@ impl Validate for ReleaseControl {
 /// A stocker holds `stocker_lots` lots (0: no limit; with all full the lot goes
 /// to its bay anyway); its `cranes` store and retrieve one lot at a time
 /// each, `handling_min` a lot. A lot goes to the stocker with room where the
-/// cranes' backlog plus the rail minutes to the bay is least.
+/// cranes' backlog plus the rail minutes to the bay is least. With
+/// `hold_at_origin` a lot for a full bay stays where it is (on the port of
+/// the tool it left, or at the line's stocker) instead, and no stocker is
+/// needed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayBuffer {
@@ -1215,6 +1218,10 @@ pub struct BayBuffer {
     #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
     #[schemars(range(min = 1), extend("default" = 1))]
     pub cranes: u32,
+    /// A lot for a full bay waits where it is (the port of the tool it left) instead of in a stocker
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub hold_at_origin: bool,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -1236,7 +1243,7 @@ impl Validate for BayBuffer {
 
 impl Default for BayBuffer {
     fn default() -> Self {
-        Self { lots: 0, lots_per_tool: 0, stocker_lots: 0, handling_min: 0.0, cranes: 1 }
+        Self { lots: 0, lots_per_tool: 0, stocker_lots: 0, handling_min: 0.0, cranes: 1, hold_at_origin: false }
     }
 }
 

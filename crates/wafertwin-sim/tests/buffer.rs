@@ -261,3 +261,47 @@ fn a_busy_crane_sends_lots_to_another_stocker() {
     let spread = stockers_per_step(&simulate(Some(slow), 2, false).unwrap());
     assert!(spread.values().any(|s| s.len() == 2), "{spread:?}");
 }
+
+fn at_origin(n: u32) -> Option<BayBuffer> {
+    Some(BayBuffer { lots_per_tool: n, hold_at_origin: true, ..BayBuffer::default() })
+}
+
+#[test]
+fn held_at_origin_a_lot_waits_where_it_is() {
+    for vehicles in [false, true] {
+        let events = simulate(at_origin(1), 0, vehicles).unwrap(); // no stocker needed
+        let holds = count(&events, EventKind::Store);
+        assert!(holds > 20, "{holds} lots held");
+        let mut held: HashMap<&str, (f64, &str)> = HashMap::new();
+        let mut waiting: HashMap<&str, i32> = HashMap::new();
+        let mut moving: HashMap<&str, &str> = HashMap::new();
+        for e in &events {
+            let lot = e.lot_id.as_deref().unwrap_or("");
+            match e.kind {
+                EventKind::Queue => *waiting.entry(e.location.as_deref().unwrap()).or_default() += 1,
+                EventKind::TrackIn => *waiting.entry(&e.tool_id.as_deref().unwrap()[..1]).or_default() -= 1,
+                EventKind::MoveEnd => drop(moving.insert(lot, e.location.as_deref().unwrap())),
+                EventKind::Store => {
+                    // at the bay it left (A or B), or at the start
+                    let at = e.location.as_deref().unwrap();
+                    assert!(["A", "B", "__start__"].contains(&at), "{at}");
+                    held.insert(lot, (e.t, at));
+                }
+                EventKind::Retrieve => {
+                    let (t0, at) = held.remove(lot).expect("held before");
+                    assert_eq!(e.location.as_deref(), Some(at));
+                    assert!((e.value.unwrap() - (e.t - t0)).abs() < 1e-9);
+                }
+                _ => {}
+            }
+            let (a, b) = (waiting.get("A").copied().unwrap_or(0), waiting.get("B").copied().unwrap_or(0));
+            assert!(a <= 2 && b <= 1, "A {a}, B {b} lots waiting at t = {}", e.t);
+        }
+        // never to a stocker
+        assert!(moving.values().all(|at| ["A", "B"].contains(at)), "{moving:?}");
+        // the bottleneck keeps running
+        let plain = simulate(None, 0, vehicles).unwrap();
+        let (a, b) = (count(&plain, EventKind::LotShip) as f64, count(&events, EventKind::LotShip) as f64);
+        assert!((a - b).abs() <= 0.03 * a, "shipped {a} without, {b} held at origin");
+    }
+}
