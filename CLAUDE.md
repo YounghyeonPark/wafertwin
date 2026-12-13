@@ -209,7 +209,11 @@ publishing the crates to crates.io (not decided).
    workbooks have no license: never commit them, the tests use the synthetic
    `crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx` and, with
    `WAFERTWIN_SMT2020=<file or dir>`, the real ones). HVLM 180 days: 10,298
-   lots released, 8,910 shipped, CT 578 h; with `--format parquet
+   lots released, 8,910 shipped, CT 578 h before the PM import (d147c2a);
+   since then 6,379 shipped, CT 1,072 h, WIP growing (planar groups 95 %
+   of available time; all four models grow). Release control on it
+   (2026-12-14, 360 days): none 15,342 / 1,603 h, `--bottleneck-h 200`
+   15,298 / 1,009 h, CONWIP 2,000 15,057 / 1,009 h (README); with `--format parquet
    --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
    200 MB vs 3.9 GB JSONL). Memory: all events are held; since 2026-12-13
    `SimEvent`'s 7 text fields are `Option<Name>` (`Name = Arc<str>`, serde

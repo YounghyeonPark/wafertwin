@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Docs: release control on SMT2020 HVLM. Since the PM import the line is
+  overloaded (planar groups) and WIP grows without a limit. A workload
+  limit of 200 h keeps the 360-day output (15,298 vs 15,342 lots) and cuts
+  the cycle time from 1,603 to 1,009 h. The old 180-day figure (8,910
+  shipped, 578 h) predates PM.
+
 - SMT2020 `_E` models: lot types without a release interval (engineering
   lots) take their release from the `Lotrelease ... Engineering` sheet. The
   listed lots' mean interval, mean wafers a lot and mean due allowance stand

@@ -420,7 +420,14 @@ wafertwin run SMT_2020_Model_Data_-_HVLM.xlsx --horizon-h 4320 --format parquet 
 With these options, 180 days of HVLM take about 20 s. The run makes 31
 million events: 200 MB as `events.parquet` instead of 3.9 GB as JSONL, and
 `scene.json` shrinks from 489 MB to 0.2 MB. Mean cycle time is 578 h and the
-bottleneck is `Diffusion_FE_100`, with FIFO everywhere.
+bottleneck is `Diffusion_FE_100`, with FIFO everywhere. That figure
+predates the import of the PM sheet. With its weekly, monthly and quarterly
+PMs, `Planar_FE_77` and `Planar_FE_79` are down 17 % of the time and run
+95 % of the rest. The line then ships fewer lots than it releases: 6,379
+shipped of 10,298 in 180 days, with a mean cycle time of 1,072 h. WIP grows
+from 2,468 lots at 90 days to 3,919 at 180 and 5,253 at 360. The other three
+models grow too (180 days, FIFO: LVHM 6,852 of 10,300 shipped, HVLM_E
+8,618 of 11,330, LVHM_E 9,615 of 12,364).
 
 By default, all events stay in memory during a run. Their ids and states
 are shared (`Arc<str>`, one allocation per distinct text), about 145 bytes
@@ -631,6 +638,26 @@ Reliability and sensors are part of each equipment type in the fab spec:
   output the workload limit is a little better than CONWIP. Too tight a
   limit starves the bottleneck's batches and the output drops (mini fab
   FURNACE 4 h: 1,287 lots).
+
+  On an overloaded line, a limit pays. SMT2020 HVLM (FIFO, no AMHS) releases
+  more than its planar groups can take (see above). Over 360 days:
+
+  | limit | shipped | CT (h) | WIP at end | on time |
+  | --- | --- | --- | --- | --- |
+  | none | 15,342 | 1,603 | 5,253 | 14 % |
+  | bottleneck 200 h (`Diffusion_FE_122`, the default) | 15,298 | 1,009 | 1,930 | 42 % |
+  | CONWIP 2,000 | 15,057 | 1,009 | 2,000 | 47 % |
+  | CONWIP 1,600 | 14,230 | 877 | 1,600 | 82 % |
+
+  Without a limit the queues in front of the planar groups grow
+  without end, and so does the cycle time. The workload limit keeps the
+  output within 0.3 % and cuts the cycle time by 37 %. The excess waits as
+  orders before the door instead of as lots in the fab. Limiting on the
+  real bottleneck (`--bottleneck Planar_FE_79`) is no better than the
+  default group over 180 days (150 h: 6,204 shipped, CT 808 h; default 200 h:
+  6,658, 923 h; CONWIP 1,600: 6,331, 853 h). The on-time share counts due
+  dates from the actual release, so it flatters the limits; the order's
+  wait before release is in `release_hold`.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change
