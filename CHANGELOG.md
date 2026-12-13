@@ -4,6 +4,86 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.1.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.1.0...v0.1.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* rename to wafertwin and ship one distribution
+* the engine is required; Python dispatcher plugins are not run by the simulator yet.
+
+### Features
+
+* **amhs:** intrabay rails with tool load ports, networks from drawn rails ([3807d72](https://github.com/YounghyeonPark/wafertwin/commit/3807d72cc2d724be3b3f1171414475b6eb0037cd))
+* **amhs:** line stocker where lots start and ship ([793e9fc](https://github.com/YounghyeonPark/wafertwin/commit/793e9fcaaf2eee5d22ec0246e5ddf404d63447c9))
+* **amhs:** speed limits on rail segments ([2bb2682](https://github.com/YounghyeonPark/wafertwin/commit/2bb26825a6ee3186d93edce524ea16f19db34a09))
+* **analytics:** delivery KPIs from due dates ([ec1b4e4](https://github.com/YounghyeonPark/wafertwin/commit/ec1b4e4b3e49b5a8743ce92b075bfa97f3c13af3))
+* **capacity:** report steps whose planned time is off their timed recipe ([8d3391d](https://github.com/YounghyeonPark/wafertwin/commit/8d3391d743482cef01b84411d847f211e178e6e4))
+* **ingest:** import SMT2020 testbed workbooks ([ccc7f98](https://github.com/YounghyeonPark/wafertwin/commit/ccc7f983769b9da81b7f043655135af5bc6808ba))
+* **ingest:** read and write floor plans as IFC models ([9a9c625](https://github.com/YounghyeonPark/wafertwin/commit/9a9c625b769f5ce097bf4f65605b951425b4b2f5))
+* **ingest:** read and write the AMHS in IFC models ([22c5f09](https://github.com/YounghyeonPark/wafertwin/commit/22c5f0911d718a2ccd04350b7be7c8b788d42d6d))
+* **ingest:** read floor plans from DXF drawings ([145090a](https://github.com/YounghyeonPark/wafertwin/commit/145090ae99a69721eb5d91ffc3b6607e09851c45))
+* **ingest:** read scanned line drawings with OCR tool tags ([38cd234](https://github.com/YounghyeonPark/wafertwin/commit/38cd2341b32cca94c12ac77dabfe496927bd9d3a))
+* **ingest:** read SMAT2022 floors and OHT networks (--smat) ([84f2cc3](https://github.com/YounghyeonPark/wafertwin/commit/84f2cc38aebe068d38ce0938979e7e5b99286cd5))
+* **ingest:** read tools, bays and the cleanroom from floor-plan images ([ad6d42b](https://github.com/YounghyeonPark/wafertwin/commit/ad6d42b5fe8ba4d3d6bfc8484a30a84504c13790))
+* **ingest:** release SMT2020 engineering lots from their sheet ([07ce9dd](https://github.com/YounghyeonPark/wafertwin/commit/07ce9ddf3ad3fb6028b400c8625eb3825ac0810c))
+* **ingest:** synthetic fab generator for large-fab studies ([954586c](https://github.com/YounghyeonPark/wafertwin/commit/954586cee82998e0f99600ecd258c588695efd58))
+* initial import of fabtwin ([b5976e6](https://github.com/YounghyeonPark/wafertwin/commit/b5976e6231cd5e6bca938dd48ce35b47f6060b9d))
+* **layout:** bay-rows solver orders bays in rows by lot flow ([851c646](https://github.com/YounghyeonPark/wafertwin/commit/851c6462c6c24a50ae46256657a7f85728d520f1))
+* **layout:** bay-spine solver with rows facing an AMHS aisle ([63a981a](https://github.com/YounghyeonPark/wafertwin/commit/63a981a9310a7e6b458867e99061358cbb57dcfa))
+* **layout:** simulated annealing and a row-count setting for bay-rows/bay-spine ([aa86f2b](https://github.com/YounghyeonPark/wafertwin/commit/aa86f2b038f85bf596e4cdc072d68e919a0046e9))
+* Parquet output and an engine-held EventLog for large fabs ([7ec6a2c](https://github.com/YounghyeonPark/wafertwin/commit/7ec6a2c2769d9ae5857b7431947b0c1dfc4ce13f))
+* remove the Python reference implementations (ADR 0005, stage 8c) ([787a06f](https://github.com/YounghyeonPark/wafertwin/commit/787a06fee153bd0cef990ffd010411a9487d88e5))
+* **sensors:** ageing, sensor faults, false alarms and alarm stats (schema 0.15.0) ([c979ae6](https://github.com/YounghyeonPark/wafertwin/commit/c979ae67e12488739472fa45e8bd9923d5b6b26f))
+* **sim:** AMHS vehicle contention (schema 0.16.0) ([4c502e0](https://github.com/YounghyeonPark/wafertwin/commit/4c502e0d3736386516103d0b3f03ca4fc62f9f1e))
+* **sim:** bay buffers send lots to the nearest stocker (schema 0.20.0) ([cbf0750](https://github.com/YounghyeonPark/wafertwin/commit/cbf075072c15ae0565bab2be12b617e7bfaad755))
+* **sim:** condition-based maintenance policies (schema 0.14.0, ADR 0007) ([30f63e1](https://github.com/YounghyeonPark/wafertwin/commit/30f63e1ee595dad39ec50aa2c773b3ddd83eadb0))
+* **sim:** CONWIP release control (schema 0.24.0) ([89f092b](https://github.com/YounghyeonPark/wafertwin/commit/89f092b8bf24e56691fc68af18d505cb680aaaaa))
+* **sim:** cqt dispatcher, critical queue time deadlines first ([a4207ff](https://github.com/YounghyeonPark/wafertwin/commit/a4207ffb8ede6fe44a4048f2d197b4c974d7d7ae))
+* **sim:** critical queue time start control (max_lots) ([ddc1dbc](https://github.com/YounghyeonPark/wafertwin/commit/ddc1dbc13bbf5c7570a0b3770fb27353dcab810c))
+* **sim:** held lots take up their tool's port (BayBuffer.port_lots) ([d530232](https://github.com/YounghyeonPark/wafertwin/commit/d530232a178a8512d443c87f815e7f6cdc55dd5d))
+* **sim:** hold lots for a full bay at their origin (schema 0.26.0) ([6296f37](https://github.com/YounghyeonPark/wafertwin/commit/6296f37131ea608157f66eafb53c0596e1324396))
+* **sim:** look-ahead batching (schema 0.23.0) ([3f3c6d1](https://github.com/YounghyeonPark/wafertwin/commit/3f3c6d14fee70ce0c4cc09a8c05b9c3379aff5bb))
+* **sim:** lot priorities and super hot lots (schema 0.6.0) ([703b2fd](https://github.com/YounghyeonPark/wafertwin/commit/703b2fddee5c90dc28972e4f943c57ab322da56c))
+* **sim:** lots leave from the bay of the tool that ran them ([59588a5](https://github.com/YounghyeonPark/wafertwin/commit/59588a5c0540cca23a6c4f616925f4e8f80a9e56))
+* **sim:** LTL dedication (Step.dedicated_to) ([e26cea6](https://github.com/YounghyeonPark/wafertwin/commit/e26cea664e3b2cc34ade3e86ae7713644661c594))
+* **sim:** ports on the main line: loading vehicles block the rail ([782f724](https://github.com/YounghyeonPark/wafertwin/commit/782f72405598009678078e86b2961e8bde61da8d))
+* **sim:** preventive maintenance and per-lot sampling (schema 0.5.0) ([d147c2a](https://github.com/YounghyeonPark/wafertwin/commit/d147c2afe9b1ffba2452737b320dfd9c781075d9))
+* **sim:** rail blocking: vehicles drive edge by edge and wait for the ones ahead ([cf13962](https://github.com/YounghyeonPark/wafertwin/commit/cf13962a332152868506c85ef22343ae511b4426))
+* **sim:** random process times, PM durations and release intervals (schema 0.9.0) ([dc1c90b](https://github.com/YounghyeonPark/wafertwin/commit/dc1c90b03c06b45ddd1b4ad1d0f8851297c734b3))
+* **sim:** rework and critical queue times (schema 0.8.0) ([9741be1](https://github.com/YounghyeonPark/wafertwin/commit/9741be1be60f9d5d8c6c003736d05e3b5bd67798))
+* **sim:** run Python dispatchers in the engine ([b14cd75](https://github.com/YounghyeonPark/wafertwin/commit/b14cd7529d5ec5ea86ab6e3e5ba51e9ca983bb04))
+* **sim:** run Python maintenance policies in the engine ([dbdeba8](https://github.com/YounghyeonPark/wafertwin/commit/dbdeba81545db94ff67397dae38a0b66c50852a0))
+* **sim:** setup campaigns (SetupChange.min_runs) ([34451f4](https://github.com/YounghyeonPark/wafertwin/commit/34451f475d7a00813ed192f6e3aa4ffe2c83497a))
+* **sim:** setups with setup states, a setup matrix and the ls dispatcher (schema 0.7.0) ([2cf0f47](https://github.com/YounghyeonPark/wafertwin/commit/2cf0f4739603483573b6d183dff3450083a37031))
+* **sim:** SPT, EDD and critical-ratio dispatchers with due dates ([8a9ca9f](https://github.com/YounghyeonPark/wafertwin/commit/8a9ca9fe94355237e9011e8b586cbe8e62073000))
+* **sim:** stocker capacity and crane handling for bay buffers (schema 0.21.0) ([8ab57a0](https://github.com/YounghyeonPark/wafertwin/commit/8ab57a095955994d8872ed87684f675a2fb8192c))
+* **sim:** stocker cranes and load-aware stocker choice (schema 0.22.0) ([a3352e0](https://github.com/YounghyeonPark/wafertwin/commit/a3352e02fde5f7f2292dbe52c8dbdb2d3aa82203))
+* **sim:** timed recipes set process times (Recipe.time_min, wafer_time_min) ([d10d03f](https://github.com/YounghyeonPark/wafertwin/commit/d10d03fef6edec260c6dc367acfdb5dc0164dfe1))
+* **sim:** winq dispatcher (work in next queue) and CLI --dispatch ([f109eb3](https://github.com/YounghyeonPark/wafertwin/commit/f109eb3a9a9349ce75edb7899fe09577e6341b4f))
+* **sim:** workload release on the bottleneck (schema 0.25.0) ([1370b67](https://github.com/YounghyeonPark/wafertwin/commit/1370b67c8b615af7f435877d018aaafda04c07c0))
+* **viewer:** draw AMHS vehicles in the 3D viewer ([e632e6c](https://github.com/YounghyeonPark/wafertwin/commit/e632e6ca74e49ffe246cd9b5c4de8535cf718f26))
+
+
+### Bug Fixes
+
+* **core:** leave Bay.faces out of Python output when south ([7e575fc](https://github.com/YounghyeonPark/wafertwin/commit/7e575fce55c7fa7ca27c297c5de14f007190ae2f))
+* **numeric:** platform-identical libm instead of the C library ([15f231e](https://github.com/YounghyeonPark/wafertwin/commit/15f231ee5d7b6a6ff9a252aaa012cc7a8cea9809))
+
+
+### Performance Improvements
+
+* **cli:** stream events through a temporary Parquet file ([95815fa](https://github.com/YounghyeonPark/wafertwin/commit/95815faabc91b88c56320bdd460ffa1eff8a6dc9))
+* **cli:** write sensor alarms apart to skip the second streamed pass ([5644184](https://github.com/YounghyeonPark/wafertwin/commit/5644184d819920f59600b6e9c1d00f622fccb15e))
+* **core:** share event texts to halve the memory of large runs ([ab2ae18](https://github.com/YounghyeonPark/wafertwin/commit/ab2ae183a28c2251a094af6f676166c663b88fbc))
+* **parquet:** read events by column chunks ([376e428](https://github.com/YounghyeonPark/wafertwin/commit/376e4285379c86f50f4a4c563df4f771394be0f2))
+* **sensors:** build the sensor index one event at a time ([b848d38](https://github.com/YounghyeonPark/wafertwin/commit/b848d38f87253512c9b1f4ec335b5e40aedddc7a))
+
+
+### Code Refactoring
+
+* rename to wafertwin and ship one distribution ([3fd8517](https://github.com/YounghyeonPark/wafertwin/commit/3fd851760b6dd684c649fa661fcd17d820f5c404))
+
 ## Unreleased
 
 - `--alarms-apart` (`Options.alarms_apart`, Python `run(alarms_apart=)`):
