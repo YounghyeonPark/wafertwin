@@ -198,10 +198,10 @@ Docs (mkdocs plus `spec/schemas` at their `$id`
 `https://younghyeonpark.github.io/wafertwin/schemas/<version>/`; deploys only
 when the repo is public and Pages uses GitHub Actions).
 
-Open before going public: a contact address for conduct reports
-(CODE_OF_CONDUCT.md); making the repo public; enabling Pages; setting up the
-PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
-(not decided).
+Public since 2026-12-13 (conduct reports to the address in
+CODE_OF_CONDUCT.md; Pages via GitHub Actions). Still open: setting up the
+PyPI trusted publisher for `wafertwin` (on pypi.org, by the owner);
+publishing the crates to crates.io (not decided).
 
 ## Next steps discussed
 
