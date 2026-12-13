@@ -213,15 +213,14 @@ CODE_OF_CONDUCT.md; Pages via GitHub Actions). First release 0.1.0 on PyPI
 2026-12-14 (trusted publisher, environment `pypi`; flow: run Release ->
 release-please PR -> merge -> run Release with `publish`; the PR put its
 entry before the old "## 0.3.0 (unreleased)" heading, moved to the top by
-hand). crates.io: held on 2026-12-14 (the user left it to my judgment
-"if the API is stable"; it is not: schema 0.4 -> 0.29 in four days and
-public structs without `#[non_exhaustive]`, so every new field breaks
-struct literals). `cargo package --workspace` works (only synthetic
-fixtures inside); wafertwin-py has `publish = false`. ADR 0008 (same
-day) made the types non-exhaustive, the main blocker; release-please has
-`bump-minor-pre-major` (a breaking commit bumps 0.x minor). To publish: add
-`version` to the `[workspace.dependencies]` path entries and to
-release-please's `extra-files`, then `cargo publish --workspace`.
+hand). crates.io: 15 crates published with 0.2.0 (2026-12-14, wafertwin-py
+`publish = false`), same version as PyPI. The `[workspace.dependencies]`
+path entries carry `version`, kept in step by release-please `extra-files`
+(one jsonpath per crate). Flow per release: after the PyPI publish,
+`git pull`, `cargo build` (Cargo.lock picks up the version), commit the
+lock, then `cargo publish --workspace` with the local token
+(`~/.cargo/credentials.toml`); crates.io rate-limits new crates, rerun
+for the rest.
 
 ## Next steps discussed
 
