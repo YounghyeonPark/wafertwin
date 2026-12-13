@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -15,19 +15,19 @@ repository = "https://github.com/YounghyeonPark/wafertwin"
 calamine = { version = "0.40", default-features = false }
 parquet = { version = "60", default-features = false, features = ["snap"] }
 libm = "0.2"
-wafertwin-amhs = { path = "crates/wafertwin-amhs", version = "0.1.0" }
-wafertwin-analytics = { path = "crates/wafertwin-analytics", version = "0.1.0" }
-wafertwin-capacity = { path = "crates/wafertwin-capacity", version = "0.1.0" }
-wafertwin-cli = { path = "crates/wafertwin-cli", version = "0.1.0" }
-wafertwin-core = { path = "crates/wafertwin-core", version = "0.1.0" }
-wafertwin-equipment = { path = "crates/wafertwin-equipment", version = "0.1.0" }
-wafertwin-ingest = { path = "crates/wafertwin-ingest", version = "0.1.0" }
-wafertwin-layout = { path = "crates/wafertwin-layout", version = "0.1.0" }
-wafertwin-numeric = { path = "crates/wafertwin-numeric", version = "0.1.0" }
-wafertwin-parquet = { path = "crates/wafertwin-parquet", version = "0.1.0" }
-wafertwin-sensors = { path = "crates/wafertwin-sensors", version = "0.1.0" }
-wafertwin-sim = { path = "crates/wafertwin-sim", version = "0.1.0" }
-wafertwin-viewer = { path = "crates/wafertwin-viewer", version = "0.1.0" }
+wafertwin-amhs = { path = "crates/wafertwin-amhs", version = "0.2.0" }
+wafertwin-analytics = { path = "crates/wafertwin-analytics", version = "0.2.0" }
+wafertwin-capacity = { path = "crates/wafertwin-capacity", version = "0.2.0" }
+wafertwin-cli = { path = "crates/wafertwin-cli", version = "0.2.0" }
+wafertwin-core = { path = "crates/wafertwin-core", version = "0.2.0" }
+wafertwin-equipment = { path = "crates/wafertwin-equipment", version = "0.2.0" }
+wafertwin-ingest = { path = "crates/wafertwin-ingest", version = "0.2.0" }
+wafertwin-layout = { path = "crates/wafertwin-layout", version = "0.2.0" }
+wafertwin-numeric = { path = "crates/wafertwin-numeric", version = "0.2.0" }
+wafertwin-parquet = { path = "crates/wafertwin-parquet", version = "0.2.0" }
+wafertwin-sensors = { path = "crates/wafertwin-sensors", version = "0.2.0" }
+wafertwin-sim = { path = "crates/wafertwin-sim", version = "0.2.0" }
+wafertwin-viewer = { path = "crates/wafertwin-viewer", version = "0.2.0" }
 schemars = "1"
 sha2 = "0.10"
 serde = { version = "1", features = ["derive", "rc"] }
