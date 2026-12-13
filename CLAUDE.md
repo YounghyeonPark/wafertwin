@@ -39,6 +39,7 @@ runs), plus wafertwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
 random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
+`tune`, release-control limit search;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -203,7 +204,13 @@ CODE_OF_CONDUCT.md; Pages via GitHub Actions). First release 0.1.0 on PyPI
 2026-12-14 (trusted publisher, environment `pypi`; flow: run Release ->
 release-please PR -> merge -> run Release with `publish`; the PR put its
 entry before the old "## 0.3.0 (unreleased)" heading, moved to the top by
-hand). Still open: publishing the crates to crates.io (not decided).
+hand). crates.io: held on 2026-12-14 (the user left it to my judgment
+"if the API is stable"; it is not: schema 0.4 -> 0.29 in four days and
+public structs without `#[non_exhaustive]`, so every new field breaks
+struct literals). `cargo package --workspace` works (only synthetic
+fixtures inside); wafertwin-py has `publish = false`. To publish: add
+`version` to the `[workspace.dependencies]` path entries and to
+release-please's `extra-files`, then `cargo publish --workspace`.
 
 ## Next steps discussed
 
@@ -217,7 +224,16 @@ hand). Still open: publishing the crates to crates.io (not decided).
    control (2026-12-14, 360 days, README table): HVLM none 15,197 / 1,604
    h, `--bottleneck-h 200` 15,340 / 1,016 h; LVHM bn 200 15,680 / 844 vs
    15,782 / 1,391; HVLM_E bn 700 19,301 / 901 vs 19,600 / 1,049; LVHM_E
-   bn 500 21,297 / 871 vs 21,274 / 993 (lead time not longer on `_E`); with `--format parquet
+   bn 500 21,297 / 871 vs 21,274 / 993 (lead time not longer on `_E`).
+   `wafertwin tune` (2026-12-14, `wafertwin_cli::tune_release`, `Setup`
+   = everything before the sim, shared with `run_example`; only sims via
+   `run_with` + `Kpi`; CONWIP from the most lots in line, halving;
+   workload from 24 h doubling then halving; geometric bisection; cached
+   limits; `tightest` + `best` = least lead time of feasible incl. none):
+   360 days, 1 % loss: HVLM 184 h 15,067 / 963 h / lead 1,580; LVHM 200
+   h 15,673 / 871 / 1,416 (best 228 h 15,908 / 929 / 1,362); HVLM_E 735
+   h 19,442 / 929 / 1,036; LVHM_E 437 h 21,083 / 808 / 1,000; 11-13 runs
+   each (tests `crates/wafertwin-cli/tests/tune.rs`); with `--format parquet
    --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
    200 MB vs 3.9 GB JSONL). Memory: all events are held; since 2026-12-13
    `SimEvent`'s 7 text fields are `Option<Name>` (`Name = Arc<str>`, serde
@@ -257,7 +273,11 @@ hand). Still open: publishing the crates to crates.io (not decided).
    2026-12-11, schema 0.5.0. Lot priorities and super hot lots
    (`ProductSpec.priority`, `super_hot`; queue kept in rank order, the
    dispatcher sees only the top rank; super hot: no batch wait, a free tool
-   held at the next group while in transit) and per-product delivery KPIs
+   held at the next group while in transit; `Lot.reserved_at` since
+   schema 0.29.0, where `Scenario.reserve_ahead` (CLI `--reserve-ahead`)
+   holds it from the track-in at the previous step, `reserve()` moves it
+   when the next step changes and frees it at ship; HVLM: no gain, super
+   hot CT 726 h = 620 h processing) and per-product delivery KPIs
    (`Delivery.products`) done 2026-12-11, schema 0.6.0. Setups done
    2026-12-11, schema 0.7.0: `Step.setup`/`setup_min`/`setup_always`,
    `EquipmentType.setup_changes` (matrix; SMT2020 sheet `Setups`), state

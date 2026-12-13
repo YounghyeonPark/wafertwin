@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.28.0";
+pub const SCHEMA_VERSION: &str = "0.29.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1170,6 +1170,10 @@ pub struct Scenario {
     /// Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while the work waiting for the bottleneck exceeds bottleneck_h hours a tool
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_control: Option<ReleaseControl>,
+    /// Super hot lots hold a tool at their next step from their track-in at the current one (SMT2020's reservation), not only from the move there
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub reserve_ahead: bool,
 }
 
 /// Release control: the products' planned releases are orders; an order
@@ -1344,6 +1348,7 @@ impl Scenario {
             bay_buffer: None,
             batch_policy: BatchPolicy::MaxWait,
             release_control: None,
+            reserve_ahead: false,
         }
     }
 }

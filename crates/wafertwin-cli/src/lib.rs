@@ -18,8 +18,8 @@ use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::{Kpi, Kpis};
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{
-    AmhsGraph, BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, ReleaseControl, Scenario, SimEvent,
-    write_jsonl,
+    AmhsGraph, BatchPolicy, BayBuffer, CoreError, EventKind, Layout, RailBlocking, Registry, ReleaseControl, Scenario,
+    SimEvent, write_jsonl,
 };
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
@@ -112,6 +112,9 @@ pub struct Options {
     /// file, which then holds only the simulator's events. A streamed run
     /// then writes its events once, without a second pass.
     pub alarms_apart: bool,
+    /// Super hot lots hold a tool at their next step from their track-in
+    /// at the current one ([`Scenario::reserve_ahead`]).
+    pub reserve_ahead: bool,
 }
 
 impl Default for Options {
@@ -146,6 +149,7 @@ impl Default for Options {
             smat: None,
             stream: false,
             alarms_apart: false,
+            reserve_ahead: false,
         }
     }
 }
@@ -190,11 +194,160 @@ fn write(path: &Path, text: &str) -> Result<(), BoxError> {
     std::fs::write(path, text).map_err(|e| CoreError::io(path, e).into())
 }
 
+/// What a run simulates: everything before the simulation.
+struct Setup {
+    registry: Registry,
+    fab: wafertwin_ingest::FabInputs,
+    scenario: Scenario,
+    groups: Vec<wafertwin_core::ToolGroup>,
+    line: Layout,
+    rails: AmhsGraph,
+    amhs_issues: Vec<String>,
+}
+
+impl Setup {
+    fn input<'a>(&'a self, scenario: &'a Scenario) -> SimInput<'a> {
+        SimInput {
+            products: &self.fab.products,
+            routes: &self.fab.routes,
+            tool_groups: &self.groups,
+            layout: &self.line,
+            scenario,
+            amhs: Some(&self.rails),
+            equipment: &self.fab.equipment,
+            recipes: &self.fab.recipes,
+        }
+    }
+}
+
 /// Runs the whole chain for the fab spec at `spec` and writes the outputs into `out`.
 pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, BoxError> {
     if opts.stream && opts.format != Format::Parquet {
         return Err("streaming needs the Parquet format".into());
     }
+    let s = setup(spec, opts)?;
+    let input = s.input(&s.scenario);
+    let Setup { registry, fab, scenario, groups, line, rails, amhs_issues } = &s;
+    let amhs_issues = amhs_issues.clone();
+    step("output directory", std::fs::create_dir_all(out))?;
+    let part = out.join("events.parquet.part");
+    let tools = tool_equipment(line, groups, &fab.equipment);
+    let tool_group: BTreeMap<String, String> =
+        line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
+    // streamed with alarms apart: KPIs and the scene window in the same pass
+    let mut kpi = Kpi::new(Some(&tool_group));
+    let mut scene = Vec::new();
+    // streaming: no events held, only what the sensors need from them
+    let (events, index) = if opts.stream {
+        let mut also = |e: &SimEvent| -> Result<(), BoxError> {
+            if opts.alarms_apart {
+                kpi.push(e)?;
+                if opts.scene_hours.is_none_or(|h| e.t <= h * 60.0) {
+                    scene.push(e.clone());
+                }
+            }
+            Ok(())
+        };
+        (Vec::new(), step("events", stream_events(input, registry, &part, SensorIndex::new(&tools), &mut also))?)
+    } else {
+        let events = step("simulation", wafertwin_sim::run(input, registry))?;
+        let index = (opts.format == Format::Parquet).then(|| SensorIndex::of(&events, &tools));
+        (events, index.unwrap_or_else(|| SensorIndex::new(&tools)))
+    };
+    let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
+    let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
+    spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
+    // whole horizon at the scenario period: long-term trends, failures, RUL labels
+    let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
+    let sensors = |name: &str, sampling: &Sampling| match opts.format {
+        Format::Text => {
+            write_csv(&out.join(format!("{name}.csv")), &events, &tools, sampling, &ctx).map_err(BoxError::from)
+        }
+        Format::Parquet => write_readings_indexed(&out.join(format!("{name}.parquet")), &index, &tools, sampling, &ctx)
+            .map_err(BoxError::from),
+    };
+    let (readings, alarms) = step("sensors", sensors("sensors", &sampling))?;
+    // a 6-hour window at 6-second sampling: recipe phases and transients within each step
+    let trace_start = (96.0 * 60.0f64).min(opts.horizon_h * 60.0 / 2.0);
+    let trace =
+        Sampling { period_min: 0.1, start_min: trace_start, end_min: Some(trace_start + 6.0 * 60.0), ..sampling };
+    let (trace_readings, _) = step("sensor trace", sensors("sensors_trace", &trace))?;
+    let catalog = step("sensor catalog", sensor_catalog(&tools, scenario.seed))?;
+    write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
+
+    let n_alarms = alarms.len();
+    let allowance = wafertwin_sim::due_allowances(&fab.products, &fab.routes);
+    let mut alarms = alarms;
+    if opts.alarms_apart {
+        alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable, as merge_alarms
+        match opts.format {
+            Format::Text => step("alarms", write_jsonl(&alarms, &out.join("alarms.jsonl")))?,
+            Format::Parquet => step("alarms", write_events(&out.join("alarms.parquet"), &alarms))?,
+        };
+    }
+    let (kpis, events) = if opts.stream && opts.alarms_apart {
+        drop(events);
+        step("events", std::fs::rename(&part, out.join("events.parquet")))?;
+        // KPIs do not depend on where the alarms come in the order
+        for a in &alarms {
+            step("KPIs", kpi.push(a))?;
+        }
+        let window = alarms.into_iter().filter(|a| opts.scene_hours.is_none_or(|h| a.t <= h * 60.0)).collect();
+        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, merge_alarms(scene, window))
+    } else if opts.stream {
+        drop(events);
+        let (kpi, scene) = step(
+            "events",
+            merge_streamed(&part, alarms, &out.join("events.parquet"), Kpi::new(Some(&tool_group)), opts.scene_hours),
+        )?;
+        step("events", std::fs::remove_file(&part))?;
+        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, scene)
+    } else {
+        let write_all = |events: &[SimEvent]| match opts.format {
+            Format::Text => step("events", write_jsonl(events, &out.join("events.jsonl"))),
+            Format::Parquet => step("events", write_events(&out.join("events.parquet"), events)),
+        };
+        if opts.alarms_apart {
+            write_all(&events)?;
+        }
+        let events = merge_alarms(events, alarms);
+        let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
+        if !opts.alarms_apart {
+            write_all(&events)?;
+        }
+        (kpis, events)
+    };
+
+    write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
+    write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
+    write(&out.join("kpis.json"), &wafertwin_analytics::to_json(&kpis))?;
+    let sensors_of = |eq: &_| sensors_for(Some(eq)).map_err(|e| e.to_string());
+    step("USD", export_usda(line, &out.join("fab.usda"), &fab.equipment, Some(rails), Some(&sensors_of)))?;
+    let viewer = step("viewer", registry.viewers.get(wafertwin_viewer::WebViewer::NAME))?;
+    step(
+        "viewer",
+        viewer.export(
+            line,
+            scene_events(&events, opts.scene_hours),
+            out,
+            &ExportContext { equipment: &fab.equipment, amhs: Some(rails) },
+        ),
+    )?;
+
+    Ok(Summary {
+        tools: groups.iter().map(|g| g.count).sum(),
+        groups: groups.len(),
+        layout_issues: line.issues.iter().cloned().chain(amhs_issues).collect(),
+        spec_issues,
+        readings,
+        trace_readings,
+        alarms: n_alarms,
+        kpis,
+        out: out.to_owned(),
+    })
+}
+
+fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
     let registry = registry();
     let fab = step("ingest", wafertwin_ingest::load(spec, None, &registry))?;
     let scenario = Scenario {
@@ -221,6 +374,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             bottleneck_h: opts.bottleneck_h,
             bottleneck: opts.bottleneck.clone(),
         }),
+        reserve_ahead: opts.reserve_ahead,
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
@@ -293,132 +447,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         amhs_issues = with.issues.into_iter().map(|i| format!("amhs: {i}")).collect();
         rails = with.graph;
     }
-    let input = SimInput {
-        products: &fab.products,
-        routes: &fab.routes,
-        tool_groups: &groups,
-        layout: &line,
-        scenario: &scenario,
-        amhs: Some(&rails),
-        equipment: &fab.equipment,
-        recipes: &fab.recipes,
-    };
-    step("output directory", std::fs::create_dir_all(out))?;
-    let part = out.join("events.parquet.part");
-    let tools = tool_equipment(&line, &groups, &fab.equipment);
-    let tool_group: BTreeMap<String, String> =
-        line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    // streamed with alarms apart: KPIs and the scene window in the same pass
-    let mut kpi = Kpi::new(Some(&tool_group));
-    let mut scene = Vec::new();
-    // streaming: no events held, only what the sensors need from them
-    let (events, index) = if opts.stream {
-        let mut also = |e: &SimEvent| -> Result<(), BoxError> {
-            if opts.alarms_apart {
-                kpi.push(e)?;
-                if opts.scene_hours.is_none_or(|h| e.t <= h * 60.0) {
-                    scene.push(e.clone());
-                }
-            }
-            Ok(())
-        };
-        (Vec::new(), step("events", stream_events(input, &registry, &part, SensorIndex::new(&tools), &mut also))?)
-    } else {
-        let events = step("simulation", wafertwin_sim::run(input, &registry))?;
-        let index = (opts.format == Format::Parquet).then(|| SensorIndex::of(&events, &tools));
-        (events, index.unwrap_or_else(|| SensorIndex::new(&tools)))
-    };
-    let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
-    let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
-    spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
-    // whole horizon at the scenario period: long-term trends, failures, RUL labels
-    let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
-    let sensors = |name: &str, sampling: &Sampling| match opts.format {
-        Format::Text => {
-            write_csv(&out.join(format!("{name}.csv")), &events, &tools, sampling, &ctx).map_err(BoxError::from)
-        }
-        Format::Parquet => write_readings_indexed(&out.join(format!("{name}.parquet")), &index, &tools, sampling, &ctx)
-            .map_err(BoxError::from),
-    };
-    let (readings, alarms) = step("sensors", sensors("sensors", &sampling))?;
-    // a 6-hour window at 6-second sampling: recipe phases and transients within each step
-    let trace_start = (96.0 * 60.0f64).min(opts.horizon_h * 60.0 / 2.0);
-    let trace =
-        Sampling { period_min: 0.1, start_min: trace_start, end_min: Some(trace_start + 6.0 * 60.0), ..sampling };
-    let (trace_readings, _) = step("sensor trace", sensors("sensors_trace", &trace))?;
-    let catalog = step("sensor catalog", sensor_catalog(&tools, scenario.seed))?;
-    write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
-
-    let n_alarms = alarms.len();
-    let allowance = wafertwin_sim::due_allowances(&fab.products, &fab.routes);
-    let mut alarms = alarms;
-    if opts.alarms_apart {
-        alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable, as merge_alarms
-        match opts.format {
-            Format::Text => step("alarms", write_jsonl(&alarms, &out.join("alarms.jsonl")))?,
-            Format::Parquet => step("alarms", write_events(&out.join("alarms.parquet"), &alarms))?,
-        };
-    }
-    let (kpis, events) = if opts.stream && opts.alarms_apart {
-        drop(events);
-        step("events", std::fs::rename(&part, out.join("events.parquet")))?;
-        // KPIs do not depend on where the alarms come in the order
-        for a in &alarms {
-            step("KPIs", kpi.push(a))?;
-        }
-        let window = alarms.into_iter().filter(|a| opts.scene_hours.is_none_or(|h| a.t <= h * 60.0)).collect();
-        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, merge_alarms(scene, window))
-    } else if opts.stream {
-        drop(events);
-        let (kpi, scene) = step(
-            "events",
-            merge_streamed(&part, alarms, &out.join("events.parquet"), Kpi::new(Some(&tool_group)), opts.scene_hours),
-        )?;
-        step("events", std::fs::remove_file(&part))?;
-        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, scene)
-    } else {
-        let write_all = |events: &[SimEvent]| match opts.format {
-            Format::Text => step("events", write_jsonl(events, &out.join("events.jsonl"))),
-            Format::Parquet => step("events", write_events(&out.join("events.parquet"), events)),
-        };
-        if opts.alarms_apart {
-            write_all(&events)?;
-        }
-        let events = merge_alarms(events, alarms);
-        let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
-        if !opts.alarms_apart {
-            write_all(&events)?;
-        }
-        (kpis, events)
-    };
-
-    write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
-    write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
-    write(&out.join("kpis.json"), &wafertwin_analytics::to_json(&kpis))?;
-    let sensors_of = |eq: &_| sensors_for(Some(eq)).map_err(|e| e.to_string());
-    step("USD", export_usda(&line, &out.join("fab.usda"), &fab.equipment, Some(&rails), Some(&sensors_of)))?;
-    let viewer = step("viewer", registry.viewers.get(wafertwin_viewer::WebViewer::NAME))?;
-    step(
-        "viewer",
-        viewer.export(
-            &line,
-            scene_events(&events, opts.scene_hours),
-            out,
-            &ExportContext { equipment: &fab.equipment, amhs: Some(&rails) },
-        ),
-    )?;
-
-    Ok(Summary {
-        tools: groups.iter().map(|g| g.count).sum(),
-        groups: groups.len(),
-        layout_issues: line.issues.iter().cloned().chain(amhs_issues).collect(),
-        spec_issues,
-        readings,
-        trace_readings,
-        alarms: n_alarms,
-        kpis,
-        out: out.to_owned(),
-    })
+    Ok(Setup { registry, fab, scenario, groups, line, rails, amhs_issues })
 }
 
 /// Places the tool groups a given layout lacks (SMT2020's `Delay` groups,
@@ -691,4 +720,191 @@ pub fn report(s: &Summary) -> Vec<String> {
     }
     lines.push(format!("wrote {}", s.out.display()));
     lines
+}
+
+/// The release control [`tune_release`] tunes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// CONWIP: lots in the line ([`Options::conwip`]).
+    Conwip,
+    /// Workload: hours of work per bottleneck tool ([`Options::bottleneck_h`]).
+    Workload,
+}
+
+/// One simulation of [`tune_release`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trial {
+    /// The limit (lots or hours); `None`: no release control.
+    pub limit: Option<f64>,
+    /// Lots shipped.
+    pub shipped: usize,
+    /// Mean cycle time (release to ship), hours.
+    pub cycle_time_h: Option<f64>,
+    /// Mean lead time (planned release to ship), hours: the cycle time
+    /// without release control.
+    pub lead_time_h: Option<f64>,
+    /// Lots in the line at the end.
+    pub wip_end: i64,
+    /// Whether it ships enough (at least `1 - max_loss` of the run without control).
+    pub feasible: bool,
+}
+
+/// What [`tune_release`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tuned {
+    /// Every simulation, the one without control first.
+    pub trials: Vec<Trial>,
+    /// The smallest limit found that ships enough (the shortest cycle time
+    /// at the allowed loss); `None` if none did.
+    pub tightest: Option<Trial>,
+    /// Of the trials that ship enough, the one of the shortest lead time
+    /// (possibly the run without control).
+    pub best: Trial,
+}
+
+/// Searches the release-control limit that cuts the cycle time most while
+/// shipping at least `1 - max_loss` of the lots the line ships without
+/// control, by simulation only (no sensors, no outputs).
+///
+/// It runs the line without control first, then brackets the limit
+/// (CONWIP: from the most lots seen in the line, halving; workload: from
+/// 24 h, doubling until it ships enough, then halving until it does not)
+/// and bisects geometrically until the bracket is within `tolerance`
+/// (relative; CONWIP stops at one lot). Throughput is taken as growing with
+/// the limit, which holds up to the noise of a single seed. `progress` sees
+/// each trial as it ends.
+pub fn tune_release(
+    spec: &Path,
+    opts: &Options,
+    control: Control,
+    max_loss: f64,
+    tolerance: f64,
+    progress: &mut dyn FnMut(&Trial),
+) -> Result<Tuned, BoxError> {
+    if !(0.0..1.0).contains(&max_loss) {
+        return Err(format!("max loss {max_loss} not in [0, 1)").into());
+    }
+    if tolerance.is_nan() || tolerance <= 0.0 {
+        return Err(format!("tolerance {tolerance} not positive").into());
+    }
+    let s = setup(spec, &Options { conwip: None, bottleneck_h: None, ..opts.clone() })?;
+    let tool_group: BTreeMap<String, String> =
+        s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
+    let mut trials = Vec::new();
+    let mut target = 0.0;
+    let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {
+        if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
+            return Ok((t.feasible, 0));
+        }
+        let scenario = Scenario {
+            release_control: limit.map(|l| match control {
+                Control::Conwip => ReleaseControl { wip_lots: Some(l as u32), bottleneck_h: None, bottleneck: None },
+                Control::Workload => {
+                    ReleaseControl { wip_lots: None, bottleneck_h: Some(l), bottleneck: opts.bottleneck.clone() }
+                }
+            }),
+            ..s.scenario.clone()
+        };
+        let mut kpi = Kpi::new(Some(&tool_group));
+        let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);
+        let run = wafertwin_sim::run_with(s.input(&scenario), &s.registry, &mut |batch| {
+            for e in batch.drain(..) {
+                match e.kind {
+                    EventKind::LotRelease => in_line += 1,
+                    EventKind::LotShip => in_line -= 1,
+                    _ => {}
+                }
+                most = most.max(in_line);
+                if failed.is_none() {
+                    failed = kpi.push(&e).err();
+                }
+            }
+        });
+        run.map_err(|e| format!("simulation: {e}"))?;
+        if let Some(e) = failed {
+            return Err(format!("KPIs: {e}").into());
+        }
+        let k = step("KPIs", kpi.finish())?;
+        if limit.is_none() {
+            target = (1.0 - max_loss) * k.lots_shipped as f64;
+        }
+        let trial = Trial {
+            limit,
+            shipped: k.lots_shipped,
+            cycle_time_h: k.mean_cycle_time_h,
+            lead_time_h: k.release_hold.as_ref().map_or(k.mean_cycle_time_h, |h| h.mean_lead_time_h),
+            wip_end: k.wip_end,
+            feasible: k.lots_shipped as f64 >= target,
+        };
+        progress(&trial);
+        let ok = trial.feasible;
+        trials.push(trial);
+        Ok((ok, most))
+    };
+    let (_, most) = simulate(None, &mut trials)?;
+    // hi ships enough, lo does not (or is the least limit there is)
+    let least = match control {
+        Control::Conwip => 1.0,
+        Control::Workload => 0.25,
+    };
+    let (mut lo, mut hi) = match control {
+        Control::Conwip => (None, Some(most.max(1) as f64)),
+        Control::Workload => {
+            let mut h = 24.0;
+            loop {
+                if simulate(Some(h), &mut trials)?.0 {
+                    // the last doubling's start ships too few
+                    break ((h > 24.0).then_some(h / 2.0), Some(h));
+                }
+                if h > 1e6 {
+                    break (Some(h), None);
+                }
+                h *= 2.0;
+            }
+        }
+    };
+    if let Some(h) = hi {
+        let mut l = h;
+        while lo.is_none() && l > least {
+            l = match control {
+                Control::Conwip => (l / 2.0).floor().max(least),
+                Control::Workload => (l / 2.0).max(least),
+            };
+            if simulate(Some(l), &mut trials)?.0 {
+                hi = Some(l);
+            } else {
+                lo = Some(l);
+            }
+        }
+    }
+    if let (Some(mut l), Some(mut h)) = (lo, hi) {
+        loop {
+            let m = match control {
+                Control::Conwip if h - l <= 1.0 => break,
+                Control::Conwip => ((l * h).sqrt().round()).clamp(l + 1.0, h - 1.0),
+                Control::Workload if h / l <= 1.0 + tolerance => break,
+                Control::Workload => (l * h).sqrt(),
+            };
+            if simulate(Some(m), &mut trials)?.0 {
+                h = m;
+            } else {
+                l = m;
+            }
+        }
+        hi = Some(h);
+    }
+    // CONWIP's first bound is never simulated when the halving finds no tighter one
+    if let Some(h) = hi
+        && !trials.iter().any(|t| t.limit == Some(h))
+    {
+        simulate(Some(h), &mut trials)?;
+    }
+    let tightest = hi.and_then(|h| trials.iter().find(|t| t.limit == Some(h)).cloned());
+    let best = trials
+        .iter()
+        .filter(|t| t.feasible)
+        .min_by(|a, b| a.lead_time_h.unwrap_or(f64::INFINITY).total_cmp(&b.lead_time_h.unwrap_or(f64::INFINITY)))
+        .unwrap_or(&trials[0])
+        .clone();
+    Ok(Tuned { trials, tightest, best })
 }

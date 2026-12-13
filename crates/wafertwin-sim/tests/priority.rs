@@ -18,6 +18,17 @@ fn product(id: &str, route: &str, every_min: f64, extra: Value) -> Value {
 
 /// Runs 20 days without failures; every tool group has one tool and the rule `dispatch`.
 fn simulate(products: &[Value], routes: &[Value], transport_min: f64, dispatch: &str) -> Vec<SimEvent> {
+    simulate_with(products, routes, transport_min, dispatch, false)
+}
+
+/// [`simulate`], with super hot lots reserving ahead or not.
+fn simulate_with(
+    products: &[Value],
+    routes: &[Value],
+    transport_min: f64,
+    dispatch: &str,
+    reserve_ahead: bool,
+) -> Vec<SimEvent> {
     let products: Vec<ProductSpec> = products.iter().map(|p| from_value(p.clone()).unwrap()).collect();
     let routes: BTreeMap<String, Route> =
         routes.iter().map(|r| from_value::<Route>(r.clone()).unwrap()).map(|r| (r.id.clone(), r)).collect();
@@ -33,8 +44,13 @@ fn simulate(products: &[Value], routes: &[Value], transport_min: f64, dispatch: 
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1, "dispatch_rule": dispatch})).unwrap())
         .collect();
     let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario =
-        Scenario { horizon_h: 24.0 * 20.0, failures: false, transport_min: Some(transport_min), ..Scenario::new("p") };
+    let scenario = Scenario {
+        horizon_h: 24.0 * 20.0,
+        failures: false,
+        transport_min: Some(transport_min),
+        reserve_ahead,
+        ..Scenario::new("p")
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
     let input = SimInput {
@@ -188,4 +204,51 @@ fn super_hot_outranks_any_priority() {
     let ct = cycle_times(&events);
     assert!(ct["S"] < ct["R"], "{ct:?}");
     assert!(waits(&events, "S", "A-1", "M-01", false).iter().all(|&(_, w)| w <= 25.0));
+}
+
+/// R runs on M only (25 min, a lot every `every_r` min); S runs on P for an
+/// hour, then on M (`m_step` extra fields), a super hot lot every 247 min.
+fn ahead(reserve_ahead: bool, every_r: f64, m_step: Value) -> Vec<SimEvent> {
+    let mut m = json!({"id": "B-2", "name": "m", "tool_group": "M", "process_time_min": 25.0});
+    m.as_object_mut().unwrap().extend(m_step.as_object().unwrap().clone());
+    let routes = [
+        json!({"id": "A", "steps": [{"id": "A-1", "name": "m", "tool_group": "M", "process_time_min": 25.0}]}),
+        json!({"id": "B", "steps": [{"id": "B-1", "name": "p", "tool_group": "P", "process_time_min": 60.0}, m]}),
+    ];
+    let products = [product("R", "A", every_r, json!({})), product("S", "B", 247.0, json!({"super_hot": true}))];
+    simulate_with(&products, &routes, 10.0, "fifo", reserve_ahead)
+}
+
+#[test]
+fn reserving_ahead_has_the_next_tool_ready_when_the_lot_arrives() {
+    // M is ~90 % busy with R lots: a super hot lot coming from P mostly finds it running one
+    let waits_at_m = |reserve| waits(&ahead(reserve, 30.0, json!({})), "S", "B-2", "M-01", true);
+    let late = waits_at_m(false);
+    assert!(late.iter().filter(|w| w.1 > 0.0).count() > late.len() / 2, "{late:?}");
+    // held from its track-in at P, M is free when it gets there
+    let ready = waits_at_m(true);
+    assert!(ready.len() > 100 && ready.iter().all(|w| w.1 == 0.0), "{ready:?}");
+    // the regular lots pay for the idle hour
+    let (before, after) = (cycle_times(&ahead(false, 30.0, json!({}))), cycle_times(&ahead(true, 30.0, json!({}))));
+    assert!(after["S"] < before["S"] && after["R"] > before["R"], "{before:?} {after:?}");
+}
+
+#[test]
+fn a_reservation_for_a_skipped_step_is_given_back() {
+    // half the S lots skip M: their hold on M must end, or R stops there
+    let events = ahead(true, 40.0, json!({"sampling_probability": 0.5}));
+    let shipped = |p: &str| {
+        events
+            .iter()
+            .filter(|e| e.kind == EventKind::LotShip && product_of_lot(e.lot_id.as_deref().unwrap()) == Some(p))
+            .count()
+    };
+    let released = events
+        .iter()
+        .filter(|e| e.kind == EventKind::LotRelease && product_of_lot(e.lot_id.as_deref().unwrap()) == Some("R"))
+        .count();
+    assert!(shipped("R") + 2 >= released, "{} of {released}", shipped("R"));
+    // and the S lots that ran M did not wait there
+    assert!(waits(&events, "S", "B-2", "M-01", true).iter().all(|w| w.1 == 0.0));
+    assert!(shipped("S") > 100);
 }

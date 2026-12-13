@@ -86,6 +86,22 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin tune SPEC [--control workload|conwip] [--max-loss F]`
+  (`wafertwin_cli::tune_release`): searches the release-control limit
+  that cuts the cycle time most while shipping at least 1 - F (default
+  1 %) of the lots shipped without control. It only simulates, brackets
+  the limit and bisects (5 % or one lot). SMT2020, 360 days: HVLM 184 h
+  (15,067 shipped, CT 1,604 -> 963 h, lead time 1,580 h), LVHM 200 h,
+  HVLM_E 735 h, LVHM_E 437 h; each takes 11-13 runs.
+- Schema 0.29.0: `Scenario.reserve_ahead` (CLI `--reserve-ahead`,
+  Python `run(reserve_ahead=)`). A super hot lot holds a tool at its next
+  step from its track-in at the current one (SMT2020's reservation), not
+  only from its move there. The hold moves if the next step changes
+  (rework, sampling) and ends when the lot ships. Test line: no wait at
+  the next tool, the regular lots pay for the held time. On SMT2020 HVLM
+  (90 days) it changes nothing to speak of: the super hot lots' 726 h are
+  620 h of processing.
+
 - SMT2020 import: LTL dedications given at the earlier step (pointing
   forward, as in all four published workbooks) are read; before they were
   all dropped with a note. Groups with setups and a `Least Setuptime`

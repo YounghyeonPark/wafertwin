@@ -835,7 +835,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     if prioritized + super_hot > 0 {
         notes.push(format!(
             "lot priorities from PRIORITY ({prioritized} lot types) and {super_hot} super hot lot types: \
-             dispatched first in every group, whatever its rule; a super hot lot holds a free tool at its next step"
+             dispatched first in every group, whatever its rule; a super hot lot holds a tool at its next step              from its move there (from its track-in with `run --reserve-ahead`, SMT2020's reservation)"
         ));
     }
     if exponential > 0 {

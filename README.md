@@ -415,9 +415,13 @@ is the next step.
 - random times: uniform process times and PM durations (mean +/- `OFFSET`)
   and exponential release intervals.
 
-**Not modelled yet** (listed by `import`): the reservation part of
-`SuperHotLotFIRST_and_Reservation` beyond holding a free tool for a super
-hot lot, random transport times (the AMHS model sets them; all setup times
+Super hot lots (`SuperHotLotFIRST_and_Reservation`) go first in every
+queue and hold a tool at their next step from their move there; with
+`run --reserve-ahead` they hold it from their track-in at the current step
+(SMT2020's reservation). On HVLM (90 days) that changes little: a super hot
+lot's 726 h are 620 h of processing and 56 h of transport.
+
+**Not modelled yet** (listed by `import`): random transport times (the AMHS model sets them; all setup times
 in the workbooks are constant), and other distributions (their means are
 used).
 
@@ -684,6 +688,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   days. The on-time share counts due dates from the actual release, so it
   flatters the limits; the order's wait before release is in
   `release_hold`.
+
+  `wafertwin tune` finds such a limit by simulation: it runs the line
+  without control, then searches the tightest limit that still ships at
+  least 99 % (`--max-loss 0.01`) as many lots, bracketing and bisecting
+  to 5 % (`--tolerance`; CONWIP: one lot). It writes no outputs and takes
+  the run options (`--bottleneck`, `--smat`, ...). It prints every run,
+  the tightest limit, and the limit with the shortest lead time among
+  those that ship enough:
+
+  ```bash
+  wafertwin tune SMT_2020_Model_Data_-_HVLM.xlsx --horizon-h 8640            # workload
+  wafertwin tune SMT_2020_Model_Data_-_HVLM.xlsx --horizon-h 8640 --control conwip
+  ```
+
+  | model (360 days) | tightest workload limit | shipped | CT h | lead time h |
+  | --- | --- | --- | --- | --- |
+  | HVLM | 184 h | 15,067 (none 15,197) | 963 (1,604) | 1,580 (1,604) |
+  | LVHM | 200 h | 15,673 (15,782) | 871 (1,391) | 1,416 (1,391) |
+  | HVLM_E | 735 h | 19,442 (19,600) | 929 (1,049) | 1,036 (1,049) |
+  | LVHM_E | 437 h | 21,083 (21,274) | 808 (993) | 1,000 (993) |
+
+  Each search takes 11-13 runs (HVLM: a few minutes). On LVHM the
+  shortest lead time came at 228 h (15,908 shipped, more than without a
+  limit; 1,362 h). Throughput is taken as rising with the limit, which a
+  single seed only roughly obeys. On the mini fab the search finds a
+  limit that cuts the cycle time, but none beats running without control
+  on lead time.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

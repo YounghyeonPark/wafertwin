@@ -448,6 +448,8 @@ struct Lot {
     work_at: Option<(usize, f64)>,
     /// Its bottleneck minutes counted in `bn_load` (workload release).
     bn_left: f64,
+    /// The group where it holds a tool (super hot lots), counted in its `reserved`.
+    reserved_at: Option<usize>,
 }
 
 /// Look-ahead batching: whether a batch of `waiting` lots (at most
@@ -685,6 +687,9 @@ struct Sim<'a> {
     /// work, and per route and step the bottleneck minutes per lot from
     /// that step on (one more entry: 0).
     control: bool,
+    /// Super hot lots hold a tool at their next step from track-in on
+    /// (`Scenario::reserve_ahead`).
+    reserve_ahead: bool,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -931,6 +936,7 @@ impl<'a> Sim<'a> {
             track_work: false,
             members: Vec::new(),
             control: input.scenario.release_control.is_some(),
+            reserve_ahead: input.scenario.reserve_ahead,
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1483,6 +1489,7 @@ impl<'a> Sim<'a> {
             due_at: None,
             work_at: None,
             bn_left: 0.0,
+            reserved_at: None,
         });
         let lot = self.lots.len() - 1;
         let mut e = event(now, EventKind::LotRelease);
@@ -1500,10 +1507,29 @@ impl<'a> Sim<'a> {
     /// take its place.
     fn ship(&mut self, lot: usize, now: f64) {
         self.emit_lot(now, EventKind::LotShip, lot, None, false);
+        // a reservation ahead for a step it skipped
+        self.reserve(lot, None, now);
         if self.control {
             self.in_line -= 1;
             self.lots[lot].bn_left = 0.0; // its last steps were counted at their track-ins
             self.admit(now);
+        }
+    }
+
+    /// Moves the tool `lot` holds (a super hot lot) to `group` (none: frees
+    /// it). A group that lost the hold looks at its queue again.
+    fn reserve(&mut self, lot: usize, group: Option<usize>, now: f64) {
+        let old = self.lots[lot].reserved_at;
+        if old == group {
+            return;
+        }
+        if let Some(g) = group {
+            self.groups[g].reserved += 1;
+        }
+        self.lots[lot].reserved_at = group;
+        if let Some(o) = old {
+            self.groups[o].reserved -= 1;
+            self.at(now, Action::BatchTimeout { group: o });
         }
     }
 
@@ -2011,10 +2037,10 @@ impl<'a> Sim<'a> {
             let eta = now + self.move_min(self.lots[lot].bay, dst);
             self.expect(lot, due, eta);
         }
-        let l = &self.lots[lot];
-        if let (true, Some(g)) = (l.rank.0, group) {
-            self.groups[g].reserved += 1;
+        if self.lots[lot].rank.0 {
+            self.reserve(lot, group, now);
         }
+        let l = &self.lots[lot];
         if !self.vehicles.is_empty() {
             let mut e = event(now, EventKind::MoveRequest);
             e.lot_id = Some(l.id.clone());
@@ -2230,6 +2256,11 @@ impl<'a> Sim<'a> {
                     l.ran_on.push((l.step, tool));
                 }
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
+                if self.reserve_ahead && self.lots[lot].rank.0 {
+                    let l = &self.lots[lot];
+                    let next = self.step_groups[l.route].get(l.step + 1).copied();
+                    self.reserve(lot, next, now);
+                }
                 self.close_windows(lot, tool, now);
                 if let Some((g, minutes)) = self.lots[lot].work_at.take() {
                     self.work[g] -= minutes;
@@ -2478,8 +2509,8 @@ impl<'a> Sim<'a> {
                 Action::Arrive { lot, group } => {
                     self.expect(lot, None, now);
                     let bay = self.groups[group].bay;
-                    if self.lots[lot].rank.0 {
-                        self.groups[group].reserved -= 1;
+                    if let Some(g) = self.lots[lot].reserved_at.take() {
+                        self.groups[g].reserved -= 1;
                     }
                     self.lots[lot].bay = Some(bay);
                     let mut e = event(now, EventKind::MoveEnd);

@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# built into the Python wheel by maturin, not a crate of its own
+publish = false
 
 [lib]
 name = "wafertwin_engine"

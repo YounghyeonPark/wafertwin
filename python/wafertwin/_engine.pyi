@@ -171,4 +171,5 @@ def run(
     port_lots: int = 0,
     smat: str | None = None,
     alarms_apart: bool = False,
+    reserve_ahead: bool = False,
 ) -> list[str]: ...

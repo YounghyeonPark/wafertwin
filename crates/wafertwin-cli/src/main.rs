@@ -4,6 +4,8 @@
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
 //! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]`
 //!
+//! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [run options]`
+//!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
@@ -14,7 +16,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use wafertwin_cli::{Format, Options, report, run_example};
+use wafertwin_cli::{Control, Format, Options, Trial, report, run_example, tune_release};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
@@ -22,7 +24,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
-                   [--bottleneck-h H [--bottleneck GROUP]]
+                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
                    [--smat SMAT.xlsx]
@@ -42,6 +44,9 @@ each ship lets the oldest waiting order in.
 --bottleneck-h H holds them back while the lots in the line bring more than H
 hours of work per tool to the bottleneck (--bottleneck GROUP, default the group
 of the highest planned utilization) that it has not started yet.
+--reserve-ahead makes a super hot lot hold a tool at its next step from its
+track-in at the current one (SMT2020's reservation), so the tool is free when
+it arrives; without it the lot holds one from its move there.
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
 ls, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
@@ -74,6 +79,17 @@ takes no job (BLOCKED) until one leaves.
 included) from a SMAT2022 workbook of the same model as SPEC.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
+
+       wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [run options]
+
+Searches the release-control limit (workload: --bottleneck-h, the default;
+conwip: --conwip) that cuts the cycle time most while shipping at least 1 - F
+(default 0.01) of the lots the line ships without control, by simulating only
+(no outputs). It brackets the limit and bisects until the bracket is within
+--tolerance (default 0.05, relative; CONWIP: one lot), printing each run, then
+the tightest limit and the one of the shortest lead time (planned release to
+ship). --bottleneck picks the workload's group; other run options apply to
+every run.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -235,6 +251,70 @@ fn generate(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin tune`: the release-control limit.
+fn tune(args: &[String]) -> ExitCode {
+    let (mut control, mut max_loss, mut tolerance) = (Control::Workload, 0.01, 0.05);
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            match a.as_str() {
+                "--control" => {
+                    control = match v()?.as_str() {
+                        "workload" => Control::Workload,
+                        "conwip" => Control::Conwip,
+                        other => return Err(format!("--control: workload or conwip, not {other}")),
+                    }
+                }
+                "--max-loss" => max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
+                "--tolerance" => tolerance = v()?.parse().map_err(|e| format!("--tolerance: {e}"))?,
+                "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune searches it")),
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let unit = match control {
+        Control::Workload => "h",
+        Control::Conwip => " lots",
+    };
+    let line = |t: &Trial| {
+        let h = |x: Option<f64>| x.map_or("-".into(), |x| format!("{x:.1}"));
+        format!(
+            "{:>12}  shipped {:>6}  cycle time {:>7} h  lead time {:>7} h  wip end {:>5}{}",
+            t.limit.map_or("none".into(), |l| format!("{l:.1}{unit}")),
+            t.shipped,
+            h(t.cycle_time_h),
+            h(t.lead_time_h),
+            t.wip_end,
+            if t.feasible { "" } else { "  (ships too few)" }
+        )
+    };
+    match tune_release(&spec, &opts, control, max_loss, tolerance, &mut |t| println!("{}", line(t))) {
+        Ok(tuned) => {
+            match &tuned.tightest {
+                Some(t) => println!("tightest limit: {}", line(t).trim_start()),
+                None => println!("no limit ships enough"),
+            }
+            println!("shortest lead time: {}", line(&tuned.best).trim_start());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn usage_error(e: &str) -> ExitCode {
     eprintln!("wafertwin: {e}\n\n{USAGE}");
     ExitCode::from(2)
@@ -268,6 +348,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--hold-at-origin" => opts.hold_at_origin = true,
             "--stream" => opts.stream = true,
             "--alarms-apart" => opts.alarms_apart = true,
+            "--reserve-ahead" => opts.reserve_ahead = true,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),
             "--port-lots" => opts.port_lots = value(a)?.parse().map_err(|e| format!("--port-lots: {e}"))?,
             "--stocker-cranes" => {
@@ -323,6 +404,7 @@ fn main() -> ExitCode {
         Some("schema") => return schema(&args[1..]),
         Some("import") => return import(&args[1..]),
         Some("generate") => return generate(&args[1..]),
+        Some("tune") => return tune(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {

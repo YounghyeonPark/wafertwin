@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.28.0"
+SCHEMA_VERSION = "0.29.0"
 
 
 class _Model(BaseModel):
@@ -600,6 +600,11 @@ class Scenario(_Model):
         default=None,
         description="Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while"
         " the work waiting for the bottleneck exceeds bottleneck_h hours a tool",
+    )
+    reserve_ahead: bool = Field(
+        default=False,
+        description="Super hot lots hold a tool at their next step from their track-in at the current one"
+        " (SMT2020's reservation), not only from the move there",
     )
 
 
