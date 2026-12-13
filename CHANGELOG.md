@@ -6,6 +6,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Rail speed limits (schema 0.28.0): `AmhsEdge.max_speed_m_s` (optional).
+  `wafertwin_amhs::travel_path_m` is the fastest path in metres at the
+  vehicle speed (a slower segment counts longer); the simulator,
+  `travel_time_min` and `shortest_path_edges` use it, `shortest_path_m`
+  stays the physical length. Without limits the results are equal to the
+  last bit, so the golden streams hold. SMAT2022 links get their
+  `MAX_SPEED` (curves 1 m/s): HVLM mean move 2.94 -> 3.17 min.
 - Sensors from an index: `wafertwin_sensors::SensorIndex` (`new`, `push`,
   `finish`, `of`) holds what the readings need per tool and owns its texts;
   `for_each_reading_indexed` and `wafertwin_parquet::write_readings_indexed`

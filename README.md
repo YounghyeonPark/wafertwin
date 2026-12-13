@@ -94,8 +94,8 @@ Not modelled, and listed with the layout issues:
 - zone control units
 - the side-track and under-track buffers
 - the other ports of a tool
-- the speed limit of 1 m/s on curves (vehicles run at the vehicle speed
-  along a curve's chord)
+- the length of curves (taken along their chord; their 1 m/s speed limit
+  is modelled, as `AmhsEdge.max_speed_m_s`)
 - vehicle acceleration
 
 HVLM over 90 days, FIFO:
@@ -103,13 +103,15 @@ HVLM over 90 days, FIFO:
 | floor | lots shipped | mean CT (h) | run time |
 | --- | --- | --- | --- |
 | generated layout, travel times only | 2,683 | 781.1 | 6 s |
-| SMAT2022 rails, travel times only | 2,663 | 775.5 | 7 s |
-| SMAT2022 rails, 500 vehicles | 2,664 | 780.8 | 19 s |
+| SMAT2022 rails, travel times only | 2,662 | 780.3 | 7 s |
+| SMAT2022 rails, 500 vehicles | 2,642 | 784.7 | 19 s |
 
-Before lots left from the tool's own bay, they went back through the
-queue's bay first: 2,612 lots shipped at 784.2 h with travel times only,
-and 2,647 with vehicles. With 500 vehicles, a move takes 2.9 min on
-average, a lot waits 0.2 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
+Two corrections led there. First, lots used to go back through their
+queue's bay before leaving: 2,612 lots shipped at 784.2 h with travel
+times only. Leaving from the tool's own bay gave 2,663 lots at 775.5 h.
+Second, curves were run at the vehicle speed. Their 1 m/s limit makes the
+mean move 8 % longer (2.94 -> 3.17 min with 500 vehicles). Vehicles take
+the fastest path, not the shortest. A lot waits 0.25 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
 what limits this fab.
 
 ## A large synthetic fab

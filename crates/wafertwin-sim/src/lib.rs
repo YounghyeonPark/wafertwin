@@ -171,7 +171,7 @@ pub mod maintenance;
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 
-use wafertwin_amhs::{HANDLING_MIN, shortest_path_edges, shortest_path_m, travel_time_min};
+use wafertwin_amhs::{HANDLING_MIN, shortest_path_edges, travel_path_m, travel_time_min};
 use wafertwin_capacity::MINUTES_PER_MONTH;
 use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
@@ -1147,7 +1147,7 @@ impl<'a> Sim<'a> {
                     let Some(amhs) = input.amhs.filter(|_| !stockers.is_empty()) else { return Vec::new() };
                     let mut near: Vec<(f64, usize)> = stockers
                         .iter()
-                        .map(|&s| (shortest_path_m(amhs, &port(s), &port(bay)), s))
+                        .map(|&s| (travel_path_m(amhs, &port(s), &port(bay)), s))
                         .filter(|&(d, s)| d.is_finite() && s != bay)
                         .collect();
                     // stable: the first of equally near stockers first
@@ -1200,11 +1200,11 @@ impl<'a> Sim<'a> {
                 // in from the group's bay (its queue), out to the tool's own bay
                 let bay = format!("port-{}", sim.bays[sim.groups[sim.tools[t].group].bay]);
                 let own = sim.tools[t].bay.map_or_else(|| bay.clone(), |b| format!("port-{}", sim.bays[b]));
-                let inward = shortest_path_m(amhs, &bay, port);
+                let inward = travel_path_m(amhs, &bay, port);
                 if !inward.is_finite() {
                     return Err(SimError::NoIntrabayPath { bay, port: port.to_owned() });
                 }
-                let outward = shortest_path_m(amhs, port, &own);
+                let outward = travel_path_m(amhs, port, &own);
                 if !outward.is_finite() {
                     return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                 }
@@ -1259,7 +1259,7 @@ impl<'a> Sim<'a> {
                 edge_dst,
                 spur_end,
                 port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
-                minutes: amhs.edges.iter().map(|e| e.length_m / per_min).collect(),
+                minutes: amhs.edges.iter().map(|e| e.travel_m(amhs.vehicle_speed_m_s) / per_min).collect(),
                 cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
                 occ: vec![0; amhs.edges.len()],
                 waiting: vec![VecDeque::new(); amhs.edges.len()],
@@ -1564,7 +1564,7 @@ impl<'a> Sim<'a> {
     fn empty_min(&mut self, from: Option<usize>, to: Option<usize>) -> f64 {
         match (self.input.scenario.transport_min, self.input.amhs, from, to) {
             (None, Some(amhs), Some(a), Some(b)) if a != b => *self.empty.entry((a, b)).or_insert_with(|| {
-                let d = shortest_path_m(amhs, &format!("port-{}", self.bays[a]), &format!("port-{}", self.bays[b]));
+                let d = travel_path_m(amhs, &format!("port-{}", self.bays[a]), &format!("port-{}", self.bays[b]));
                 d / amhs.vehicle_speed_m_s / 60.0
             }),
             _ => 0.0,

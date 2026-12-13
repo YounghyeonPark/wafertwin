@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.27.0"
+SCHEMA_VERSION = "0.28.0"
 
 
 class _Model(BaseModel):
@@ -455,6 +455,11 @@ class AmhsEdge(_Model):
     src: str
     dst: str
     length_m: float
+    max_speed_m_s: float | None = Field(
+        default=None,
+        gt=0,
+        description="Speed limit on this segment (e.g. a curve); vehicles run at the slower of it and their own speed",
+    )
 
 
 class AmhsGraph(_Model):

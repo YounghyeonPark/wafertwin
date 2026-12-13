@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.27.0";
+pub const SCHEMA_VERSION: &str = "0.28.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1072,6 +1072,26 @@ pub struct AmhsEdge {
     pub dst: String,
     /// Length in metres.
     pub length_m: f64,
+    /// Speed limit on this segment (e.g. a curve); vehicles run at the slower of it and their own speed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0))]
+    pub max_speed_m_s: Option<f64>,
+}
+
+impl AmhsEdge {
+    /// A segment without a speed limit.
+    pub fn new(src: impl Into<String>, dst: impl Into<String>, length_m: f64) -> Self {
+        Self { src: src.into(), dst: dst.into(), length_m, max_speed_m_s: None }
+    }
+
+    /// Its length at `vehicle_speed_m_s`: a slower limit counts the segment
+    /// longer by the speed ratio (no limit, or a faster one: the length itself).
+    pub fn travel_m(&self, vehicle_speed_m_s: f64) -> f64 {
+        match self.max_speed_m_s {
+            Some(v) if v < vehicle_speed_m_s => self.length_m * (vehicle_speed_m_s / v),
+            _ => self.length_m,
+        }
+    }
 }
 
 /// The transport network and its vehicles.
@@ -1093,7 +1113,12 @@ pub struct AmhsGraph {
 }
 
 impl Validate for AmhsGraph {
-    fn check(&self, _path: &str, _issues: &mut Vec<Issue>) {}
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        let mut c = Checker::new(path, issues);
+        if self.edges.iter().any(|e| e.max_speed_m_s.is_some_and(|v| v <= 0.0 || v.is_nan())) {
+            c.fail("edges", "max_speed_m_s must be positive".into());
+        }
+    }
 }
 
 // ---------------------------------------------------------- scenario (M7)

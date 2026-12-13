@@ -307,8 +307,14 @@ publishing the crates to crates.io (not decided).
    goldens hold); at Done `lot.bay` = the tool's bay; intrabay out =
    tool port -> its own bay's port (in stays from the group's bay, where
    the queue is). HVLM: 2,663 / 775.5 h, with vehicles 2,664 / 780.8 h
-   (tests `multibay.rs`). Open: ZCUs, curve speeds, delivering
-   straight to a tool in another bay (vehicle leg). Also
+   (tests `multibay.rs`). Rail speed limits done 2026-12-14, schema
+   0.28.0: `AmhsEdge.max_speed_m_s`, `AmhsEdge::new`, `travel_m(v)` =
+   length x v / limit when the limit is lower; `travel_path_m` (sim,
+   travel_time_min, shortest_path_edges, RailState minutes) vs
+   `shortest_path_m` (physical; layout flows); SMAT `MAX_SPEED` per link.
+   HVLM 90 days: 2,662 / 780.3 h; 500 vehicles 2,642 / 784.7 h, move 3.17
+   min (tests `crates/wafertwin-amhs/tests/speed.rs`). Open: ZCUs,
+   delivering straight to a tool in another bay (vehicle leg). Also
    done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

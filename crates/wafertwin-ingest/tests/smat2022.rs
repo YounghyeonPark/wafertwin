@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use wafertwin_amhs::shortest_path_m;
+use wafertwin_amhs::{shortest_path_m, travel_path_m};
 use wafertwin_core::NodeKind;
 use wafertwin_ingest::smat2022::read;
 
@@ -30,6 +30,10 @@ fn rails_ports_and_stockers_become_the_amhs_graph() {
     // up to the bay's end, round it, out, the whole interbay loop and in again
     let back = 3.0 + 10.0 + 11.0 + 1.0 + 10.0 + 10.0 + 5.0 + 3.0 + 40.0 + 3.0 + 5.0 + 1.0;
     assert!((shortest_path_m(g, "tool-ETC02", "port-A1") - back).abs() < 1e-9);
+    // the two 1 m curves out of and into the bay run at 1 m/s, not 4: each counts 4 m
+    assert!((travel_path_m(g, "tool-ETC02", "port-A1") - (back + 2.0 * 3.0)).abs() < 1e-9);
+    // straight links allow 5 m/s, faster than the vehicles: no penalty
+    assert_eq!(travel_path_m(g, "port-A1", "tool-ETC02"), 8.0);
     for n in g.nodes.iter().filter(|n| n.kind != NodeKind::Junction) {
         for bay in ["port-A1", "port-A2"] {
             assert!(

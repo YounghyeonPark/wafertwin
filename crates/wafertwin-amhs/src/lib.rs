@@ -26,7 +26,7 @@ fn node(id: String, x_m: f64, y_m: f64, kind: NodeKind) -> AmhsNode {
 }
 
 fn edge(src: &AmhsNode, dst: &AmhsNode, length_m: f64) -> AmhsEdge {
-    AmhsEdge { src: src.id.clone(), dst: dst.id.clone(), length_m }
+    AmhsEdge::new(src.id.clone(), dst.id.clone(), length_m)
 }
 
 /// Distance rounded to millimetres, as the Python reference does.
@@ -738,9 +738,20 @@ impl Ord for Item<'_> {
 /// Same algorithm and tie-breaking as the Python reference, so the distance is
 /// summed along the same path and equal to the last bit.
 pub fn shortest_path_m(graph: &AmhsGraph, src: &str, dst: &str) -> f64 {
+    path_m(graph, src, dst, |e| e.length_m)
+}
+
+/// The fastest path's length at the vehicle speed (metres): a segment with
+/// a lower speed limit counts longer ([`AmhsEdge::travel_m`]). Equal to
+/// [`shortest_path_m`], to the last bit, on a graph without limits.
+pub fn travel_path_m(graph: &AmhsGraph, src: &str, dst: &str) -> f64 {
+    path_m(graph, src, dst, |e| e.travel_m(graph.vehicle_speed_m_s))
+}
+
+fn path_m(graph: &AmhsGraph, src: &str, dst: &str, weight: impl Fn(&AmhsEdge) -> f64) -> f64 {
     let mut adj: HashMap<&str, Vec<(&str, f64)>> = HashMap::new();
     for e in &graph.edges {
-        adj.entry(&e.src).or_default().push((&e.dst, e.length_m));
+        adj.entry(&e.src).or_default().push((&e.dst, weight(e)));
     }
     let mut best: HashMap<&str, f64> = HashMap::from([(src, 0.0)]);
     let mut heap = BinaryHeap::from([Reverse(Item(0.0, src))]);
@@ -762,12 +773,13 @@ pub fn shortest_path_m(graph: &AmhsGraph, src: &str, dst: &str) -> f64 {
     f64::INFINITY
 }
 
-/// The edges (indices into `graph.edges`) of a shortest path from `src` to
-/// `dst`, in order; empty when they are the same node, `None` if unreachable.
+/// The edges (indices into `graph.edges`) of a fastest path from `src` to
+/// `dst` ([`travel_path_m`]), in order; empty when they are the same node,
+/// `None` if unreachable.
 pub fn shortest_path_edges(graph: &AmhsGraph, src: &str, dst: &str) -> Option<Vec<usize>> {
     let mut adj: HashMap<&str, Vec<(&str, f64, usize)>> = HashMap::new();
     for (k, e) in graph.edges.iter().enumerate() {
-        adj.entry(&e.src).or_default().push((&e.dst, e.length_m, k));
+        adj.entry(&e.src).or_default().push((&e.dst, e.travel_m(graph.vehicle_speed_m_s), k));
     }
     let mut best: HashMap<&str, (f64, Option<usize>)> = HashMap::from([(src, (0.0, None))]);
     let mut heap = BinaryHeap::from([Reverse(Item(0.0, src))]);
@@ -801,6 +813,6 @@ pub fn travel_time_min(graph: &AmhsGraph, src_bay: &str, dst_bay: &str, handling
     if src_bay == dst_bay {
         return handling_min;
     }
-    let d = shortest_path_m(graph, &format!("port-{src_bay}"), &format!("port-{dst_bay}"));
+    let d = travel_path_m(graph, &format!("port-{src_bay}"), &format!("port-{dst_bay}"));
     handling_min + d / graph.vehicle_speed_m_s / 60.0
 }

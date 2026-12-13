@@ -11,7 +11,7 @@
 //! | sheet | becomes |
 //! | --- | --- |
 //! | `Address` | rail junctions (`junction` nodes, same names) |
-//! | `Rail` | directed edges; a link carrying ports is split at them |
+//! | `Rail` | directed edges, `MAX_SPEED` (m/s) as their `max_speed_m_s`; a link carrying ports is split at them |
 //! | `Bay` | the `INTRABAY` bays of the layout, each the box around its rail nodes and tools; an `INTERBAY` holds the main loop |
 //! | `Equipment` | placements (centre, the group's tool group); `STOCKER` rows become stockers, `COMMIT` the line's start |
 //! | `Port` | per tool its first `EQPPort` (node `tool-{name}`), per stocker its in-port (node `port-{name}`, kind stocker), the first `COMMIT` port (node `port-{name}`, the first stocker: lots start and ship there) |
@@ -22,10 +22,11 @@
 //! length. The simulator keeps a tool group's queue in one bay (its last
 //! placement's), so a group's placements are ordered with its tools in its
 //! busiest bay last; its tools elsewhere are reached over the rails from that
-//! bay's port, and their lots leave from their own bay. Not modelled, and reported in [`SmatLine::notes`]: zone
-//! control units, side-track and under-track buffers (`LSTB`, `RSTB`, `UTB`),
-//! the other ports of a tool, the `COMPLETE` ports, link speed limits (curves
-//! run at the vehicle speed, along their chord) and vehicle acceleration.
+//! bay's port, and their lots leave from their own bay. Not modelled, and
+//! reported in [`SmatLine::notes`]: zone control units, side-track and
+//! under-track buffers (`LSTB`, `RSTB`, `UTB`), the other ports of a tool, the
+//! `COMPLETE` ports, the length of curves (taken along their chord) and
+//! vehicle acceleration.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -103,10 +104,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
 
     // rails
     let t = table(sheets, "Rail")?;
-    let mut rails: Vec<(String, usize, usize)> = Vec::new();
+    let mut rails: Vec<(String, usize, usize, Option<f64>)> = Vec::new();
     let mut rail_at: HashMap<String, usize> = HashMap::new();
     let mut curves = 0;
-    let mut speeds = std::collections::BTreeSet::new();
     for row in &t.rows {
         let name = t.need_text(row, "NAME")?;
         let node = |col: &str| -> Result<usize, String> {
@@ -115,11 +115,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         };
         let (a, b) = (node("FROM_NODE")?, node("TO_NODE")?);
         curves += usize::from(t.num(row, "CURVE").is_some_and(|c| c != 0.0));
-        if let Some(s) = t.num(row, "MAX_SPEED") {
-            speeds.insert(s.to_string());
-        }
+        let limit = t.num(row, "MAX_SPEED").filter(|s| *s > 0.0);
         rail_at.insert(name.clone(), rails.len());
-        rails.push((name, a, b));
+        rails.push((name, a, b, limit));
     }
 
     // equipment
@@ -182,22 +180,25 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     // edges, split at the ports along each link
     let mut edges = Vec::new();
     let dist = |a: &AmhsNode, b: &AmhsNode| hypot(b.x_m - a.x_m, b.y_m - a.y_m);
-    for (r, (_, a, b)) in rails.iter().enumerate() {
+    for (r, (_, a, b, limit)) in rails.iter().enumerate() {
         let mut stops = std::mem::take(&mut on_rail[r]);
         stops.sort_by(|x, y| x.0.total_cmp(&y.0));
         let mut prev = *a;
         for (_, n) in stops.into_iter().chain([(0.0, *b)]) {
             let length_m = dist(&nodes[prev], &nodes[n]);
-            edges.push(AmhsEdge { src: nodes[prev].id.clone(), dst: nodes[n].id.clone(), length_m });
+            edges.push(AmhsEdge {
+                max_speed_m_s: *limit,
+                ..AmhsEdge::new(nodes[prev].id.clone(), nodes[n].id.clone(), length_m)
+            });
             prev = n;
         }
     }
 
     // a port per intrabay where the rail enters it from an interbay
     let mut entry: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut sorted: Vec<&(String, usize, usize)> = rails.iter().collect();
+    let mut sorted: Vec<&(String, usize, usize, Option<f64>)> = rails.iter().collect();
     sorted.sort_by(|x, y| x.0.cmp(&y.0));
-    for (_, a, b) in sorted {
+    for (_, a, b, _) in sorted {
         let (from, to) = (nodes[*a].id.as_str(), nodes[*b].id.as_str());
         let (Some(fb), Some(tb)) = (node_bay(from), node_bay(to)) else { continue };
         if interbays.iter().any(|i| i == fb) && intrabays.iter().any(|i| i == tb) {
@@ -210,8 +211,8 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         let id = format!("port-{bay}");
         let (x_m, y_m) = (at.x_m, at.y_m);
         nodes.push(AmhsNode { id: id.clone(), x_m, y_m, kind: NodeKind::Junction, tool_id: None });
-        edges.push(AmhsEdge { src: node.clone(), dst: id.clone(), length_m: 0.0 });
-        edges.push(AmhsEdge { src: id, dst: node.clone(), length_m: 0.0 });
+        edges.push(AmhsEdge::new(node.clone(), id.clone(), 0.0));
+        edges.push(AmhsEdge::new(id, node.clone(), 0.0));
     }
     for bay in &intrabays {
         if !entry.iter().any(|(b, _)| b == bay) {
@@ -310,11 +311,8 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     for (kind, n) in &skipped {
         notes.push(format!("{n} {kind} ports are not modelled"));
     }
-    if curves > 0 || speeds.len() > 1 {
-        notes.push(format!(
-            "link speed limits ({}) are not modelled: vehicles run at {speed} m/s, {curves} curves along their chord",
-            speeds.into_iter().collect::<Vec<_>>().join(", ")
-        ));
+    if curves > 0 {
+        notes.push(format!("{curves} curves are taken along their chord, at their speed limit"));
     }
     notes.push("vehicle acceleration and minimum distance are not modelled".into());
 
