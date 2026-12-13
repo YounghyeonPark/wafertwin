@@ -679,3 +679,9 @@ def test_bay_buffer(fab, run2):
     assert times and all(b - a >= 3.0 - 1e-9 for a, b in zip(times, times[1:], strict=False))
     with pytest.raises(ValueError):
         BayBuffer(handling_min=-1.0)
+    with pytest.raises(ValueError):
+        BayBuffer(cranes=0)
+    two = slow.model_copy(update={"bay_buffer": BayBuffer(lots_per_tool=1, handling_min=3.0, cranes=2)})
+    events = sim.run(fab.products, fab.routes, groups, line, two, rails, fab.equipment)
+    times = [e.t for e in events if e.kind in ("store", "retrieve")]
+    assert all(c - a >= 3.0 - 1e-9 for a, c in zip(times, times[2:], strict=False))

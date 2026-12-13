@@ -75,6 +75,8 @@ pub struct Options {
     pub stocker_lots: u32,
     /// With bay buffers: minutes a stocker's crane takes per store or retrieve.
     pub stocker_handling_min: f64,
+    /// With bay buffers: cranes per stocker.
+    pub stocker_cranes: u32,
 }
 
 impl Default for Options {
@@ -97,6 +99,7 @@ impl Default for Options {
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
+            stocker_cranes: 1,
         }
     }
 }
@@ -158,6 +161,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             lots_per_tool,
             stocker_lots: opts.stocker_lots,
             handling_min: opts.stocker_handling_min,
+            cranes: opts.stocker_cranes,
             ..BayBuffer::default()
         }),
         ..Scenario::new("base")

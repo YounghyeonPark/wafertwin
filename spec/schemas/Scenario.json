@@ -2,8 +2,15 @@
   "$defs": {
     "BayBuffer": {
       "additionalProperties": false,
-      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds `stocker_lots` lots (0: no limit; a full one passes the lot\non to the next nearest, and with all full it goes to its bay anyway); its\none crane stores and retrieves one lot at a time, `handling_min` each.",
+      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds `stocker_lots` lots (0: no limit; with all full the lot goes\nto its bay anyway); its `cranes` store and retrieve one lot at a time\neach, `handling_min` a lot. A lot goes to the stocker with room where the\ncranes' backlog plus the rail minutes to the bay is least.",
       "properties": {
+        "cranes": {
+          "default": 1,
+          "description": "Cranes per stocker, each handling one lot at a time",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
         "handling_min": {
           "default": 0.0,
           "description": "Minutes the stocker's crane takes to store or retrieve a lot, one lot at a time",
@@ -55,7 +62,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.21.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.22.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -145,5 +152,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.21.0"
+  "x-wafertwin-schema-version": "0.22.0"
 }

@@ -212,3 +212,52 @@ fn handling_must_not_be_negative() {
     let bad = serde_json::json!({"id": "s", "bay_buffer": {"lots_per_tool": 1, "handling_min": -1.0}});
     assert!(from_value::<Scenario>(bad).is_err());
 }
+
+#[test]
+fn two_cranes_work_side_by_side() {
+    let two = BayBuffer { lots_per_tool: 1, handling_min: 4.0, cranes: 2, ..BayBuffer::default() };
+    let events = simulate(Some(two.clone()), 1, false).unwrap();
+    let times: Vec<f64> =
+        events.iter().filter(|e| matches!(e.kind, EventKind::Store | EventKind::Retrieve)).map(|e| e.t).collect();
+    assert!(times.len() > 40);
+    // never three crane moves within one handling, but two now and then
+    assert!(times.windows(3).all(|w| w[2] - w[0] >= 4.0 - 1e-9), "three cranes at once");
+    assert!(times.windows(2).any(|w| w[1] - w[0] < 4.0 - 1e-9), "the second crane never worked");
+    let one = simulate(Some(BayBuffer { cranes: 1, ..two }), 1, false).unwrap();
+    // mean minutes from reaching the stocker to being put away
+    let put = |ev: &[SimEvent]| {
+        let mut at: HashMap<&str, f64> = HashMap::new();
+        let mut v = Vec::new();
+        for e in ev {
+            let lot = e.lot_id.as_deref().unwrap_or("");
+            match e.kind {
+                EventKind::MoveEnd => drop(at.insert(lot, e.t)),
+                EventKind::Store => v.push(e.t - at[lot]),
+                _ => {}
+            }
+        }
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    let (two, one) = (put(&events), put(&one));
+    assert!(two >= 4.0 - 1e-9 && two < one, "put away in {two} min with two cranes, {one} with one");
+}
+
+/// Per step: the stockers its stored lots went to.
+fn stockers_per_step(events: &[SimEvent]) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+    let mut by: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+    for e in events.iter().filter(|e| e.kind == EventKind::Store) {
+        by.entry(e.step_id.clone().unwrap()).or_default().insert(e.location.clone().unwrap());
+    }
+    by
+}
+
+#[test]
+fn a_busy_crane_sends_lots_to_another_stocker() {
+    // without handling every step's lots go to its bay's nearest stocker
+    let near = stockers_per_step(&simulate(per_tool(1), 2, false).unwrap());
+    assert!(near.values().all(|s| s.len() == 1), "{near:?}");
+    // a slow crane: lots of a step also go to the other stocker
+    let slow = BayBuffer { lots_per_tool: 1, handling_min: 10.0, ..BayBuffer::default() };
+    let spread = stockers_per_step(&simulate(Some(slow), 2, false).unwrap());
+    assert!(spread.values().any(|s| s.len() == 2), "{spread:?}");
+}

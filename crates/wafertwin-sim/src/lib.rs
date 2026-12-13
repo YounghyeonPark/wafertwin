@@ -108,12 +108,14 @@
 //! leaves (`retrieve`, `value` = minutes stored) and moves to the bay. Super
 //! hot lots always go to the bay. Without it nothing changes.
 //! `BayBuffer::stocker_lots` caps a stocker's lots (those on their way
-//! included): a full one passes the lot to the next nearest; a lot already in
-//! a stocker nearer to its bay than the free ones, or with all full, goes to
-//! the bay anyway. `BayBuffer::handling_min`: each stocker's crane stores and
-//! retrieves one lot at a time (first come, first served); `store` comes when
-//! the crane has put the lot away, `retrieve` when it has handed it out (its
-//! bay place is kept from the retrieval's request).
+//! included). `BayBuffer::handling_min`: each stocker's `BayBuffer::cranes`
+//! store and retrieve one lot at a time each (first come, first served, on
+//! the crane free first); `store` comes when a crane has put the lot away,
+//! `retrieve` when it has handed it out (its bay place is kept from the
+//! retrieval's request). A lot goes to the stocker with room where the
+//! cranes' backlog plus the rail minutes from it to the bay is least, the
+//! nearest of equals (without handling: the nearest with room); never to one
+//! farther than the stocker it is in. With all full it goes to the bay.
 //!
 //! Intrabay rails: a tool with a load port in the AMHS graph (a `port` node
 //! with its `tool_id`, e.g. from `wafertwin_amhs::add_intrabay`) gets its lots
@@ -572,10 +574,10 @@ struct Sim<'a> {
     /// when its crane is free; the stockers' room and handling minutes.
     buffer: Option<Vec<usize>>,
     bay_lots: Vec<usize>,
-    park_at: Vec<Vec<usize>>,
+    park_at: Vec<Vec<(usize, f64)>>,
     parked: Vec<Vec<(usize, f64)>>,
     stocker_lots: Vec<usize>,
-    crane_free: Vec<f64>,
+    crane_free: Vec<Vec<f64>>,
     stocker_room: usize,
     handling: f64,
     /// Rail blocking: edges and their occupancy.
@@ -928,11 +930,11 @@ impl<'a> Sim<'a> {
                         .collect();
                     // stable: the first of equally near stockers first
                     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    near.into_iter().map(|(_, s)| s).collect()
+                    near.into_iter().map(|(d, s)| (s, d / amhs.vehicle_speed_m_s / 60.0)).collect()
                 })
                 .collect();
             sim.stocker_lots = vec![0; sim.bays.len()];
-            sim.crane_free = vec![0.0; sim.bays.len()];
+            sim.crane_free = vec![vec![0.0; b.cranes.max(1) as usize]; sim.bays.len()];
             sim.stocker_room = if b.stocker_lots == 0 { usize::MAX } else { b.stocker_lots as usize };
             sim.handling = b.handling_min;
             let mut tools = vec![0u32; sim.bays.len()];
@@ -1458,8 +1460,10 @@ impl<'a> Sim<'a> {
         if self.handling <= 0.0 {
             return now;
         }
-        let end = self.crane_free[s].max(now) + self.handling;
-        self.crane_free[s] = end;
+        let cranes = &mut self.crane_free[s];
+        let k = (0..cranes.len()).min_by(|&a, &b| cranes[a].total_cmp(&cranes[b])).expect("a crane");
+        let end = cranes[k].max(now) + self.handling;
+        cranes[k] = end;
         end
     }
 
@@ -1493,16 +1497,26 @@ impl<'a> Sim<'a> {
         let (group, _) = self.destination(lot);
         if let (Some(cap), Some(g)) = (self.buffer.as_ref(), group) {
             // a full bay: to the nearest stocker instead (not super hot lots)
-            // (a full stocker: the next nearest; none nearer than the one the
-            // lot is in, or all full: the bay anyway)
+            // (the one with room where crane backlog + rail minutes to the
+            // bay is least; none nearer than the one the lot is in, or all
+            // full: the bay anyway)
             let bay = self.groups[g].bay;
             let full = self.bay_lots[bay] >= cap[bay] && !self.lots[lot].rank.0;
             let here = self.lots[lot].bay;
-            let room = |s: &usize| self.stocker_lots[*s] < self.stocker_room;
-            let park = match full {
-                true => self.park_at[bay].iter().take_while(|&&s| Some(s) != here).find(|s| room(s)).copied(),
-                false => None,
-            };
+            let mut park: Option<(usize, f64)> = None;
+            if full {
+                for &(s, minutes) in self.park_at[bay].iter().take_while(|p| Some(p.0) != here) {
+                    if self.stocker_lots[s] >= self.stocker_room {
+                        continue;
+                    }
+                    let free = self.crane_free[s].iter().copied().fold(f64::INFINITY, f64::min);
+                    let cost = (free - now).max(0.0) + minutes;
+                    if park.is_none_or(|(_, c)| cost < c) {
+                        park = Some((s, cost));
+                    }
+                }
+            }
+            let park = park.map(|(s, _)| s);
             if std::mem::take(&mut self.lots[lot].placed) {
                 // retrieved: its place is counted
             } else if let Some(s) = park {

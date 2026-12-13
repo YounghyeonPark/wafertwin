@@ -2,7 +2,7 @@
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
 //! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
-//! [--stocker-handling MIN]]`
+//! [--stocker-handling MIN] [--stocker-cranes N]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -21,7 +21,8 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine]
-                   [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]]
+                   [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
+                   [--stocker-cranes N]]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -44,7 +45,9 @@ loading or unloading stops on the rail and the ones behind it wait.
 --bay-buffer lets a bay hold K lots per tool (queued or on their way): the others wait
 in a buffer stocker, one in the middle of each AMHS lane, until a place frees.
 --stocker-lots caps a stocker at N lots (a full one passes lots to the next
-nearest); --stocker-handling gives its crane MIN minutes per store or retrieve.
+nearest); --stocker-handling gives its crane MIN minutes per store or retrieve,
+--stocker-cranes N cranes (default 1). Lots go to the stocker where the cranes'
+backlog plus the rail time to the bay is least.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
 
@@ -238,6 +241,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--bay-buffer" => opts.bay_buffer = Some(value(a)?.parse().map_err(|e| format!("--bay-buffer: {e}"))?),
             "--stocker-lots" => opts.stocker_lots = value(a)?.parse().map_err(|e| format!("--stocker-lots: {e}"))?,
             "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
+            "--stocker-cranes" => {
+                opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?
+            }
             "--solver" => opts.solver = value(a)?,
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),

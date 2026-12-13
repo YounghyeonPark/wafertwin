@@ -154,24 +154,30 @@ the line at the 4-lot furnaces), hence the room per tool.
 Stockers can be limited too: `--stocker-lots N` (`BayBuffer.stocker_lots`)
 caps a stocker at N lots, those on their way included (a full one passes
 the lot to the next nearest; with all full it goes to its bay anyway), and
-`--stocker-handling MIN` (`BayBuffer.handling_min`) gives each stocker one
-crane that stores and retrieves one lot at a time. The spine fab has three
-stockers (the line's and one per aisle); one aisle's buffer takes most
-lots. Same run, 2 lots per tool:
+`--stocker-handling MIN` (`BayBuffer.handling_min`) and `--stocker-cranes N`
+(`BayBuffer.cranes`, default 1) give each stocker N cranes that store and
+retrieve one lot at a time each. A lot goes to the stocker with room where
+the cranes' backlog plus the rail minutes to its bay is least (without
+handling: the nearest). The spine fab has three stockers (the line's and
+one per aisle), and one aisle's buffer is the nearest for most bays. Same
+run:
 
-| stockers | lots shipped | lots stored | mean stored (min) | mean CT (h) |
+| bay buffer, stockers | lots shipped | lots stored | mean stored (min) | mean CT (h) |
 | --- | --- | --- | --- | --- |
-| no limit, no handling | 1,244 | 4,230 | 31.0 | 154.6 |
-| crane 1 min | 1,239 | 4,330 | 32.9 | 155.1 |
-| crane 2 min | 675 | 7,607 | 1,374 | 191.8 |
-| crane 2 min, 20 lots a stocker | 1,243 | 3,793 | 38.2 | 154.9 |
-| crane 2 min, 50 lots a stocker | 1,176 | 12,392 | 126.5 | 167.4 |
+| 2 per tool, no handling | 1,244 | 4,230 | 31.0 | 154.6 |
+| 2 per tool, crane 2 min, nearest stocker only | 675 | 7,607 | 1,374 | 191.8 |
+| 2 per tool, crane 2 min | 1,243 | 3,905 | 32.0 | 155.2 |
+| 2 per tool, 2 cranes of 4 min | 1,243 | 3,951 | 37.1 | 154.5 |
+| 1 per tool, no handling | 1,240 | 18,870 | 21.7 | 155.7 |
+| 1 per tool, crane 2 min | 1,205 | 17,538 | 59.8 | 156.2 |
+| 1 per tool, 2 cranes of 2 min | 1,237 | 18,066 | 22.4 | 155.5 |
 
-A 2-minute crane at the busy aisle's stocker keeps up until a burst on day
-12. After that, lots waiting for the crane hold their bay places, so more
-lots are stored than it can hand out, and the line does not recover (13,000
-crane moves there against 1,000 at the other stockers). Capping the
-stockers spreads the lots over all three and avoids it.
+With only the nearest stocker (the first version), a 2-minute crane at the
+busy aisle's stocker keeps up until a burst on day 12. After that, lots
+waiting for the crane hold their bay places, so more lots are stored than
+it can hand out, and the line does not recover. Weighing the crane backlog
+spreads the lots over the stockers and avoids the collapse. With 1 lot per
+tool a second crane is needed.
 
 ## From a floor-plan drawing
 

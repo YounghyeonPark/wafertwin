@@ -134,4 +134,5 @@ def run(
     bay_buffer: int | None = None,
     stocker_lots: int = 0,
     stocker_handling_min: float = 0.0,
+    stocker_cranes: int = 1,
 ) -> list[str]: ...

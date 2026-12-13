@@ -6,6 +6,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Stocker cranes (schema 0.22.0): `BayBuffer.cranes` (default 1, CLI
+  `--stocker-cranes N`); a lot goes to the stocker with room where the
+  cranes' backlog plus the rail minutes to its bay is least (the nearest
+  without handling, so runs without `handling_min` are unchanged).
 - Stocker capacity and handling (schema 0.21.0): `BayBuffer.stocker_lots`
   (lots a stocker holds, those on their way included; a full one passes the
   lot to the next nearest, all full: to the bay) and `BayBuffer.handling_min`

@@ -364,8 +364,14 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    1 min crane costs 0.5 h CT. A 2 min crane collapses the busy aisle's
    stocker after a burst on day 12: 675 vs 1,244 shipped, because lots
    waiting for the crane hold bay places. A 20-lot cap spreads the lots
-   and prevents it. Open: several cranes per stocker, buffering at the
-   origin (lot stays on the tool's port).
+   and prevents it. Cranes and load-aware choice done 2026-12-13, schema
+   0.22.0: `BayBuffer.cranes` (`crane_free[s]` per crane, earliest free
+   books), CLI `--stocker-cranes`; stocker = least (crane backlog + rail
+   minutes stocker -> bay) among those with room before the lot's own,
+   strict `<` so equals keep the nearest (without handling: unchanged).
+   2 per tool, crane 2 min: 1,243 shipped (was 675); 1 per tool, crane
+   2 min: 1,205, with 2 cranes 1,237 (tests `buffer.rs`). Open: buffering
+   at the origin (lot stays on the tool's port).
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

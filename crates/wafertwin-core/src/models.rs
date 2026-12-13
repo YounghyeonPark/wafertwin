@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.21.0";
+pub const SCHEMA_VERSION: &str = "0.22.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1125,10 +1125,11 @@ pub struct Scenario {
 /// their way there count; lots in process do not. A lot that would exceed it
 /// goes to the stocker nearest to its bay and is fetched, by rank and then the
 /// time it was stored, when a place frees. Super hot lots always go to the bay.
-/// A stocker holds `stocker_lots` lots (0: no limit; a full one passes the lot
-/// on to the next nearest, and with all full it goes to its bay anyway); its
-/// one crane stores and retrieves one lot at a time, `handling_min` each.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+/// A stocker holds `stocker_lots` lots (0: no limit; with all full the lot goes
+/// to its bay anyway); its `cranes` store and retrieve one lot at a time
+/// each, `handling_min` a lot. A lot goes to the stocker with room where the
+/// cranes' backlog plus the rail minutes to the bay is least.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayBuffer {
     /// Lots a bay holds whatever its tools (side-track storage)
@@ -1147,6 +1148,10 @@ pub struct BayBuffer {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(range(min = 0), extend("default" = 0.0))]
     pub handling_min: f64,
+    /// Cranes per stocker, each handling one lot at a time
+    #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
+    #[schemars(range(min = 1), extend("default" = 1))]
+    pub cranes: u32,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -1162,7 +1167,13 @@ impl BayBuffer {
 
 impl Validate for BayBuffer {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).ge("handling_min", self.handling_min, 0.0);
+        Checker::new(path, issues).ge("handling_min", self.handling_min, 0.0).ge("cranes", f64::from(self.cranes), 1.0);
+    }
+}
+
+impl Default for BayBuffer {
+    fn default() -> Self {
+        Self { lots: 0, lots_per_tool: 0, stocker_lots: 0, handling_min: 0.0, cranes: 1 }
     }
 }
 
