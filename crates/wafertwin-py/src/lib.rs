@@ -609,7 +609,9 @@ fn sim_events(
     }
     result.map_err(|e| match e {
         // not a bad input: the run itself got stuck
-        wafertwin_sim::SimError::RailDeadlock { .. } => PyRuntimeError::new_err(e.to_string()),
+        wafertwin_sim::SimError::RailDeadlock { .. } | wafertwin_sim::SimError::PortDeadlock { .. } => {
+            PyRuntimeError::new_err(e.to_string())
+        }
         e => err("simulation", e),
     })
 }
@@ -865,7 +867,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
-                    bottleneck_h=None, bottleneck=None, stream=false))]
+                    bottleneck_h=None, bottleneck=None, stream=false, port_lots=0))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -897,6 +899,7 @@ fn run(
     bottleneck_h: Option<f64>,
     bottleneck: Option<String>,
     stream: bool,
+    port_lots: u32,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -928,6 +931,7 @@ fn run(
         bottleneck_h,
         bottleneck,
         stream,
+        port_lots,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

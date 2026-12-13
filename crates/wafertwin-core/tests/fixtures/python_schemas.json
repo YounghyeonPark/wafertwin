@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/Route.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/Route.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -819,8 +819,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -863,8 +863,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "Layout": {
   "$defs": {
@@ -993,8 +993,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/Layout.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/Layout.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1107,14 +1107,14 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "Scenario": {
   "$defs": {
    "BayBuffer": {
     "additionalProperties": false,
-    "description": "Lot room of the bays: ``lots`` + ``lots_per_tool`` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds ``stocker_lots`` lots (0: no limit; with all full the lot goes\nto its bay anyway); its ``cranes`` store and retrieve one lot at a time\neach, ``handling_min`` a lot. A lot goes to the stocker with room where the\ncranes' backlog plus the rail minutes to the bay is least. With\n``hold_at_origin`` a lot for a full bay stays where it is (on the port of\nthe tool it left, or at the line's stocker) instead, and no stocker is\nneeded.",
+    "description": "Lot room of the bays: ``lots`` + ``lots_per_tool`` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds ``stocker_lots`` lots (0: no limit; with all full the lot goes\nto its bay anyway); its ``cranes`` store and retrieve one lot at a time\neach, ``handling_min`` a lot. A lot goes to the stocker with room where the\ncranes' backlog plus the rail minutes to the bay is least. With\n``hold_at_origin`` a lot for a full bay stays where it is (on the port of\nthe tool it left, or at the line's stocker) instead, and no stocker is\nneeded. Then ``port_lots`` caps the lots on a tool's port: a tool whose\nport is full takes no job (state BLOCKED) until one leaves.",
     "properties": {
      "lots": {
       "default": 0,
@@ -1156,6 +1156,13 @@
       "description": "A lot for a full bay waits where it is (the port of the tool it left) instead of in a stocker",
       "title": "Hold At Origin",
       "type": "boolean"
+     },
+     "port_lots": {
+      "default": 0,
+      "description": "With hold_at_origin: lots a tool's port holds (0: no limit); a tool whose port is full takes no job (state BLOCKED)",
+      "minimum": 0,
+      "title": "Port Lots",
+      "type": "integer"
      }
     },
     "title": "BayBuffer",
@@ -1353,8 +1360,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1504,8 +1511,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -1678,8 +1685,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -1790,8 +1797,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "Recipe": {
   "$defs": {
@@ -1889,8 +1896,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.27.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -1941,7 +1948,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.26.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.27.0"
  }
 }

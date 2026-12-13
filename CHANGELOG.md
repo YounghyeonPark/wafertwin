@@ -6,6 +6,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Port occupancy (schema 0.27.0): `BayBuffer.port_lots` (needs
+  `hold_at_origin`; CLI `--port-lots N`, Python `run(port_lots=)`). Lots
+  held at the origin take up the port of the tool they left, and a tool with
+  a full port takes no job (state `BLOCKED`, `GroupKpi.blocked_share`). A
+  circle of blocked tools waiting for each other's full bays stops the run
+  with `SimError::PortDeadlock` (Python `RuntimeError`). Large spine fab, 30
+  days, 1 lot per tool, 2 per port: -4 % output, CT +4 h.
 - Event streaming: `wafertwin run --stream` (needs `--format parquet`;
   Python `run(stream=True)`). The simulator hands its events over in
   batches (`wafertwin_sim::run_with`, `STREAM_CHUNK`) into a temporary

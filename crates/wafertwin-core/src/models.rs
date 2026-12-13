@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.26.0";
+pub const SCHEMA_VERSION: &str = "0.27.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1194,7 +1194,8 @@ impl Validate for ReleaseControl {
 /// cranes' backlog plus the rail minutes to the bay is least. With
 /// `hold_at_origin` a lot for a full bay stays where it is (on the port of
 /// the tool it left, or at the line's stocker) instead, and no stocker is
-/// needed.
+/// needed. Then `port_lots` caps the lots on a tool's port: a tool whose
+/// port is full takes no job (state BLOCKED) until one leaves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BayBuffer {
@@ -1222,6 +1223,10 @@ pub struct BayBuffer {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub hold_at_origin: bool,
+    /// With `hold_at_origin`: lots a tool's port holds (0: no limit); a tool whose port is full takes no job (state BLOCKED)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[schemars(extend("default" = 0))]
+    pub port_lots: u32,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -1237,13 +1242,25 @@ impl BayBuffer {
 
 impl Validate for BayBuffer {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).ge("handling_min", self.handling_min, 0.0).ge("cranes", f64::from(self.cranes), 1.0);
+        let mut c = Checker::new(path, issues);
+        c.ge("handling_min", self.handling_min, 0.0).ge("cranes", f64::from(self.cranes), 1.0);
+        if self.port_lots > 0 && !self.hold_at_origin {
+            c.fail("port_lots", "needs hold_at_origin".into());
+        }
     }
 }
 
 impl Default for BayBuffer {
     fn default() -> Self {
-        Self { lots: 0, lots_per_tool: 0, stocker_lots: 0, handling_min: 0.0, cranes: 1, hold_at_origin: false }
+        Self {
+            lots: 0,
+            lots_per_tool: 0,
+            stocker_lots: 0,
+            handling_min: 0.0,
+            cranes: 1,
+            hold_at_origin: false,
+            port_lots: 0,
+        }
     }
 }
 

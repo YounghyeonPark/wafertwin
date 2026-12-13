@@ -24,6 +24,8 @@ class GroupKpi(BaseModel):
     mean_queue_min: float
     setup_share: float | None = None
     """Share of tool time in SETUP; only for groups whose tools were set up."""
+    blocked_share: float | None = None
+    """Share of tool time BLOCKED by a full port; only for groups whose tools were blocked."""
     reworks: int | None = None
     """Lots sent back for rework after a step run here; only when there were any."""
     queue_time_violations: int | None = None
@@ -130,7 +132,14 @@ class Kpis(BaseModel):
         # as the engine writes kpis.json: no "delivery" key without due dates,
         # no "products" key without product ids, and none of the optional counts
         # and shares (setups, rework, queue times) that did not occur
-        optional = ("setup_share", "reworks", "queue_time_violations", "condition_alarms", "predictive_maintenances")
+        optional = (
+            "setup_share",
+            "blocked_share",
+            "reworks",
+            "queue_time_violations",
+            "condition_alarms",
+            "predictive_maintenances",
+        )
         exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
         if self.transport is None:
             exclude["transport"] = True

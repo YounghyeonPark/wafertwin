@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.26.0"
+SCHEMA_VERSION = "0.27.0"
 
 
 class _Model(BaseModel):
@@ -496,7 +496,8 @@ class BayBuffer(_Model):
     cranes' backlog plus the rail minutes to the bay is least. With
     ``hold_at_origin`` a lot for a full bay stays where it is (on the port of
     the tool it left, or at the line's stocker) instead, and no stocker is
-    needed."""
+    needed. Then ``port_lots`` caps the lots on a tool's port: a tool whose
+    port is full takes no job (state BLOCKED) until one leaves."""
 
     lots: int = Field(default=0, ge=0, description="Lots a bay holds whatever its tools (side-track storage)")
     lots_per_tool: int = Field(default=0, ge=0, description="Lots a bay holds per tool in it (load ports)")
@@ -511,6 +512,18 @@ class BayBuffer(_Model):
         default=False,
         description="A lot for a full bay waits where it is (the port of the tool it left) instead of in a stocker",
     )
+    port_lots: int = Field(
+        default=0,
+        ge=0,
+        description="With hold_at_origin: lots a tool's port holds (0: no limit); a tool whose port is full takes"
+        " no job (state BLOCKED)",
+    )
+
+    @model_validator(mode="after")
+    def _ports(self) -> BayBuffer:
+        if self.port_lots > 0 and not self.hold_at_origin:
+            raise ValueError("port_lots needs hold_at_origin")
+        return self
 
 
 class ReleaseControl(_Model):

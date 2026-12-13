@@ -793,6 +793,14 @@ def test_bay_buffer(fab, run2):
     origin = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": held}), loop)
     holds = [e for e in origin if e.kind == "store"]
     assert holds and all(not e.location.startswith("BUFFER") for e in holds)
+    # one lot on a tool's port: tools block (or the line jams for good)
+    ported = held.model_copy(update={"port_lots": 1})
+    blocked = sim.run(fab.products, fab.routes, groups, line, scenario.model_copy(update={"bay_buffer": ported}), loop)
+    assert any(e.state == "BLOCKED" for e in blocked)
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    assert any(g.blocked_share for g in analytics.compute(blocked, tg).groups)
+    with pytest.raises(ValueError, match="port_lots needs hold_at_origin"):
+        BayBuffer(lots_per_tool=1, port_lots=1)
     assert '"storage"' not in analytics.compute(plain).model_dump_json()
     # a crane taking 3 min a lot: stores and retrieves at least that far apart
     slow = scenario.model_copy(update={"bay_buffer": BayBuffer(lots_per_tool=1, stocker_lots=5, handling_min=3.0)})

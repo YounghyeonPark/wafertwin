@@ -7,7 +7,7 @@ use wafertwin_core::{
     AmhsGraph, Bay, BayBuffer, EventKind, Layout, Placement, ProductSpec, Registry, Route, Scenario, SimEvent,
     from_value,
 };
-use wafertwin_sim::{SimError, SimInput, run};
+use wafertwin_sim::{SimError, SimInput, run_with};
 
 const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 
@@ -17,6 +17,12 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// 1, a buffer stocker in the middle of the loop's lane; 2, also the line's
 /// stocker STK east of bay B.
 fn simulate(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> Result<Vec<SimEvent>, SimError> {
+    let (events, done) = simulate_until(buffer, stockers, vehicles);
+    done.map(|()| events)
+}
+
+/// The events up to the end or an error (streamed), and how the run ended.
+fn simulate_until(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> (Vec<SimEvent>, Result<(), SimError>) {
     let products: Vec<ProductSpec> = vec![
         from_value(json!({"id": "P", "name": "P", "route_id": "R", "release_dist": "exponential",
                           "wafer_starts_per_month": 25.0 * MONTH_MIN / 34.0}))
@@ -83,7 +89,9 @@ fn simulate(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> Result<V
         equipment: &equipment,
         recipes: &recipes,
     };
-    run(input, &registry)
+    let mut events = Vec::new();
+    let done = run_with(input, &registry, &mut |batch| events.append(batch));
+    (events, done)
 }
 
 fn count(events: &[SimEvent], kind: EventKind) -> usize {
@@ -306,4 +314,64 @@ fn held_at_origin_a_lot_waits_where_it_is() {
         let (a, b) = (count(&plain, EventKind::LotShip) as f64, count(&events, EventKind::LotShip) as f64);
         assert!((a - b).abs() <= 0.03 * a, "shipped {a} without, {b} held at origin");
     }
+}
+
+#[test]
+fn a_full_port_blocks_its_tool_until_the_line_jams() {
+    for vehicles in [false, true] {
+        // A -> B -> A with one place per tool in each bay and one on each
+        // port: tools block, and at last A's lots wait for B and B's for A
+        let ports = |n| Some(BayBuffer { port_lots: n, ..at_origin(1).unwrap() });
+        let (events, done) = simulate_until(ports(1), 0, vehicles);
+        match done {
+            Err(SimError::PortDeadlock { groups, t_min }) => {
+                assert_eq!(groups, ["A", "B"]);
+                assert!(t_min > 60.0 && events.last().is_some_and(|e| e.t <= t_min), "{t_min}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // per tool: lots held on its port, and whether it is blocked
+        let mut on_port: HashMap<&str, i32> = HashMap::new();
+        let mut port_of: HashMap<&str, &str> = HashMap::new();
+        let mut last_tool: HashMap<&str, &str> = HashMap::new();
+        let mut state: HashMap<&str, &str> = HashMap::new();
+        let mut blocked = 0;
+        for e in &events {
+            let lot = e.lot_id.as_deref().unwrap_or("");
+            match e.kind {
+                EventKind::TrackOut => drop(last_tool.insert(lot, e.tool_id.as_deref().unwrap())),
+                EventKind::Store if e.location.as_deref() != Some("__start__") => {
+                    let tool = last_tool[lot];
+                    *on_port.entry(tool).or_default() += 1;
+                    port_of.insert(lot, tool);
+                }
+                EventKind::Retrieve => {
+                    if let Some(tool) = port_of.remove(lot) {
+                        *on_port.entry(tool).or_default() -= 1;
+                    }
+                }
+                EventKind::ToolState => {
+                    let (tool, s) = (e.tool_id.as_deref().unwrap(), e.state.as_deref().unwrap());
+                    if s == "BLOCKED" {
+                        blocked += 1;
+                        assert!(on_port[tool] >= 1, "{tool} blocked with an empty port");
+                    }
+                    state.insert(tool, s);
+                }
+                EventKind::TrackIn => {
+                    let tool = e.tool_id.as_deref().unwrap();
+                    assert_ne!(state.get(tool), Some(&"BLOCKED"), "{tool} started while blocked at {}", e.t);
+                    assert_eq!(on_port.get(tool).copied().unwrap_or(0), 0, "{tool} started with a full port");
+                }
+                _ => {}
+            }
+        }
+        assert!(blocked >= 3, "{blocked} blocks");
+        // at the end every tool is blocked
+        assert!(["A-01", "A-02", "B-01"].iter().all(|t| state.get(t) == Some(&"BLOCKED")), "{state:?}");
+        // no limit: the same events as without port_lots
+        assert_eq!(simulate(ports(0), 0, vehicles).unwrap(), simulate(at_origin(1), 0, vehicles).unwrap());
+    }
+    let issues = from_value::<BayBuffer>(json!({"lots_per_tool": 1, "port_lots": 1})).unwrap_err().to_string();
+    assert!(issues.contains("needs hold_at_origin"), "{issues}");
 }

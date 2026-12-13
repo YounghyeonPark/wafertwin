@@ -17,7 +17,7 @@
     },
     "BayBuffer": {
       "additionalProperties": false,
-      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds `stocker_lots` lots (0: no limit; with all full the lot goes\nto its bay anyway); its `cranes` store and retrieve one lot at a time\neach, `handling_min` a lot. A lot goes to the stocker with room where the\ncranes' backlog plus the rail minutes to the bay is least. With\n`hold_at_origin` a lot for a full bay stays where it is (on the port of\nthe tool it left, or at the line's stocker) instead, and no stocker is\nneeded.",
+      "description": "Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at\nleast one). Lots waiting at a bay (queued or held by start control) and on\ntheir way there count; lots in process do not. A lot that would exceed it\ngoes to the stocker nearest to its bay and is fetched, by rank and then the\ntime it was stored, when a place frees. Super hot lots always go to the bay.\nA stocker holds `stocker_lots` lots (0: no limit; with all full the lot goes\nto its bay anyway); its `cranes` store and retrieve one lot at a time\neach, `handling_min` a lot. A lot goes to the stocker with room where the\ncranes' backlog plus the rail minutes to the bay is least. With\n`hold_at_origin` a lot for a full bay stays where it is (on the port of\nthe tool it left, or at the line's stocker) instead, and no stocker is\nneeded. Then `port_lots` caps the lots on a tool's port: a tool whose\nport is full takes no job (state BLOCKED) until one leaves.",
       "properties": {
         "cranes": {
           "default": 1,
@@ -48,6 +48,13 @@
         "lots_per_tool": {
           "default": 0,
           "description": "Lots a bay holds per tool in it (load ports)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "port_lots": {
+          "default": 0,
+          "description": "With `hold_at_origin`: lots a tool's port holds (0: no limit); a tool whose port is full takes no job (state BLOCKED)",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -114,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.26.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.27.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -220,5 +227,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.26.0"
+  "x-wafertwin-schema-version": "0.27.0"
 }

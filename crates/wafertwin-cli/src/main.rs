@@ -2,7 +2,7 @@
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
 //! [--format text|parquet [--stream]] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
-//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin]]`
+//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -24,7 +24,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
-                   [--stocker-cranes N] [--hold-at-origin]]
+                   [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -64,7 +64,9 @@ in a buffer stocker, one in the middle of each AMHS lane, until a place frees.
 nearest); --stocker-handling gives its crane MIN minutes per store or retrieve,
 --stocker-cranes N cranes (default 1). Lots go to the stocker where the cranes'
 backlog plus the rail time to the bay is least. --hold-at-origin keeps such a
-lot where it is (on the port of the tool it left) instead, without stockers.
+lot where it is (on the port of the tool it left) instead, without stockers;
+--port-lots N then lets a tool's port hold N such lots: a tool with a full port
+takes no job (BLOCKED) until one leaves.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
 
@@ -260,6 +262,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
             "--hold-at-origin" => opts.hold_at_origin = true,
             "--stream" => opts.stream = true,
+            "--port-lots" => opts.port_lots = value(a)?.parse().map_err(|e| format!("--port-lots: {e}"))?,
             "--stocker-cranes" => {
                 opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?
             }

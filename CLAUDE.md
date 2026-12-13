@@ -402,7 +402,18 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `location(lot)` (bay or `__start__`), `parked[bay]`; `unpark` sends a
    held lot at once (`retrieve` event, no crane). The held lot does not
    occupy its tool's port (simplification). Large spine fab 30 days: moves
-   -8 % at 1 per tool, CT within noise (154.4 vs 155.0 h).
+   -8 % at 1 per tool, CT within noise (154.4 vs 155.0 h). Port occupancy
+   done 2026-12-13, schema 0.27.0: `BayBuffer.port_lots` (needs
+   hold_at_origin; CLI `--port-lots`): `Lot.port` (tool whose port it is
+   on), `Tool.on_port`/`blocked`; `release_tool` with a full port -> state
+   BLOCKED (not free); `leave_port` at the held lot's retrieve unblocks via
+   `release_tool`; PmDue, condition alarms and failures `unblock` (a
+   repair/PM end re-checks); `port_deadlock()` (greatest fixpoint: groups
+   with all tools blocked whose port lots all wait for full bays of such
+   groups) at each block -> `SimError::PortDeadlock` (py RuntimeError).
+   `GroupKpi.blocked_share`. A -> B -> A test line with 1 per tool jams
+   whatever the ports (tests `buffer.rs`); large spine fab 30 days, 1 per
+   tool, 2 per port: 1,198 vs 1,245 shipped, CT 159.0 vs 155.0 h, no jam.
    Look-ahead batching done 2026-12-13, schema 0.23.0:
    `Scenario.batch_policy` (`BatchPolicy::MaxWait` default | `LookAhead`;
    CLI `--batch-policy`). Sim: `batching[g]`, `due[g]` (lot -> eta; set in

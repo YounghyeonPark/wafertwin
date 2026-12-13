@@ -245,6 +245,15 @@ pub enum SimError {
         /// The vehicles that wait.
         vehicles: Vec<String>,
     },
+    /// Tools blocked by full ports wait for full bays whose tools are
+    /// blocked in turn (`BayBuffer::port_lots`): the line can never move again.
+    #[error("port deadlock at t = {t_min} min: tool groups {groups:?} are blocked by lots for each other's full bays")]
+    PortDeadlock {
+        /// When it happened.
+        t_min: f64,
+        /// The tool groups whose tools are all blocked for good.
+        groups: Vec<String>,
+    },
     /// A tool's load port cannot be reached from its bay's port or back.
     #[error("no rail between {bay:?} and the load port {port:?}")]
     NoIntrabayPath {
@@ -431,6 +440,8 @@ struct Lot {
     placed: bool,
     /// Waiting where it is for its full bay (`BayBuffer::hold_at_origin`).
     held: bool,
+    /// The tool on whose port it waits (`BayBuffer::port_lots`).
+    port: Option<usize>,
     /// The batching group it is due at (`BatchPolicy::LookAhead`).
     due_at: Option<usize>,
     /// The group whose waiting work it counts in, and its minutes there.
@@ -529,6 +540,10 @@ struct Tool<'a> {
     /// Minutes from the bay's port to the tool's load port and back, handling
     /// included, when the AMHS graph has one (intrabay rails).
     intrabay: Option<(f64, f64)>,
+    /// Lots from it waiting on its port for their full bay (`BayBuffer::port_lots`).
+    on_port: u32,
+    /// Its port is full: it takes no job until a lot leaves it (state BLOCKED).
+    blocked: bool,
 }
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
@@ -651,6 +666,8 @@ struct Sim<'a> {
     stocker_room: usize,
     handling: f64,
     hold_at_origin: bool,
+    /// Lots a tool's port holds while they wait there (0: no limit).
+    port_lots: u32,
     /// `BatchPolicy::LookAhead`: per group whether it batches, and the lots
     /// due there with their expected arrival.
     /// WINQ: whether any group needs the work waiting at others, each
@@ -905,6 +922,7 @@ impl<'a> Sim<'a> {
             stocker_room: usize::MAX,
             handling: 0.0,
             hold_at_origin: false,
+            port_lots: 0,
             track_work: false,
             members: Vec::new(),
             control: input.scenario.release_control.is_some(),
@@ -995,6 +1013,8 @@ impl<'a> Sim<'a> {
                     false_alarm_rng: None,
                     down: false,
                     intrabay: None,
+                    on_port: 0,
+                    blocked: false,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -1102,6 +1122,7 @@ impl<'a> Sim<'a> {
                 return Err(SimError::BufferWithoutStocker);
             }
             sim.hold_at_origin = b.hold_at_origin;
+            sim.port_lots = b.port_lots;
             let port = |b: usize| format!("port-{}", sim.bays[b]);
             sim.park_at = (0..sim.bays.len())
                 .map(|bay| {
@@ -1355,7 +1376,7 @@ impl<'a> Sim<'a> {
         if action == MaintenanceAction::Ignore {
             return;
         }
-        if self.take_free(tool) {
+        if self.take_free(tool) || self.unblock(tool) {
             self.start_maintenance(tool, now);
         } else if action == MaintenanceAction::Now && !self.tools[tool].in_pm {
             let hours = self.monitoring(tool).maintenance_h;
@@ -1434,6 +1455,7 @@ impl<'a> Sim<'a> {
             park: None,
             placed: false,
             held: false,
+            port: None,
             due_at: None,
             work_at: None,
             bn_left: 0.0,
@@ -1753,7 +1775,11 @@ impl<'a> Sim<'a> {
                 e.location = Some(self.location(lot));
                 e.value = Some(now - since);
                 self.events.push(e);
+                let port = self.lots[lot].port.take();
                 self.transport(lot, now);
+                if let Some(tool) = port {
+                    self.leave_port(tool, now);
+                }
                 continue;
             }
             let end = self.crane(lot, now);
@@ -1777,6 +1803,62 @@ impl<'a> Sim<'a> {
         let end = cranes[k].max(now) + self.handling;
         cranes[k] = end;
         end
+    }
+
+    /// A held lot left the port of `tool`: a tool blocked by its full port
+    /// takes work again.
+    fn leave_port(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        tl.on_port -= 1;
+        if tl.blocked && tl.on_port < self.port_lots {
+            tl.blocked = false;
+            self.release_tool(tool, now);
+        }
+    }
+
+    /// The tool groups blocked for good: all their tools blocked, every lot on
+    /// their ports bound for a full bay whose tool groups are all blocked for
+    /// good too (the largest such set; empty when the line can still move).
+    fn port_deadlock(&self) -> Vec<String> {
+        let cap = self.buffer.as_ref().expect("ports with bay buffers");
+        let mut stuck: Vec<bool> = self
+            .members
+            .iter()
+            .map(|tools| !tools.is_empty() && tools.iter().all(|&t| self.tools[t].blocked))
+            .collect();
+        // bound for: (group of the tool whose port the lot is on, its bay)
+        let mut waits = Vec::new();
+        for (bay, parked) in self.parked.iter().enumerate() {
+            for &(lot, _) in parked {
+                if let Some(t) = self.lots[lot].port {
+                    waits.push((self.tools[t].group, bay));
+                }
+            }
+        }
+        loop {
+            let bay_stuck: Vec<bool> = (0..self.bays.len())
+                .map(|b| {
+                    self.bay_lots.get(b).is_some_and(|&n| n >= cap[b])
+                        && (0..self.groups.len()).filter(|&g| self.groups[g].bay == b).all(|g| stuck[g])
+                })
+                .collect();
+            let mut changed = false;
+            for &(g, bay) in &waits {
+                if stuck[g] && !bay_stuck[bay] {
+                    stuck[g] = false;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        (0..self.groups.len()).filter(|&g| stuck[g]).map(|g| self.groups[g].tg.id.clone()).collect()
+    }
+
+    /// Takes a tool out of BLOCKED (for a PM, maintenance or failure); whether it was.
+    fn unblock(&mut self, tool: usize) -> bool {
+        std::mem::take(&mut self.tools[tool].blocked)
     }
 
     /// Where the lot is: its bay (or stocker), or the start.
@@ -1855,6 +1937,10 @@ impl<'a> Sim<'a> {
                 // it waits where it is until its bay has room
                 self.expect(lot, None, now);
                 self.lots[lot].held = true;
+                if let Some(tool) = self.lots[lot].from_tool.filter(|_| self.port_lots > 0) {
+                    self.tools[tool].on_port += 1;
+                    self.lots[lot].port = Some(tool);
+                }
                 let mut e = event(now, EventKind::Store);
                 e.lot_id = Some(self.lots[lot].id.clone());
                 e.step_id = Some(self.step_id(lot));
@@ -2331,6 +2417,16 @@ impl<'a> Sim<'a> {
             self.start_pm(tool, now);
             return;
         }
+        if self.port_lots > 0 && self.tools[tool].on_port >= self.port_lots {
+            // nowhere to unload a job: it waits for a lot to leave its port
+            self.tools[tool].blocked = true;
+            self.emit_tool_state(now, tool, "BLOCKED");
+            let groups = self.port_deadlock();
+            if !groups.is_empty() && self.halt.is_none() {
+                self.halt = Some(SimError::PortDeadlock { t_min: now, groups });
+            }
+            return;
+        }
         let gi = self.tools[tool].group;
         self.groups[gi].free.push(tool);
         self.emit_tool_state(now, tool, "IDLE");
@@ -2416,7 +2512,9 @@ impl<'a> Sim<'a> {
                     // preempt: remaining process time resumes after repair
                     if !self.pause_job(tool, now, ttr) {
                         // an idle tool is free; one whose failure waited for a PM is not
-                        self.take_free(tool);
+                        if !self.take_free(tool) {
+                            self.unblock(tool);
+                        }
                     }
                     self.at(now + ttr, Action::Repair { tool });
                 }
@@ -2523,6 +2621,8 @@ impl<'a> Sim<'a> {
                     let g = &mut self.groups[self.tools[tool].group];
                     if let Some(pos) = g.free.iter().position(|&t| t == tool) {
                         g.free.remove(pos);
+                        self.start_pm(tool, now);
+                    } else if self.unblock(tool) {
                         self.start_pm(tool, now);
                     }
                 }

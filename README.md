@@ -203,9 +203,8 @@ tool a second crane is needed.
 where it is instead: on the port of the tool it left, or at the line's
 stocker before its first step. It moves straight to its bay when a place
 frees. Its wait is recorded as `store` / `retrieve` at that location, and no
-buffer stockers are needed. A held lot blocks nothing at its tool (in a
-real fab it would take up the load port). Same run, with the current
-layout solver:
+buffer stockers are needed. By default, a held lot blocks nothing at its
+tool. Same run, with the current layout solver:
 
 | bay buffer | lots stored or held | mean wait (min) | moves | mean CT (h) |
 | --- | --- | --- | --- | --- |
@@ -218,6 +217,24 @@ layout solver:
 Holding at the origin saves the detour through a stocker (8 % fewer moves
 at 1 lot per tool) for the same cycle time. A lot then waits a little
 longer, because its trip to the bay starts only when the place frees.
+
+In a real fab, a held lot takes up the tool's load port. `--port-lots N`
+(`BayBuffer.port_lots`) lets a tool's port hold N such lots. A tool whose
+port is full takes no job and goes to state `BLOCKED` until a lot leaves.
+`GroupKpi.blocked_share` gives the share of time in that state. A PM, a
+maintenance or a failure can still start on a blocked tool.
+
+Blocking can jam the line for good. Take a route A -> B -> A: A's tools
+wait with lots for a full bay B, while B's tools wait with lots for a full
+bay A. The simulator finds such a circle when a tool blocks and stops with
+`SimError::PortDeadlock` (a `RuntimeError` in Python). Small test lines
+with one place per tool jam within hours.
+
+On the large spine fab over 30 days, 1 lot per tool and 2 per port, blocking
+costs 4 % of the output (1,198 vs 1,245 lots shipped) and 4 h of cycle time
+(159.0 vs 155.0 h), and the WET groups are blocked 4-5 % of the time.
+With 2 lots per tool and 4 per port the run is back to 1,239 lots and
+154.8 h. No run on that fab jammed.
 
 ## From a floor-plan drawing
 

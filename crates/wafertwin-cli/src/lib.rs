@@ -94,6 +94,8 @@ pub struct Options {
     pub stocker_cranes: u32,
     /// With bay buffers: lots for a full bay wait where they are (no buffer stockers).
     pub hold_at_origin: bool,
+    /// With `hold_at_origin`: lots a tool's port holds (0: no limit); a full port blocks the tool.
+    pub port_lots: u32,
     /// Stream the events (needs [`Format::Parquet`]): the simulator writes
     /// them to a temporary Parquet file and keeps only what the sensors
     /// need; a second pass over the file merges the alarms in and computes
@@ -129,6 +131,7 @@ impl Default for Options {
             stocker_handling_min: 0.0,
             stocker_cranes: 1,
             hold_at_origin: false,
+            port_lots: 0,
             stream: false,
         }
     }
@@ -196,6 +199,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             handling_min: opts.stocker_handling_min,
             cranes: opts.stocker_cranes,
             hold_at_origin: opts.hold_at_origin,
+            port_lots: opts.port_lots,
             ..BayBuffer::default()
         }),
         batch_policy: opts.batch_policy,

@@ -33,6 +33,9 @@ pub struct GroupKpi {
     /// Share of tool time in SETUP (3 decimals); only for groups whose tools were set up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_share: Option<f64>,
+    /// Share of tool time BLOCKED by a full port (3 decimals); only for groups whose tools were blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_share: Option<f64>,
     /// Lots sent back for rework after a step run here; only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reworks: Option<usize>,
@@ -504,6 +507,7 @@ impl Kpi {
         let ship = &self.ship;
         let cts: Vec<f64> = ship.items.iter().filter_map(|(lot, t)| release.get(lot).map(|r| t - r)).collect();
         let setup: Option<Name> = Some("SETUP".into());
+        let blocked: Option<Name> = Some("BLOCKED".into());
         let groups: Vec<GroupKpi> = tools_in
             .iter()
             .map(|(g, tools)| {
@@ -518,6 +522,10 @@ impl Kpi {
                     alarms: alarms.get(g).copied().unwrap_or(0),
                     mean_queue_min: waits.get(g).filter(|w| !w.is_empty()).map_or(0.0, |w| py_round(mean(w), 1)),
                     setup_share: in_state.get(g).is_some_and(|m| m.contains_key(&setup)).then(|| share(g, "SETUP", n)),
+                    blocked_share: in_state
+                        .get(g)
+                        .is_some_and(|m| m.contains_key(&blocked))
+                        .then(|| share(g, "BLOCKED", n)),
                     reworks: reworks.get(g).copied().and_then(some),
                     queue_time_violations: violations.get(g).copied().and_then(some),
                     condition_alarms: condition_alarms.get(g).copied().and_then(some),
