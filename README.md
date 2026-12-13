@@ -98,20 +98,33 @@ Not modelled, and listed with the layout issues:
   is modelled, as `AmhsEdge.max_speed_m_s`)
 - vehicle acceleration
 
-HVLM over 90 days, FIFO:
+All four models over 90 days, FIFO. Each cell gives lots shipped / mean
+cycle time in hours:
 
-| floor | lots shipped | mean CT (h) | run time |
-| --- | --- | --- | --- |
-| generated layout, travel times only | 2,683 | 781.1 | 6 s |
-| SMAT2022 rails, travel times only | 2,662 | 780.3 | 7 s |
-| SMAT2022 rails, 500 vehicles | 2,642 | 784.7 | 19 s |
+| model | tools | generated layout, travel times | SMAT2022 rails, travel times | SMAT2022 rails, 500 vehicles | move (min) | vehicles busy |
+| --- | --- | --- | --- | --- | --- | --- |
+| HVLM | 1,443 | 2,683 / 781.1 | 2,662 / 780.3 | 2,642 / 784.7 | 3.17 | 8 % |
+| LVHM | 1,313 | 3,010 / 694.7 | 2,965 / 691.3 | 2,957 / 692.2 | 3.16 | 7 % |
+| HVLM_E | 1,535 | 3,558 / 699.7 | 3,475 / 709.7 | 3,448 / 712.3 | 3.17 | 10 % |
+| LVHM_E | 1,468 | 3,951 / 641.1 | 3,831 / 652.0 | 3,837 / 654.2 | 3.15 | 10 % |
+
+A run takes 6-11 s with travel times only and 18-24 s with vehicles.
+Transport limits none of the four fabs. The SMAT2022 floor costs at most
+2 % of cycle time against the generated layout, and a lot waits about
+0.25 min for a vehicle.
+
+The `_E` models add engineering lots. Their workbooks list these lots one
+by one on a `Lotrelease ... Engineering` sheet: over 2018-2025, 1-10
+wafers each. wafertwin releases each such lot type at a constant interval
+(the span divided by the lots), with the mean wafers a lot and the mean
+due allowance. The notes say so.
 
 Two corrections led there. First, lots used to go back through their
 queue's bay before leaving: 2,612 lots shipped at 784.2 h with travel
 times only. Leaving from the tool's own bay gave 2,663 lots at 775.5 h.
 Second, curves were run at the vehicle speed. Their 1 m/s limit makes the
-mean move 8 % longer (2.94 -> 3.17 min with 500 vehicles). Vehicles take
-the fastest path, not the shortest. With rail blocking as well
+mean HVLM move 8 % longer (2.94 -> 3.17 min with 500 vehicles). Vehicles
+take the fastest path, not the shortest. With rail blocking as well
 (`--rail-blocking 1` or `2`, 30 days), vehicles are blocked 0.0 min a
 move: zone control units, which stop vehicles at merges, would have
 nothing to resolve at this load. A lot waits 0.25 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not

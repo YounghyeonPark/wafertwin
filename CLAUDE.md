@@ -316,7 +316,19 @@ publishing the crates to crates.io (not decided).
    min (tests `crates/wafertwin-amhs/tests/speed.rs`). Rail blocking on
    HVLM (500 vehicles, spacing 1 or 2 m, 30 days, 9 s): blocked 0.0 min a
    move, utilization 5 %: ZCUs left out on purpose (nothing to resolve).
-   Open: delivering straight to a tool in another bay (vehicle leg). Also
+   Open: delivering straight to a tool in another bay (vehicle leg).
+   All four models done 2026-12-14 (90 days, FIFO; shipped / CT h):
+   HVLM gen 2,683/781.1, SMAT 2,662/780.3, +500 veh 2,642/784.7; LVHM
+   3,010/694.7, 2,965/691.3, 2,957/692.2; HVLM_E 3,558/699.7,
+   3,475/709.7, 3,448/712.3; LVHM_E 3,951/641.1, 3,831/652.0,
+   3,837/654.2; moves ~3.16 min, vehicles 7-10 % busy. The `_E` SMT2020
+   workbooks list engineering lots on `Lotrelease ... Engineering`
+   (`engineering_lots`: type = lot name minus `_n`; interval = span /
+   (lots - 1), lot_size = round(mean wafers), due = mean allowance; rows
+   without either are skipped with a note; tests
+   `engineering_lots_are_released_at_their_mean_interval`, fixture
+   `smt2020_mini_e.xlsx`). LVHM_E's Lotrelease routes Route_Product_E1..3
+   but its engineering sheet says Route_Product_1..3: we use Lotrelease's. Also
    done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

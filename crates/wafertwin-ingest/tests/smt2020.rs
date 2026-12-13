@@ -183,3 +183,24 @@ fn real_workbooks_convert_when_given() {
         assert!(fab.tool_groups.len() > 100 && !fab.products.is_empty(), "{}", f.display());
     }
 }
+
+#[test]
+fn engineering_lots_are_released_at_their_mean_interval() {
+    // smt2020_mini_e.xlsx: the mini workbook plus 5 engineering lots 12 h apart
+    // (4, 6, 5, 5, 5 wafers, each due 6 days after its start) and a lot type
+    // with neither a release interval nor listed lots
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/smt2020_mini_e.xlsx");
+    let import = smt2020::read(&path).unwrap();
+    let fab = FabInputs::from_raw(&import.spec).unwrap();
+    let ids: Vec<&str> = fab.products.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["Regular_A", "Hot_A", "SuperHot_A", "Engineering_A"]);
+    let eng = &fab.products[3];
+    assert_eq!(eng.lot_size, 5);
+    // a 5-wafer lot every 12 h
+    assert!(close(eng.wafer_starts_per_month, 5.0 * MINUTES_PER_MONTH / 720.0), "{}", eng.wafer_starts_per_month);
+    let regular = &fab.products[0];
+    assert!(close(eng.due_flow_factor / regular.due_flow_factor, 6.0 / 10.0), "{}", eng.due_flow_factor);
+    let notes = import.notes.join("\n");
+    assert!(notes.contains("Engineering_A (5 lots over 2 days, 5.00 wafers a lot)"), "{notes}");
+    assert!(notes.contains("not released: Ghost_A"), "{notes}");
+}

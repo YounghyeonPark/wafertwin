@@ -90,16 +90,57 @@ SHEETS = {
 # fmt: on
 
 
-def main() -> None:
+# the `_E` variant: engineering lots listed one by one on their own sheet, and a
+# lot type without a release interval or listed lots
+ENGINEERING = {
+    "Lotrelease": SHEETS["Lotrelease"]
+    + [
+        ["Product_A", "Route_A", "Engineering_A", 10, "no", None, None, None, None, None, None, None, None],
+        ["Product_A", "Route_A", "Ghost_A", 10, "no", None, None, None, None, None, None, None, None],
+    ],
+    "Lotrelease Engineering": [
+        [
+            "PRODUCT NAME",
+            "ROUTE NAME",
+            "LOT NAME/TYPE",
+            "PRIORITY",
+            "WAFERS PER LOT",
+            "START DATE",
+            "DUE DATE",
+            "Release Scenario",
+        ],
+    ]
+    + [
+        [
+            "Product_A",
+            "Route_A",
+            f"Engineering_A_{k + 1}",
+            10,
+            wafers,
+            START + timedelta(hours=8 + 12 * k),
+            START + timedelta(hours=8 + 12 * k, days=6),
+            None,
+        ]
+        for k, wafers in enumerate([4, 6, 5, 5, 5])
+    ],
+}
+
+
+def save(sheets: dict, name: str) -> None:
     wb = Workbook()
     wb.remove(wb.active)
-    for name, rows in SHEETS.items():
-        ws = wb.create_sheet(name)
+    for sheet, rows in sheets.items():
+        ws = wb.create_sheet(sheet)
         for row in rows:
             ws.append(row)
-    out = Path(__file__).with_name("smt2020_mini.xlsx")
+    out = Path(__file__).with_name(name)
     wb.save(out)
     print(f"wrote {out}")
+
+
+def main() -> None:
+    save(SHEETS, "smt2020_mini.xlsx")
+    save(SHEETS | ENGINEERING, "smt2020_mini_e.xlsx")
 
 
 if __name__ == "__main__":

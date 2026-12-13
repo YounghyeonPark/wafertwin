@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- SMT2020 `_E` models: lot types without a release interval (engineering
+  lots) take their release from the `Lotrelease ... Engineering` sheet. The
+  listed lots' mean interval, mean wafers a lot and mean due allowance stand
+  in for the list. Lot types with neither are left out and noted (before,
+  the import failed). Fixture `smt2020_mini_e.xlsx`. All four SMAT2022
+  models run; transport limits none of them (README).
 - Rail speed limits (schema 0.28.0): `AmhsEdge.max_speed_m_s` (optional).
   `wafertwin_amhs::travel_path_m` is the fastest path in metres at the
   vehicle speed (a slower segment counts longer); the simulator,

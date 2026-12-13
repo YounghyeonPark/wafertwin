@@ -12,6 +12,7 @@
 //! | `Breakdown` | `mtbf_h`, `mttr_h` (exponential); area and tool-group events on one group are merged by rate |
 //! | `Route_*` | a route; per step `process_time_min` and `batch_size_lots` (below) |
 //! | `Lotrelease` | one product per lot type, with WSPM from the release interval, `due_flow_factor` from the due date, `priority` and `super_hot` |
+//! | `Lotrelease ... Engineering` (`_E` models) | the lot types without a release interval: released at the listed lots' mean interval, with their mean wafers a lot and due allowance (the list itself is not modelled); a lot type with neither is not released |
 //! | `PM` | `pm` plans of the equipment types: time based (`every_h`, `first_h`) or counter based (`every_wafers`), with the mean duration |
 //!
 //! Process time per job: the mean (a uniform `OFFSET` becomes
@@ -95,6 +96,59 @@ impl IngestPlugin for Smt2020Xlsx {
 
 fn err(msg: impl Into<String>) -> CoreError {
     CoreError::Plugin(msg.into())
+}
+
+/// Engineering lots of one lot type, listed one by one.
+struct Listed {
+    lots: usize,
+    /// First and last start (days).
+    first: f64,
+    last: f64,
+    /// Mean wafers a lot.
+    wafers: f64,
+    /// Mean days from start to due date.
+    allowance_days: Option<f64>,
+}
+
+/// The `Lotrelease ... Engineering` sheets (`_E` models): their lots by lot
+/// type (the lot name without its `_n` number).
+fn engineering_lots(sheets: &BTreeMap<String, Range<Data>>) -> HashMap<String, Listed> {
+    let mut out: HashMap<String, (usize, f64, f64, f64, f64, usize)> = HashMap::new();
+    for (name, range) in sheets {
+        let lower = name.to_lowercase();
+        if !(lower.starts_with("lotrelease") && lower.contains("engineering")) {
+            continue;
+        }
+        let t = Table::new(name, range);
+        for row in &t.rows {
+            let (Some(lot), Some(start)) = (t.text(row, "LOT NAME/TYPE"), t.num(row, "START DATE")) else { continue };
+            let kind = match lot.rsplit_once('_') {
+                Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => head.to_string(),
+                _ => lot,
+            };
+            let e = out.entry(kind).or_insert((0, f64::INFINITY, f64::NEG_INFINITY, 0.0, 0.0, 0));
+            e.0 += 1;
+            e.1 = e.1.min(start);
+            e.2 = e.2.max(start);
+            e.3 += t.num(row, "WAFERS PER LOT").unwrap_or(25.0);
+            if let Some(due) = t.num(row, "DUE DATE") {
+                e.4 += due - start;
+                e.5 += 1;
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(k, (lots, first, last, wafers, days, dated))| {
+            let listed = Listed {
+                lots,
+                first,
+                last,
+                wafers: wafers / lots as f64,
+                allowance_days: (dated > 0).then(|| days / dated as f64),
+            };
+            (k, listed)
+        })
+        .collect()
 }
 
 /// Reads an SMT2020 model workbook.
@@ -431,9 +485,12 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
 
     // ---- lot releases (needed first: wafers per lot of each route)
     let lr = Table::new("Lotrelease", sheet("Lotrelease")?);
+    let eng = engineering_lots(sheets);
     let mut lot_size: HashMap<String, f64> = HashMap::new();
     for row in &lr.rows {
-        if let (Some(route), Some(n)) = (lr.text(row, "ROUTE NAME"), lr.num(row, "WAFERS PER LOT")) {
+        let route = lr.text(row, "ROUTE NAME");
+        let listed = lr.text(row, "LOT NAME/TYPE").and_then(|t| eng.get(&t)).map(|e| e.wafers.round());
+        if let (Some(route), Some(n)) = (route, lr.num(row, "WAFERS PER LOT").or(listed)) {
             lot_size.entry(route).or_insert(n);
         }
     }
@@ -636,15 +693,32 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     // ---- products, one per lot type
     let mut products = Vec::new();
     let (mut prioritized, mut super_hot, mut other_release, mut exponential) = (0, 0, 0, 0);
+    let (mut engineering, mut unreleased) = (Vec::new(), Vec::new());
     for row in &lr.rows {
         let route = lr.need_text(row, "ROUTE NAME")?;
         let Some(&raw) = raw_min.get(&route) else {
             return Err(format!("sheet Lotrelease: unknown route {route}"));
         };
-        let wafers = lr.num(row, "WAFERS PER LOT").unwrap_or(25.0);
-        let interval = lr
-            .minutes(row, "RELEASE INTERVAL", "R UNITS")?
-            .ok_or_else(|| format!("sheet Lotrelease: {route}: no RELEASE INTERVAL"))?;
+        let lot_type = lr.text(row, "LOT NAME/TYPE");
+        let listed = lot_type.as_ref().and_then(|t| eng.get(t));
+        let (wafers, interval) = match (lr.minutes(row, "RELEASE INTERVAL", "R UNITS")?, listed) {
+            (Some(interval), _) => (lr.num(row, "WAFERS PER LOT").unwrap_or(25.0), interval),
+            // engineering lots: listed one by one on their own sheet
+            (None, Some(e)) if e.lots >= 2 && e.last > e.first => {
+                engineering.push(format!(
+                    "{} ({} lots over {:.0} days, {:.2} wafers a lot)",
+                    lot_type.as_deref().unwrap_or(""),
+                    e.lots,
+                    e.last - e.first,
+                    e.wafers
+                ));
+                (e.wafers.round().max(1.0), (e.last - e.first) * 24.0 * 60.0 / (e.lots - 1) as f64)
+            }
+            (None, _) => {
+                unreleased.push(lot_type.unwrap_or_else(|| route.clone()));
+                continue;
+            }
+        };
         let per_release = lr.num(row, "LOTS PER RELEASE").unwrap_or(1.0);
         let product = lr.text(row, "PRODUCT NAME").unwrap_or_else(|| route.clone());
         let mut id = lr.text(row, "LOT NAME/TYPE").unwrap_or_else(|| product.clone());
@@ -658,8 +732,14 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
             "wafer_starts_per_month": wafers * per_release * MINUTES_PER_MONTH / interval,
             "lot_size": wafers.round() as u32,
         });
-        if let (Some(start), Some(due)) = (lr.num(row, "START DATE"), lr.num(row, "DUE DATE")) {
-            let allowance = (due - start) * 24.0 * 60.0;
+        let dates = (lr.num(row, "START DATE"), lr.num(row, "DUE DATE"));
+        let days = match (dates, listed) {
+            ((Some(start), Some(due)), _) => Some(due - start),
+            (_, Some(e)) => e.allowance_days,
+            _ => None,
+        };
+        if let Some(days) = days {
+            let allowance = days * 24.0 * 60.0;
             if allowance > 0.0 && raw > 0.0 {
                 p["due_flow_factor"] = json!(allowance / raw);
             }
@@ -690,6 +770,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     }
     if exponential > 0 {
         notes.push(format!("{exponential} lot types released at exponential intervals"));
+    }
+    if !engineering.is_empty() {
+        notes.push(format!(
+            "engineering lots released at a constant interval with their mean wafers a lot (the listed lots themselves are not modelled): {}",
+            engineering.join(", ")
+        ));
+    }
+    if !unreleased.is_empty() {
+        notes.push(format!("lot types without a release interval, not released: {}", unreleased.join(", ")));
     }
     if other_release > 0 {
         notes.push(format!("{other_release} lot types with other random release intervals are released at the mean"));
