@@ -24,6 +24,8 @@ Needs the ``image`` extra (NumPy and OpenCV): ``pip install wafertwin[image]``.
 
 from __future__ import annotations
 
+import json
+import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -31,7 +33,7 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any
 
-from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, SiteSpec, ToolGroup
+from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, SiteSpec, ToolGroup, engine
 
 if TYPE_CHECKING:
     import numpy as np
@@ -340,6 +342,87 @@ def assemble(
     return FloorPlan(
         site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues, origin_m=(ox, front)
     )
+
+
+#: How far from a tool's outline a port still belongs to the tool (metres).
+PORT_REACH_M = 0.5
+
+
+def _outline(t: _Tool) -> Box:
+    return (t.x - t.ex / 2, t.y - t.ey / 2, t.x + t.ex / 2, t.y + t.ey / 2)
+
+
+def _gap(p: tuple[float, float], b: Box) -> float:
+    """Distance from a point to a box (0 inside)."""
+    dx = max(b[0] - p[0], 0.0, p[0] - b[2])
+    dy = max(b[1] - p[1], 0.0, p[1] - b[3])
+    return math.hypot(dx, dy)
+
+
+def attach_amhs(
+    plan: FloorPlan,
+    tools: list[_Tool],
+    bay_boxes: list[Box],
+    rails: list[tuple[list[tuple[float, float]], bool]],
+    points: list[tuple[float, float, bool]],
+    tool_ports: list[tuple[int, float, float]],
+    *,
+    snap_m: float,
+    speed_m_s: float,
+    vehicles: int,
+    issues: list[str],
+    what: str = "rails",
+) -> None:
+    """Sets ``plan.amhs`` from an AMHS drawn with the plan, all in world
+    metres (y up): ``rails`` as (points, two way), ``points`` as (x, y,
+    stocker), ``tool_ports`` as (tool index, x, y). A point within
+    ``PORT_REACH_M`` of a tool is its load port, else the nearest bay's
+    port; stockers are ``port-STOCKER``, ``port-STOCKER2``, ...; the network
+    is ``wafertwin_amhs::rail_graph``'s."""
+    ox, oy = plan.origin_m
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return _snap(x - ox, snap_m), _snap(y - oy, snap_m)
+
+    if not rails:
+        if points or tool_ports:
+            issues.append(f"ports but no {what}")
+        return
+    ports: list[dict[str, Any]] = []
+    for k, x, y in tool_ports:
+        tid = tools[k].tool_id
+        ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
+    bay_ids = [b.id for b in plan.layout.bays]
+    boxes = sorted(bay_boxes)
+    stockers = 0
+    for x, y, is_stocker in points:
+        if is_stocker:
+            stockers += 1
+            sid = "port-STOCKER" if stockers == 1 else f"port-STOCKER{stockers}"
+            ports.append({"id": sid, "x_m": at(x, y)[0], "y_m": at(x, y)[1], "kind": "stocker"})
+            continue
+        near = [k for k, t in enumerate(tools) if _gap((x, y), _outline(t)) <= PORT_REACH_M]
+        if near:
+            tid = tools[min(near, key=lambda k: _gap((x, y), _outline(tools[k])))].tool_id
+            ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
+            continue
+        if not boxes:
+            issues.append(f"port at x {at(x, y)[0]:g} m, y {at(x, y)[1]:g} m: no bay")
+            continue
+        j = min(range(len(boxes)), key=lambda j: _gap((x, y), boxes[j]))
+        ports.append({"id": f"port-{bay_ids[j]}", "x_m": at(x, y)[0], "y_m": at(x, y)[1]})
+    lines = [{"points": [at(*p) for p in pts], "two_way": two_way} for pts, two_way in rails]
+    out = json.loads(
+        engine.call(
+            engine.get().rail_graph, json.dumps(lines), json.dumps(ports), f"amhs-{plan.layout.id}", speed_m_s, vehicles
+        )
+    )
+    plan.amhs = AmhsGraph.model_validate(out["graph"])
+    issues.extend(f"amhs: {i}" for i in out["issues"])
+    have = {n.id for n in plan.amhs.nodes}
+    for b in plan.layout.bays:
+        if f"port-{b.id}" not in have:
+            issues.append(f"amhs: {b.id} has no port")
 
 
 def render_floorplan(

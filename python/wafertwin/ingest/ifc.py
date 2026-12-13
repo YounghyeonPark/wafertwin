@@ -16,12 +16,20 @@ Building models come as IFC (ISO 16739; IFC2X3, IFC4 and IFC4X3 alike).
 - the cleanroom is the ``IfcSpace`` named ``CLEANROOM`` (``cleanroom``),
   else the largest other space, else the model's extent;
 - lengths in metres whatever the model's units (``metres_per_unit`` reports
-  them).
+  them);
+- optionally the AMHS: elements of any class whose ``ObjectType`` (else type
+  object name) is ``RAIL`` (one way, in the order of its points) or
+  ``RAIL2`` (both ways), with an ``Axis`` representation (``IfcPolyline`` or
+  ``IfcIndexedPolyCurve``); ``PORT`` and ``STOCKER`` elements at their
+  placement's origin (a port within 0.5 m of a tool is its load port, else
+  the nearest bay's). ``FloorPlan.amhs`` is then the network, as from a DXF
+  (:func:`~.cad.read_dxf`). Names in :class:`IfcAmhs`.
 
 Elements of other types (proxies for columns, pumps) are listed in the issues
 and skipped. The result is the :class:`~.floorplan.FloorPlan` the image and
 DXF readers give. :func:`write_ifc` writes a layout to this convention
-(IFC4, millimetres, extruded rectangles).
+(IFC4, millimetres, extruded rectangles; the AMHS as ``IfcTransportElement``
+with ``USERDEFINED`` type).
 
 Needs the ``cad`` extra (ifcopenshell): ``pip install wafertwin[cad]``.
 """
@@ -31,15 +39,26 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from wafertwin.core import EquipmentType, Layout, SiteSpec, ToolGroup
+from wafertwin.core import AmhsGraph, EquipmentType, Layout, SiteSpec, ToolGroup
 
-from .floorplan import Box, FloorPlan, _Tool, assemble
+from .floorplan import Box, FloorPlan, _Tool, assemble, attach_amhs
 
 #: IFC classes (with their subtypes) that stand for tools.
 TOOL_CLASSES = ("IfcBuildingElementProxy", "IfcFurnishingElement", "IfcDistributionElement")
+
+
+@dataclass(frozen=True)
+class IfcAmhs:
+    """``ObjectType`` values (case ignored) of the AMHS elements."""
+
+    rail: str = "RAIL"
+    rail_two_way: str = "RAIL2"
+    port: str = "PORT"
+    stocker: str = "STOCKER"
 
 
 def _ifc() -> Any:
@@ -47,6 +66,7 @@ def _ifc() -> Any:
         import ifcopenshell
         import ifcopenshell.geom
         import ifcopenshell.util.element
+        import ifcopenshell.util.placement
         import ifcopenshell.util.shape
         import ifcopenshell.util.unit
     except ImportError as e:  # pragma: no cover - depends on the environment
@@ -82,6 +102,22 @@ def _extent(points: Sequence[tuple[float, float]]) -> Box:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def _axis(element: Any) -> list[tuple[float, float]] | None:
+    """The points of the element's ``Axis`` curve in its own x, y (model
+    units), or None."""
+    if element.Representation is None:
+        return None
+    for rep in element.Representation.Representations:
+        if (rep.RepresentationIdentifier or "").upper() != "AXIS":
+            continue
+        for item in rep.Items:
+            if item.is_a("IfcPolyline"):
+                return [(p.Coordinates[0], p.Coordinates[1]) for p in item.Points]
+            if item.is_a("IfcIndexedPolyCurve"):
+                return [(c[0], c[1]) for c in item.Points.CoordList]
+    return None
+
+
 def _label(element: Any) -> str:
     return " ".join(str(getattr(element, a, None) or "") for a in ("Name", "LongName", "ObjectType")).strip()
 
@@ -95,11 +131,15 @@ def read_ifc(
     cleanroom: str = "CLEANROOM",
     site_id: str = "model",
     snap_m: float = 0.001,
+    amhs: IfcAmhs | None = None,
+    speed_m_s: float = 3.0,
+    vehicles: int = 10,
 ) -> FloorPlan:
     """Reads an IFC model drawn to the module's convention. ``types`` maps
     the model's type names to equipment types (default: a name of a type in
     ``equipment``, or any name without ``equipment``). Lengths are rounded to
-    ``snap_m``."""
+    ``snap_m``. Drawn rails become ``FloorPlan.amhs`` (vehicles at
+    ``speed_m_s``, ``vehicles`` of them)."""
     ifc = _ifc()
     try:
         model = ifc.open(str(path))
@@ -134,9 +174,37 @@ def read_ifc(
             return types.get(name)
         return name if equipment is None or name in equipment else None
 
+    def kind_of(element: Any) -> str:
+        type_obj = ifc.util.element.get_type(element)
+        return str(element.ObjectType or (type_obj.Name if type_obj is not None else None) or "").upper()
+
+    # The AMHS elements (world metres), kept out of the tools.
+    names = amhs or IfcAmhs()
+    scale = ifc.util.unit.calculate_unit_scale(model)
+    rails: list[tuple[list[tuple[float, float]], bool]] = []
+    points: list[tuple[float, float, bool]] = []
+    seen: set[int] = set()
+    for el in model.by_type("IfcElement"):
+        kind = kind_of(el)
+        if kind not in {n.upper() for n in (names.rail, names.rail_two_way, names.port, names.stocker)}:
+            continue
+        seen.add(el.id())
+        m = ifc.util.placement.get_local_placement(el.ObjectPlacement) if el.ObjectPlacement else None
+        if m is None:
+            issues.append(f"{kind} {el.Name or el.GlobalId} has no placement; skipped")
+            continue
+        if kind in (names.port.upper(), names.stocker.upper()):
+            points.append((float(m[0][3]) * scale, float(m[1][3]) * scale, kind == names.stocker.upper()))
+            continue
+        axis = _axis(el)
+        if not axis or len(axis) < 2:
+            issues.append(f"{kind} {el.Name or el.GlobalId} has no Axis polyline; skipped")
+            continue
+        world = [(_world(m, x, y)[0] * scale, _world(m, x, y)[1] * scale) for x, y in axis]
+        rails.append((world, kind == names.rail_two_way.upper()))
+
     tools: list[_Tool] = []
     skipped: Counter[str] = Counter()
-    seen: set[int] = set()
     extent: list[tuple[float, float]] = []
     for cls in TOOL_CLASSES:
         for el in model.by_type(cls):
@@ -179,8 +247,12 @@ def read_ifc(
         issues.append("no cleanroom space; the model's extent stands for it")
         pts = extent + [(b[0], b[1]) for b in bays] + [(b[2], b[3]) for b in bays]
         room = _extent(pts) if pts else (0.0, 0.0, 1.0, 1.0)
-    scale = ifc.util.unit.calculate_unit_scale(model)
-    return assemble(tools, bays, room, equipment=equipment, site_id=site_id, snap_m=snap_m, scale=scale, issues=issues)
+    plan = assemble(tools, bays, room, equipment=equipment, site_id=site_id, snap_m=snap_m, scale=scale, issues=issues)
+    attach_amhs(
+        plan, tools, bays, rails, points, [],
+        snap_m=snap_m, speed_m_s=speed_m_s, vehicles=vehicles, issues=issues, what=f"{names.rail} elements",
+    )  # fmt: skip
+    return plan
 
 
 def write_ifc(
@@ -191,13 +263,17 @@ def write_ifc(
     site: SiteSpec | None = None,
     tool_groups: Sequence[ToolGroup] = (),
     margin_m: float = 5.0,
+    amhs: AmhsGraph | None = None,
 ) -> None:
     """Writes a layout as an IFC4 model in millimetres to the convention
     :func:`read_ifc` reads: a storey with the cleanroom (``site``'s size,
     else the bays plus ``margin_m``) and the bays as ``IfcSpace``, each tool
     an ``IfcBuildingElementProxy`` (``ObjectType`` and a type object named
     after its equipment type, ``Tag`` and ``Name`` its id) extruded from its
-    footprint to its height."""
+    footprint to its height. With ``amhs``, each rail edge an
+    ``IfcTransportElement`` ``RAIL`` (``RAIL2`` where it runs both ways) with
+    an ``Axis`` polyline, and each port or stocker one at its point (``Name``
+    the node id)."""
     ifc = _ifc()
     import ifcopenshell.guid
 
@@ -316,6 +392,47 @@ def write_ifc(
         f.create_entity(
             "IfcRelDefinesByType", GlobalId=new_id(), RelatedObjects=members, RelatingType=type_objects[etype]
         )
+    if amhs is not None:
+        axis_context = f.create_entity(
+            "IfcGeometricRepresentationSubContext",
+            ContextIdentifier="Axis",
+            ContextType="Model",
+            ParentContext=context,
+            TargetView="GRAPH_VIEW",
+        )
+        at = {n.id: n for n in amhs.nodes}
+        pairs = {(e.src, e.dst) for e in amhs.edges}
+
+        def transport(kind: str, name: str, x: float, y: float, shape: Any = None) -> None:
+            tools.append(
+                f.create_entity(
+                    "IfcTransportElement",
+                    GlobalId=new_id(),
+                    Name=name,
+                    ObjectType=kind,
+                    ObjectPlacement=placed(storey_place, x * mm, y * mm),
+                    Representation=shape,
+                    PredefinedType="USERDEFINED",
+                )
+            )
+
+        for e in amhs.edges:
+            back = (e.dst, e.src) in pairs
+            if (back and e.dst < e.src) or e.length_m < 0.001:
+                continue  # drawn once, as RAIL2; a port on the rail needs no spur
+            a, b = at[e.src], at[e.dst]
+            line = f.createIfcPolyline(
+                [
+                    f.createIfcCartesianPoint((0.0, 0.0)),
+                    f.createIfcCartesianPoint(((b.x_m - a.x_m) * mm, (b.y_m - a.y_m) * mm)),
+                ]
+            )
+            rep = f.createIfcShapeRepresentation(axis_context, "Axis", "Curve2D", [line])
+            shape = f.createIfcProductDefinitionShape(None, None, [rep])
+            transport("RAIL2" if back else "RAIL", f"{e.src} {e.dst}", a.x_m, a.y_m, shape)
+        for n in amhs.nodes:
+            if n.kind != "junction":
+                transport("STOCKER" if n.kind == "stocker" else "PORT", n.id, n.x_m, n.y_m)
     if tools:
         f.create_entity(
             "IfcRelContainedInSpatialStructure", GlobalId=new_id(), RelatedElements=tools, RelatingStructure=storey
@@ -323,4 +440,4 @@ def write_ifc(
     f.write(str(path))
 
 
-__all__ = ["TOOL_CLASSES", "read_ifc", "write_ifc"]
+__all__ = ["TOOL_CLASSES", "IfcAmhs", "read_ifc", "write_ifc"]

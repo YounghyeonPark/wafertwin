@@ -498,8 +498,15 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `ifcopenshell.geom` in metres, `metres_per_unit` from the units) into
    `floorplan.assemble`; `write_ifc` (IFC4, mm, low-level entities, not
    `ifcopenshell.api`); round trip exact (tests `tests/test_ifc.py`,
-   `examples/minifab/floorplan.ifc`). Open: hatching/symbols, learned
-   detectors, AMHS from IFC (rails, stockers).
+   `examples/minifab/floorplan.ifc`). AMHS from IFC done 2026-12-13:
+   `IfcAmhs` names (`ObjectType` RAIL / RAIL2 / PORT / STOCKER, any
+   `IfcElement`, kept out of the tools), rails from the `Axis`
+   representation (IfcPolyline, IfcIndexedPolyCurve) x placement x unit
+   scale, ports/stockers at the placement origin; shared
+   `floorplan.attach_amhs` (DXF uses it too; `PORT_REACH_M`, `_gap`,
+   `_outline` moved there); `write_ifc(amhs=)` one IfcTransportElement per
+   edge (two-way once) + per port/stocker; round trip: same paths and the
+   same events. Open: hatching/symbols, learned detectors.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

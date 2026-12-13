@@ -29,17 +29,15 @@ Needs the ``cad`` extra (ezdxf): ``pip install wafertwin[cad]``.
 
 from __future__ import annotations
 
-import json
-import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from wafertwin.core import AmhsGraph, EquipmentType, Layout, SiteSpec, ToolGroup, engine
+from wafertwin.core import AmhsGraph, EquipmentType, Layout, SiteSpec, ToolGroup
 
-from .floorplan import Box, FloorPlan, _snap, _Tool, assemble
+from .floorplan import Box, FloorPlan, _Tool, assemble, attach_amhs
 
 ID_TAGS = ("ID", "TAG", "TOOL_ID")
 
@@ -55,7 +53,6 @@ class DxfLayers:
 
 
 #: A port this close to a tool's outline (metres) is the tool's load port.
-PORT_REACH_M = 0.5
 
 
 def _ezdxf() -> Any:
@@ -179,12 +176,7 @@ def read_dxf(
 
     plan = assemble(tools, bays, room, equipment=equipment, site_id=site_id, snap_m=snap_m, scale=s, issues=issues)
 
-    # The AMHS: rails and ports, in the layout's coordinates.
-    ox, oy = plan.origin_m
-
-    def at(x: float, y: float) -> tuple[float, float]:
-        return _snap(x - ox, snap_m), _snap(y - oy, snap_m)
-
+    # The AMHS: rails and ports, in world metres.
     rails = []
     for e in msp.query("LINE LWPOLYLINE POLYLINE"):
         two_way = on(e, layers.rail_two_way)
@@ -196,60 +188,17 @@ def read_dxf(
             pts = list(e.get_points("xy") if e.dxftype() == "LWPOLYLINE" else e.points())
             if e.is_closed:
                 pts.append(pts[0])
-        rails.append({"points": [at(p[0] * s, p[1] * s) for p in pts], "two_way": two_way})
-    points = [(e, on(e, layers.stocker)) for e in msp.query("POINT") if on(e, layers.port) or on(e, layers.stocker)]
-    if not rails:
-        if points or tool_ports:
-            issues.append("ports but no rails on layer " + layers.rail)
-        return plan
-
-    ports: list[dict[str, Any]] = []
-    for k, x, y in tool_ports:
-        tid = tools[k].tool_id
-        ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
-    bay_ids = [b.id for b in plan.layout.bays]
-    stockers = 0
-    for e, is_stocker in points:
-        x, y = e.dxf.location.x * s, e.dxf.location.y * s
-        if is_stocker:
-            stockers += 1
-            sid = "port-STOCKER" if stockers == 1 else f"port-STOCKER{stockers}"
-            ports.append({"id": sid, "x_m": at(x, y)[0], "y_m": at(x, y)[1], "kind": "stocker"})
-            continue
-        near = [k for k, t in enumerate(tools) if _gap((x, y), _outline(t)) <= PORT_REACH_M]
-        if near:
-            tid = tools[min(near, key=lambda k: _gap((x, y), _outline(tools[k])))].tool_id
-            ports.append({"id": f"tool-{tid}", "x_m": at(x, y)[0], "y_m": at(x, y)[1], "tool_id": tid})
-            continue
-        boxes = sorted(bays)
-        if not boxes:
-            issues.append(f"port at x {at(x, y)[0]:g} m, y {at(x, y)[1]:g} m: no bay")
-            continue
-        j = min(range(len(boxes)), key=lambda j: _gap((x, y), boxes[j]))
-        ports.append({"id": f"port-{bay_ids[j]}", "x_m": at(x, y)[0], "y_m": at(x, y)[1]})
-    out = json.loads(
-        engine.call(
-            engine.get().rail_graph, json.dumps(rails), json.dumps(ports), f"amhs-{plan.layout.id}", speed_m_s, vehicles
-        )
-    )
-    plan.amhs = AmhsGraph.model_validate(out["graph"])
-    issues.extend(f"amhs: {i}" for i in out["issues"])
-    have = {n.id for n in plan.amhs.nodes}
-    for b in plan.layout.bays:
-        if f"port-{b.id}" not in have:
-            issues.append(f"amhs: {b.id} has no port")
+        rails.append(([(p[0] * s, p[1] * s) for p in pts], two_way))
+    points = [
+        (e.dxf.location.x * s, e.dxf.location.y * s, on(e, layers.stocker))
+        for e in msp.query("POINT")
+        if on(e, layers.port) or on(e, layers.stocker)
+    ]
+    attach_amhs(
+        plan, tools, bays, rails, points, tool_ports,
+        snap_m=snap_m, speed_m_s=speed_m_s, vehicles=vehicles, issues=issues, what="rails on layer " + layers.rail,
+    )  # fmt: skip
     return plan
-
-
-def _outline(t: _Tool) -> Box:
-    return (t.x - t.ex / 2, t.y - t.ey / 2, t.x + t.ex / 2, t.y + t.ey / 2)
-
-
-def _gap(p: tuple[float, float], b: Box) -> float:
-    """Distance from a point to a box (0 inside)."""
-    dx = max(b[0] - p[0], 0.0, p[0] - b[2])
-    dy = max(b[1] - p[1], 0.0, p[1] - b[3])
-    return math.hypot(dx, dy)
 
 
 def write_dxf(

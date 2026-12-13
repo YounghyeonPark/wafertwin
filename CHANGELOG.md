@@ -6,6 +6,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- AMHS from IFC: `read_ifc` reads rails (`ObjectType` `RAIL` / `RAIL2`,
+  `Axis` polyline), ports and stockers (`PORT`, `STOCKER`) into
+  `FloorPlan.amhs`, as `read_dxf` does (`IfcAmhs` for other names);
+  `write_ifc(amhs=)` writes them as `IfcTransportElement`. The mini fab's
+  `floorplan.ifc` now carries its AMHS.
 - Python maintenance policies run in the engine: `sim.run` passes the
   scenario's `maintenance_policy` when it is registered from Python; the
   engine calls `on_alarm(alarm)` per condition alarm. An exception or an

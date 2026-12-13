@@ -106,3 +106,37 @@ def test_spaces_and_unknown_types(tmp_path):
     assert "X-02 at x 20 m, y 2 m is in no bay" in plan.issues
     with pytest.raises(ValueError, match="cannot read IFC"):
         read_ifc(tmp_path / "missing.ifc")
+
+
+def test_rails_ports_and_stockers_make_the_amhs(plant, tmp_path):
+    fab, groups, line = plant
+    base = amhs.add_stocker(amhs.build_loop(line), "STOCKER", -2.0)
+    rails, issues = amhs.add_intrabay(base, line, groups, fab.equipment)
+    assert issues == []
+    write_ifc(line, fab.equipment, tmp_path / "fab.ifc", site=fab.site, amhs=rails)
+    plan = read_ifc(tmp_path / "fab.ifc", equipment=fab.equipment, site_id=fab.site.id)
+    assert plan.issues == []
+    ports = sorted(n.id for n in rails.nodes if n.kind != "junction")
+    assert sorted(n.id for n in plan.amhs.nodes if n.kind != "junction") == ports
+    for a in ports[::3]:
+        for b in ports[1::4]:
+            assert amhs.shortest_path_m(plan.amhs, a, b) == amhs.shortest_path_m(rails, a, b), (a, b)
+    scenario = Scenario(id="t", horizon_h=48)
+    run = [
+        sim.run(fab.products, fab.routes, tgs, lay, scenario, g, fab.equipment)
+        for tgs, lay, g in ((plan.tool_groups, plan.layout, plan.amhs), (groups, line, rails))
+    ]
+    assert run[0] == run[1]
+
+    # ports without rails are reported; elements without geometry are skipped
+    model = ifcopenshell.open(str(tmp_path / "fab.ifc"))
+    for el in model.by_type("IfcTransportElement"):
+        if el.ObjectType == "RAIL2":
+            el.Representation = None
+        elif el.ObjectType == "RAIL":
+            model.remove(el)
+    model.write(str(tmp_path / "ports.ifc"))
+    plan = read_ifc(tmp_path / "ports.ifc", equipment=fab.equipment, site_id=fab.site.id)
+    assert plan.amhs is None
+    assert "ports but no RAIL elements" in plan.issues
+    assert any(i.startswith("RAIL2 ") and i.endswith("has no Axis polyline; skipped") for i in plan.issues)

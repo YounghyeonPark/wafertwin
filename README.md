@@ -249,8 +249,14 @@ the equipment type (or mapped to one, `types={"ASML_NXT": "LITHO"}`), with
 body and its placement; bays are spaces named `BAY...`, the cleanroom the
 space named `CLEANROOM` (else the largest other one). Units follow the
 model. `write_ifc` writes a layout that way (IFC4, millimetres; the mini fab
-is `examples/minifab/floorplan.ifc`), and it reads back exactly. The AMHS is
-not read from IFC yet.
+is `examples/minifab/floorplan.ifc`), and it reads back exactly. The AMHS
+comes from elements of any class whose `ObjectType` is `RAIL` (one way, in
+point order) or `RAIL2` (both ways), each with an `Axis` polyline, and
+`PORT` and `STOCKER` elements at their placement point. Ports go to tools or
+bays as in DXF, and `FloorPlan.amhs` is the same network. `write_ifc(amhs=)`
+writes rails, ports and stockers as `IfcTransportElement`. The mini fab's
+model holds its interbay loop, a stocker and intrabay rails, and simulates
+exactly as the network it was drawn from.
 
 Plotted or scanned line drawings (black outlines, no colours) are read by
 `wafertwin.ingest.scan.read_scan`. The regions closed outlines enclose nest:
@@ -575,7 +581,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | AMHS from IFC, drawings with hatching and symbols, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

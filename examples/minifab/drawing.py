@@ -82,7 +82,7 @@ def main(
         note = "" if planned.get(g.id) == g.count else f" (capacity plan: {planned.get(g.id, 0)})"
         print(f"  {g.id}: {g.count} tool{'s' if g.count > 1 else ''}{note}")
 
-    # the DXF draws the AMHS (interbay loop, a stocker, intrabay rails); the others get the built-in loop
+    # the DXF and IFC draw the AMHS (interbay loop, a stocker, intrabay rails); the others get the built-in loop
     rails = plan.amhs or amhs.build_loop(plan.layout)
     print(f"amhs: {'drawn' if plan.amhs else 'built-in loop'}, {len(rails.nodes)} nodes, {len(rails.edges)} edges")
     scenario = Scenario(id="drawing", horizon_h=horizon_h)
@@ -108,7 +108,7 @@ def render(path: Path = HERE / "floorplan.png") -> None:
         amhs.add_stocker(amhs.build_loop(line), "STOCKER", stocker), line, groups, fab.equipment
     )
     write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site, amhs=rails)
-    write_ifc(line, fab.equipment, path.with_suffix(".ifc"), site=fab.site)
+    write_ifc(line, fab.equipment, path.with_suffix(".ifc"), site=fab.site, amhs=rails)
     scan = path.with_name(path.stem + "_scan.png")
     write_png(render_scan(line, fab.equipment, site=fab.site, px_per_m=SCAN_PX_PER_M), scan)
     print(f"wrote {path}, {path.with_suffix('.dxf')}, {path.with_suffix('.ifc')} and {scan}")
