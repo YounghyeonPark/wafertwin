@@ -170,4 +170,5 @@ def run(
     stream: bool = False,
     port_lots: int = 0,
     smat: str | None = None,
+    alarms_apart: bool = False,
 ) -> list[str]: ...

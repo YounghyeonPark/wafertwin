@@ -6,6 +6,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `--alarms-apart` (`Options.alarms_apart`, Python `run(alarms_apart=)`):
+  sensor alarms go to `alarms.parquet` / `alarms.jsonl` (time order), the
+  events file keeps only the simulator's events; KPIs and scene unchanged.
+  With `--stream` there is no second pass: large fab, 365 days, 118 -> 97 s,
+  peak 0.98 -> 0.59 GB.
 - Docs: release control on SMT2020 HVLM. Since the PM import the line is
   overloaded (planar groups) and WIP grows without a limit. A workload
   limit of 200 h keeps the 360-day output (15,298 vs 15,342 lots) and cuts

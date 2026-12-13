@@ -239,7 +239,13 @@ publishing the crates to crates.io (not decided).
    time; `of(events, tools)`), `for_each_reading_indexed` (asserts
    finished), parquet `write_readings_indexed`; `stream_events` pushes
    every event (no kept events, no last-event trick), the Parquet path
-   builds the index once for both sensor files. 365 days streamed: peak
+   builds the index once for both sensor files. Alarms apart done
+   2026-12-14 (`Options.alarms_apart`, CLI `--alarms-apart`, py
+   `run(alarms_apart=)`): `alarms.parquet`/`.jsonl` sorted by time, events
+   file without alarms; streamed, `stream_events` takes an `also` callback
+   (Kpi push + scene window), the part file is renamed, alarms pushed into
+   the Kpi after (order-free), no `merge_streamed`; 365 days 118 -> 97 s,
+   peak 0.98 -> 0.59 GB (test `stream.rs`). 365 days streamed: peak
    2.45 -> 0.98 GB, 112 s; outputs identical. PM
    (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
    during a PM waits for its end, state `PM` counts against availability) and

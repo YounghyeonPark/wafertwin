@@ -444,6 +444,16 @@ The output is the same byte for byte. On the same 365-day run, the peak
 drops from 4.5 GB to 1.0 GB. The run takes 112 s instead of about 105 s,
 because the events are written twice and read back once.
 
+`--alarms-apart` (Python `run(alarms_apart=True)`) writes the sensor alarms
+to their own file, `alarms.parquet` (or `alarms.jsonl`), in time order.
+`events.parquet` then holds only the simulator's events. Merging the two
+by time, alarms after events of the same time, gives the merged file
+exactly (`wafertwin_cli::merge_alarms`). The KPIs and `scene.json` stay the
+same. With `--stream` the second pass goes away: the temporary file becomes
+`events.parquet`, and the KPIs and the scene window are taken while the
+simulator runs. The same 365-day run takes 97 s instead of 118 s, and its
+peak drops from 0.98 GB to 0.59 GB.
+
 In Python, `sim.run_log(...)` keeps the events in the engine as an
 `EventLog`:
 - `analytics.compute`, `sensors.write_csv` and `sensors.write_parquet`, and

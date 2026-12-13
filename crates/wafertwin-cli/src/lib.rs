@@ -107,6 +107,11 @@ pub struct Options {
     /// need; a second pass over the file merges the alarms in and computes
     /// the KPIs. The same outputs with a fraction of the memory.
     pub stream: bool,
+    /// Write the sensor alarms to their own file (`alarms.parquet` or
+    /// `alarms.jsonl`, in time order) instead of merging them into the events
+    /// file, which then holds only the simulator's events. A streamed run
+    /// then writes its events once, without a second pass.
+    pub alarms_apart: bool,
 }
 
 impl Default for Options {
@@ -140,6 +145,7 @@ impl Default for Options {
             port_lots: 0,
             smat: None,
             stream: false,
+            alarms_apart: false,
         }
     }
 }
@@ -300,9 +306,23 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     step("output directory", std::fs::create_dir_all(out))?;
     let part = out.join("events.parquet.part");
     let tools = tool_equipment(&line, &groups, &fab.equipment);
+    let tool_group: BTreeMap<String, String> =
+        line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
+    // streamed with alarms apart: KPIs and the scene window in the same pass
+    let mut kpi = Kpi::new(Some(&tool_group));
+    let mut scene = Vec::new();
     // streaming: no events held, only what the sensors need from them
     let (events, index) = if opts.stream {
-        (Vec::new(), step("events", stream_events(input, &registry, &part, SensorIndex::new(&tools)))?)
+        let mut also = |e: &SimEvent| -> Result<(), BoxError> {
+            if opts.alarms_apart {
+                kpi.push(e)?;
+                if opts.scene_hours.is_none_or(|h| e.t <= h * 60.0) {
+                    scene.push(e.clone());
+                }
+            }
+            Ok(())
+        };
+        (Vec::new(), step("events", stream_events(input, &registry, &part, SensorIndex::new(&tools), &mut also))?)
     } else {
         let events = step("simulation", wafertwin_sim::run(input, &registry))?;
         let index = (opts.format == Format::Parquet).then(|| SensorIndex::of(&events, &tools));
@@ -330,9 +350,25 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
 
     let n_alarms = alarms.len();
-    let tool_group = line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
     let allowance = wafertwin_sim::due_allowances(&fab.products, &fab.routes);
-    let (kpis, events) = if opts.stream {
+    let mut alarms = alarms;
+    if opts.alarms_apart {
+        alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable, as merge_alarms
+        match opts.format {
+            Format::Text => step("alarms", write_jsonl(&alarms, &out.join("alarms.jsonl")))?,
+            Format::Parquet => step("alarms", write_events(&out.join("alarms.parquet"), &alarms))?,
+        };
+    }
+    let (kpis, events) = if opts.stream && opts.alarms_apart {
+        drop(events);
+        step("events", std::fs::rename(&part, out.join("events.parquet")))?;
+        // KPIs do not depend on where the alarms come in the order
+        for a in &alarms {
+            step("KPIs", kpi.push(a))?;
+        }
+        let window = alarms.into_iter().filter(|a| opts.scene_hours.is_none_or(|h| a.t <= h * 60.0)).collect();
+        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, merge_alarms(scene, window))
+    } else if opts.stream {
         drop(events);
         let (kpi, scene) = step(
             "events",
@@ -341,12 +377,18 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         step("events", std::fs::remove_file(&part))?;
         (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, scene)
     } else {
+        let write_all = |events: &[SimEvent]| match opts.format {
+            Format::Text => step("events", write_jsonl(events, &out.join("events.jsonl"))),
+            Format::Parquet => step("events", write_events(&out.join("events.parquet"), events)),
+        };
+        if opts.alarms_apart {
+            write_all(&events)?;
+        }
         let events = merge_alarms(events, alarms);
         let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
-        match opts.format {
-            Format::Text => step("events", write_jsonl(&events, &out.join("events.jsonl")))?,
-            Format::Parquet => step("events", write_events(&out.join("events.parquet"), &events))?,
-        };
+        if !opts.alarms_apart {
+            write_all(&events)?;
+        }
         (kpis, events)
     };
 
@@ -433,27 +475,28 @@ pub fn place_unplaced(
     notes
 }
 
-/// Runs the simulation into the events file `path`; returns `index` with
-/// every event pushed, finished.
+/// Runs the simulation into the events file `path`, handing each event to
+/// `also`; returns `index` with every event pushed, finished.
 fn stream_events(
     input: SimInput<'_>,
     registry: &Registry,
     path: &Path,
     mut index: SensorIndex,
+    also: &mut dyn FnMut(&SimEvent) -> Result<(), BoxError>,
 ) -> Result<SensorIndex, BoxError> {
     let mut w = EventWriter::create(path)?;
-    let mut failed = None;
+    let mut failed: Option<BoxError> = None;
     let run = wafertwin_sim::run_with(input, registry, &mut |batch| {
         for e in batch.drain(..) {
             if failed.is_none() {
-                failed = w.push(&e).err();
+                failed = w.push(&e).err().map(BoxError::from).or_else(|| also(&e).err());
             }
             index.push(&e);
         }
     });
     run.map_err(|e| format!("simulation: {e}"))?;
     if let Some(e) = failed {
-        return Err(e.into());
+        return Err(e);
     }
     w.finish()?;
     index.finish();
