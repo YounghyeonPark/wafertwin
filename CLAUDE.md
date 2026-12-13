@@ -217,8 +217,19 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `step_names` and `states`, readers use `wafertwin_core::Interner`
    (parquet, py `events`), `merge_alarms` merges in place. Large fab 365
    days (19 M events): sim held 4.9 -> 2.7 GB (~145 B/event), sim 4.5 ->
-   2.5 s; CLI peak 9.9 -> 4.6 GB, outputs byte-identical. Left: the Vec's
-   doubling (peak ~1.7x held), streaming. PM
+   2.5 s; CLI peak 9.9 -> 4.6 GB, outputs byte-identical. Streaming done
+   2026-12-13 (`Options.stream`, CLI `--stream`, Parquet only, py
+   `run(stream=)`): `wafertwin_sim::run_with(input, registry, sink)` hands
+   batches of >= `STREAM_CHUNK` events (the sink drains them); the CLI
+   writes them to `events.parquet.part`, keeps `uses_event` kinds (+ the
+   last event: the sensors' horizon is the last event's time), runs the
+   sensors on those, then `merge_streamed` reads the part file
+   (`for_each_event`), puts each alarm after the events up to its time,
+   writes `events.parquet`, pushes into `wafertwin_analytics::Kpi` (the
+   accumulator behind `compute`) and keeps the scene window. Same bytes
+   (test `crates/wafertwin-cli/tests/stream.rs`); 365 days 4.5 -> 2.5 GB,
+   101 -> 136 s (the row-by-row Parquet read). Left: a faster column
+   reader, streaming sensors. PM
    (`EquipmentType.pm`: time or wafer-counter based, non-preemptive, a failure
    during a PM waits for its end, state `PM` counts against availability) and
    per-lot sampling (`Step.sampling_probability`, one RNG stream per run) done

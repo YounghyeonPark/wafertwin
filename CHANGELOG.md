@@ -6,6 +6,17 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Event streaming: `wafertwin run --stream` (needs `--format parquet`;
+  Python `run(stream=True)`). The simulator hands its events over in
+  batches (`wafertwin_sim::run_with`, `STREAM_CHUNK`) into a temporary
+  Parquet file and keeps only what the sensors need
+  (`wafertwin_sensors::uses_event`). A second pass
+  (`wafertwin_parquet::for_each_event`) merges in the alarms, writes
+  `events.parquet` and feeds the KPIs through the new accumulator
+  `wafertwin_analytics::Kpi` (`new`, `push`, `finish`,
+  `finish_with_delivery`; `compute` and `with_delivery` use it). Same files
+  byte for byte. Large synthetic fab, 365 days: peak 4.5 -> 2.5 GB, time
+  101 -> 136 s.
 - Memory: `SimEvent`'s text fields are shared `Arc<str>` (`wafertwin_core::Name`;
   JSON and schema unchanged; Rust API: `Option<Name>` instead of
   `Option<String>`). The simulator and the Parquet/JSONL readers intern them

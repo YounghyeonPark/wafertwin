@@ -395,11 +395,21 @@ fn need<T>(v: Option<T>, what: &str) -> Result<T, Error> {
 
 /// Reads an events file written by [`write_events`].
 pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
+    let mut out = Vec::new();
+    for_each_event(path, |e| {
+        out.push(e);
+        Ok::<_, Error>(())
+    })?;
+    Ok(out)
+}
+
+/// Calls `f` with the events of a file written by [`write_events`], in file
+/// order, without reading them all into memory (text fields interned).
+pub fn for_each_event<E: From<Error>>(path: &Path, mut each: impl FnMut(SimEvent) -> Result<(), E>) -> Result<(), E> {
     let reader = reader(path, EVENTS_SCHEMA)?;
-    let mut out = Vec::with_capacity(usize::try_from(reader.metadata().file_metadata().num_rows()).unwrap_or(0));
     let mut names = Names::default();
-    for row in reader.get_row_iter(None)? {
-        let row = row?;
+    for row in reader.get_row_iter(None).map_err(Error::from)? {
+        let row = row.map_err(Error::from)?;
         let f: Vec<&Field> = row.get_column_iter().map(|(_, f)| f).collect();
         let kind = need(str_of(f[1]), "kind")?;
         let source = need(str_of(f[9]), "source")?;
@@ -416,9 +426,9 @@ pub fn read_events(path: &Path) -> Result<Vec<SimEvent>, Error> {
         e.value = f64_of(f[8]);
         e.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
         e.vehicle_id = name_of(&mut names, f[10]);
-        out.push(e);
+        each(e)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Reads a readings file written by [`ReadingWriter`].

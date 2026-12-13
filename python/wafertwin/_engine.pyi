@@ -167,4 +167,5 @@ def run(
     conwip: int | None = None,
     bottleneck_h: float | None = None,
     bottleneck: str | None = None,
+    stream: bool = False,
 ) -> list[str]: ...

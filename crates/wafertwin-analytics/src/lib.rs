@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use serde::{Deserialize, Serialize};
-use wafertwin_core::{EventKind, SimEvent, product_of_lot};
+use wafertwin_core::{EventKind, Name, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
 /// KPIs of one tool group.
@@ -233,7 +233,7 @@ struct Ordered<K, V> {
     items: Vec<(K, V)>,
 }
 
-impl<K: Hash + Eq + Copy, V> Ordered<K, V> {
+impl<K: Hash + Eq + Clone, V> Ordered<K, V> {
     fn new() -> Self {
         Self { index: HashMap::new(), items: Vec::new() }
     }
@@ -242,7 +242,7 @@ impl<K: Hash + Eq + Copy, V> Ordered<K, V> {
         match self.index.get(&k) {
             Some(&i) => self.items[i].1 = v,
             None => {
-                self.index.insert(k, self.items.len());
+                self.index.insert(k.clone(), self.items.len());
                 self.items.push((k, v));
             }
         }
@@ -255,23 +255,24 @@ impl<K: Hash + Eq + Copy, V> Ordered<K, V> {
 
 /// Group names by index, and each tool's group.
 #[derive(Default)]
-struct Groups<'e> {
+struct Groups {
+    /// Tool id -> group; `None`: a tool's group is its id up to the last `-`.
+    map: Option<BTreeMap<String, String>>,
     names: Vec<String>,
     index: HashMap<String, usize>,
-    of_tool: HashMap<&'e str, usize>,
+    of_tool: HashMap<Name, usize>,
 }
 
-impl<'e> Groups<'e> {
-    fn of(
-        &mut self,
-        tool: Option<&'e str>,
-        group: &impl Fn(Option<&str>) -> Result<String, AnalyticsError>,
-    ) -> Result<usize, AnalyticsError> {
-        let tid = tool.unwrap_or("");
-        if let Some(&g) = self.of_tool.get(tid) {
+impl Groups {
+    fn of(&mut self, tool: &Name) -> Result<usize, AnalyticsError> {
+        if let Some(&g) = self.of_tool.get(tool) {
             return Ok(g);
         }
-        let name = group(tool)?;
+        let tid: &str = tool;
+        let name = match &self.map {
+            Some(m) => m.get(tid).cloned().ok_or_else(|| AnalyticsError::UnknownTool(tid.into()))?,
+            None => tid.rsplit_once('-').map_or(tid, |(g, _)| g).to_string(),
+        };
         let g = match self.index.get(&name) {
             Some(&g) => g,
             None => {
@@ -280,8 +281,317 @@ impl<'e> Groups<'e> {
                 self.names.len() - 1
             }
         };
-        self.of_tool.insert(tid, g);
+        self.of_tool.insert(tool.clone(), g);
         Ok(g)
+    }
+}
+
+/// A lot (or none).
+type Lot = Option<Name>;
+
+/// KPIs computed event by event, for streams too long to hold: [`Self::push`]
+/// every event in time order, then [`Self::finish`]. The same numbers as
+/// [`compute`] / [`with_delivery`] on the whole stream.
+pub struct Kpi {
+    horizon: Option<f64>,
+    empty: Name,
+    groups: Groups,
+    release: HashMap<Lot, f64>,
+    /// Lots released in order (for delivery).
+    released: Vec<(Name, f64)>,
+    ship: Ordered<Lot, f64>,
+    current: Ordered<Name, (Option<Name>, f64)>, // tool -> (state, since)
+    queued: HashMap<(Lot, Option<Name>), f64>,
+    failed_at: HashMap<Name, f64>,
+    in_state: Vec<HashMap<Option<Name>, f64>>, // group -> state -> min
+    tools_in: Vec<Option<HashSet<Name>>>,
+    waits: Vec<Vec<f64>>,
+    repairs: Vec<Vec<f64>>,
+    failures: Vec<usize>,
+    alarms: Vec<usize>,
+    reworks: Vec<usize>,
+    violations: Vec<usize>,
+    condition_alarms: Vec<usize>,
+    maintenances: Vec<usize>,
+    // transport with vehicle contention
+    requested: HashMap<Lot, f64>,
+    loaded_at: HashMap<Lot, f64>,
+    waits_t: Vec<f64>,
+    empties: Vec<f64>,
+    moves_t: Vec<f64>,
+    blocked_t: Vec<f64>,
+    vehicles: HashSet<Name>,
+    any_request: bool,
+    // bay buffers
+    stores: usize,
+    stored: usize,
+    max_stored: usize,
+    stays: Vec<f64>,
+    // release control
+    holds: Vec<f64>,
+    held_for: HashMap<Lot, f64>,
+}
+
+impl Kpi {
+    /// An empty accumulator. `tool_group_of` maps tool id -> group; when it is
+    /// `None` or empty, a tool's group is its id up to the last `-`.
+    pub fn new(tool_group_of: Option<&BTreeMap<String, String>>) -> Self {
+        Self {
+            horizon: None,
+            empty: "".into(),
+            groups: Groups { map: tool_group_of.filter(|m| !m.is_empty()).cloned(), ..Groups::default() },
+            release: HashMap::new(),
+            released: Vec::new(),
+            ship: Ordered::new(),
+            current: Ordered::new(),
+            queued: HashMap::new(),
+            failed_at: HashMap::new(),
+            in_state: Vec::new(),
+            tools_in: Vec::new(),
+            waits: Vec::new(),
+            repairs: Vec::new(),
+            failures: Vec::new(),
+            alarms: Vec::new(),
+            reworks: Vec::new(),
+            violations: Vec::new(),
+            condition_alarms: Vec::new(),
+            maintenances: Vec::new(),
+            requested: HashMap::new(),
+            loaded_at: HashMap::new(),
+            waits_t: Vec::new(),
+            empties: Vec::new(),
+            moves_t: Vec::new(),
+            blocked_t: Vec::new(),
+            vehicles: HashSet::new(),
+            any_request: false,
+            stores: 0,
+            stored: 0,
+            max_stored: 0,
+            stays: Vec::new(),
+            holds: Vec::new(),
+            held_for: HashMap::new(),
+        }
+    }
+
+    /// Takes in the next event.
+    pub fn push(&mut self, e: &SimEvent) -> Result<(), AnalyticsError> {
+        self.horizon = Some(self.horizon.map_or(e.t, |h| h.max(e.t)));
+        let tool = e.tool_id.as_ref().unwrap_or(&self.empty).clone();
+        let lot = e.lot_id.clone();
+        match e.kind {
+            EventKind::LotRelease => {
+                self.release.insert(lot.clone(), e.t);
+                if let Some(l) = &lot {
+                    self.released.push((l.clone(), e.t));
+                }
+                if let Some(v) = e.value {
+                    self.holds.push(v);
+                    self.held_for.insert(lot, v);
+                }
+            }
+            EventKind::LotShip => self.ship.insert(lot, e.t),
+            EventKind::ToolState => {
+                let g = self.groups.of(&tool)?;
+                slot(&mut self.tools_in, g).get_or_insert_with(HashSet::new).insert(tool.clone());
+                if let Some((state, since)) = self.current.get(&tool) {
+                    *slot(&mut self.in_state, g).entry(state.clone()).or_insert(0.0) += e.t - since;
+                }
+                self.current.insert(tool, (e.state.clone(), e.t));
+            }
+            EventKind::Queue => {
+                self.queued.insert((lot, e.step_id.clone()), e.t);
+            }
+            EventKind::TrackIn => {
+                if let Some(t0) = self.queued.remove(&(lot, e.step_id.clone())) {
+                    let g = self.groups.of(&tool)?;
+                    slot(&mut self.waits, g).push(e.t - t0);
+                }
+            }
+            EventKind::Failure => {
+                *slot(&mut self.failures, self.groups.of(&tool)?) += 1;
+                self.failed_at.insert(tool, e.t);
+            }
+            EventKind::Repair => {
+                if let Some(t0) = self.failed_at.remove(&tool) {
+                    let g = self.groups.of(&tool)?;
+                    slot(&mut self.repairs, g).push(e.t - t0);
+                }
+            }
+            EventKind::Alarm => *slot(&mut self.alarms, self.groups.of(&tool)?) += 1,
+            EventKind::Rework => *slot(&mut self.reworks, self.groups.of(&tool)?) += 1,
+            EventKind::QueueTimeViolation => *slot(&mut self.violations, self.groups.of(&tool)?) += 1,
+            EventKind::MoveRequest => {
+                self.any_request = true;
+                self.requested.insert(lot, e.t);
+            }
+            EventKind::Store => {
+                self.stores += 1;
+                self.stored += 1;
+                self.max_stored = self.max_stored.max(self.stored);
+            }
+            EventKind::Retrieve => {
+                self.stored = self.stored.saturating_sub(1);
+                self.stays.extend(e.value);
+            }
+            EventKind::MoveStart => {
+                if let Some(v) = &e.vehicle_id {
+                    self.vehicles.insert(v.clone());
+                    if let Some(t0) = self.requested.remove(&lot) {
+                        self.waits_t.push(e.t - t0);
+                    }
+                    self.empties.push(e.value.unwrap_or(0.0));
+                    self.loaded_at.insert(lot, e.t);
+                }
+            }
+            EventKind::MoveEnd => {
+                if let Some(t0) = self.loaded_at.remove(&lot) {
+                    self.moves_t.push(e.t - t0);
+                    self.blocked_t.extend(e.value);
+                }
+            }
+            EventKind::ConditionAlarm => *slot(&mut self.condition_alarms, self.groups.of(&tool)?) += 1,
+            EventKind::PredictiveMaintenance => *slot(&mut self.maintenances, self.groups.of(&tool)?) += 1,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The KPIs of the events taken in, without delivery.
+    pub fn finish(self) -> Result<Kpis, AnalyticsError> {
+        self.finish_with(None::<fn(&str, f64) -> Option<f64>>)
+    }
+
+    /// The KPIs with [`Delivery`]: `due_of(lot, release_t)` as for [`delivery`].
+    pub fn finish_with_delivery(self, due_of: impl Fn(&str, f64) -> Option<f64>) -> Result<Kpis, AnalyticsError> {
+        self.finish_with(Some(due_of))
+    }
+
+    fn finish_with(mut self, due_of: Option<impl Fn(&str, f64) -> Option<f64>>) -> Result<Kpis, AnalyticsError> {
+        let horizon = self.horizon.unwrap_or(0.0);
+        for (tid, (state, since)) in std::mem::take(&mut self.current.items) {
+            // close the last interval of every tool
+            let g = self.groups.of(&tid)?;
+            *slot(&mut self.in_state, g).entry(state).or_insert(0.0) += horizon - since;
+        }
+
+        // back to maps by group name
+        let names = std::mem::take(&mut self.groups.names);
+        let tools_in: BTreeMap<String, HashSet<Name>> =
+            names.iter().cloned().zip(self.tools_in).filter_map(|(g, s)| s.map(|s| (g, s))).collect();
+        let in_state: HashMap<String, HashMap<Option<Name>, f64>> = by_name(&names, self.in_state);
+        let waits: HashMap<String, Vec<f64>> = by_name(&names, self.waits);
+        let repairs: HashMap<String, Vec<f64>> = by_name(&names, self.repairs);
+        let failures: HashMap<String, usize> = by_name(&names, self.failures);
+        let alarms: HashMap<String, usize> = by_name(&names, self.alarms);
+        let (rework_total, violation_total) =
+            (self.reworks.iter().sum::<usize>(), self.violations.iter().sum::<usize>());
+        let reworks: HashMap<String, usize> = by_name(&names, self.reworks);
+        let violations: HashMap<String, usize> = by_name(&names, self.violations);
+        let condition_alarms: HashMap<String, usize> = by_name(&names, self.condition_alarms);
+        let maintenances: HashMap<String, usize> = by_name(&names, self.maintenances);
+        let some = |n: usize| (n > 0).then_some(n);
+
+        let share = |g: &str, state: &str, n: usize| -> f64 {
+            if horizon == 0.0 {
+                return 0.0;
+            }
+            let t = in_state.get(g).and_then(|m| m.get(&Some(Name::from(state)))).copied().unwrap_or(0.0);
+            py_round(t / (n as f64 * horizon), 3)
+        };
+        let mean = |xs: &[f64]| py_sum(xs.iter().copied()) / xs.len() as f64;
+
+        let release = &self.release;
+        let ship = &self.ship;
+        let cts: Vec<f64> = ship.items.iter().filter_map(|(lot, t)| release.get(lot).map(|r| t - r)).collect();
+        let setup: Option<Name> = Some("SETUP".into());
+        let groups: Vec<GroupKpi> = tools_in
+            .iter()
+            .map(|(g, tools)| {
+                let n = tools.len();
+                GroupKpi {
+                    tool_group: g.clone(),
+                    tools: n,
+                    utilization: share(g, "PROD", n),
+                    availability: py_round(1.0 - share(g, "DOWN", n) - share(g, "PM", n), 3),
+                    failures: failures.get(g).copied().unwrap_or(0),
+                    mean_repair_h: repairs.get(g).filter(|r| !r.is_empty()).map(|r| py_round(mean(r) / 60.0, 2)),
+                    alarms: alarms.get(g).copied().unwrap_or(0),
+                    mean_queue_min: waits.get(g).filter(|w| !w.is_empty()).map_or(0.0, |w| py_round(mean(w), 1)),
+                    setup_share: in_state.get(g).is_some_and(|m| m.contains_key(&setup)).then(|| share(g, "SETUP", n)),
+                    reworks: reworks.get(g).copied().and_then(some),
+                    queue_time_violations: violations.get(g).copied().and_then(some),
+                    condition_alarms: condition_alarms.get(g).copied().and_then(some),
+                    predictive_maintenances: maintenances.get(g).copied().and_then(some),
+                }
+            })
+            .collect();
+        let days = if horizon != 0.0 { horizon / 1440.0 } else { 0.0 };
+        // Python's max() keeps the first of equal maxima.
+        let bottleneck = groups.iter().fold(None::<&GroupKpi>, |best, k| match best {
+            Some(b) if b.utilization >= k.utilization => Some(b),
+            _ => Some(k),
+        });
+        let transport = self.any_request.then(|| {
+            let opt = |xs: &[f64], f: &dyn Fn(&[f64]) -> f64| (!xs.is_empty()).then(|| py_round(f(xs), 2));
+            let busy = py_sum(self.empties.iter().copied()) + py_sum(self.moves_t.iter().copied());
+            let n = self.vehicles.len();
+            Transport {
+                moves: self.empties.len(),
+                vehicles: n,
+                mean_wait_min: opt(&self.waits_t, &|xs| mean(xs)),
+                max_wait_min: opt(&self.waits_t, &|xs| xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
+                mean_empty_min: opt(&self.empties, &|xs| mean(xs)),
+                mean_move_min: opt(&self.moves_t, &|xs| mean(xs)),
+                mean_blocked_min: opt(&self.blocked_t, &|xs| mean(xs)),
+                vehicle_utilization: if n > 0 && horizon > 0.0 {
+                    py_round(busy / (n as f64 * horizon), 3)
+                } else {
+                    0.0
+                },
+            }
+        });
+        let storage = (self.stores > 0).then(|| Storage {
+            stores: self.stores,
+            mean_stored_min: (!self.stays.is_empty()).then(|| py_round(mean(&self.stays), 2)),
+            max_stored_min: (!self.stays.is_empty())
+                .then(|| py_round(self.stays.iter().copied().fold(f64::NEG_INFINITY, f64::max), 2)),
+            max_stored_lots: self.max_stored,
+            stored_end: self.stored,
+        });
+        let held_for = &self.held_for;
+        let release_hold = (!self.holds.is_empty()).then(|| ReleaseHold {
+            released: self.holds.len(),
+            held: self.holds.iter().filter(|&&h| h > 0.0).count(),
+            mean_hold_min: py_round(mean(&self.holds), 2),
+            max_hold_min: py_round(self.holds.iter().copied().fold(0.0, f64::max), 2),
+            mean_lead_time_h: {
+                let lead: Vec<f64> = (ship.items.iter())
+                    .filter_map(|(lot, t)| Some(t - release.get(lot)? + held_for.get(lot)?))
+                    .collect();
+                (!lead.is_empty()).then(|| py_round(mean(&lead) / 60.0, 2))
+            },
+        });
+        let delivery = due_of.map(|due_of| {
+            let shipped: HashMap<&str, f64> =
+                ship.items.iter().filter_map(|(lot, t)| lot.as_deref().map(|l| (l, *t))).collect();
+            delivery_of(self.released.iter().map(|(l, t)| (&**l, *t)), &shipped, horizon, due_of)
+        });
+        Ok(Kpis {
+            horizon_min: horizon,
+            transport,
+            storage,
+            release_hold,
+            lots_released: release.len(),
+            lots_shipped: ship.items.len(),
+            wip_end: release.len() as i64 - ship.items.len() as i64,
+            mean_cycle_time_h: (!cts.is_empty()).then(|| py_round(mean(&cts) / 60.0, 2)),
+            throughput_lots_per_day: if days != 0.0 { py_round(ship.items.len() as f64 / days, 2) } else { 0.0 },
+            bottleneck: bottleneck.map(|b| b.tool_group.clone()),
+            groups,
+            reworks: some(rework_total),
+            queue_time_violations: some(violation_total),
+            delivery,
+        })
     }
 }
 
@@ -300,235 +610,11 @@ fn by_name<T>(names: &[String], values: Vec<T>) -> HashMap<String, T> {
 /// KPIs of an event stream. `tool_group_of` maps tool id -> group; when it is
 /// `None` or empty, a tool's group is its id up to the last `-`.
 pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, String>>) -> Result<Kpis, AnalyticsError> {
-    let horizon = events.iter().map(|e| e.t).reduce(f64::max).unwrap_or(0.0);
-    let map = tool_group_of.filter(|m| !m.is_empty());
-    let group = |tool: Option<&str>| -> Result<String, AnalyticsError> {
-        let tid = tool.unwrap_or("");
-        match map {
-            Some(m) => m.get(tid).cloned().ok_or_else(|| AnalyticsError::UnknownTool(tid.into())),
-            None => Ok(tid.rsplit_once('-').map_or(tid, |(g, _)| g).to_string()),
-        }
-    };
-
-    type Lot<'a> = Option<&'a str>;
-    let mut release: HashMap<Lot<'_>, f64> = HashMap::new();
-    let mut ship: Ordered<Lot<'_>, f64> = Ordered::new();
-    let mut current: Ordered<&str, (Option<&str>, f64)> = Ordered::new(); // tool -> (state, since)
-    let mut queued: HashMap<(Lot<'_>, Option<&str>), f64> = HashMap::new();
-    let mut failed_at: HashMap<&str, f64> = HashMap::new();
-
-    // Per group, by index: each tool's group is resolved once (large runs
-    // have tens of millions of events).
-    let mut groups = Groups::default();
-    let mut group_of = |tool| groups.of(tool, &group);
-    let mut in_state: Vec<HashMap<Option<&str>, f64>> = Vec::new(); // group -> state -> min
-    let mut tools_in: Vec<Option<HashSet<&str>>> = Vec::new();
-    let mut waits: Vec<Vec<f64>> = Vec::new();
-    let mut repairs: Vec<Vec<f64>> = Vec::new();
-    let mut failures: Vec<usize> = Vec::new();
-    let mut alarms: Vec<usize> = Vec::new();
-    let mut reworks: Vec<usize> = Vec::new();
-    let mut violations: Vec<usize> = Vec::new();
-    let mut condition_alarms: Vec<usize> = Vec::new();
-    let mut maintenances: Vec<usize> = Vec::new();
-    // transport with vehicle contention
-    let mut requested: HashMap<Lot<'_>, f64> = HashMap::new();
-    let mut loaded_at: HashMap<Lot<'_>, f64> = HashMap::new();
-    let (mut waits_t, mut empties, mut moves_t) = (Vec::new(), Vec::new(), Vec::new());
-    let mut blocked_t: Vec<f64> = Vec::new();
-    let mut vehicles: HashSet<&str> = HashSet::new();
-    let mut any_request = false;
-    // bay buffers
-    let (mut stores, mut stored, mut max_stored) = (0usize, 0usize, 0usize);
-    let mut stays: Vec<f64> = Vec::new();
-    // release control
-    let mut holds: Vec<f64> = Vec::new();
-    let mut held_for: HashMap<Option<&str>, f64> = HashMap::new();
+    let mut k = Kpi::new(tool_group_of);
     for e in events {
-        let tool = e.tool_id.as_deref();
-        match e.kind {
-            EventKind::LotRelease => {
-                release.insert(e.lot_id.as_deref(), e.t);
-                if let Some(v) = e.value {
-                    holds.push(v);
-                    held_for.insert(e.lot_id.as_deref(), v);
-                }
-            }
-            EventKind::LotShip => ship.insert(e.lot_id.as_deref(), e.t),
-            EventKind::ToolState => {
-                let g = group_of(tool)?;
-                let tid = tool.unwrap_or("");
-                slot(&mut tools_in, g).get_or_insert_with(HashSet::new).insert(tid);
-                if let Some(&(state, since)) = current.get(&tid) {
-                    *slot(&mut in_state, g).entry(state).or_insert(0.0) += e.t - since;
-                }
-                current.insert(tid, (e.state.as_deref(), e.t));
-            }
-            EventKind::Queue => {
-                queued.insert((e.lot_id.as_deref(), e.step_id.as_deref()), e.t);
-            }
-            EventKind::TrackIn => {
-                if let Some(t0) = queued.remove(&(e.lot_id.as_deref(), e.step_id.as_deref())) {
-                    slot(&mut waits, group_of(tool)?).push(e.t - t0);
-                }
-            }
-            EventKind::Failure => {
-                *slot(&mut failures, group_of(tool)?) += 1;
-                failed_at.insert(tool.unwrap_or(""), e.t);
-            }
-            EventKind::Repair => {
-                if let Some(t0) = failed_at.remove(tool.unwrap_or("")) {
-                    slot(&mut repairs, group_of(tool)?).push(e.t - t0);
-                }
-            }
-            EventKind::Alarm => *slot(&mut alarms, group_of(tool)?) += 1,
-            EventKind::Rework => *slot(&mut reworks, group_of(tool)?) += 1,
-            EventKind::QueueTimeViolation => *slot(&mut violations, group_of(tool)?) += 1,
-            EventKind::MoveRequest => {
-                any_request = true;
-                requested.insert(e.lot_id.as_deref(), e.t);
-            }
-            EventKind::Store => {
-                stores += 1;
-                stored += 1;
-                max_stored = max_stored.max(stored);
-            }
-            EventKind::Retrieve => {
-                stored = stored.saturating_sub(1);
-                stays.extend(e.value);
-            }
-            EventKind::MoveStart => {
-                if let Some(v) = e.vehicle_id.as_deref() {
-                    vehicles.insert(v);
-                    if let Some(t0) = requested.remove(&e.lot_id.as_deref()) {
-                        waits_t.push(e.t - t0);
-                    }
-                    empties.push(e.value.unwrap_or(0.0));
-                    loaded_at.insert(e.lot_id.as_deref(), e.t);
-                }
-            }
-            EventKind::MoveEnd => {
-                if let Some(t0) = loaded_at.remove(&e.lot_id.as_deref()) {
-                    moves_t.push(e.t - t0);
-                    blocked_t.extend(e.value);
-                }
-            }
-            EventKind::ConditionAlarm => *slot(&mut condition_alarms, group_of(tool)?) += 1,
-            EventKind::PredictiveMaintenance => *slot(&mut maintenances, group_of(tool)?) += 1,
-            _ => {}
-        }
+        k.push(e)?;
     }
-    for &(tid, (state, since)) in &current.items {
-        // close the last interval of every tool
-        *slot(&mut in_state, group_of(Some(tid))?).entry(state).or_insert(0.0) += horizon - since;
-    }
-
-    // back to maps by group name
-    let names = groups.names;
-    let tools_in: BTreeMap<String, HashSet<&str>> =
-        names.iter().cloned().zip(tools_in).filter_map(|(g, s)| s.map(|s| (g, s))).collect();
-    let in_state: HashMap<String, HashMap<Option<&str>, f64>> = by_name(&names, in_state);
-    let waits: HashMap<String, Vec<f64>> = by_name(&names, waits);
-    let repairs: HashMap<String, Vec<f64>> = by_name(&names, repairs);
-    let failures: HashMap<String, usize> = by_name(&names, failures);
-    let alarms: HashMap<String, usize> = by_name(&names, alarms);
-    let (rework_total, violation_total) = (reworks.iter().sum::<usize>(), violations.iter().sum::<usize>());
-    let reworks: HashMap<String, usize> = by_name(&names, reworks);
-    let violations: HashMap<String, usize> = by_name(&names, violations);
-    let condition_alarms: HashMap<String, usize> = by_name(&names, condition_alarms);
-    let maintenances: HashMap<String, usize> = by_name(&names, maintenances);
-    let some = |n: usize| (n > 0).then_some(n);
-
-    let share = |g: &str, state: &str, n: usize| -> f64 {
-        if horizon == 0.0 {
-            return 0.0;
-        }
-        let t = in_state.get(g).and_then(|m| m.get(&Some(state))).copied().unwrap_or(0.0);
-        py_round(t / (n as f64 * horizon), 3)
-    };
-    let mean = |xs: &[f64]| py_sum(xs.iter().copied()) / xs.len() as f64;
-
-    let cts: Vec<f64> = ship.items.iter().filter_map(|(lot, t)| release.get(lot).map(|r| t - r)).collect::<Vec<_>>();
-    let groups: Vec<GroupKpi> = tools_in
-        .iter()
-        .map(|(g, tools)| {
-            let n = tools.len();
-            GroupKpi {
-                tool_group: g.clone(),
-                tools: n,
-                utilization: share(g, "PROD", n),
-                availability: py_round(1.0 - share(g, "DOWN", n) - share(g, "PM", n), 3),
-                failures: failures.get(g).copied().unwrap_or(0),
-                mean_repair_h: repairs.get(g).filter(|r| !r.is_empty()).map(|r| py_round(mean(r) / 60.0, 2)),
-                alarms: alarms.get(g).copied().unwrap_or(0),
-                mean_queue_min: waits.get(g).filter(|w| !w.is_empty()).map_or(0.0, |w| py_round(mean(w), 1)),
-                setup_share: in_state
-                    .get(g)
-                    .is_some_and(|m| m.contains_key(&Some("SETUP")))
-                    .then(|| share(g, "SETUP", n)),
-                reworks: reworks.get(g).copied().and_then(some),
-                queue_time_violations: violations.get(g).copied().and_then(some),
-                condition_alarms: condition_alarms.get(g).copied().and_then(some),
-                predictive_maintenances: maintenances.get(g).copied().and_then(some),
-            }
-        })
-        .collect();
-    let days = if horizon != 0.0 { horizon / 1440.0 } else { 0.0 };
-    // Python's max() keeps the first of equal maxima.
-    let bottleneck = groups.iter().fold(None::<&GroupKpi>, |best, k| match best {
-        Some(b) if b.utilization >= k.utilization => Some(b),
-        _ => Some(k),
-    });
-    let transport = any_request.then(|| {
-        let opt = |xs: &[f64], f: &dyn Fn(&[f64]) -> f64| (!xs.is_empty()).then(|| py_round(f(xs), 2));
-        let busy = py_sum(empties.iter().copied()) + py_sum(moves_t.iter().copied());
-        let n = vehicles.len();
-        Transport {
-            moves: empties.len(),
-            vehicles: n,
-            mean_wait_min: opt(&waits_t, &|xs| mean(xs)),
-            max_wait_min: opt(&waits_t, &|xs| xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
-            mean_empty_min: opt(&empties, &|xs| mean(xs)),
-            mean_move_min: opt(&moves_t, &|xs| mean(xs)),
-            mean_blocked_min: opt(&blocked_t, &|xs| mean(xs)),
-            vehicle_utilization: if n > 0 && horizon > 0.0 { py_round(busy / (n as f64 * horizon), 3) } else { 0.0 },
-        }
-    });
-    let storage = (stores > 0).then(|| Storage {
-        stores,
-        mean_stored_min: (!stays.is_empty()).then(|| py_round(mean(&stays), 2)),
-        max_stored_min: (!stays.is_empty())
-            .then(|| py_round(stays.iter().copied().fold(f64::NEG_INFINITY, f64::max), 2)),
-        max_stored_lots: max_stored,
-        stored_end: stored,
-    });
-    let release_hold = (!holds.is_empty()).then(|| ReleaseHold {
-        released: holds.len(),
-        held: holds.iter().filter(|&&h| h > 0.0).count(),
-        mean_hold_min: py_round(mean(&holds), 2),
-        max_hold_min: py_round(holds.iter().copied().fold(0.0, f64::max), 2),
-        mean_lead_time_h: {
-            let lead: Vec<f64> =
-                (ship.items.iter()).filter_map(|(lot, t)| Some(t - release.get(lot)? + held_for.get(lot)?)).collect();
-            (!lead.is_empty()).then(|| py_round(mean(&lead) / 60.0, 2))
-        },
-    });
-    Ok(Kpis {
-        horizon_min: horizon,
-        transport,
-        storage,
-        release_hold,
-        lots_released: release.len(),
-        lots_shipped: ship.items.len(),
-        wip_end: release.len() as i64 - ship.items.len() as i64,
-        mean_cycle_time_h: (!cts.is_empty()).then(|| py_round(mean(&cts) / 60.0, 2)),
-        throughput_lots_per_day: if days != 0.0 { py_round(ship.items.len() as f64 / days, 2) } else { 0.0 },
-        bottleneck: bottleneck.map(|b| b.tool_group.clone()),
-        groups,
-        reworks: some(rework_total),
-        queue_time_violations: some(violation_total),
-        delivery: None,
-    })
+    k.finish()
 }
 
 /// [`Delivery`] of an event stream. `due_of(lot, release_t)` gives a lot's due
@@ -548,6 +634,15 @@ pub fn delivery(events: &[SimEvent], due_of: impl Fn(&str, f64) -> Option<f64>) 
             _ => {}
         }
     }
+    delivery_of(released.into_iter(), &shipped, horizon, due_of)
+}
+
+fn delivery_of<'a>(
+    released: impl Iterator<Item = (&'a str, f64)>,
+    shipped: &HashMap<&str, f64>,
+    horizon: f64,
+    due_of: impl Fn(&str, f64) -> Option<f64>,
+) -> Delivery {
     let mut all = Outcomes::default();
     let mut by_product: BTreeMap<&str, Outcomes> = BTreeMap::new();
     for (lot, release) in released {
@@ -599,9 +694,11 @@ pub fn with_delivery(
     tool_group_of: Option<&BTreeMap<String, String>>,
     due_of: impl Fn(&str, f64) -> Option<f64>,
 ) -> Result<Kpis, AnalyticsError> {
-    let mut kpis = compute(events, tool_group_of)?;
-    kpis.delivery = Some(delivery(events, due_of));
-    Ok(kpis)
+    let mut k = Kpi::new(tool_group_of);
+    for e in events {
+        k.push(e)?;
+    }
+    k.finish_with_delivery(due_of)
 }
 
 /// `kpis.json` as the Python reference writes it (`model_dump_json(indent=2)`).

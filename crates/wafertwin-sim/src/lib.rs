@@ -725,10 +725,35 @@ pub fn register(registry: &mut Registry) {
 /// Runs the scenario and returns its events in time order.
 pub fn run(input: SimInput<'_>, registry: &Registry) -> Result<Vec<SimEvent>, SimError> {
     let mut sim = Sim::new(input, registry)?;
-    sim.run();
+    sim.run(&mut |_| {});
     match sim.halt {
         Some(e) => Err(e),
         None => Ok(sim.events),
+    }
+}
+
+/// Events [`run_with`] hands its sink at a time (at least; the last batch
+/// may be smaller).
+pub const STREAM_CHUNK: usize = 1 << 16;
+
+/// Runs the scenario and streams its events in time order: `sink` gets
+/// batches of at least [`STREAM_CHUNK`] events (the last one smaller) and
+/// must take them out of the vector (`drain(..)`, `std::mem::take`). The
+/// same events as [`run`], without holding them all. On an error the
+/// events up to it have been handed over.
+pub fn run_with(
+    input: SimInput<'_>,
+    registry: &Registry,
+    sink: &mut dyn FnMut(&mut Vec<SimEvent>),
+) -> Result<(), SimError> {
+    let mut sim = Sim::new(input, registry)?;
+    sim.run(sink);
+    if !sim.events.is_empty() {
+        sink(&mut sim.events);
+    }
+    match sim.halt {
+        Some(e) => Err(e),
+        None => Ok(()),
     }
 }
 
@@ -2312,11 +2337,14 @@ impl<'a> Sim<'a> {
         self.try_start(gi, now);
     }
 
-    fn run(&mut self) {
+    fn run(&mut self, sink: &mut dyn FnMut(&mut Vec<SimEvent>)) {
         let horizon = self.horizon();
         while let Some(Reverse(Pending { t: now, action, .. })) = self.heap.pop() {
             if now > horizon || self.halt.is_some() {
                 break;
+            }
+            if self.events.len() >= STREAM_CHUNK {
+                sink(&mut self.events);
             }
             match action {
                 Action::Release { product, n } => {

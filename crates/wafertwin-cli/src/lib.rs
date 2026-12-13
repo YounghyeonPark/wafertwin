@@ -15,7 +15,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
-use wafertwin_analytics::Kpis;
+use wafertwin_analytics::{Kpi, Kpis};
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{
     BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, ReleaseControl, Scenario, SimEvent, write_jsonl,
@@ -23,8 +23,8 @@ use wafertwin_core::{
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
-use wafertwin_parquet::{write_events, write_readings};
-use wafertwin_sensors::{Context, Sampling, check, sensor_catalog, sensors_for, tool_equipment, write_csv};
+use wafertwin_parquet::{EventWriter, for_each_event, write_events, write_readings};
+use wafertwin_sensors::{Context, Sampling, check, sensor_catalog, sensors_for, tool_equipment, uses_event, write_csv};
 use wafertwin_sim::SimInput;
 
 /// Any error of the pipeline, with the step it happened in.
@@ -94,6 +94,11 @@ pub struct Options {
     pub stocker_cranes: u32,
     /// With bay buffers: lots for a full bay wait where they are (no buffer stockers).
     pub hold_at_origin: bool,
+    /// Stream the events (needs [`Format::Parquet`]): the simulator writes
+    /// them to a temporary Parquet file and keeps only what the sensors
+    /// need; a second pass over the file merges the alarms in and computes
+    /// the KPIs. The same outputs with a fraction of the memory.
+    pub stream: bool,
 }
 
 impl Default for Options {
@@ -124,6 +129,7 @@ impl Default for Options {
             stocker_handling_min: 0.0,
             stocker_cranes: 1,
             hold_at_origin: false,
+            stream: false,
         }
     }
 }
@@ -170,6 +176,9 @@ fn write(path: &Path, text: &str) -> Result<(), BoxError> {
 
 /// Runs the whole chain for the fab spec at `spec` and writes the outputs into `out`.
 pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, BoxError> {
+    if opts.stream && opts.format != Format::Parquet {
+        return Err("streaming needs the Parquet format".into());
+    }
     let registry = registry();
     let fab = step("ingest", wafertwin_ingest::load(spec, None, &registry))?;
     let scenario = Scenario {
@@ -250,9 +259,15 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         equipment: &fab.equipment,
         recipes: &fab.recipes,
     };
-    let events = step("simulation", wafertwin_sim::run(input, &registry))?;
-
     step("output directory", std::fs::create_dir_all(out))?;
+    let part = out.join("events.parquet.part");
+    // streaming: only the events the sensors use (all of them otherwise)
+    let events = if opts.stream {
+        step("events", stream_events(input, &registry, &part))?
+    } else {
+        step("simulation", wafertwin_sim::run(input, &registry))?
+    };
+
     let tools = tool_equipment(&line, &groups, &fab.equipment);
     let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
     let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
@@ -276,18 +291,29 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
 
     let n_alarms = alarms.len();
-    let events = merge_alarms(events, alarms);
     let tool_group = line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
     let allowance = wafertwin_sim::due_allowances(&fab.products, &fab.routes);
-    let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
+    let (kpis, events) = if opts.stream {
+        drop(events);
+        let (kpi, scene) = step(
+            "events",
+            merge_streamed(&part, alarms, &out.join("events.parquet"), Kpi::new(Some(&tool_group)), opts.scene_hours),
+        )?;
+        step("events", std::fs::remove_file(&part))?;
+        (step("KPIs", kpi.finish_with_delivery(due_of(&allowance)))?, scene)
+    } else {
+        let events = merge_alarms(events, alarms);
+        let kpis = step("KPIs", wafertwin_analytics::with_delivery(&events, Some(&tool_group), due_of(&allowance)))?;
+        match opts.format {
+            Format::Text => step("events", write_jsonl(&events, &out.join("events.jsonl")))?,
+            Format::Parquet => step("events", write_events(&out.join("events.parquet"), &events))?,
+        };
+        (kpis, events)
+    };
 
     write(&out.join("tool_groups.json"), &py_json::to_string(&groups, Style::Indent(2))?)?;
     write(&out.join("layout.json"), &serde_json::to_string_pretty(&line)?)?;
     write(&out.join("kpis.json"), &wafertwin_analytics::to_json(&kpis))?;
-    match opts.format {
-        Format::Text => step("events", write_jsonl(&events, &out.join("events.jsonl")))?,
-        Format::Parquet => step("events", write_events(&out.join("events.parquet"), &events))?,
-    };
     let sensors_of = |eq: &_| sensors_for(Some(eq)).map_err(|e| e.to_string());
     step("USD", export_usda(&line, &out.join("fab.usda"), &fab.equipment, Some(&rails), Some(&sensors_of)))?;
     let viewer = step("viewer", registry.viewers.get(wafertwin_viewer::WebViewer::NAME))?;
@@ -312,6 +338,70 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         kpis,
         out: out.to_owned(),
     })
+}
+
+/// Runs the simulation into the events file `path`; returns the events
+/// [`uses_event`] keeps, plus the last event (its time ends the readings).
+fn stream_events(input: SimInput<'_>, registry: &Registry, path: &Path) -> Result<Vec<SimEvent>, BoxError> {
+    let mut w = EventWriter::create(path)?;
+    let (mut keep, mut last, mut failed) = (Vec::new(), None, None);
+    let run = wafertwin_sim::run_with(input, registry, &mut |batch| {
+        for e in batch.drain(..) {
+            if failed.is_none() {
+                failed = w.push(&e).err();
+            }
+            if uses_event(&e) {
+                keep.push(e);
+            } else {
+                last = Some(e);
+            }
+        }
+    });
+    run.map_err(|e| format!("simulation: {e}"))?;
+    if let Some(e) = failed {
+        return Err(e.into());
+    }
+    w.finish()?;
+    if let Some(e) = last.filter(|e| keep.last().is_none_or(|k| k.t < e.t)) {
+        keep.push(e);
+    }
+    Ok(keep)
+}
+
+/// The second pass of a streamed run: the events of `part` with `alarms`
+/// merged in as [`merge_alarms`] does, written to `path` and pushed into
+/// `kpi`; returns it and the events up to `scene_hours` (all without).
+fn merge_streamed(
+    part: &Path,
+    mut alarms: Vec<SimEvent>,
+    path: &Path,
+    mut kpi: Kpi,
+    scene_hours: Option<f64>,
+) -> Result<(Kpi, Vec<SimEvent>), BoxError> {
+    alarms.sort_by(|a, b| a.t.total_cmp(&b.t)); // stable
+    let mut alarms = alarms.into_iter().peekable();
+    let mut w = EventWriter::create(path)?;
+    let mut scene = Vec::new();
+    let mut emit = |e: SimEvent| -> Result<(), BoxError> {
+        kpi.push(&e)?;
+        w.push(&e)?;
+        if scene_hours.is_none_or(|h| e.t <= h * 60.0) {
+            scene.push(e);
+        }
+        Ok(())
+    };
+    for_each_event(part, |e| {
+        // an alarm goes after the events up to its time
+        while let Some(a) = alarms.next_if(|a| a.t < e.t) {
+            emit(a)?;
+        }
+        emit(e)
+    })?;
+    for a in alarms {
+        emit(a)?;
+    }
+    w.finish()?;
+    Ok((kpi, scene))
 }
 
 /// A lot's due time from its product's flow allowance

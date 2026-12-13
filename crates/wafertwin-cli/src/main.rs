@@ -1,6 +1,6 @@
 //! `wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-//! [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
+//! [--format text|parquet [--stream]] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
 //! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin]]`
 //!
@@ -18,7 +18,7 @@ use wafertwin_cli::{Format, Options, report, run_example};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
-                   [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
+                   [--format text|parquet [--stream]] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
@@ -49,6 +49,8 @@ for the lots due before the maximum wait takes fewer tool minutes per lot.
 every row count whose bays fit the cleanroom and keeps the shortest flow distance.
 --format parquet writes events.parquet and sensors*.parquet instead of
 events.jsonl and sensors*.csv (much smaller for large fabs).
+--stream (with --format parquet) does not hold all events in memory: the simulator
+writes them to a file, a second pass adds the alarms and computes the KPIs.
 --scene-hours puts only the first H hours into scene.json for the 3D viewer.
 --vehicles simulates N AMHS vehicles: moves wait for a free one (vehicle contention).
 --rail-blocking with --vehicles makes vehicles drive edge by edge and wait for
@@ -257,6 +259,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stocker-lots" => opts.stocker_lots = value(a)?.parse().map_err(|e| format!("--stocker-lots: {e}"))?,
             "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
             "--hold-at-origin" => opts.hold_at_origin = true,
+            "--stream" => opts.stream = true,
             "--stocker-cranes" => {
                 opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?
             }

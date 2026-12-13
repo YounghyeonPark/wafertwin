@@ -320,6 +320,21 @@ pub fn check<'a>(
     Ok(issues)
 }
 
+/// Whether the readings depend on an event of this kind: tool states, track-ins,
+/// failures, repairs, predictive maintenances. [`for_each_reading`] given only
+/// these events (in time order) plus the last event, whose time ends the
+/// readings, gives the same readings and alarms as given all events.
+pub fn uses_event(e: &SimEvent) -> bool {
+    matches!(
+        e.kind,
+        EventKind::ToolState
+            | EventKind::TrackIn
+            | EventKind::Failure
+            | EventKind::Repair
+            | EventKind::PredictiveMaintenance
+    )
+}
+
 /// Call `f` with every reading, tool by tool (sorted), sensor by sensor, in time order.
 /// Returns the `alarm` events.
 pub fn for_each_reading<F>(

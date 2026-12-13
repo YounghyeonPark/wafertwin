@@ -333,11 +333,20 @@ million events: 200 MB as `events.parquet` instead of 3.9 GB as JSONL, and
 `scene.json` shrinks from 489 MB to 0.2 MB. Mean cycle time is 578 h and the
 bottleneck is `Diffusion_FE_100`, with FIFO everywhere.
 
-All events stay in memory during a run. Their ids and states are shared
-(`Arc<str>`, one allocation per distinct text), about 145 bytes per event.
-On the large synthetic fab over 365 days (19 million events, 89 million
-sensor readings) the run peaks at 4.6 GB, down from 9.9 GB when every event
-held its own strings, with byte-identical output.
+By default, all events stay in memory during a run. Their ids and states
+are shared (`Arc<str>`, one allocation per distinct text), about 145 bytes
+per event. On the large synthetic fab over 365 days (19 million events, 89
+million sensor readings) the run peaks at 4.6 GB. When every event held its
+own strings, the peak was 9.9 GB, with byte-identical output.
+
+`--stream` (with `--format parquet`; Python `run(stream=True)`) does not
+hold all the events. The simulator writes them to a temporary Parquet file
+and keeps only what the sensors need: tool states, track-ins, failures,
+repairs and maintenances. A second pass over the file then merges in the
+sensor alarms, writes `events.parquet` and computes the KPIs. The output is
+the same byte for byte. On the same 365-day run, the peak drops from 4.5 GB
+to 2.5 GB and the run takes 136 s instead of 101 s, because the second pass
+reads the file back.
 
 In Python, `sim.run_log(...)` keeps the events in the engine as an
 `EventLog`:
