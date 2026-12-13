@@ -19,10 +19,10 @@
 //!
 //! Each intrabay gets a node `port-{bay}` (as the simulator expects) on the
 //! first rail node entered from an interbay, joined to it both ways at zero
-//! length. The simulator keeps one bay per tool group (its last
+//! length. The simulator keeps a tool group's queue in one bay (its last
 //! placement's), so a group's placements are ordered with its tools in its
 //! busiest bay last; its tools elsewhere are reached over the rails from that
-//! bay's port. Not modelled, and reported in [`SmatLine::notes`]: zone
+//! bay's port, and their lots leave from their own bay. Not modelled, and reported in [`SmatLine::notes`]: zone
 //! control units, side-track and under-track buffers (`LSTB`, `RSTB`, `UTB`),
 //! the other ports of a tool, the `COMPLETE` ports, link speed limits (curves
 //! run at the vehicle speed, along their chord) and vehicle acceleration.
@@ -277,8 +277,8 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     let spread = main.keys().filter(|g| per_bay.keys().filter(|(h, _)| h == *g).count() > 1).count();
     if spread > 0 {
         notes.push(format!(
-            "{spread} tool groups stand in more than one bay: lots go to the bay with most of the group's tools \
-             and on over the rails to the others"
+            "{spread} tool groups stand in more than one bay: their queue is in the bay with most of their \
+             tools, lots ride on over the rails to the others and leave from there"
         ));
     }
     let mut ordered: Vec<(usize, &Equipment)> = tools.iter().enumerate().map(|(k, e)| (k, *e)).collect();

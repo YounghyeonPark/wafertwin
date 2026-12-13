@@ -83,8 +83,9 @@ generated:
 
 Each bay gets a port where the rail enters it from an interbay. The
 simulator keeps one bay per tool group, but 30 of the 106 HVLM groups stand
-in two or more bays. Lots go to the bay with most of a group's tools, and
-from there over the rails to the others. The `Delay` groups have no tools
+in two or more bays. A group's queue is in the bay with most of its tools.
+A lot for one of its tools elsewhere rides on from there over the rails,
+and when it is done it leaves from that tool's own bay. The `Delay` groups have no tools
 on the floor. They wait in the bay of the group most often run just before
 them.
 
@@ -102,11 +103,13 @@ HVLM over 90 days, FIFO:
 | floor | lots shipped | mean CT (h) | run time |
 | --- | --- | --- | --- |
 | generated layout, travel times only | 2,683 | 781.1 | 6 s |
-| SMAT2022 rails, travel times only | 2,612 | 784.2 | 7 s |
-| SMAT2022 rails, 500 vehicles | 2,647 | 780.8 | 19 s |
+| SMAT2022 rails, travel times only | 2,663 | 775.5 | 7 s |
+| SMAT2022 rails, 500 vehicles | 2,664 | 780.8 | 19 s |
 
-With 500 vehicles, a move takes 2.9 min on average, a lot waits 0.06 min
-for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
+Before lots left from the tool's own bay, they went back through the
+queue's bay first: 2,612 lots shipped at 784.2 h with travel times only,
+and 2,647 with vehicles. With 500 vehicles, a move takes 2.9 min on
+average, a lot waits 0.2 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
 what limits this fab.
 
 ## A large synthetic fab

@@ -540,6 +540,9 @@ struct Tool<'a> {
     /// Minutes from the bay's port to the tool's load port and back, handling
     /// included, when the AMHS graph has one (intrabay rails).
     intrabay: Option<(f64, f64)>,
+    /// Its own bay, when not its group's (a group standing in several bays):
+    /// a lot it ran leaves from there.
+    bay: Option<usize>,
     /// Lots from it waiting on its port for their full bay (`BayBuffer::port_lots`).
     on_port: u32,
     /// Its port is full: it takes no job until a lot leaves it (state BLOCKED).
@@ -839,6 +842,8 @@ impl<'a> Sim<'a> {
         // Tools and bays from the placements (the last placement's bay wins, as in Python).
         let mut tools_by_group: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut bay_by_group: HashMap<&str, &str> = HashMap::new();
+        let bay_of_tool: HashMap<&str, &str> =
+            input.layout.placements.iter().map(|p| (p.tool_id.as_str(), p.bay.as_str())).collect();
         for p in &input.layout.placements {
             tools_by_group.entry(&p.tool_group).or_default().push(&p.tool_id);
             bay_by_group.insert(&p.tool_group, &p.bay);
@@ -971,12 +976,13 @@ impl<'a> Sim<'a> {
         };
         let seed = input.scenario.seed;
         let mut group_tools: Vec<Vec<usize>> = Vec::new();
+        let mut elsewhere: Vec<(usize, &str)> = Vec::new(); // tools outside their group's bay
         for (gi, tg) in input.tool_groups.iter().enumerate() {
             let bay_name = bay_by_group.get(tg.id.as_str()).map_or_else(|| format!("bay-{}", tg.id), |b| b.to_string());
             let bay = match sim.bays.iter().position(|b| **b == *bay_name) {
                 Some(i) => i,
                 None => {
-                    sim.bays.push(bay_name.into());
+                    sim.bays.push(bay_name.as_str().into());
                     sim.bays.len() - 1
                 }
             };
@@ -987,6 +993,9 @@ impl<'a> Sim<'a> {
             let eq = input.equipment.get(&tg.equipment_type);
             let mut ids = Vec::new();
             for name in names {
+                if let Some(&b) = bay_of_tool.get(name.as_str()).filter(|b| ***b != *bay_name) {
+                    elsewhere.push((sim.tools.len(), b));
+                }
                 ids.push(sim.tools.len());
                 let rng = tool_rng(seed, &name, "reliability");
                 let pm = eq.map_or(&[][..], |e| e.pm.as_slice());
@@ -1013,6 +1022,7 @@ impl<'a> Sim<'a> {
                     false_alarm_rng: None,
                     down: false,
                     intrabay: None,
+                    bay: None,
                     on_port: 0,
                     blocked: false,
                 });
@@ -1041,6 +1051,14 @@ impl<'a> Sim<'a> {
             sim.track_work |= g.wants_next_work;
             sim.members.push(ids.clone());
             group_tools.push(ids);
+        }
+        // after the groups' bays, so a group in one bay keeps its index
+        for (t, name) in elsewhere {
+            let b = sim.bays.iter().position(|b| **b == *name).unwrap_or_else(|| {
+                sim.bays.push(name.into());
+                sim.bays.len() - 1
+            });
+            sim.tools[t].bay = Some(b);
         }
 
         sim.work = vec![0.0; sim.groups.len()];
@@ -1179,10 +1197,16 @@ impl<'a> Sim<'a> {
             let per_min = amhs.vehicle_speed_m_s * 60.0;
             for t in 0..sim.tools.len() {
                 let Some(&port) = ports.get(&*sim.tools[t].id) else { continue };
+                // in from the group's bay (its queue), out to the tool's own bay
                 let bay = format!("port-{}", sim.bays[sim.groups[sim.tools[t].group].bay]);
-                let (inward, outward) = (shortest_path_m(amhs, &bay, port), shortest_path_m(amhs, port, &bay));
-                if !(inward.is_finite() && outward.is_finite()) {
+                let own = sim.tools[t].bay.map_or_else(|| bay.clone(), |b| format!("port-{}", sim.bays[b]));
+                let inward = shortest_path_m(amhs, &bay, port);
+                if !inward.is_finite() {
                     return Err(SimError::NoIntrabayPath { bay, port: port.to_owned() });
+                }
+                let outward = shortest_path_m(amhs, port, &own);
+                if !outward.is_finite() {
+                    return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                 }
                 sim.tools[t].intrabay = Some((HANDLING_MIN + inward / per_min, HANDLING_MIN + outward / per_min));
             }
@@ -2491,6 +2515,9 @@ impl<'a> Sim<'a> {
                     let mut wafers = 0u64;
                     for &lot in &job.batch {
                         self.lots[lot].from_tool = Some(tool);
+                        if let Some(b) = self.tools[tool].bay {
+                            self.lots[lot].bay = Some(b); // it leaves from the tool's own bay
+                        }
                         self.emit_lot(now, EventKind::TrackOut, lot, Some(tool), true);
                         wafers += u64::from(self.lots[lot].wafers);
                         self.finish_step(lot, tool, now);

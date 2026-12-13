@@ -294,8 +294,14 @@ publishing the crates to crates.io (not decided).
    speed), acceleration. CLI `place_unplaced` puts Delay groups in the bay
    of their most frequent placed predecessor. HVLM 90 days: generated
    layout 2,683 shipped / CT 781.1 h, SMAT rails 2,612 / 784.2, + 500
-   vehicles 2,647 / 780.8 (move 2.9 min, utilization 7 %). Open: per-tool
-   bays in the sim (30 of 106 groups span bays), ZCUs, curve speeds. Also
+   vehicles 2,647 / 780.8 (move 2.9 min, utilization 7 %). Per-tool bays
+   done 2026-12-13: `Tool.bay` (Some only for a tool outside its group's
+   bay; those bays are added to `sim.bays` after the groups' ones, so
+   goldens hold); at Done `lot.bay` = the tool's bay; intrabay out =
+   tool port -> its own bay's port (in stays from the group's bay, where
+   the queue is). HVLM: 2,663 / 775.5 h, with vehicles 2,664 / 780.8 h
+   (tests `multibay.rs`). Open: ZCUs, curve speeds, delivering
+   straight to a tool in another bay (vehicle leg). Also
    done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs

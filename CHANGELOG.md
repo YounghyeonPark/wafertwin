@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Groups in several bays: a tool placed outside its group's bay (the last
+  placement's) keeps its own bay. Lots it ran leave from there, and its
+  intrabay out time runs to that bay's port. Groups in one bay are
+  unchanged, and so are the golden event streams. SMAT2022 HVLM over 90
+  days with travel times only: 2,612 -> 2,663 lots shipped, CT 784.2 ->
+  775.5 h (tests `crates/wafertwin-sim/tests/multibay.rs`).
 - SMAT2022: `wafertwin_ingest::smat2022::read` reads the floor and OHT
   network of a SMAT2022 workbook into a `Layout` and an `AmhsGraph`.
   Intrabays become bays and equipment becomes placements. Rails are split
