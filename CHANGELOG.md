@@ -4,6 +4,24 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.2.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.1.0...v0.2.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** Rust callers can no longer build these types with struct expressions outside their crate; a match on EventKind needs a _ arm.
+
+### Features
+
+* **cli:** wafertwin tune searches the release-control limit ([6ddc794](https://github.com/YounghyeonPark/wafertwin/commit/6ddc794e871f616687e6c8dc688d1e92cab9dc2e))
+* **core:** non-exhaustive public Rust types (ADR 0008) ([ff5f633](https://github.com/YounghyeonPark/wafertwin/commit/ff5f63335d6bcce23a4fcaecea484610ddf083c4))
+* **sim:** super hot lots reserve their next tool from track-in (schema 0.29.0) ([6ddc794](https://github.com/YounghyeonPark/wafertwin/commit/6ddc794e871f616687e6c8dc688d1e92cab9dc2e))
+
+
+### Bug Fixes
+
+* **ingest:** read SMT2020 LTL dedications given at the earlier step ([2d7275a](https://github.com/YounghyeonPark/wafertwin/commit/2d7275a00f2bc07e90299cbed21d15b6433251f1))
+
 ## [0.1.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.1.0...v0.1.0) (2026-12-13)
 
 
