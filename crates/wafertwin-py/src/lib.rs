@@ -867,7 +867,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
-                    bottleneck_h=None, bottleneck=None, stream=false, port_lots=0))]
+                    bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -900,6 +900,7 @@ fn run(
     bottleneck: Option<String>,
     stream: bool,
     port_lots: u32,
+    smat: Option<String>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -932,6 +933,7 @@ fn run(
         bottleneck,
         stream,
         port_lots,
+        smat: smat.map(std::path::PathBuf::from),
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

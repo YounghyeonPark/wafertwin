@@ -58,6 +58,57 @@ wafertwin import SMT_2020_Model_Data_-_HVLM.xlsx   # or: convert to a fab spec a
 In Python, `ingest.load(path)` reads the workbook. Its `tool_groups` replace
 `capacity.plan`, and `ingest.read_smt2020(path)` also returns the notes.
 
+### Its floor and rails: SMAT2022
+
+SMAT2022 (Lee, Song, Chang and Park, WSC 2023) adds the floor and the OHT
+network to each SMT2020 model. Each model has a workbook with the sheets
+`Address`, `Rail`, `Bay`, `Equipment`, `Port`, `VehicleType`, `Vehicle`,
+`PortType` and `ZCU`. It has no license either. Pass it along with the
+SMT2020 workbook of the same model:
+
+```bash
+wafertwin run SMT_2020_Model_Data_-_HVLM.xlsx --smat SMAT_2022_Model_Data_-_HVLM.xlsx --vehicles 500
+```
+
+The SMAT2022 workbook supplies the parts of the run that are otherwise
+generated:
+
+- The bays are the intrabays. Each is the box around its rails and tools.
+- The tools stand where the `Equipment` sheet puts them, under their own
+  names.
+- The rails come from `Address` and `Rail`, in millimetres. They are split
+  at the ports: the first port of each tool, the in-port of each bay
+  stocker, and the first `COMMIT` port, where lots start and ship.
+- There are 500 vehicles at 5 m/s.
+
+Each bay gets a port where the rail enters it from an interbay. The
+simulator keeps one bay per tool group, but 30 of the 106 HVLM groups stand
+in two or more bays. Lots go to the bay with most of a group's tools, and
+from there over the rails to the others. The `Delay` groups have no tools
+on the floor. They wait in the bay of the group most often run just before
+them.
+
+Not modelled, and listed with the layout issues:
+
+- zone control units
+- the side-track and under-track buffers
+- the other ports of a tool
+- the speed limit of 1 m/s on curves (vehicles run at the vehicle speed
+  along a curve's chord)
+- vehicle acceleration
+
+HVLM over 90 days, FIFO:
+
+| floor | lots shipped | mean CT (h) | run time |
+| --- | --- | --- | --- |
+| generated layout, travel times only | 2,683 | 781.1 | 6 s |
+| SMAT2022 rails, travel times only | 2,612 | 784.2 | 7 s |
+| SMAT2022 rails, 500 vehicles | 2,647 | 780.8 | 19 s |
+
+With 500 vehicles, a move takes 2.9 min on average, a lot waits 0.06 min
+for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
+what limits this fab.
+
 ## A large synthetic fab
 
 The mini fab is too small to congest an AMHS. `wafertwin generate` writes a
@@ -633,7 +684,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | drawings with hatching and symbols, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), SMAT2022 floors and OHT networks (`smat2022`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

@@ -99,24 +99,30 @@ fn err(msg: impl Into<String>) -> CoreError {
 
 /// Reads an SMT2020 model workbook.
 pub fn read(path: &Path) -> Result<Import, CoreError> {
+    let sheets = read_sheets(path)?;
+    convert(&sheets).map_err(|e| err(format!("{}: {e}", path.display())))
+}
+
+/// All sheets of a workbook by name.
+pub(crate) fn read_sheets(path: &Path) -> Result<BTreeMap<String, Range<Data>>, CoreError> {
     let mut wb: Xlsx<BufReader<File>> = open_workbook(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
     let mut sheets = BTreeMap::new();
     for name in wb.sheet_names() {
         let range = wb.worksheet_range(&name).map_err(|e| err(format!("{}: sheet {name}: {e}", path.display())))?;
         sheets.insert(name, range);
     }
-    convert(&sheets).map_err(|e| err(format!("{}: {e}", path.display())))
+    Ok(sheets)
 }
 
 /// One sheet with a header row.
-struct Table<'a> {
+pub(crate) struct Table<'a> {
     name: &'a str,
     cols: HashMap<String, usize>,
-    rows: Vec<&'a [Data]>,
+    pub(crate) rows: Vec<&'a [Data]>,
 }
 
 impl<'a> Table<'a> {
-    fn new(name: &'a str, range: &'a Range<Data>) -> Self {
+    pub(crate) fn new(name: &'a str, range: &'a Range<Data>) -> Self {
         let mut rows = range.rows().filter(|r| r.iter().any(|c| !matches!(c, Data::Empty)));
         let mut cols = HashMap::new();
         if let Some(header) = rows.next() {
@@ -132,20 +138,20 @@ impl<'a> Table<'a> {
         self.cols.get(header).copied().ok_or_else(|| format!("sheet {}: no column {header:?}", self.name))
     }
 
-    fn text(&self, row: &[Data], header: &str) -> Option<String> {
+    pub(crate) fn text(&self, row: &[Data], header: &str) -> Option<String> {
         row.get(*self.cols.get(header)?).and_then(text)
     }
 
-    fn num(&self, row: &[Data], header: &str) -> Option<f64> {
+    pub(crate) fn num(&self, row: &[Data], header: &str) -> Option<f64> {
         row.get(*self.cols.get(header)?).and_then(num)
     }
 
-    fn need_text(&self, row: &[Data], header: &str) -> Result<String, String> {
+    pub(crate) fn need_text(&self, row: &[Data], header: &str) -> Result<String, String> {
         self.col(header)?;
         self.text(row, header).ok_or_else(|| format!("sheet {}: empty {header:?} in a row", self.name))
     }
 
-    fn need_num(&self, row: &[Data], header: &str) -> Result<f64, String> {
+    pub(crate) fn need_num(&self, row: &[Data], header: &str) -> Result<f64, String> {
         self.col(header)?;
         self.num(row, header).ok_or_else(|| format!("sheet {}: {header:?} is not a number in a row", self.name))
     }

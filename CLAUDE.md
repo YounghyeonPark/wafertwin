@@ -48,7 +48,7 @@ wherever the engine takes events). `run.py` takes
 | Python / crate | Module | Role |
 | --- | --- | --- |
 | wafertwin-core | M0 | Pydantic canonical schema (`SCHEMA_VERSION` semver), `fab://` ids, plugin registry (entry points), event bus, JSONL |
-| wafertwin-ingest | M1 | `fabspec-json` → `FabInputs` (products, site, routes, equipment, recipes, tool_settings, fixed tool_groups); `smt2020-xlsx` (calamine): SMT2020 workbooks |
+| wafertwin-ingest | M1 | `fabspec-json` → `FabInputs` (products, site, routes, equipment, recipes, tool_settings, fixed tool_groups); `smt2020-xlsx` (calamine): SMT2020 workbooks; `smat2022::read`: SMAT2022 floor + OHT network → Layout + AmhsGraph |
 | wafertwin-process | M2 | route analysis |
 | wafertwin-equipment | M3 | catalog, reliability sampling (exp/Weibull TTF, lognormal TTR), per-tool RNG |
 | wafertwin-sensors | M3 | sensor templates, synthesis from events: recipe phases, tool offsets/gains, setting history, first-order dynamics, precursor drift, alarms, RUL labels |
@@ -280,7 +280,23 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    rank; groups without dedication run the old code path (tests
    `crates/wafertwin-sim/tests/dedication.rs`). Missing in the sim:
    `Setup_Matrix_*` sheets, random setup/transport times.
-   SMAT2022 (AMHS sheets) not read yet. Also done 2026-12-11: dispatchers
+   SMAT2022 done 2026-12-13 (`wafertwin_ingest::smat2022`, CLI `--smat`,
+   py `run(smat=)`; workbooks from github.com/kwoo-lee/SMAT2022, public, no
+   license: never commit, synthetic `smat2022_mini.xlsx` +
+   `make_smat2022_mini.py`, real via `WAFERTWIN_SMAT2022`): mm -> m; Address
+   = junctions, Rail = edges split at the ports (first EQPPort per tool ->
+   `tool-{eqp}`, STOCKER `_INPORT` -> stocker `port-{eqp}`, first COMMIT ->
+   `port-{eqp}` moved to nodes[0], the sim's line stocker); `port-{bay}` =
+   0-length two-way link at the first (by rail name) node entered from an
+   interbay; bays = box of rail nodes + tools; placements ordered with the
+   group's busiest bay last (sim: last placement's bay); notes list ZCUs,
+   LSTB/RSTB/UTB, other ports, COMPLETE, curve speeds (chord at vehicle
+   speed), acceleration. CLI `place_unplaced` puts Delay groups in the bay
+   of their most frequent placed predecessor. HVLM 90 days: generated
+   layout 2,683 shipped / CT 781.1 h, SMAT rails 2,612 / 784.2, + 500
+   vehicles 2,647 / 780.8 (move 2.9 min, utilization 7 %). Open: per-tool
+   bays in the sim (30 of 106 groups span bays), ZCUs, curve speeds. Also
+   done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs
    done 2026-12-11: `Kpis.delivery` (only with due dates, so the analytics

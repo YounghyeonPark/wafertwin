@@ -11,6 +11,7 @@
 //! with [`wafertwin_core::from_value`] (unknown fields and broken constraints are
 //! errors, as with pydantic).
 
+pub mod smat2022;
 pub mod smt2020;
 pub mod synthetic;
 

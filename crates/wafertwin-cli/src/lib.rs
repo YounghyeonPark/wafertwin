@@ -18,7 +18,8 @@ use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::{Kpi, Kpis};
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{
-    BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, ReleaseControl, Scenario, SimEvent, write_jsonl,
+    AmhsGraph, BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, ReleaseControl, Scenario, SimEvent,
+    write_jsonl,
 };
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
@@ -96,6 +97,9 @@ pub struct Options {
     pub hold_at_origin: bool,
     /// With `hold_at_origin`: lots a tool's port holds (0: no limit); a full port blocks the tool.
     pub port_lots: u32,
+    /// A SMAT2022 workbook: its bays, tool placements and OHT network
+    /// replace the layout solver and the generated rails.
+    pub smat: Option<PathBuf>,
     /// Stream the events (needs [`Format::Parquet`]): the simulator writes
     /// them to a temporary Parquet file and keeps only what the sensors
     /// need; a second pass over the file merges the alarms in and computes
@@ -132,6 +136,7 @@ impl Default for Options {
             stocker_cranes: 1,
             hold_at_origin: false,
             port_lots: 0,
+            smat: None,
             stream: false,
         }
     }
@@ -222,9 +227,24 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         }
     }
     let flows = step("flows", wafertwin_capacity::group_flows(&fab.products, &fab.routes))?;
-    let line = match &opts.layout {
-        Some(l) => l.clone(),
-        None => step(
+    let smat = match &opts.smat {
+        Some(path) => {
+            if opts.layout.is_some() || opts.stocker || opts.intrabay {
+                return Err("a SMAT2022 workbook brings its layout, stockers and intrabay rails".into());
+            }
+            Some(step("SMAT2022", wafertwin_ingest::smat2022::read(path))?)
+        }
+        None => None,
+    };
+    let mut smat_notes = Vec::new();
+    let line = match (&opts.layout, &smat) {
+        (_, Some(s)) => {
+            let mut line = s.layout.clone();
+            smat_notes = place_unplaced(&mut line, &groups, &fab.routes);
+            line
+        }
+        (Some(l), None) => l.clone(),
+        (None, None) => step(
             "layout",
             generate_with(
                 &groups,
@@ -239,15 +259,27 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             ),
         )?,
     };
-    let mut rails = build_loop(&line, 3.0, opts.vehicles.unwrap_or(10));
+    let mut amhs_issues = Vec::new();
+    let mut rails = match &smat {
+        Some(s) => {
+            amhs_issues.extend(s.notes.iter().chain(&smat_notes).map(|n| format!("smat: {n}")));
+            for g in &groups {
+                let placed = line.placements.iter().filter(|p| p.tool_group == g.id).count();
+                if placed != g.count as usize {
+                    amhs_issues.push(format!("smat: tool group {} has {} tools, {placed} placed", g.id, g.count));
+                }
+            }
+            AmhsGraph { vehicles: opts.vehicles.unwrap_or(s.amhs.vehicles), ..s.amhs.clone() }
+        }
+        None => build_loop(&line, 3.0, opts.vehicles.unwrap_or(10)),
+    };
     if opts.stocker {
         let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;
     }
-    if opts.bay_buffer.is_some() && !opts.hold_at_origin {
+    if opts.bay_buffer.is_some() && !opts.hold_at_origin && smat.is_none() {
         rails = step("buffer stockers", add_lane_stockers(&rails, "BUFFER"))?;
     }
-    let mut amhs_issues = Vec::new();
     if opts.intrabay {
         let with = add_intrabay(&rails, &line, &groups, &fab.equipment);
         amhs_issues = with.issues.into_iter().map(|i| format!("amhs: {i}")).collect();
@@ -342,6 +374,60 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         kpis,
         out: out.to_owned(),
     })
+}
+
+/// Places the tool groups a given layout lacks (SMT2020's `Delay` groups,
+/// which stand for waiting, not tools) in the bay of the group most often
+/// run just before them: a lot waits near the tool it left. Their tools are
+/// `{group}-{nn}` at that bay's centre. Returns a note per group placed.
+pub fn place_unplaced(
+    line: &mut wafertwin_core::Layout,
+    groups: &[wafertwin_core::ToolGroup],
+    routes: &BTreeMap<String, wafertwin_core::Route>,
+) -> Vec<String> {
+    // the simulator's bay of a group: its last placement's
+    let mut bay_of: BTreeMap<String, String> = BTreeMap::new();
+    for p in &line.placements {
+        bay_of.insert(p.tool_group.clone(), p.bay.clone());
+    }
+    let mut notes = Vec::new();
+    let unplaced: Vec<_> = groups.iter().filter(|g| !bay_of.contains_key(&g.id)).collect();
+    for g in unplaced {
+        let mut before: BTreeMap<&str, usize> = BTreeMap::new();
+        for r in routes.values() {
+            for k in (0..r.steps.len()).filter(|&k| r.steps[k].tool_group == g.id) {
+                if let Some(p) = r.steps[..k].iter().rev().find(|p| bay_of.contains_key(&p.tool_group)) {
+                    *before.entry(&p.tool_group).or_default() += 1;
+                }
+            }
+        }
+        let Some((&prev, _)) = before.iter().max_by_key(|(name, n)| (**n, std::cmp::Reverse(**name))) else {
+            notes.push(format!("tool group {} is not placed and follows no placed group", g.id));
+            continue;
+        };
+        let (prev, bay) = (prev.to_string(), bay_of[prev].clone());
+        let (x, y) = line
+            .bays
+            .iter()
+            .find(|b| b.id == bay)
+            .map_or((0.0, 0.0), |b| (b.x_m + b.width_m / 2.0, b.y_m + b.length_m / 2.0));
+        for k in 1..=g.count {
+            line.placements.push(wafertwin_core::Placement {
+                tool_id: format!("{}-{k:02}", g.id),
+                tool_group: g.id.clone(),
+                bay: bay.clone(),
+                x_m: x,
+                y_m: y,
+                rotation_deg: 0.0,
+            });
+        }
+        notes.push(format!(
+            "tool group {} ({} places) is not in the layout: placed in bay {bay}, after {prev}",
+            g.id, g.count
+        ));
+        bay_of.insert(g.id.clone(), bay);
+    }
+    notes
 }
 
 /// Runs the simulation into the events file `path`; returns the events

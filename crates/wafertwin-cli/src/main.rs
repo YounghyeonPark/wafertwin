@@ -2,7 +2,7 @@
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
 //! [--format text|parquet [--stream]] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
-//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]`
+//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -25,6 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--bottleneck-h H [--bottleneck GROUP]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
+                   [--smat SMAT.xlsx]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -67,6 +68,8 @@ backlog plus the rail time to the bay is least. --hold-at-origin keeps such a
 lot where it is (on the port of the tool it left) instead, without stockers;
 --port-lots N then lets a tool's port hold N such lots: a tool with a full port
 takes no job (BLOCKED) until one leaves.
+--smat takes the bays, tool placements, stockers and OHT rails (intrabay
+included) from a SMAT2022 workbook of the same model as SPEC.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
 
@@ -262,6 +265,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
             "--hold-at-origin" => opts.hold_at_origin = true,
             "--stream" => opts.stream = true,
+            "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),
             "--port-lots" => opts.port_lots = value(a)?.parse().map_err(|e| format!("--port-lots: {e}"))?,
             "--stocker-cranes" => {
                 opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?

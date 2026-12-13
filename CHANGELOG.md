@@ -6,6 +6,18 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- SMAT2022: `wafertwin_ingest::smat2022::read` reads the floor and OHT
+  network of a SMAT2022 workbook into a `Layout` and an `AmhsGraph`.
+  Intrabays become bays and equipment becomes placements. Rails are split
+  at the ports: the first port of each tool, the stocker in-ports, and the
+  `COMMIT` port as the line's start. Each bay gets a `port-{bay}` where the
+  rail enters it. `wafertwin run SMT2020.xlsx --smat SMAT2022.xlsx` (Python
+  `run(smat=)`) runs on them. Tool groups missing from the layout (`Delay`)
+  are placed by `wafertwin_cli::place_unplaced` in the bay of the group most
+  often run just before them. Synthetic fixture `smat2022_mini.xlsx` (with
+  `make_smat2022_mini.py`); `WAFERTWIN_SMAT2022` tests a real workbook.
+  HVLM over 90 days with 500 vehicles: 2,647 lots shipped, CT 780.8 h, a
+  move takes 2.9 min.
 - Port occupancy (schema 0.27.0): `BayBuffer.port_lots` (needs
   `hold_at_origin`; CLI `--port-lots N`, Python `run(port_lots=)`). Lots
   held at the origin take up the port of the tool they left, and a tool with

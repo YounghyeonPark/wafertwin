@@ -976,6 +976,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "wafertwin-amhs",
  "wafertwin-capacity",
  "wafertwin-core",
  "wafertwin-numeric",

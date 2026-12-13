@@ -169,4 +169,5 @@ def run(
     bottleneck: str | None = None,
     stream: bool = False,
     port_lots: int = 0,
+    smat: str | None = None,
 ) -> list[str]: ...
