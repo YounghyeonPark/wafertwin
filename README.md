@@ -416,6 +416,26 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `super_hot` lots go before all others, never wait for a fuller batch, and
   while one is on its way, its next tool group keeps a free tool for it.
   With every priority at 0 (the default) nothing changes.
+- A batch tool waits for a full batch for at most `max_batch_wait_min`
+  (`batch_policy: "max_wait"`, the default). With `"look_ahead"` (CLI
+  `--batch-policy look_ahead`) it starts at once unless waiting for the lots
+  due at its group before then takes fewer tool minutes per lot:
+  `(wait + process time) / lots` below `process time / lots now`. Due lots
+  are those on their way, those in process whose next step is there (at
+  the job's end plus the move), and those still to be released there. In
+  the mini fab, over 60 days, the WET pairs stop waiting for partners that
+  arrive too late, and the 4-lot furnaces still fill:
+
+  | max wait | CT, `max_wait` | CT, `look_ahead` |
+  | --- | --- | --- |
+  | 60 min | 13.37 h | 12.83 h |
+  | 120 min | 13.88 h | 13.06 h |
+  | 240 min | 14.82 h | 13.99 h |
+
+  On the large synthetic fab (30 days, spine, 60 vehicles) the gain is
+  small: 139.8 -> 139.4 h at 85 % planned utilization, 154.7 -> 154.5 h at
+  95 %. Its batches fill quickly anyway. The look-ahead sees one step back,
+  so a lot still waiting upstream counts only once its job has started.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

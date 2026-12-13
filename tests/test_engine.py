@@ -665,6 +665,19 @@ def test_rail_blocking(fab, run2):
     assert analytics.compute(stops).transport.mean_blocked_min > 0
 
 
+def test_look_ahead_batching(fab, run2):
+    groups, line, rails, _ = run2
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    ct = {}
+    for policy in ("max_wait", "look_ahead"):
+        scenario = Scenario(id="t", horizon_h=24 * 14, batch_policy=policy)
+        events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+        ct[policy] = analytics.compute(events, tg).mean_cycle_time_h
+    assert ct["look_ahead"] < ct["max_wait"]  # WET stops waiting for partners that come too late
+    with pytest.raises(ValueError):
+        Scenario(id="t", batch_policy="fill")
+
+
 def test_bay_buffer(fab, run2):
     groups, line, _, _ = run2
     rails = amhs.build_loop(line, vehicles=4)

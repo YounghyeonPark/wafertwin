@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
-use wafertwin_core::{BayBuffer, CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl};
+use wafertwin_core::{
+    BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl,
+};
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
@@ -72,6 +74,8 @@ pub struct Options {
     /// Rows of bays for `bay-rows` and `bay-spine`: a number, `fewest` or
     /// `best` (`None`: as few as the width allows).
     pub layout_rows: Option<String>,
+    /// Batch policy (`max_wait` or `look_ahead`).
+    pub batch_policy: BatchPolicy,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
     /// With bay buffers: lots a stocker holds (0: no limit).
@@ -100,6 +104,7 @@ impl Default for Options {
             ports_on_line: false,
             solver: BayGridSolver::NAME.into(),
             layout_rows: None,
+            batch_policy: BatchPolicy::MaxWait,
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
@@ -168,6 +173,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             cranes: opts.stocker_cranes,
             ..BayBuffer::default()
         }),
+        batch_policy: opts.batch_policy,
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan

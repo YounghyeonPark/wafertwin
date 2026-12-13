@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 72 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 73 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -372,6 +372,20 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    2 per tool, crane 2 min: 1,243 shipped (was 675); 1 per tool, crane
    2 min: 1,205, with 2 cranes 1,237 (tests `buffer.rs`). Open: buffering
    at the origin (lot stays on the tool's port).
+   Look-ahead batching done 2026-12-13, schema 0.23.0:
+   `Scenario.batch_policy` (`BatchPolicy::MaxWait` default | `LookAhead`;
+   CLI `--batch-policy`). Sim: `batching[g]`, `due[g]` (lot -> eta; set in
+   `transport` = now + `move_min`, at job start for the next step = end +
+   `move_min`, removed at Arrive or when it parks; `Lot.due_at`), and per
+   first-step group the pre-scheduled `releases` (+ `release_min`, cursor
+   `released`). `waiting_pays`: wait iff some k-th due lot within the
+   deadline gives `(eta - now + P) / (b + k)` < `P / b`. A first version
+   that started whenever nothing was due made the mini fab worse (13.17 ->
+   13.97 h, half-full 240-min furnace runs) and did not see releases
+   (FURNACE is the first step). Mini fab 60 days: 13.37 -> 12.83 h (WET
+   queue 24 -> 0 min); large fab ~0.3 h (tests
+   `crates/wafertwin-sim/tests/batching.rs`). Open: seeing further back
+   than one step, a batch rule that weighs lot waiting time.
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

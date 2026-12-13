@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Look-ahead batching (schema 0.23.0): `Scenario.batch_policy`
+  (`max_wait`, the default, or `look_ahead`; CLI `--batch-policy`). With
+  `look_ahead`, a batch that is not full starts at once unless waiting for
+  the lots due at the group (on their way, in process at the step before,
+  or still to be released) takes fewer tool minutes per lot. Mini fab, 60
+  days: CT 13.37 -> 12.83 h.
 - Layout search: `bay-rows` and `bay-spine` follow their pairwise swaps
   with simulated annealing (4 seeded runs of 4,000 swaps a group; finds the
   optimum of 7 groups in 3 rows, checked against all 5,040 orders), ~10 %

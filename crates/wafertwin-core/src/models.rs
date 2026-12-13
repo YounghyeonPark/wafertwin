@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.22.0";
+pub const SCHEMA_VERSION: &str = "0.23.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -124,6 +124,26 @@ string_enum! {
 
 fn is_south(f: &Facing) -> bool {
     *f == Facing::South
+}
+
+string_enum! {
+    /// When a batch tool starts a batch that is not full.
+    #[derive(Default)]
+    BatchPolicy {
+        /// When the oldest waiting lot has waited `max_batch_wait_min`.
+        #[default]
+        MaxWait = "max_wait",
+        /// As `max_wait`, but at once unless waiting for lots due at the
+        /// group before then takes fewer tool minutes per lot: `(wait +
+        /// process time) / lots` below `process time / lots now`. Due: lots
+        /// on their way there and lots in process whose next step is there,
+        /// at their move's or job's end plus the travel time.
+        LookAhead = "look_ahead",
+    }
+}
+
+fn is_max_wait(p: &BatchPolicy) -> bool {
+    *p == BatchPolicy::MaxWait
 }
 
 string_enum! {
@@ -1118,6 +1138,10 @@ pub struct Scenario {
     /// Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it (needs a stocker in the AMHS graph)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bay_buffer: Option<BayBuffer>,
+    /// When a batch tool starts a batch that is not full: 'max_wait' (when the oldest lot has waited max_batch_wait_min) or 'look_ahead' (also at once unless waiting for the lots due before then takes fewer tool minutes per lot)
+    #[serde(default, skip_serializing_if = "is_max_wait")]
+    #[schemars(extend("default" = "max_wait"))]
+    pub batch_policy: BatchPolicy,
 }
 
 /// Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at
@@ -1230,6 +1254,7 @@ impl Scenario {
             vehicle_contention: false,
             rail_blocking: None,
             bay_buffer: None,
+            batch_policy: BatchPolicy::MaxWait,
         }
     }
 }

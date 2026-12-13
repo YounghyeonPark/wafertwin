@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.22.0"
+SCHEMA_VERSION = "0.23.0"
 
 
 class _Model(BaseModel):
@@ -533,6 +533,12 @@ class Scenario(_Model):
         default=None,
         description="Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it"
         " (needs a stocker in the AMHS graph)",
+    )
+    batch_policy: Literal["max_wait", "look_ahead"] = Field(
+        default="max_wait",
+        description="When a batch tool starts a batch that is not full: 'max_wait' (when the oldest lot has waited"
+        " max_batch_wait_min) or 'look_ahead' (also at once unless waiting for the lots due before then takes fewer"
+        " tool minutes per lot)",
     )
 
 

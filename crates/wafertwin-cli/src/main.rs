@@ -21,6 +21,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
+                   [--batch-policy max_wait|look_ahead]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N]]
 
@@ -34,6 +35,8 @@ orders them by lot flow (default bay-grid: one row in tool-group order);
 bay-spine does the same with the rows in pairs facing each other across an
 aisle, each aisle served by a racetrack with crossovers at every bay.
 Both order the bays by simulated annealing on the flow-weighted distance.
+--batch-policy look_ahead starts a batch that is not full at once unless waiting
+for the lots due before the maximum wait takes fewer tool minutes per lot.
 --layout-rows R gives them R rows of bays instead of as few as fit; best tries
 every row count whose bays fit the cleanroom and keeps the shortest flow distance.
 --format parquet writes events.parquet and sensors*.parquet instead of
@@ -249,6 +252,13 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             }
             "--solver" => opts.solver = value(a)?,
             "--layout-rows" => opts.layout_rows = Some(value(a)?),
+            "--batch-policy" => {
+                opts.batch_policy = match value(a)?.as_str() {
+                    "max_wait" | "max-wait" => wafertwin_core::BatchPolicy::MaxWait,
+                    "look_ahead" | "look-ahead" => wafertwin_core::BatchPolicy::LookAhead,
+                    other => return Err(format!("--batch-policy: max_wait or look_ahead, not {other}")),
+                }
+            }
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),

@@ -2,7 +2,8 @@
 //!
 //! A heap of timed events, no simulation library. Modelled now: lot release
 //! at a steady rate, re-entrant routes, batching with a maximum wait
-//! (`Scenario::max_batch_wait_min`), a pluggable dispatcher (built-ins:
+//! (`Scenario::max_batch_wait_min`) or a look-ahead (`Scenario::batch_policy`,
+//! see [`BatchPolicy`]), a pluggable dispatcher (built-ins:
 //! [`dispatch::BUILT_IN`]; due dates from `ProductSpec::due_flow_factor`), AMHS transport
 //! time, tool breakdowns, preventive maintenance (`EquipmentType::pm`, time or
 //! wafer-counter based), per-lot sampling (`Step::sampling_probability`) and
@@ -162,8 +163,8 @@ use wafertwin_core::plugins::{
     AlarmContext, Dispatcher, MaintenanceAction, MaintenancePolicy, PluginError, QueueEntry,
 };
 use wafertwin_core::{
-    AmhsGraph, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, NodeKind, ProductSpec, Recipe,
-    Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
+    AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, NodeKind, ProductSpec,
+    Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -388,6 +389,22 @@ struct Lot {
     park: Option<usize>,
     /// Its bay place is already counted (retrieved from a stocker).
     placed: bool,
+    /// The batching group it is due at (`BatchPolicy::LookAhead`).
+    due_at: Option<usize>,
+}
+
+/// Look-ahead batching: whether a batch of `waiting` lots (at most
+/// `batch_size`) runs in fewer tool minutes per lot if it waits for lots due
+/// at `etas`: `(eta - now + process_min) / lots` at some due lot's arrival
+/// below `process_min / waiting` now.
+fn waiting_pays(etas: &[f64], now: f64, waiting: usize, batch_size: usize, process_min: f64) -> bool {
+    let mut etas = etas.to_vec();
+    etas.sort_by(f64::total_cmp);
+    let now_rate = process_min / waiting.max(1) as f64;
+    etas.iter()
+        .take(batch_size.saturating_sub(waiting))
+        .enumerate()
+        .any(|(k, &eta)| (eta.max(now) - now + process_min) / ((waiting + k + 1) as f64) < now_rate)
 }
 
 /// Start control of a critical queue time (`QueueTimeLimit::max_lots`).
@@ -580,6 +597,17 @@ struct Sim<'a> {
     crane_free: Vec<Vec<f64>>,
     stocker_room: usize,
     handling: f64,
+    /// `BatchPolicy::LookAhead`: per group whether it batches, and the lots
+    /// due there with their expected arrival.
+    look_ahead: bool,
+    batching: Vec<bool>,
+    due: Vec<HashMap<usize, f64>>,
+    /// Per group the release times of lots whose first step it runs
+    /// (sorted), the first not yet passed, and the move minutes from the
+    /// release point.
+    releases: Vec<Vec<f64>>,
+    released: Vec<usize>,
+    release_min: Vec<f64>,
     /// Rail blocking: edges and their occupancy.
     rail: Option<RailState>,
     /// Minutes each lot's vehicle was blocked on its way (rail blocking).
@@ -778,6 +806,12 @@ impl<'a> Sim<'a> {
             crane_free: Vec::new(),
             stocker_room: usize::MAX,
             handling: 0.0,
+            look_ahead: false,
+            batching: Vec::new(),
+            due: Vec::new(),
+            releases: Vec::new(),
+            released: Vec::new(),
+            release_min: Vec::new(),
             rail: None,
             blocked: HashMap::new(),
             deadlock: None,
@@ -946,6 +980,23 @@ impl<'a> Sim<'a> {
             sim.parked = vec![Vec::new(); sim.bays.len()];
         }
 
+        // Look-ahead batching: which groups batch.
+        if input.scenario.batch_policy == BatchPolicy::LookAhead {
+            sim.look_ahead = true;
+            sim.batching = vec![false; sim.groups.len()];
+            for (r, groups) in sim.step_groups.iter().enumerate() {
+                for (k, &g) in groups.iter().enumerate() {
+                    if sim.routes[r].steps[k].batch_size_lots > 1 {
+                        sim.batching[g] = true;
+                    }
+                }
+            }
+            sim.due = vec![HashMap::new(); sim.groups.len()];
+            sim.releases = vec![Vec::new(); sim.groups.len()];
+            sim.released = vec![0; sim.groups.len()];
+            sim.release_min = vec![0.0; sim.groups.len()];
+        }
+
         // Intrabay rails: lots ride from the bay's port to a tool's load port
         // and back (no vehicles needed there).
         if let (None, Some(amhs)) = (input.scenario.transport_min, input.amhs) {
@@ -1029,13 +1080,24 @@ impl<'a> Sim<'a> {
             let interval = f64::from(MINUTES_PER_MONTH) / lots_per_month;
             let (mut n, mut t) = (0u64, 0.0);
             let mut rng = (prod.release_dist == ReleaseDist::Exponential).then(|| tool_rng(seed, &prod.id, "release"));
+            let first = sim.step_groups[sim.product_route[pi]].first().copied();
             while t < horizon {
                 sim.at(t, Action::Release { product: pi, n });
+                if let (true, Some(g)) = (sim.look_ahead, first) {
+                    sim.releases[g].push(t);
+                }
                 n += 1;
                 t = match rng.as_mut() {
                     Some(r) => t + r.expovariate(1.0 / interval),
                     None => n as f64 * interval,
                 };
+            }
+        }
+        if sim.look_ahead {
+            for g in 0..sim.groups.len() {
+                sim.releases[g].sort_by(f64::total_cmp);
+                let bay = sim.groups[g].bay;
+                sim.release_min[g] = sim.move_min(sim.stocker, bay);
             }
         }
         Ok(sim)
@@ -1493,6 +1555,21 @@ impl<'a> Sim<'a> {
         self.unpark(bay, now); // a place may have freed on the way
     }
 
+    /// Look-ahead batching: `lot` is due at `group` (if it batches) at `eta`,
+    /// and no longer at the one it was due at.
+    fn expect(&mut self, lot: usize, group: Option<usize>, eta: f64) {
+        if !self.look_ahead {
+            return;
+        }
+        if let Some(g) = self.lots[lot].due_at.take() {
+            self.due[g].remove(&lot);
+        }
+        if let Some(g) = group.filter(|&g| self.batching[g]) {
+            self.due[g].insert(lot, eta);
+            self.lots[lot].due_at = Some(g);
+        }
+    }
+
     fn transport(&mut self, lot: usize, now: f64) {
         let (group, _) = self.destination(lot);
         if let (Some(cap), Some(g)) = (self.buffer.as_ref(), group) {
@@ -1527,6 +1604,12 @@ impl<'a> Sim<'a> {
             }
         }
         let (group, dst) = self.destination(lot);
+        if self.look_ahead {
+            // due at its group, unless it goes to a stocker first
+            let due = if self.lots[lot].park.is_some() { None } else { group };
+            let eta = now + self.move_min(self.lots[lot].bay, dst);
+            self.expect(lot, due, eta);
+        }
         let l = &self.lots[lot];
         if let (true, Some(g)) = (l.rank.0, group) {
             self.groups[g].reserved += 1;
@@ -1593,9 +1676,23 @@ impl<'a> Sim<'a> {
                 None => (g.queue.len(), g.queue.iter().map(|q| q.arrival_t).fold(f64::INFINITY, f64::min)),
             };
             let oldest_wait = now - oldest;
-            if !super_hot && waiting < batch_size && oldest_wait < max_wait {
+            // look-ahead: start now unless waiting for lots due before the wait
+            // ends takes fewer tool minutes per lot
+            let deadline = now + max_wait - oldest_wait;
+            let start_now = self.look_ahead && waiting < batch_size && {
+                // due: lots on their way or in process, and lots still to be released
+                let mut etas: Vec<f64> = self.due[gi].values().copied().filter(|&t| t <= deadline).collect();
+                let (rel, k) = (&self.releases[gi], &mut self.released[gi]);
+                while *k < rel.len() && rel[*k] < now {
+                    *k += 1;
+                }
+                let travel = self.release_min[gi];
+                etas.extend(rel[*k..].iter().map(|&t| t + travel).take_while(|&t| t <= deadline));
+                !waiting_pays(&etas, now, waiting, batch_size, process_time)
+            };
+            if !super_hot && waiting < batch_size && oldest_wait < max_wait && !start_now {
                 // Wait for a fuller batch, but not longer than max_batch_wait_min.
-                let timeout = now + max_wait - oldest_wait;
+                let timeout = deadline;
                 // Past 2^19 min (~364 days) the remaining wait can round away, so the
                 // timeout lands on `now` again and the Python reference loops forever
                 // there. Treat a timeout that cannot advance time as expired.
@@ -1721,6 +1818,15 @@ impl<'a> Sim<'a> {
             }
             let prod_at = now + setup_min.max(deliver_min);
             let end = prod_at + process_time;
+            if self.look_ahead {
+                // due at their next step's group when the job ends and they have moved
+                for &lot in &batch {
+                    let l = &self.lots[lot];
+                    let Some(&next) = self.step_groups[l.route].get(l.step + 1) else { continue };
+                    let eta = end + self.move_min(Some(self.groups[gi].bay), self.groups[next].bay);
+                    self.expect(lot, Some(next), eta);
+                }
+            }
             let taken = batch.len();
             self.tools[tool].job = Some(Job { batch, end, prod_at });
             if self.buffer.is_some() {
@@ -1944,12 +2050,14 @@ impl<'a> Sim<'a> {
                         ran_on,
                         park: None,
                         placed: false,
+                        due_at: None,
                     });
                     let lot = self.lots.len() - 1;
                     self.emit_lot(now, EventKind::LotRelease, lot, None, false);
                     self.next_step(lot, now);
                 }
                 Action::Arrive { lot, group } => {
+                    self.expect(lot, None, now);
                     let bay = self.groups[group].bay;
                     if self.lots[lot].rank.0 {
                         self.groups[group].reserved -= 1;
