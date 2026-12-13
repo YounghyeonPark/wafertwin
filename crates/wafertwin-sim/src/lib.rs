@@ -188,6 +188,7 @@ pub const START_BAY: &str = "__start__";
 
 /// Everything a run needs.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SimInput<'a> {
     /// Products to release.
     pub products: &'a [ProductSpec],
@@ -205,6 +206,30 @@ pub struct SimInput<'a> {
     pub equipment: &'a BTreeMap<String, EquipmentType>,
     /// Recipes by id; a timed one (`Recipe::job_min`) sets the process time of the steps naming it.
     pub recipes: &'a BTreeMap<String, Recipe>,
+}
+
+static NO_RECIPES: BTreeMap<String, Recipe> = BTreeMap::new();
+
+impl<'a> SimInput<'a> {
+    /// A run of `products` on `tool_groups` without an AMHS graph (a fixed
+    /// minute per move) and without recipes; set those with [`SimInput::with`].
+    pub fn new(
+        products: &'a [ProductSpec],
+        routes: &'a BTreeMap<String, Route>,
+        tool_groups: &'a [ToolGroup],
+        layout: &'a Layout,
+        scenario: &'a Scenario,
+        equipment: &'a BTreeMap<String, EquipmentType>,
+    ) -> Self {
+        Self { products, routes, tool_groups, layout, scenario, amhs: None, equipment, recipes: &NO_RECIPES }
+    }
+
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
 }
 
 /// Why a run cannot start.
@@ -1394,7 +1419,7 @@ impl<'a> Sim<'a> {
             None => "IDLE",
         };
         let g = &self.groups[tl.group];
-        let ctx = AlarmContext { tool_id: &tl.id, tool_group: &g.tg.id, state, queue_lots: g.queue.len(), now };
+        let ctx = AlarmContext::new(&tl.id, &g.tg.id, state, g.queue.len(), now);
         let action = policy.on_alarm(&ctx);
         if policy.failed() {
             if self.halt.is_none() {

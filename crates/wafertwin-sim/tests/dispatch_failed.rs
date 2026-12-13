@@ -42,38 +42,51 @@ fn line(steps: &[(&str, f64)], rule: &str) -> Result<Vec<SimEvent>, wafertwin_si
     let (mut groups, mut bays, mut placements) = (Vec::new(), Vec::new(), Vec::new());
     for (k, (g, _)) in steps.iter().enumerate() {
         groups.push(from_value(json!({"id": g, "equipment_type": g, "count": 1, "dispatch_rule": rule})).unwrap());
-        bays.push(Bay {
-            id: g.to_string(),
-            x_m: 20.0 * k as f64,
-            y_m: 0.0,
-            width_m: 10.0,
-            length_m: 20.0,
-            faces: Default::default(),
+        bays.push({
+            let mut v = Bay::default();
+            v.id = g.to_string();
+            v.x_m = 20.0 * k as f64;
+            v.y_m = 0.0;
+            v.width_m = 10.0;
+            v.length_m = 20.0;
+            v.faces = Default::default();
+            v
         });
-        placements.push(Placement {
-            tool_id: format!("{g}-01"),
-            tool_group: g.to_string(),
-            bay: g.to_string(),
-            x_m: 0.0,
-            y_m: 0.0,
-            rotation_deg: 0.0,
+        placements.push({
+            let mut v = Placement::default();
+            v.tool_id = format!("{g}-01");
+            v.tool_group = g.to_string();
+            v.bay = g.to_string();
+            v.x_m = 0.0;
+            v.y_m = 0.0;
+            v.rotation_deg = 0.0;
+            v
         });
     }
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays, placements, issues: vec![] };
-    let scenario = Scenario { horizon_h: 72.0, failures: false, transport_min: Some(1.0), ..Scenario::new("dispatch") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = bays;
+        v.placements = placements;
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("dispatch");
+        v.horizon_h = 72.0;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     registry.dispatchers.register("broken", |_| Ok(Box::new(Broken(AtomicUsize::new(0)))));
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry)
 }

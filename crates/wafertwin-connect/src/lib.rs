@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use wafertwin_core::plugins::{EventStream, LiveSource, PluginConfig, config_error};
-use wafertwin_core::{CoreError, Registry, SimEvent, Source, read_jsonl};
+use wafertwin_core::{CoreError, Registry, Source, read_jsonl};
 
 /// Re-plays a JSONL event log with every event's `source` set to `live`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,7 +49,13 @@ impl LiveSource for ReplaySource {
             .path
             .as_deref()
             .ok_or_else(|| CoreError::Plugin("ReplaySource needs a path to a JSONL event log".into()))?;
-        Ok(Box::new(read_jsonl(path)?.map(|ev| ev.map(|e| SimEvent { source: Source::Live, ..e }))))
+        Ok(Box::new(read_jsonl(path)?.map(|ev| {
+            ev.map(|e| {
+                let mut v = e;
+                v.source = Source::Live;
+                v
+            })
+        })))
     }
 }
 

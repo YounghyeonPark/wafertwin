@@ -505,18 +505,20 @@ pub fn read_readings(path: &Path) -> Result<Vec<SensorReading>, Error> {
         let row = row?;
         let f: Vec<&Field> = row.get_column_iter().map(|(_, f)| f).collect();
         let source = need(str_of(f[9]), "source")?;
-        out.push(SensorReading {
-            t: need(f64_of(f[0]), "t")?,
-            tool_id: need(str_of(f[1]), "tool_id")?,
-            sensor_id: need(str_of(f[2]), "sensor_id")?,
-            value: need(f64_of(f[3]), "value")?,
-            state: need(str_of(f[4]), "state")?,
-            recipe_id: str_of(f[5]),
-            phase: str_of(f[6]),
-            target: f64_of(f[7]),
-            minutes_to_failure: f64_of(f[8]),
-            sensor_fault: str_of(f[10]).map(|k| k.parse().map_err(|e: String| Error::Format(e))).transpose()?,
-            source: source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?,
+        out.push({
+            let mut v = SensorReading::default();
+            v.t = need(f64_of(f[0]), "t")?;
+            v.tool_id = need(str_of(f[1]), "tool_id")?;
+            v.sensor_id = need(str_of(f[2]), "sensor_id")?;
+            v.value = need(f64_of(f[3]), "value")?;
+            v.state = need(str_of(f[4]), "state")?;
+            v.recipe_id = str_of(f[5]);
+            v.phase = str_of(f[6]);
+            v.target = f64_of(f[7]);
+            v.minutes_to_failure = f64_of(f[8]);
+            v.sensor_fault = str_of(f[10]).map(|k| k.parse().map_err(|e: String| Error::Format(e))).transpose()?;
+            v.source = source.parse().map_err(|_| Error::Format(format!("unknown source {source:?}")))?;
+            v
         });
     }
     Ok(out)

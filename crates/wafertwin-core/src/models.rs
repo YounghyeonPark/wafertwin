@@ -173,7 +173,9 @@ string_enum! {
 }
 
 string_enum! {
+    // non_exhaustive: new kinds come in minor versions
     /// Kind of a [`SimEvent`].
+    #[non_exhaustive]
     EventKind {
         /// A lot enters the line.
         LotRelease = "lot_release",
@@ -267,6 +269,7 @@ fn is_false(x: &bool) -> bool {
 /// What the customer wants to build.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ProductSpec {
     /// Product id.
     pub id: String,
@@ -311,6 +314,7 @@ impl Validate for ProductSpec {
 /// Building / cleanroom envelope the line must fit into (metres).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SiteSpec {
     /// Site id.
     pub id: String,
@@ -345,6 +349,7 @@ impl Validate for SiteSpec {
 /// One step of a route.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Step {
     /// Step id.
     pub id: String,
@@ -400,8 +405,9 @@ pub struct Step {
 /// track in at `to_step` within `max_min`, else the simulator records a
 /// `queue_time_violation`. With `max_lots` the simulator also controls the
 /// window's start.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct QueueTimeLimit {
     /// Step that ends the window: a later step of the same route
     pub to_step: String,
@@ -463,8 +469,9 @@ impl Validate for Step {
 }
 
 /// One phase of a recipe, e.g. stabilise, main etch, over-etch.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct RecipePhase {
     /// Phase name.
     pub name: String,
@@ -486,8 +493,9 @@ impl Validate for RecipePhase {
 }
 
 /// Process settings for one equipment type. Sensors not set here keep their `level['PROD']`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Recipe {
     /// Recipe id.
     pub id: String,
@@ -531,8 +539,9 @@ impl Recipe {
 }
 
 /// The ordered steps a product goes through.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Route {
     /// Route id.
     pub id: String,
@@ -602,6 +611,7 @@ impl Route {
 /// `time_constant_min` makes the value follow setpoint changes gradually.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SensorSpec {
     /// Sensor id.
     pub id: String,
@@ -680,8 +690,9 @@ string_enum! {
 
 /// Random faults of a sensor (not of the tool): they start at exponential
 /// intervals, `per_week` on average per tool, and last `duration_h`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SensorFault {
     /// Faults per week and tool, on average
     #[schemars(extend("exclusiveMinimum" = 0))]
@@ -711,8 +722,9 @@ impl Validate for SensorFault {
 ///
 /// Several entries for the same tool form its setting history; the latest
 /// `from_h` at or before a sample applies.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ToolSetting {
     /// The physical tool.
     pub tool_id: String,
@@ -740,6 +752,7 @@ impl Validate for ToolSetting {
 /// A kind of tool: footprint, reliability, sensors and asset links.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct EquipmentType {
     /// Equipment type id.
     pub id: String,
@@ -805,6 +818,7 @@ pub struct EquipmentType {
 /// maintained, which averts the failure.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ConditionMonitoring {
     /// Hours before a failure the alarm comes
     #[schemars(extend("exclusiveMinimum" = 0))]
@@ -853,6 +867,7 @@ impl Validate for EquipmentType {
 /// The setup time of one change of setup state on a tool (a setup matrix entry).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SetupChange {
     /// Setup state before; none means from any state (including a tool not set up yet)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -893,8 +908,9 @@ impl EquipmentType {
 /// or every `every_wafers` wafers processed (counter based), the tool stops
 /// for `duration_h`. A PM that falls due while the tool is busy or down
 /// starts when it would turn idle.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Maintenance {
     /// PM name.
     pub name: String,
@@ -948,6 +964,7 @@ impl Validate for Maintenance {
 /// A set of identical tools that share one queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ToolGroup {
     /// Tool group id.
     pub id: String,
@@ -973,8 +990,9 @@ impl Validate for ToolGroup {
 // ------------------------------------------------------------ layout (M5)
 
 /// Where one tool stands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Placement {
     /// The tool.
     pub tool_id: String,
@@ -992,8 +1010,9 @@ pub struct Placement {
 }
 
 /// A rectangular bay.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Bay {
     /// Bay id.
     pub id: String,
@@ -1022,8 +1041,9 @@ impl Bay {
 }
 
 /// Bays and tool placements of one site.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Layout {
     /// Layout id.
     pub id: String,
@@ -1045,8 +1065,9 @@ impl Validate for Layout {
 // -------------------------------------------------------------- AMHS (M6)
 
 /// A point of the transport network.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AmhsNode {
     /// Node id.
     pub id: String,
@@ -1063,8 +1084,9 @@ pub struct AmhsNode {
 }
 
 /// A directed rail segment.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AmhsEdge {
     /// From node.
     pub src: String,
@@ -1097,6 +1119,7 @@ impl AmhsEdge {
 /// The transport network and its vehicles.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AmhsGraph {
     /// Graph id.
     pub id: String,
@@ -1126,6 +1149,7 @@ impl Validate for AmhsGraph {
 /// Settings of one simulation run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Scenario {
     /// Scenario id.
     pub id: String,
@@ -1185,6 +1209,7 @@ pub struct Scenario {
 /// minutes it waited.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ReleaseControl {
     /// Most lots in the line at once (CONWIP)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1227,6 +1252,7 @@ impl Validate for ReleaseControl {
 /// port is full takes no job (state BLOCKED) until one leaves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct BayBuffer {
     /// Lots a bay holds whatever its tools (side-track storage)
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -1306,6 +1332,7 @@ fn is_spacing(v: &f64) -> bool {
 /// waits at the end of its own, blocking the ones behind it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct RailBlocking {
     /// Metres of rail a vehicle takes: its length plus the gap it keeps
     #[serde(default = "d_spacing", skip_serializing_if = "is_spacing")]
@@ -1413,6 +1440,7 @@ impl Interner {
 /// One event, from simulation or from the real fab (same schema).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SimEvent {
     /// Minutes since scenario start (or epoch for live)
     pub t: f64,
@@ -1474,8 +1502,9 @@ impl Validate for SimEvent {
 ///
 /// `minutes_to_failure` is a training label for predictive maintenance:
 /// the time until this tool's next failure, or None if none follows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SensorReading {
     /// Minutes since scenario start.
     pub t: f64,
@@ -1517,3 +1546,75 @@ macro_rules! no_constraints {
 }
 
 no_constraints!(Placement, Bay, AmhsNode, AmhsEdge);
+
+/// `default()` of a canonical type with fields required by the schema: those
+/// empty or zero, the others at their serde defaults (what a JSON object with
+/// only the required fields gives).
+macro_rules! json_default {
+    ($($name:ident { $($field:literal: $zero:tt),* })+) => {$(
+        impl Default for $name {
+            fn default() -> Self {
+                serde_json::from_value(serde_json::json!({ $($field: $zero),* })).expect("the defaults deserialize")
+            }
+        }
+    )+};
+}
+
+json_default! {
+    ProductSpec { "id": "", "name": "", "route_id": "", "wafer_starts_per_month": 0.0 }
+    SiteSpec { "id": "", "cleanroom_width_m": 0.0, "cleanroom_length_m": 0.0 }
+    Step { "id": "", "name": "", "tool_group": "", "process_time_min": 0.0 }
+    SensorSpec { "id": "", "name": "", "unit": "", "level": {} }
+    EquipmentType { "id": "", "name": "", "footprint_m": [0.0, 0.0] }
+    ConditionMonitoring { "lead_h": 0.0, "maintenance_h": 0.0 }
+    SetupChange { "to": "", "setup_min": 0.0 }
+    ToolGroup { "id": "", "equipment_type": "", "count": 0 }
+    AmhsGraph { "id": "", "nodes": [], "edges": [] }
+    Scenario { "id": "" }
+}
+
+/// `with` for the canonical types: they are `#[non_exhaustive]`, so other
+/// crates build them from `default()` (or `new`) and set fields in a closure.
+macro_rules! with {
+    ($($name:ident),+) => {$(
+        impl $name {
+            /// Returns the value after `f` changed it:
+            #[doc = concat!("`", stringify!($name), "::default().with(|x| x.field = value)`.")]
+            #[must_use]
+            pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+                f(&mut self);
+                self
+            }
+        }
+    )+};
+}
+
+with!(
+    ProductSpec,
+    SiteSpec,
+    Step,
+    QueueTimeLimit,
+    RecipePhase,
+    Recipe,
+    Route,
+    SensorSpec,
+    SensorFault,
+    ToolSetting,
+    EquipmentType,
+    ConditionMonitoring,
+    SetupChange,
+    Maintenance,
+    ToolGroup,
+    Placement,
+    Bay,
+    Layout,
+    AmhsNode,
+    AmhsEdge,
+    AmhsGraph,
+    Scenario,
+    ReleaseControl,
+    BayBuffer,
+    RailBlocking,
+    SimEvent,
+    SensorReading
+);

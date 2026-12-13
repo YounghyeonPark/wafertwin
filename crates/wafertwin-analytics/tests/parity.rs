@@ -68,15 +68,10 @@ impl World {
         let layout = if r["layout"] == "minifab" { &self.layout } else { &self.empty };
         let mut registry = Registry::new();
         wafertwin_sim::dispatch::register(&mut registry);
-        let input = SimInput {
-            products: &self.products,
-            routes: &self.routes,
-            tool_groups: &groups,
-            layout,
-            scenario: &scenario,
-            amhs: r["amhs"].as_bool().unwrap().then_some(&self.amhs),
-            equipment: &self.equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v = SimInput::new(&self.products, &self.routes, &groups, layout, &scenario, &self.equipment);
+            v.amhs = r["amhs"].as_bool().unwrap().then_some(&self.amhs);
+            v
         };
         (run(input, &registry).unwrap(), layout)
     }

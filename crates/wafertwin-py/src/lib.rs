@@ -233,15 +233,17 @@ fn synthetic_fab(
     target_utilization: f64,
     rows: u32,
 ) -> PyResult<String> {
-    let p = wafertwin_ingest::synthetic::Params {
-        rows,
-        tool_types,
-        layers,
-        products,
-        wafer_starts_per_month,
-        lot_size,
-        seed,
-        target_utilization,
+    let p = {
+        let mut v = wafertwin_ingest::synthetic::Params::default();
+        v.rows = rows;
+        v.tool_types = tool_types;
+        v.layers = layers;
+        v.products = products;
+        v.wafer_starts_per_month = wafer_starts_per_month;
+        v.lot_size = lot_size;
+        v.seed = seed;
+        v.target_utilization = target_utilization;
+        v
     };
     Ok(wafertwin_ingest::synthetic::generate(&p).map_err(|e| err("synthetic", e))?.to_string())
 }
@@ -283,7 +285,12 @@ fn generate_layout(
     let site: SiteSpec = one("site", site)?;
     let eq = equipment(equipment_)?;
     let flows: Vec<(String, String, f64)> = serde_json::from_str(flows).map_err(|e| err("flows", e))?;
-    let ctx = SolveContext { equipment: &eq, flows: &flows };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.equipment = &eq;
+        v.flows = &flows;
+        v
+    };
     let config: serde_json::Value = serde_json::from_str(config).map_err(|e| err("config", e))?;
     let layout = wafertwin_layout::generate_with(&groups, &site, solver, &config, &registry(), &ctx)
         .map_err(|e| err("layout", e))?;
@@ -588,15 +595,11 @@ fn sim_events(
         (None, _) => None,
     };
     let (registry, plugins) = with_plugins(py, dispatchers, policy)?;
-    let input = wafertwin_sim::SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: amhs.as_ref(),
-        equipment: &eq,
-        recipes: &recipes,
+    let input = {
+        let mut v = wafertwin_sim::SimInput::new(&products, &routes, &groups, &layout, &scenario, &eq);
+        v.amhs = amhs.as_ref();
+        v.recipes = &recipes;
+        v
     };
     let result = py.detach(|| wafertwin_sim::run(input, &registry));
     if let Err(e @ (wafertwin_sim::SimError::DispatcherFailed { .. } | wafertwin_sim::SimError::PolicyFailed { .. })) =
@@ -720,7 +723,14 @@ fn write_sensors_csv(
     let owned = tools(tools_)?;
     let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
     let ctx = context(steps, recipes, settings)?;
-    let sampling = wafertwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let sampling = {
+        let mut v = wafertwin_sensors::Sampling::default();
+        v.period_min = period_min;
+        v.seed = seed;
+        v.start_min = start_min;
+        v.end_min = end_min;
+        v
+    };
     let (n, alarms) = py
         .detach(|| wafertwin_sensors::write_csv(Path::new(path), &events, &tools, &sampling, &ctx))
         .map_err(|e| err("sensors", e))?;
@@ -749,7 +759,14 @@ fn write_sensors_parquet(
     let owned = tools(tools_)?;
     let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
     let ctx = context(steps, recipes, settings)?;
-    let sampling = wafertwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let sampling = {
+        let mut v = wafertwin_sensors::Sampling::default();
+        v.period_min = period_min;
+        v.seed = seed;
+        v.start_min = start_min;
+        v.end_min = end_min;
+        v
+    };
     let (n, alarms) = py
         .detach(|| wafertwin_parquet::write_readings(Path::new(path), &events, &tools, &sampling, &ctx))
         .map_err(|e| err("sensors", e))?;
@@ -777,7 +794,14 @@ fn readings(
     let owned = tools(tools_)?;
     let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
     let ctx = context(steps, recipes, settings)?;
-    let sampling = wafertwin_sensors::Sampling { period_min, seed, start_min, end_min };
+    let sampling = {
+        let mut v = wafertwin_sensors::Sampling::default();
+        v.period_min = period_min;
+        v.seed = seed;
+        v.start_min = start_min;
+        v.end_min = end_min;
+        v
+    };
     let (rows, alarms) =
         py.detach(|| wafertwin_sensors::readings(&events, &tools, &sampling, &ctx)).map_err(|e| err("sensors", e))?;
     Ok((to_json(&rows), jsonl(&alarms)))
@@ -855,7 +879,12 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
     let events = events_of(events_)?;
     let eq = equipment(equipment_)?;
     let amhs: Option<AmhsGraph> = amhs.map(|a| one("amhs", a)).transpose()?;
-    Ok(wafertwin_viewer::scene_json(&layout, &events, &ExportContext { equipment: &eq, amhs: amhs.as_ref() }))
+    Ok(wafertwin_viewer::scene_json(&layout, &events, &{
+        let mut v = ExportContext::default();
+        v.equipment = &eq;
+        v.amhs = amhs.as_ref();
+        v
+    }))
 }
 
 /// The whole example run (`wafertwin run`): writes the outputs into `out` and
@@ -907,38 +936,40 @@ fn run(
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
-    let opts = wafertwin_cli::Options {
-        horizon_h,
-        failures,
-        sensor_period_min,
-        seed,
-        target_utilization,
-        layout,
-        format,
-        scene_hours,
-        vehicles,
-        stocker,
-        intrabay,
-        rail_blocking_m,
-        ports_on_line,
-        solver: solver.into(),
-        bay_buffer,
-        stocker_lots,
-        stocker_handling_min,
-        stocker_cranes,
-        hold_at_origin,
-        layout_rows,
-        batch_policy: serde_json::from_value(serde_json::Value::String(batch_policy.into()))
-            .map_err(|e| err("batch_policy", e))?,
-        dispatch_rule,
-        conwip,
-        bottleneck_h,
-        bottleneck,
-        stream,
-        port_lots,
-        smat: smat.map(std::path::PathBuf::from),
-        alarms_apart,
-        reserve_ahead,
+    let opts = {
+        let mut v = wafertwin_cli::Options::default();
+        v.horizon_h = horizon_h;
+        v.failures = failures;
+        v.sensor_period_min = sensor_period_min;
+        v.seed = seed;
+        v.target_utilization = target_utilization;
+        v.layout = layout;
+        v.format = format;
+        v.scene_hours = scene_hours;
+        v.vehicles = vehicles;
+        v.stocker = stocker;
+        v.intrabay = intrabay;
+        v.rail_blocking_m = rail_blocking_m;
+        v.ports_on_line = ports_on_line;
+        v.solver = solver.into();
+        v.bay_buffer = bay_buffer;
+        v.stocker_lots = stocker_lots;
+        v.stocker_handling_min = stocker_handling_min;
+        v.stocker_cranes = stocker_cranes;
+        v.hold_at_origin = hold_at_origin;
+        v.layout_rows = layout_rows;
+        v.batch_policy = serde_json::from_value(serde_json::Value::String(batch_policy.into()))
+            .map_err(|e| err("batch_policy", e))?;
+        v.dispatch_rule = dispatch_rule;
+        v.conwip = conwip;
+        v.bottleneck_h = bottleneck_h;
+        v.bottleneck = bottleneck;
+        v.stream = stream;
+        v.port_lots = port_lots;
+        v.smat = smat.map(std::path::PathBuf::from);
+        v.alarms_apart = alarms_apart;
+        v.reserve_ahead = reserve_ahead;
+        v
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

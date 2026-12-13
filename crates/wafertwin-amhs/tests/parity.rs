@@ -16,7 +16,15 @@ fn loop_matches_python() {
     let layout: Layout = from_value(fx["layout"].clone()).unwrap();
     assert_eq!(serde_json::to_value(build_loop(&layout, 3.0, 10)).unwrap(), fx["graph"]);
     assert_eq!(serde_json::to_value(build_loop(&layout, 5.5, 3)).unwrap(), fx["graph_fast"]);
-    let empty = Layout { id: "empty".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
+    let empty = {
+        let mut v = Layout::default();
+        v.id = "empty".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
     assert_eq!(serde_json::to_value(build_loop(&empty, 5.5, 3)).unwrap(), fx["empty_graph"]);
 }
 

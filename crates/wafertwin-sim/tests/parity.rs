@@ -62,15 +62,11 @@ fn registry() -> Registry {
 
 impl World {
     fn run(&self, scenario: &Scenario) -> Vec<SimEvent> {
-        let input = SimInput {
-            products: &self.products,
-            routes: &self.routes,
-            tool_groups: &self.groups,
-            layout: &self.layout,
-            scenario,
-            amhs: Some(&self.amhs),
-            equipment: &self.equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v =
+                SimInput::new(&self.products, &self.routes, &self.groups, &self.layout, scenario, &self.equipment);
+            v.amhs = Some(&self.amhs);
+            v
         };
         run(input, &registry()).unwrap()
     }
@@ -116,23 +112,41 @@ fn event_streams_keep_python_structure_and_match_golden() {
     let bless = std::env::var_os("WAFERTWIN_BLESS").is_some();
     let golden = if bless { json!({}) } else { read(golden_path.clone()) };
     let mut blessed = serde_json::Map::new();
-    let empty = Layout { id: "empty".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
+    let empty = {
+        let mut v = Layout::default();
+        v.id = "empty".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
     for case in w.fixture["runs"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let scenario: Scenario = from_value(case["scenario"].clone()).unwrap();
         let groups: Vec<ToolGroup> = match case["dispatch_rule"].as_str() {
-            Some(rule) => w.groups.iter().map(|g| ToolGroup { dispatch_rule: rule.into(), ..g.clone() }).collect(),
+            Some(rule) => w
+                .groups
+                .iter()
+                .map(|g| {
+                    let mut v = g.clone();
+                    v.dispatch_rule = rule.into();
+                    v
+                })
+                .collect(),
             None => w.groups.clone(),
         };
-        let input = SimInput {
-            products: &w.products,
-            routes: &w.routes,
-            tool_groups: &groups,
-            layout: if case["layout"] == "empty" { &empty } else { &w.layout },
-            scenario: &scenario,
-            amhs: case["amhs"].as_bool().unwrap().then_some(&w.amhs),
-            equipment: &w.equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v = SimInput::new(
+                &w.products,
+                &w.routes,
+                &groups,
+                if case["layout"] == "empty" { &empty } else { &w.layout },
+                &scenario,
+                &w.equipment,
+            );
+            v.amhs = case["amhs"].as_bool().unwrap().then_some(&w.amhs);
+            v
         };
         let events = run(input, &reg).unwrap();
         let mut kinds: BTreeMap<String, u64> = BTreeMap::new();
@@ -156,9 +170,18 @@ fn event_streams_keep_python_structure_and_match_golden() {
 #[test]
 fn failures_happen_and_can_be_switched_off() {
     let w = world();
-    let on = w.run(&Scenario { horizon_h: 240.0, ..Scenario::new("t") });
+    let on = w.run(&{
+        let mut v = Scenario::new("t");
+        v.horizon_h = 240.0;
+        v
+    });
     assert!(on.iter().any(|e| e.kind == EventKind::Failure));
-    let off = w.run(&Scenario { horizon_h: 240.0, failures: false, ..Scenario::new("t") });
+    let off = w.run(&{
+        let mut v = Scenario::new("t");
+        v.horizon_h = 240.0;
+        v.failures = false;
+        v
+    });
     assert!(!off.iter().any(|e| matches!(e.kind, EventKind::Failure | EventKind::Repair)));
 }
 
@@ -167,7 +190,11 @@ fn failures_happen_and_can_be_switched_off() {
 #[test]
 fn a_year_terminates_past_the_float_spacing_step() {
     let w = world();
-    let events = w.run(&Scenario { horizon_h: 365.0 * 24.0, ..Scenario::new("t") });
+    let events = w.run(&{
+        let mut v = Scenario::new("t");
+        v.horizon_h = 365.0 * 24.0;
+        v
+    });
     let last = events.last().unwrap().t;
     assert!(last > f64::from(1 << 19) && last <= 365.0 * 24.0 * 60.0);
 }
@@ -176,11 +203,16 @@ fn a_year_terminates_past_the_float_spacing_step() {
 fn simulation_is_reproducible() {
     let w = world();
     let breakdowns = |seed| -> Vec<(u64, EventKind, Option<String>)> {
-        w.run(&Scenario { horizon_h: 240.0, seed, ..Scenario::new("t") })
-            .into_iter()
-            .filter(|e| matches!(e.kind, EventKind::Failure | EventKind::Repair))
-            .map(|e| (e.t.to_bits(), e.kind, e.tool_id.map(|t| t.to_string())))
-            .collect()
+        w.run(&{
+            let mut v = Scenario::new("t");
+            v.horizon_h = 240.0;
+            v.seed = seed;
+            v
+        })
+        .into_iter()
+        .filter(|e| matches!(e.kind, EventKind::Failure | EventKind::Repair))
+        .map(|e| (e.t.to_bits(), e.kind, e.tool_id.map(|t| t.to_string())))
+        .collect()
     };
     let (a, b, c) = (breakdowns(7), breakdowns(7), breakdowns(8));
     assert!(a == b && a != c);
@@ -189,7 +221,12 @@ fn simulation_is_reproducible() {
 #[test]
 fn no_work_on_a_down_tool_and_lots_are_conserved() {
     let w = world();
-    let events = w.run(&Scenario { horizon_h: 240.0, seed: 3, ..Scenario::new("t") });
+    let events = w.run(&{
+        let mut v = Scenario::new("t");
+        v.horizon_h = 240.0;
+        v.seed = 3;
+        v
+    });
     let mut down: HashMap<String, f64> = HashMap::new();
     let (mut released, mut shipped) = (0, 0);
     for e in &events {
@@ -219,19 +256,15 @@ fn unknown_dispatch_rule_and_route_are_errors() {
     let scenario = Scenario::new("t");
     let mut groups = w.groups.clone();
     groups[0].dispatch_rule = "nope".into();
-    let input = SimInput {
-        products: &w.products,
-        routes: &w.routes,
-        tool_groups: &groups,
-        layout: &w.layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &w.equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&w.products, &w.routes, &groups, &w.layout, &scenario, &w.equipment);
     assert!(matches!(run(input, &registry()), Err(SimError::Dispatcher(_))));
     let no_routes = BTreeMap::new();
-    let input = SimInput { routes: &no_routes, tool_groups: &w.groups, ..input };
+    let input = {
+        let mut v = input;
+        v.routes = &no_routes;
+        v.tool_groups = &w.groups;
+        v
+    };
     assert!(matches!(run(input, &registry()), Err(SimError::UnknownRoute { .. })));
 }
 

@@ -68,7 +68,11 @@ fn rows_pair_up_facing_each_other_across_the_aisle() {
             assert!((p.y_m - b.front_y()).abs() < 3.0, "{p:?} far from the front of {b:?}");
         }
     }
-    let short = SiteSpec { cleanroom_length_m: 50.0, ..s };
+    let short = {
+        let mut v = s;
+        v.cleanroom_length_m = 50.0;
+        v
+    };
     let l = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &short, &SolveContext::default());
     assert!(l.issues.iter().any(|i| i.contains("rows of bays need")), "{:?}", l.issues);
 }
@@ -120,7 +124,11 @@ fn crossovers_keep_moves_across_the_aisle_short() {
 #[test]
 fn a_spine_shortens_the_flow_distance_of_the_same_rows() {
     let (g, s, flows) = (groups(20), site(60.0), chain(20));
-    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.flows = &flows;
+        v
+    };
     let rows = BayRowsSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let plain = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let spine = BaySpineSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);

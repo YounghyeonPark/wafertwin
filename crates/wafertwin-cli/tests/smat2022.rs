@@ -13,8 +13,13 @@ fn fixture(name: &str) -> PathBuf {
 fn an_smt2020_fab_runs_on_smat2022_rails() {
     for vehicles in [None, Some(2)] {
         let out = tempfile::tempdir().unwrap();
-        let opts =
-            Options { horizon_h: 72.0, smat: Some(fixture("smat2022_mini.xlsx")), vehicles, ..Options::default() };
+        let opts = {
+            let mut v = Options::default();
+            v.horizon_h = 72.0;
+            v.smat = Some(fixture("smat2022_mini.xlsx"));
+            v.vehicles = vehicles;
+            v
+        };
         let s = run_example(&fixture("smt2020_mini.xlsx"), out.path(), &opts).unwrap();
         assert_eq!((s.groups, s.tools), (4, 57));
         let issues = s.layout_issues.join("\n");
@@ -32,6 +37,11 @@ fn an_smt2020_fab_runs_on_smat2022_rails() {
     }
     // its own layout and rails: not with --stocker or --intrabay
     let out = tempfile::tempdir().unwrap();
-    let opts = Options { smat: Some(fixture("smat2022_mini.xlsx")), intrabay: true, ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.smat = Some(fixture("smat2022_mini.xlsx"));
+        v.intrabay = true;
+        v
+    };
     assert!(run_example(&fixture("smt2020_mini.xlsx"), out.path(), &opts).is_err());
 }

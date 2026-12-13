@@ -39,28 +39,34 @@ fn simulate_until(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> (V
         .iter()
         .map(|(g, n)| from_value(json!({"id": g, "equipment_type": g, "count": n})).unwrap())
         .collect();
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let place = |tool: &str, group: &str| Placement {
-        tool_id: tool.into(),
-        tool_group: group.into(),
-        bay: group.into(),
-        x_m: 0.0,
-        y_m: 0.0,
-        rotation_deg: 0.0,
+    let place = |tool: &str, group: &str| {
+        let mut v = Placement::default();
+        v.tool_id = tool.into();
+        v.tool_group = group.into();
+        v.bay = group.into();
+        v.x_m = 0.0;
+        v.y_m = 0.0;
+        v.rotation_deg = 0.0;
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("B", 100.0)],
-        placements: vec![place("A-01", "A"), place("A-02", "A"), place("B-01", "B")],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("B", 100.0)];
+        v.placements = vec![place("A-01", "A"), place("A-02", "A"), place("B-01", "B")];
+        v.issues = vec![];
+        v
     };
     let mut rails: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 4);
     if stockers >= 2 {
@@ -69,25 +75,22 @@ fn simulate_until(buffer: Option<BayBuffer>, stockers: u8, vehicles: bool) -> (V
     if stockers >= 1 {
         rails = wafertwin_amhs::add_lane_stockers(&rails, "BUF").unwrap();
     }
-    let scenario = Scenario {
-        horizon_h: 240.0,
-        failures: false,
-        vehicle_contention: vehicles,
-        bay_buffer: buffer,
-        ..Scenario::new("buffer")
+    let scenario = {
+        let mut v = Scenario::new("buffer");
+        v.horizon_h = 240.0;
+        v.failures = false;
+        v.vehicle_contention = vehicles;
+        v.bay_buffer = buffer;
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: Some(&rails),
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(&rails);
+        v.recipes = &recipes;
+        v
     };
     let mut events = Vec::new();
     let done = run_with(input, &registry, &mut |batch| events.append(batch));
@@ -99,7 +102,11 @@ fn count(events: &[SimEvent], kind: EventKind) -> usize {
 }
 
 fn per_tool(n: u32) -> Option<BayBuffer> {
-    Some(BayBuffer { lots_per_tool: n, ..BayBuffer::default() })
+    Some({
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = n;
+        v
+    })
 }
 
 #[test]
@@ -149,7 +156,12 @@ fn a_full_bay_sends_lots_to_the_stocker_and_takes_them_back() {
 fn a_larger_buffer_stores_fewer_lots() {
     let one = count(&simulate(per_tool(1), 1, false).unwrap(), EventKind::Store);
     let three = count(&simulate(per_tool(3), 1, false).unwrap(), EventKind::Store);
-    let fixed = BayBuffer { lots: 2, lots_per_tool: 1, ..BayBuffer::default() };
+    let fixed = {
+        let mut v = BayBuffer::default();
+        v.lots = 2;
+        v.lots_per_tool = 1;
+        v
+    };
     let fixed = count(&simulate(Some(fixed), 1, false).unwrap(), EventKind::Store);
     assert!(three < one, "{one} -> {three}");
     assert_eq!(three, fixed, "2 + 1 per tool = 3 per tool for one tool");
@@ -184,7 +196,12 @@ fn a_full_stocker_passes_lots_to_the_next_one() {
     let most = most_stored(&open);
     assert!(most.values().any(|&n| n > 1), "unlimited stockers hold several lots: {most:?}");
 
-    let small = BayBuffer { lots_per_tool: 1, stocker_lots: 1, ..BayBuffer::default() };
+    let small = {
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = 1;
+        v.stocker_lots = 1;
+        v
+    };
     let events = simulate(Some(small), 2, false).unwrap();
     let most = most_stored(&events);
     assert_eq!(most.len(), 2, "both stockers take lots: {most:?}");
@@ -197,7 +214,12 @@ fn a_full_stocker_passes_lots_to_the_next_one() {
 #[test]
 fn the_crane_handles_one_lot_at_a_time() {
     let plain = simulate(per_tool(1), 1, false).unwrap();
-    let slow = BayBuffer { lots_per_tool: 1, handling_min: 2.0, ..BayBuffer::default() };
+    let slow = {
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = 1;
+        v.handling_min = 2.0;
+        v
+    };
     let events = simulate(Some(slow), 1, false).unwrap();
     assert!(count(&events, EventKind::Store) > 20);
     // the crane's store and retrieve times are at least its handling apart
@@ -223,7 +245,13 @@ fn handling_must_not_be_negative() {
 
 #[test]
 fn two_cranes_work_side_by_side() {
-    let two = BayBuffer { lots_per_tool: 1, handling_min: 4.0, cranes: 2, ..BayBuffer::default() };
+    let two = {
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = 1;
+        v.handling_min = 4.0;
+        v.cranes = 2;
+        v
+    };
     let events = simulate(Some(two.clone()), 1, false).unwrap();
     let times: Vec<f64> =
         events.iter().filter(|e| matches!(e.kind, EventKind::Store | EventKind::Retrieve)).map(|e| e.t).collect();
@@ -231,7 +259,16 @@ fn two_cranes_work_side_by_side() {
     // never three crane moves within one handling, but two now and then
     assert!(times.windows(3).all(|w| w[2] - w[0] >= 4.0 - 1e-9), "three cranes at once");
     assert!(times.windows(2).any(|w| w[1] - w[0] < 4.0 - 1e-9), "the second crane never worked");
-    let one = simulate(Some(BayBuffer { cranes: 1, ..two }), 1, false).unwrap();
+    let one = simulate(
+        Some({
+            let mut v = two;
+            v.cranes = 1;
+            v
+        }),
+        1,
+        false,
+    )
+    .unwrap();
     // mean minutes from reaching the stocker to being put away
     let put = |ev: &[SimEvent]| {
         let mut at: HashMap<&str, f64> = HashMap::new();
@@ -267,13 +304,23 @@ fn a_busy_crane_sends_lots_to_another_stocker() {
     let near = stockers_per_step(&simulate(per_tool(1), 2, false).unwrap());
     assert!(near.values().all(|s| s.len() == 1), "{near:?}");
     // a slow crane: lots of a step also go to the other stocker
-    let slow = BayBuffer { lots_per_tool: 1, handling_min: 10.0, ..BayBuffer::default() };
+    let slow = {
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = 1;
+        v.handling_min = 10.0;
+        v
+    };
     let spread = stockers_per_step(&simulate(Some(slow), 2, false).unwrap());
     assert!(spread.values().any(|s| s.len() == 2), "{spread:?}");
 }
 
 fn at_origin(n: u32) -> Option<BayBuffer> {
-    Some(BayBuffer { lots_per_tool: n, hold_at_origin: true, ..BayBuffer::default() })
+    Some({
+        let mut v = BayBuffer::default();
+        v.lots_per_tool = n;
+        v.hold_at_origin = true;
+        v
+    })
 }
 
 #[test]
@@ -321,7 +368,13 @@ fn a_full_port_blocks_its_tool_until_the_line_jams() {
     for vehicles in [false, true] {
         // A -> B -> A with one place per tool in each bay and one on each
         // port: tools block, and at last A's lots wait for B and B's for A
-        let ports = |n| Some(BayBuffer { port_lots: n, ..at_origin(1).unwrap() });
+        let ports = |n| {
+            Some({
+                let mut v = at_origin(1).unwrap();
+                v.port_lots = n;
+                v
+            })
+        };
         let (events, done) = simulate_until(ports(1), 0, vehicles);
         match done {
             Err(SimError::PortDeadlock { groups, t_min }) => {

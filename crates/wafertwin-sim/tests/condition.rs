@@ -29,26 +29,30 @@ fn simulate(monitoring: Option<Value>, policy: Option<&str>) -> Result<Vec<SimEv
     }
     let equipment: BTreeMap<String, EquipmentType> = [("F".to_string(), from_value(eq).unwrap())].into();
     let groups = vec![from_value(json!({"id": "F", "equipment_type": "F", "count": 2})).unwrap()];
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario = Scenario {
-        horizon_h: HORIZON_MIN / 60.0,
-        transport_min: Some(1.0),
-        maintenance_policy: policy.map(str::to_owned),
-        ..Scenario::new("condition")
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("condition");
+        v.horizon_h = HORIZON_MIN / 60.0;
+        v.transport_min = Some(1.0);
+        v.maintenance_policy = policy.map(str::to_owned);
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     registry.maintenance_policies.register("give-up", |_| Ok(Box::new(GiveUp(AtomicUsize::new(0)))));
     let recipes = BTreeMap::new();
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry)
 }

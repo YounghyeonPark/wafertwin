@@ -34,20 +34,25 @@ fn simulate(pm: serde_json::Value, sampling: f64, failures: bool) -> Vec<SimEven
         .into_iter()
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap())
         .collect();
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario = Scenario { horizon_h: 24.0 * 10.0, failures, transport_min: Some(1.0), ..Scenario::new("pm") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("pm");
+        v.horizon_h = 24.0 * 10.0;
+        v.failures = failures;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
     run(input, &registry).unwrap()
 }
 

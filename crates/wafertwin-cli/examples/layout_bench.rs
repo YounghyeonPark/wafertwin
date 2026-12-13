@@ -26,7 +26,12 @@ fn main() {
         fab.tool_groups.clone()
     };
     let flows = wafertwin_capacity::group_flows(&fab.products, &fab.routes).expect("flows");
-    let ctx = SolveContext { equipment: &fab.equipment, flows: &flows };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.equipment = &fab.equipment;
+        v.flows = &flows;
+        v
+    };
     println!("{} groups, {} flows", groups.len(), flows.len());
     let runs = ["bay-grid", "bay-rows", "bay-spine"]
         .map(|s| (s, None))

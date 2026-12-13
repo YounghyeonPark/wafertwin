@@ -38,7 +38,11 @@ fn drift_ends_at_the_maintenance() {
         state(1300.0, "IDLE"),
     ];
     let tools: BTreeMap<String, &EquipmentType> = [("E-01".to_string(), &eq)].into();
-    let sampling = Sampling { period_min: 10.0, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 10.0;
+        v
+    };
     let (rows, _) = readings(&events, &tools, &sampling, &Context::default()).unwrap();
     let at = |t: f64| rows.iter().find(|r| r.t == t).unwrap();
     // 12 h window: drift 10 x (1 - minutes to failure / 720)

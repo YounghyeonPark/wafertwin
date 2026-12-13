@@ -17,23 +17,31 @@ fn ev(t: f64, kind: EventKind, lot: &str, at: &str, vehicle: Option<&str>, value
 
 #[test]
 fn vehicle_runs_join_up() {
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("B", 100.0)],
-        placements: vec![],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("B", 100.0)];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
     };
     let equipment = BTreeMap::new();
-    let ctx = ExportContext { equipment: &equipment, amhs: None };
+    let ctx = {
+        let mut v = ExportContext::default();
+        v.equipment = &equipment;
+        v
+    };
     let v = Some("V001");
     let events = vec![
         // from the line's start to A (drawn at A), then 2 min empty from A to B and loaded back

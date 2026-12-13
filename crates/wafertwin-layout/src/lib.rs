@@ -57,7 +57,15 @@ impl LayoutSolver for BayGridSolver {
         if total_w > site.cleanroom_width_m {
             issues.push(format!("bays need {total_w:.1} m width, cleanroom has {} m", py_repr(site.cleanroom_width_m)));
         }
-        Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }
+        {
+            let mut v = Layout::default();
+            v.id = format!("layout-{}", site.id);
+            v.site_id = site.id.clone();
+            v.bays = bays;
+            v.placements = placements;
+            v.issues = issues;
+            v
+        }
     }
 }
 
@@ -88,13 +96,15 @@ fn fill_bay(
 ) -> Bay {
     let (length, per_row, (w, d)) = bay_shape(tg, site, ctx);
     let bay_y = if faces == Facing::North { front_y - length } else { front_y };
-    let bay = Bay {
-        id: format!("bay-{}", tg.id),
-        x_m: bay_x,
-        y_m: bay_y,
-        width_m: site.bay_width_m,
-        length_m: length,
-        faces,
+    let bay = {
+        let mut v = Bay::default();
+        v.id = format!("bay-{}", tg.id);
+        v.x_m = bay_x;
+        v.y_m = bay_y;
+        v.width_m = site.bay_width_m;
+        v.length_m = length;
+        v.faces = faces;
+        v
     };
     if d > site.bay_width_m {
         issues.push(format!("{}: tool depth {d:.1} m exceeds bay width {} m", bay.id, py_repr(site.bay_width_m)));
@@ -111,13 +121,15 @@ fn fill_bay(
         let x = bay_x + if row == 0 { d / 2.0 } else { site.bay_width_m - d / 2.0 };
         let from_front = TOOL_GAP_M + f64::from(col) * (w + TOOL_GAP_M) + w / 2.0;
         let y = if faces == Facing::North { front_y - from_front } else { bay_y + from_front };
-        placements.push(Placement {
-            tool_id: format!("{}-{:02}", tg.id, k + 1),
-            tool_group: tg.id.clone(),
-            bay: bay.id.clone(),
-            x_m: py_round(x, 3),
-            y_m: py_round(y, 3),
-            rotation_deg: if row == 0 { 90.0 } else { 270.0 },
+        placements.push({
+            let mut v = Placement::default();
+            v.tool_id = format!("{}-{:02}", tg.id, k + 1);
+            v.tool_group = tg.id.clone();
+            v.bay = bay.id.clone();
+            v.x_m = py_round(x, 3);
+            v.y_m = py_round(y, 3);
+            v.rotation_deg = if row == 0 { 90.0 } else { 270.0 };
+            v
         });
     }
     bay

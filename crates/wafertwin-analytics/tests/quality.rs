@@ -4,11 +4,20 @@ use wafertwin_analytics::{compute, to_json};
 use wafertwin_core::{EventKind, SimEvent};
 
 fn at(t: f64, kind: EventKind, tool: &str) -> SimEvent {
-    SimEvent { tool_id: Some(tool.into()), lot_id: Some("P-L00000".into()), ..SimEvent::new(t, kind) }
+    {
+        let mut v = SimEvent::new(t, kind);
+        v.tool_id = Some(tool.into());
+        v.lot_id = Some("P-L00000".into());
+        v
+    }
 }
 
 fn state(t: f64, tool: &str, s: &str) -> SimEvent {
-    SimEvent { state: Some(s.into()), ..at(t, EventKind::ToolState, tool) }
+    {
+        let mut v = at(t, EventKind::ToolState, tool);
+        v.state = Some(s.into());
+        v
+    }
 }
 
 #[test]

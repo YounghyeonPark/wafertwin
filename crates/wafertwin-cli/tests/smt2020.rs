@@ -9,7 +9,11 @@ use wafertwin_cli::{Format, Options, run_example};
 fn an_smt2020_workbook_runs_end_to_end() {
     let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx");
     let out = tempfile::tempdir().unwrap();
-    let opts = Options { horizon_h: 72.0, ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 72.0;
+        v
+    };
     let s = run_example(&book, out.path(), &opts).unwrap();
     assert_eq!((s.groups, s.tools), (4, 57), "the workbook's counts, not a capacity plan");
     assert!(s.layout_issues.is_empty(), "{:?}", s.layout_issues);
@@ -24,7 +28,13 @@ fn an_smt2020_workbook_runs_end_to_end() {
 fn parquet_output_and_a_short_scene() {
     let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx");
     let out = tempfile::tempdir().unwrap();
-    let opts = Options { horizon_h: 72.0, format: Format::Parquet, scene_hours: Some(12.0), ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 72.0;
+        v.format = Format::Parquet;
+        v.scene_hours = Some(12.0);
+        v
+    };
     let s = run_example(&book, out.path(), &opts).unwrap();
     for f in ["events.parquet", "sensors.parquet", "sensors_trace.parquet"] {
         assert!(out.path().join(f).is_file(), "{f}");

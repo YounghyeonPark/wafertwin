@@ -4,22 +4,36 @@ use wafertwin_amhs::{build_loop, shortest_path_edges, shortest_path_m, travel_pa
 use wafertwin_core::{AmhsEdge, AmhsGraph, AmhsNode, Bay, Layout, NodeKind};
 
 fn node(id: &str, x: f64) -> AmhsNode {
-    AmhsNode { id: id.into(), x_m: x, y_m: 0.0, kind: NodeKind::Junction, tool_id: None }
+    {
+        let mut v = AmhsNode::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.kind = NodeKind::Junction;
+        v.tool_id = None;
+        v
+    }
 }
 
 /// a -> b two ways: a short, slow curve-like path (10 m at 0.5 m/s) and a
 /// longer fast one (30 m)
 fn two_ways(limit: Option<f64>) -> AmhsGraph {
-    AmhsGraph {
-        id: "g".into(),
-        nodes: vec![node("port-a", 0.0), node("port-b", 10.0), node("m", 5.0)],
-        edges: vec![
-            AmhsEdge { max_speed_m_s: limit, ..AmhsEdge::new("port-a", "port-b", 10.0) },
+    {
+        let mut v_ = AmhsGraph::default();
+        v_.id = "g".into();
+        v_.nodes = vec![node("port-a", 0.0), node("port-b", 10.0), node("m", 5.0)];
+        v_.edges = vec![
+            {
+                let mut v = AmhsEdge::new("port-a", "port-b", 10.0);
+                v.max_speed_m_s = limit;
+                v
+            },
             AmhsEdge::new("port-a", "m", 15.0),
             AmhsEdge::new("m", "port-b", 15.0),
-        ],
-        vehicle_speed_m_s: 2.0,
-        vehicles: 1,
+        ];
+        v_.vehicle_speed_m_s = 2.0;
+        v_.vehicles = 1;
+        v_
     }
 }
 
@@ -39,20 +53,24 @@ fn a_slow_segment_counts_longer_and_can_be_avoided() {
 
 #[test]
 fn without_limits_travel_equals_the_shortest_path_to_the_bit() {
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 7.3,
-        length_m: 13.1,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 7.3;
+        v.length_m = 13.1;
+        v.faces = Default::default();
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: (0..6).map(|k| bay(&format!("B{k}"), 11.7 * f64::from(k))).collect(),
-        placements: vec![],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = (0..6).map(|k| bay(&format!("B{k}"), 11.7 * f64::from(k))).collect();
+        v.placements = vec![];
+        v.issues = vec![];
+        v
     };
     let g = build_loop(&layout, 1.3, 2);
     for a in &layout.bays {

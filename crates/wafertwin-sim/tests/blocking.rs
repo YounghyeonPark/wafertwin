@@ -14,7 +14,15 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// A, B of 10 min a step; a lot every `every` min; 3 days; 1 m/s. The loop:
 /// 100 m front, 2 m down, 100 m back, 2 m up, and 2 m spurs to the ports.
 fn simulate(vehicles: u32, spacing: Option<f64>, every: f64) -> Result<Vec<SimEvent>, SimError> {
-    simulate_with(vehicles, spacing.map(|spacing_m| RailBlocking { spacing_m, ..RailBlocking::default() }), every)
+    simulate_with(
+        vehicles,
+        spacing.map(|spacing_m| {
+            let mut v = RailBlocking::default();
+            v.spacing_m = spacing_m;
+            v
+        }),
+        every,
+    )
 }
 
 fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> Result<Vec<SimEvent>, SimError> {
@@ -33,49 +41,52 @@ fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> R
         [("R".to_string(), from_value(json!({"id": "R", "steps": steps})).unwrap())].into();
     let groups: Vec<_> =
         ["A", "B"].iter().map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 2})).unwrap()).collect();
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let place = |tool: &str, group: &str| Placement {
-        tool_id: tool.into(),
-        tool_group: group.into(),
-        bay: group.into(),
-        x_m: 0.0,
-        y_m: 0.0,
-        rotation_deg: 0.0,
+    let place = |tool: &str, group: &str| {
+        let mut v = Placement::default();
+        v.tool_id = tool.into();
+        v.tool_group = group.into();
+        v.bay = group.into();
+        v.x_m = 0.0;
+        v.y_m = 0.0;
+        v.rotation_deg = 0.0;
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("B", 100.0)],
-        placements: vec![place("A-01", "A"), place("A-02", "A"), place("B-01", "B"), place("B-02", "B")],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("B", 100.0)];
+        v.placements = vec![place("A-01", "A"), place("A-02", "A"), place("B-01", "B"), place("B-02", "B")];
+        v.issues = vec![];
+        v
     };
     let rails = wafertwin_amhs::build_loop(&layout, 1.0, vehicles);
-    let scenario = Scenario {
-        horizon_h: 72.0,
-        failures: false,
-        vehicle_contention: true,
-        rail_blocking: blocking,
-        ..Scenario::new("blocking")
+    let scenario = {
+        let mut v = Scenario::new("blocking");
+        v.horizon_h = 72.0;
+        v.failures = false;
+        v.vehicle_contention = true;
+        v.rail_blocking = blocking;
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: Some(&rails),
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(&rails);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry)
 }
@@ -127,7 +138,12 @@ fn more_vehicles_more_blocking() {
 }
 
 fn on_line(spacing_m: f64) -> Option<RailBlocking> {
-    Some(RailBlocking { spacing_m, ports_on_line: true })
+    Some({
+        let mut v = RailBlocking::default();
+        v.spacing_m = spacing_m;
+        v.ports_on_line = true;
+        v
+    })
 }
 
 #[test]
@@ -162,18 +178,25 @@ fn a_vehicle_loading_on_the_line_holds_up_the_ones_behind() {
 fn rail_blocking_needs_vehicle_contention() {
     let products: Vec<ProductSpec> = vec![];
     let routes = BTreeMap::new();
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario = Scenario { rail_blocking: Some(RailBlocking::default()), ..Scenario::new("x") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("x");
+        v.rail_blocking = Some(RailBlocking::default());
+        v
+    };
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &[],
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &[], &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);

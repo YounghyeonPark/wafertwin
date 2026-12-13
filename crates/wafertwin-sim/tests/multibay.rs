@@ -29,33 +29,39 @@ fn setup() -> (Vec<ProductSpec>, BTreeMap<String, Route>, Vec<ToolGroup>, Layout
         .iter()
         .map(|(g, n)| from_value(json!({"id": g, "equipment_type": g, "count": n})).unwrap())
         .collect();
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let place = |tool: &str, group: &str, bay: &str, x: f64| Placement {
-        tool_id: tool.into(),
-        tool_group: group.into(),
-        bay: bay.into(),
-        x_m: x,
-        y_m: 8.5,
-        rotation_deg: 90.0,
+    let place = |tool: &str, group: &str, bay: &str, x: f64| {
+        let mut v = Placement::default();
+        v.tool_id = tool.into();
+        v.tool_group = group.into();
+        v.bay = bay.into();
+        v.x_m = x;
+        v.y_m = 8.5;
+        v.rotation_deg = 90.0;
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("X", 50.0), bay("B", 100.0)],
-        placements: vec![
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("X", 50.0), bay("B", 100.0)];
+        v.placements = vec![
             place("A-01", "A", "X", 51.5),
             place("A-02", "A", "A", 1.5),
             place("B-01", "B", "B", 101.5),
             place("B-02", "B", "B", 101.5),
-        ],
-        issues: vec![],
+        ];
+        v.issues = vec![];
+        v
     };
     (products, routes, groups, layout)
 }
@@ -65,20 +71,21 @@ fn simulate(intrabay: bool, vehicles: bool) -> Vec<SimEvent> {
     let base: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 2);
     let rails =
         if intrabay { wafertwin_amhs::add_intrabay(&base, &layout, &groups, &BTreeMap::new()).graph } else { base };
-    let scenario =
-        Scenario { horizon_h: 48.0, failures: false, vehicle_contention: vehicles, ..Scenario::new("multibay") };
+    let scenario = {
+        let mut v = Scenario::new("multibay");
+        v.horizon_h = 48.0;
+        v.failures = false;
+        v.vehicle_contention = vehicles;
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: Some(&rails),
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(&rails);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry).unwrap()
 }

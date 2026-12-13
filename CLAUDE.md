@@ -81,6 +81,12 @@ Key decisions (see `docs/adr/`):
   `MaintenancePolicy` plugin (`predictive`, `predictive-now`) answering
   `condition_alarm` events; a maintenance (`predictive_maintenance`, state
   PM) averts the failure; sensors end its drift at the maintenance.
+- 0008: public Rust types that grow are `#[non_exhaustive]` (canonical
+  types, `EventKind`, plugin contexts, `SimInput`, CLI `Options`, KPI and
+  result types). Other crates build them with `default()` / `new(..)`
+  and set fields (`let mut v = ..; v.f = ..;` or `.with(|v| ..)`); a
+  canonical type's `default()` = JSON of its required fields zeroed
+  (`json_default!` in models.rs), so serde defaults hold.
 
 ## Rules
 
@@ -92,6 +98,9 @@ Key decisions (see `docs/adr/`):
 - Parity fixtures are frozen: a change that alters a fixture's result changes
   behaviour. Do it on purpose, update the fixture from the Rust output and say
   why in the commit.
+- A new public struct that may grow gets `#[non_exhaustive]` and a
+  `default()` or `new(..)` plus `with` (ADR 0008); a `match` on
+  `EventKind` outside core needs a `_` arm.
 - Rust crates: depend only on `wafertwin-core` and what their `Cargo.toml`
   lists; plugins are traits in `wafertwin_core::plugins`, registered through
   each crate's `register(&mut Registry)`. Parse external JSON with
@@ -208,7 +217,9 @@ hand). crates.io: held on 2026-12-14 (the user left it to my judgment
 "if the API is stable"; it is not: schema 0.4 -> 0.29 in four days and
 public structs without `#[non_exhaustive]`, so every new field breaks
 struct literals). `cargo package --workspace` works (only synthetic
-fixtures inside); wafertwin-py has `publish = false`. To publish: add
+fixtures inside); wafertwin-py has `publish = false`. ADR 0008 (same
+day) made the types non-exhaustive, the main blocker; release-please has
+`bump-minor-pre-major` (a breaking commit bumps 0.x minor). To publish: add
 `version` to the `[workspace.dependencies]` path entries and to
 release-please's `extra-files`, then `cargo publish --workspace`.
 

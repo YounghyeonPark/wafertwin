@@ -42,6 +42,7 @@ pub const NOT_TOOLS: [&str; 3] = ["COMMIT", "COMPLETE", "STOCKER"];
 
 /// The floor and OHT network of a SMAT2022 workbook.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct SmatLine {
     /// Bays (the intrabays) and tool placements, in metres.
     pub layout: Layout,
@@ -86,7 +87,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         let id = t.need_text(row, "NAME")?;
         let (x, y) = (t.need_num(row, "POSITION_X")? / MM, t.need_num(row, "POSITION_Y")? / MM);
         node_at.insert(id.clone(), nodes.len());
-        nodes.push(AmhsNode { id, x_m: x, y_m: y, kind: NodeKind::Junction, tool_id: None });
+        nodes.push({
+            let mut v = AmhsNode::default();
+            v.id = id;
+            v.x_m = x;
+            v.y_m = y;
+            v.kind = NodeKind::Junction;
+            v.tool_id = None;
+            v
+        });
     }
     let zcus = t.rows.iter().filter_map(|r| t.text(r, "ZCU_NAME")).collect::<std::collections::BTreeSet<_>>().len();
 
@@ -164,12 +173,14 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         let d = (t.need_num(row, "DISTANCE")? / MM).clamp(0.0, length);
         let f = if length > 0.0 { d / length } else { 0.0 };
         let n = nodes.len();
-        nodes.push(AmhsNode {
-            id,
-            x_m: a.x_m + f * (b.x_m - a.x_m),
-            y_m: a.y_m + f * (b.y_m - a.y_m),
-            kind: node_kind,
-            tool_id: tool,
+        nodes.push({
+            let mut v = AmhsNode::default();
+            v.id = id;
+            v.x_m = a.x_m + f * (b.x_m - a.x_m);
+            v.y_m = a.y_m + f * (b.y_m - a.y_m);
+            v.kind = node_kind;
+            v.tool_id = tool;
+            v
         });
         on_rail[r].push((d, n));
         if kind == "COMMIT" {
@@ -186,9 +197,10 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         let mut prev = *a;
         for (_, n) in stops.into_iter().chain([(0.0, *b)]) {
             let length_m = dist(&nodes[prev], &nodes[n]);
-            edges.push(AmhsEdge {
-                max_speed_m_s: *limit,
-                ..AmhsEdge::new(nodes[prev].id.clone(), nodes[n].id.clone(), length_m)
+            edges.push({
+                let mut v = AmhsEdge::new(nodes[prev].id.clone(), nodes[n].id.clone(), length_m);
+                v.max_speed_m_s = *limit;
+                v
             });
             prev = n;
         }
@@ -210,7 +222,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         let at = &nodes[node_at[node]];
         let id = format!("port-{bay}");
         let (x_m, y_m) = (at.x_m, at.y_m);
-        nodes.push(AmhsNode { id: id.clone(), x_m, y_m, kind: NodeKind::Junction, tool_id: None });
+        nodes.push({
+            let mut v = AmhsNode::default();
+            v.id = id.clone();
+            v.x_m = x_m;
+            v.y_m = y_m;
+            v.kind = NodeKind::Junction;
+            v.tool_id = None;
+            v
+        });
         edges.push(AmhsEdge::new(node.clone(), id.clone(), 0.0));
         edges.push(AmhsEdge::new(id, node.clone(), 0.0));
     }
@@ -251,13 +271,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
         .iter()
         .filter_map(|id| {
             let (x0, y0, x1, y1) = *boxes.get(id.as_str())?;
-            Some(Bay {
-                id: id.clone(),
-                x_m: x0,
-                y_m: y0,
-                width_m: x1 - x0,
-                length_m: y1 - y0,
-                faces: Default::default(),
+            Some({
+                let mut v = Bay::default();
+                v.id = id.clone();
+                v.x_m = x0;
+                v.y_m = y0;
+                v.width_m = x1 - x0;
+                v.length_m = y1 - y0;
+                v.faces = Default::default();
+                v
             })
         })
         .collect();
@@ -286,13 +308,15 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     ordered.sort_by_key(|(k, e)| (e.bay == main[e.group.as_str()].0, *k));
     let placements = ordered
         .into_iter()
-        .map(|(_, e)| Placement {
-            tool_id: e.name.clone(),
-            tool_group: e.group.clone(),
-            bay: e.bay.clone(),
-            x_m: e.at.0,
-            y_m: e.at.1,
-            rotation_deg: 0.0,
+        .map(|(_, e)| {
+            let mut v = Placement::default();
+            v.tool_id = e.name.clone();
+            v.tool_group = e.group.clone();
+            v.bay = e.bay.clone();
+            v.x_m = e.at.0;
+            v.y_m = e.at.1;
+            v.rotation_deg = 0.0;
+            v
         })
         .collect::<Vec<_>>();
     let unported = tools.iter().filter(|e| !has_port.contains_key(&e.name)).count();
@@ -318,13 +342,23 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
 
     let pid = "smat2022".to_string();
     Ok(SmatLine {
-        layout: Layout { id: pid.clone(), site_id: pid.clone(), bays, placements, issues: Vec::new() },
-        amhs: AmhsGraph {
-            id: pid,
-            nodes,
-            edges,
-            vehicle_speed_m_s: speed,
-            vehicles: u32::try_from(vehicles).unwrap_or(u32::MAX),
+        layout: {
+            let mut v = Layout::default();
+            v.id = pid.clone();
+            v.site_id = pid.clone();
+            v.bays = bays;
+            v.placements = placements;
+            v.issues = Vec::new();
+            v
+        },
+        amhs: {
+            let mut v = AmhsGraph::default();
+            v.id = pid;
+            v.nodes = nodes;
+            v.edges = edges;
+            v.vehicle_speed_m_s = speed;
+            v.vehicles = u32::try_from(vehicles).unwrap_or(u32::MAX);
+            v
         },
         notes,
     })

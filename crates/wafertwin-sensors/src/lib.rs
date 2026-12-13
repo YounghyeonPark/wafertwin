@@ -121,6 +121,7 @@ impl Context {
 
 /// Which samples to produce.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Sampling {
     /// Sampling period, unless a sensor sets its own `period_min`.
     pub period_min: f64,
@@ -130,6 +131,15 @@ pub struct Sampling {
     pub start_min: f64,
     /// Last sample time; the end of the events when `None`.
     pub end_min: Option<f64>,
+}
+
+impl Sampling {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
 }
 
 impl Default for Sampling {
@@ -166,18 +176,20 @@ pub struct Reading<'a> {
 impl Reading<'_> {
     /// The reading as the canonical schema type.
     pub fn to_reading(&self) -> SensorReading {
-        SensorReading {
-            t: self.t,
-            tool_id: self.tool_id.into(),
-            sensor_id: self.sensor_id.into(),
-            value: self.value,
-            state: self.state.into(),
-            recipe_id: self.recipe_id.map(Into::into),
-            phase: self.phase.map(Into::into),
-            target: Some(self.target),
-            minutes_to_failure: self.minutes_to_failure,
-            sensor_fault: self.sensor_fault,
-            source: Source::Sim,
+        {
+            let mut v = SensorReading::default();
+            v.t = self.t;
+            v.tool_id = self.tool_id.into();
+            v.sensor_id = self.sensor_id.into();
+            v.value = self.value;
+            v.state = self.state.into();
+            v.recipe_id = self.recipe_id.map(Into::into);
+            v.phase = self.phase.map(Into::into);
+            v.target = Some(self.target);
+            v.minutes_to_failure = self.minutes_to_failure;
+            v.sensor_fault = self.sensor_fault;
+            v.source = Source::Sim;
+            v
         }
     }
 
@@ -226,6 +238,7 @@ impl Reading<'_> {
 
 /// One row of [`sensor_catalog`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct CatalogEntry {
     /// Tool id.
     pub tool_id: String,
@@ -536,6 +549,7 @@ where
 /// How well sensor alarms foretell the failures of one equipment type: the
 /// numbers to calibrate its `ConditionMonitoring` from (ADR 0007).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct AlarmStats {
     /// Equipment type id.
     pub equipment_type: String,

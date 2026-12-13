@@ -28,26 +28,30 @@ fn simulate(recipe: Value, batch: u32, offset: f64) -> Vec<SimEvent> {
     r.as_object_mut().unwrap().extend(recipe.as_object().unwrap().clone());
     let recipes: BTreeMap<String, Recipe> = [("R".to_string(), from_value(r).unwrap())].into();
     let groups = vec![from_value(json!({"id": "F", "equipment_type": "F", "count": 1})).unwrap()];
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario = Scenario {
-        horizon_h: 24.0 * 3.0,
-        failures: false,
-        transport_min: Some(1.0),
-        max_batch_wait_min: 200.0,
-        ..Scenario::new("recipe")
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("recipe");
+        v.horizon_h = 24.0 * 3.0;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v.max_batch_wait_min = 200.0;
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
     let equipment = BTreeMap::new();
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry).unwrap()
 }

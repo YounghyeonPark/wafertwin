@@ -34,26 +34,32 @@ fn main() {
     let amhs: AmhsGraph = from_value(fixture["amhs"].clone()).unwrap();
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
-    let scenario = Scenario { horizon_h: 14.0 * 24.0, ..Scenario::new("bench") };
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: Some(&amhs),
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
+    let scenario = {
+        let mut v = Scenario::new("bench");
+        v.horizon_h = 14.0 * 24.0;
+        v
+    };
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(&amhs);
+        v
     };
     let events = run(input, &registry).unwrap();
     let tools = tool_equipment(&layout, &groups, &equipment);
     let ctx = Context::new(&route_list, recipes, list(&spec["tool_settings"]));
     let windows = [
-        ("sensors.csv", Sampling { period_min: 5.0, ..Sampling::default() }),
-        (
-            "sensors_trace.csv",
-            Sampling { period_min: 0.1, start_min: 5760.0, end_min: Some(6120.0), ..Sampling::default() },
-        ),
+        ("sensors.csv", {
+            let mut v = Sampling::default();
+            v.period_min = 5.0;
+            v
+        }),
+        ("sensors_trace.csv", {
+            let mut v = Sampling::default();
+            v.period_min = 0.1;
+            v.start_min = 5760.0;
+            v.end_min = Some(6120.0);
+            v
+        }),
     ];
     for (name, sampling) in windows {
         let mut out = Vec::with_capacity(16 << 20);

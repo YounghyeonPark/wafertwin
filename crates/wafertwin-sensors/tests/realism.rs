@@ -29,9 +29,17 @@ fn ageing_runs_from_the_last_pm() {
     // 1.44 a day = 0.001 a minute
     let eq = equipment(json!({"aging_per_day": 1.44}));
     let events = vec![state(0.0, "IDLE"), state(1000.0, "PM"), state(1060.0, "IDLE"), state(2000.0, "IDLE")];
-    let (rows, _) =
-        readings(&events, &tools(&eq), &Sampling { period_min: 10.0, ..Sampling::default() }, &Context::default())
-            .unwrap();
+    let (rows, _) = readings(
+        &events,
+        &tools(&eq),
+        &{
+            let mut v = Sampling::default();
+            v.period_min = 10.0;
+            v
+        },
+        &Context::default(),
+    )
+    .unwrap();
     let at = |t: f64| rows.iter().find(|r| r.t == t).unwrap().value;
     assert!((at(500.0) - 100.5).abs() < 1e-9);
     assert_eq!(at(1030.0), 0.0, "PM: not a drift state");
@@ -43,9 +51,17 @@ fn ageing_runs_from_the_last_pm() {
 fn faulty(fault: Value) -> (Vec<wafertwin_core::SensorReading>, Vec<SimEvent>, EquipmentType) {
     let eq = equipment(json!({"noise_std": 1.0, "high_limit": 120.0, "fault": fault}));
     let events = vec![state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")];
-    let (rows, alarms) =
-        readings(&events, &tools(&eq), &Sampling { period_min: 1.0, ..Sampling::default() }, &Context::default())
-            .unwrap();
+    let (rows, alarms) = readings(
+        &events,
+        &tools(&eq),
+        &{
+            let mut v = Sampling::default();
+            v.period_min = 1.0;
+            v
+        },
+        &Context::default(),
+    )
+    .unwrap();
     (rows, alarms, eq)
 }
 
@@ -68,7 +84,11 @@ fn offset_faults_shift_readings_and_raise_alarms() {
     // the CSV gains the label column
     let mut csv = Vec::new();
     let events = vec![state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")];
-    let sampling = Sampling { period_min: 60.0, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 60.0;
+        v
+    };
     write_csv_to(&mut csv, &events, &tools(&eq), &sampling, &Context::default()).unwrap();
     let text = String::from_utf8(csv).unwrap();
     assert_eq!(text.lines().next().unwrap(), CSV_FIELDS_WITH_FAULT.join(","));

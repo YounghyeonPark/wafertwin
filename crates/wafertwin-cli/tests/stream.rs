@@ -25,15 +25,21 @@ fn a_streamed_run_writes_the_same_files() {
     for scene_hours in [Some(12.0), None] {
         let dir = tempfile::tempdir().unwrap();
         // 60 days: more events than one streamed batch
-        let opts = Options {
-            horizon_h: 24.0 * 60.0,
-            format: Format::Parquet,
-            scene_hours,
-            vehicles: Some(2),
-            ..Options::default()
+        let opts = {
+            let mut v = Options::default();
+            v.horizon_h = 24.0 * 60.0;
+            v.format = Format::Parquet;
+            v.scene_hours = scene_hours;
+            v.vehicles = Some(2);
+            v
         };
         let held = run_example(&spec(), &dir.path().join("held"), &opts).unwrap();
-        let streamed = run_example(&spec(), &dir.path().join("streamed"), &Options { stream: true, ..opts }).unwrap();
+        let streamed = run_example(&spec(), &dir.path().join("streamed"), &{
+            let mut v = opts;
+            v.stream = true;
+            v
+        })
+        .unwrap();
         assert!(held.alarms > 0);
         assert_eq!(held.alarms, streamed.alarms);
         assert_eq!(held.readings, streamed.readings);
@@ -50,7 +56,12 @@ fn a_streamed_run_writes_the_same_files() {
 #[test]
 fn streaming_needs_parquet() {
     let dir = tempfile::tempdir().unwrap();
-    let opts = Options { horizon_h: 24.0, stream: true, ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 24.0;
+        v.stream = true;
+        v
+    };
     let err = run_example(&spec(), dir.path(), &opts).unwrap_err();
     assert!(err.to_string().contains("Parquet"), "{err}");
 }
@@ -58,17 +69,23 @@ fn streaming_needs_parquet() {
 #[test]
 fn alarms_apart_hold_the_same_events_without_a_second_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let opts = Options {
-        horizon_h: 24.0 * 60.0,
-        format: Format::Parquet,
-        scene_hours: Some(12.0),
-        vehicles: Some(2),
-        ..Options::default()
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 24.0 * 60.0;
+        v.format = Format::Parquet;
+        v.scene_hours = Some(12.0);
+        v.vehicles = Some(2);
+        v
     };
     let held = run_example(&spec(), &dir.path().join("held"), &opts).unwrap();
     for stream in [false, true] {
         let name = format!("apart-{stream}");
-        let apart = Options { stream, alarms_apart: true, ..opts.clone() };
+        let apart = {
+            let mut v = opts.clone();
+            v.stream = stream;
+            v.alarms_apart = true;
+            v
+        };
         let run = run_example(&spec(), &dir.path().join(&name), &apart).unwrap();
         assert_eq!(held.alarms, run.alarms);
         let read = |d: &str, f: &str| wafertwin_parquet::read_events(&dir.path().join(d).join(f)).unwrap();

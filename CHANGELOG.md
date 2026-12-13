@@ -86,6 +86,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Rust API (ADR 0008, breaking for Rust callers only): the canonical
+  types, `EventKind`, the plugin contexts, `SimInput`, the CLI's
+  `Options` and the KPI and result types are `#[non_exhaustive]`, so new
+  fields and event kinds stop breaking other crates. Build them with
+  `default()` (canonical types: required fields empty, the rest at their
+  serde defaults) or `new(..)` (`SimInput::new`, `AlarmContext::new`) and
+  set fields, or chain `.with(|x| ...)`. JSON, schemas and the Python API
+  are unchanged.
+
 - `wafertwin tune SPEC [--control workload|conwip] [--max-loss F]`
   (`wafertwin_cli::tune_release`): searches the release-control limit
   that cuts the cycle time most while shipping at least 1 - F (default

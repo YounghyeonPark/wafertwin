@@ -42,36 +42,44 @@ fn bad_rails_and_ports_are_reported() {
 
 #[test]
 fn intrabay_rails_run_down_the_aisle_to_every_tool() {
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let place = |id: &str, bay: &str, x: f64, y: f64, rot: f64| Placement {
-        tool_id: id.into(),
-        tool_group: bay.into(),
-        bay: bay.into(),
-        x_m: x,
-        y_m: y,
-        rotation_deg: rot,
+    let place = |id: &str, bay: &str, x: f64, y: f64, rot: f64| {
+        let mut v = Placement::default();
+        v.tool_id = id.into();
+        v.tool_group = bay.into();
+        v.bay = bay.into();
+        v.x_m = x;
+        v.y_m = y;
+        v.rotation_deg = rot;
+        v
     };
     // bay A: tools 3 m deep (the default footprint, turned) on both sides of an aisle at x 5
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("B", 100.0)],
-        placements: vec![place("A-01", "A", 1.5, 3.0, 90.0), place("A-02", "A", 8.5, 12.0, 270.0)],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("B", 100.0)];
+        v.placements = vec![place("A-01", "A", 1.5, 3.0, 90.0), place("A-02", "A", 8.5, 12.0, 270.0)];
+        v.issues = vec![];
+        v
     };
-    let groups = [ToolGroup {
-        id: "A".into(),
-        equipment_type: "A".into(),
-        count: 2,
-        dispatch_rule: "fifo".into(),
-        utilization_planned: None,
+    let groups = [{
+        let mut v = ToolGroup::default();
+        v.id = "A".into();
+        v.equipment_type = "A".into();
+        v.count = 2;
+        v.dispatch_rule = "fifo".into();
+        v.utilization_planned = None;
+        v
     }];
     let base = add_stocker(&build_loop(&layout, 1.0, 2), "STK", -5.0).unwrap();
     let g = add_intrabay(&base, &layout, &groups, &BTreeMap::new());

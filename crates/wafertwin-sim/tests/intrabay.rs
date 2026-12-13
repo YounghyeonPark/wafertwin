@@ -26,48 +26,54 @@ fn setup() -> (Vec<ProductSpec>, BTreeMap<String, Route>, Vec<ToolGroup>, Layout
     let routes = [("R".to_string(), from_value(json!({"id": "R", "steps": steps})).unwrap())].into();
     let groups =
         ["A", "B"].iter().map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap()).collect();
-    let bay = |id: &str, x: f64| Bay {
-        id: id.into(),
-        x_m: x,
-        y_m: 0.0,
-        width_m: 10.0,
-        length_m: 20.0,
-        faces: Default::default(),
+    let bay = |id: &str, x: f64| {
+        let mut v = Bay::default();
+        v.id = id.into();
+        v.x_m = x;
+        v.y_m = 0.0;
+        v.width_m = 10.0;
+        v.length_m = 20.0;
+        v.faces = Default::default();
+        v
     };
-    let place = |tool: &str, group: &str, x: f64, y: f64| Placement {
-        tool_id: tool.into(),
-        tool_group: group.into(),
-        bay: group.into(),
-        x_m: x,
-        y_m: y,
-        rotation_deg: 90.0,
+    let place = |tool: &str, group: &str, x: f64, y: f64| {
+        let mut v = Placement::default();
+        v.tool_id = tool.into();
+        v.tool_group = group.into();
+        v.bay = group.into();
+        v.x_m = x;
+        v.y_m = y;
+        v.rotation_deg = 90.0;
+        v
     };
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: vec![bay("A", 0.0), bay("B", 100.0)],
-        // 3 m deep tools against the bay's left wall; the aisle's middle is at x 6.5
-        placements: vec![place("A-01", "A", 1.5, 8.5), place("B-01", "B", 101.5, 2.5)],
-        issues: vec![],
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![bay("A", 0.0), bay("B", 100.0)];
+        v.placements = vec![place("A-01", "A", 1.5, 8.5), place("B-01", "B", 101.5, 2.5)];
+        v.issues = vec![];
+        v
     };
     (products, routes, groups, layout)
 }
 
 fn simulate(rails: &AmhsGraph) -> Result<Vec<SimEvent>, SimError> {
     let (products, routes, groups, layout) = setup();
-    let scenario = Scenario { horizon_h: 48.0, failures: false, ..Scenario::new("intrabay") };
+    let scenario = {
+        let mut v = Scenario::new("intrabay");
+        v.horizon_h = 48.0;
+        v.failures = false;
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: Some(rails),
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(rails);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry)
 }

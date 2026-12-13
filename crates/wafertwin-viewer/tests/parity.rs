@@ -61,15 +61,10 @@ impl World {
         let layout = if r["layout"] == "minifab" { &self.layout } else { &self.empty };
         let mut registry = Registry::new();
         wafertwin_sim::dispatch::register(&mut registry);
-        let input = SimInput {
-            products: &self.products,
-            routes: &self.routes,
-            tool_groups: &groups,
-            layout,
-            scenario: &scenario,
-            amhs: r["amhs"].as_bool().unwrap().then_some(&self.amhs),
-            equipment: &self.equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v = SimInput::new(&self.products, &self.routes, &groups, layout, &scenario, &self.equipment);
+            v.amhs = r["amhs"].as_bool().unwrap().then_some(&self.amhs);
+            v
         };
         (run(input, &registry).unwrap(), layout)
     }
@@ -83,9 +78,11 @@ fn scene_json_matches_python() {
     for case in w.fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let (events, layout) = w.sim(case["sim_run"].as_str().unwrap());
-        let ctx = ExportContext {
-            equipment: if case["equipment"] == true { &w.equipment } else { &NONE },
-            amhs: (case["amhs"] == true).then_some(&w.amhs),
+        let ctx = {
+            let mut v = ExportContext::default();
+            v.equipment = if case["equipment"] == true { &w.equipment } else { &NONE };
+            v.amhs = (case["amhs"] == true).then_some(&w.amhs);
+            v
         };
         let text = scene_json(layout, &events, &ctx);
         assert_eq!(text.len() as u64, case["bytes"].as_u64().unwrap(), "{name}: length");

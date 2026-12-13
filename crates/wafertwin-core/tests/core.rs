@@ -67,10 +67,11 @@ fn event_bus_delivers_kind_then_all() {
 fn jsonl_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested/e.jsonl");
-    let ev = SimEvent {
-        lot_id: Some("L1".into()),
-        tool_id: Some("ETCH-01".into()),
-        ..SimEvent::new(1.5, EventKind::TrackIn)
+    let ev = {
+        let mut v = SimEvent::new(1.5, EventKind::TrackIn);
+        v.lot_id = Some("L1".into());
+        v.tool_id = Some("ETCH-01".into());
+        v
     };
     assert_eq!(write_jsonl([&ev], &path).unwrap(), 1);
     assert_eq!(
@@ -129,4 +130,34 @@ fn registry_passes_config_and_reports_its_errors() {
     assert!(registry.dispatchers.get_with("needs-path", &serde_json::json!({"path": "x"})).is_ok());
     let err = registry.dispatchers.get("needs-path").err().unwrap();
     assert_eq!(err.to_string(), "dispatchers plugin \"needs-path\": needs a 'path'");
+}
+
+#[test]
+fn canonical_types_default_to_their_serde_defaults() {
+    // required fields empty or zero, the rest as a JSON object without them gives
+    let p = ProductSpec::default();
+    assert_eq!((p.id.as_str(), p.lot_size, p.wafer_starts_per_month), ("", 25, 0.0));
+    let s = Scenario::default();
+    assert_eq!(s, Scenario::new(""));
+    assert_eq!(s.max_batch_wait_min, 60.0);
+    assert!(s.failures);
+    assert_eq!(ToolGroup::default().dispatch_rule, "fifo");
+    assert_eq!(AmhsGraph::default().vehicles, 10);
+    let e = EquipmentType::default();
+    assert_eq!(e, from_value(serde_json::json!({"id": "", "name": "", "footprint_m": [0.0, 0.0]})).unwrap());
+    // and the rest of them build
+    let _ = (SiteSpec::default(), Step::default(), SensorSpec::default(), SetupChange::default());
+    let _ = (ConditionMonitoring::default(), Layout::default(), Bay::default(), Placement::default());
+    let _ = (AmhsNode::default(), AmhsEdge::default(), SensorReading::default(), BayBuffer::default());
+}
+
+#[test]
+fn with_sets_fields_of_a_non_exhaustive_type() {
+    let s = Scenario::new("x").with(|s| {
+        s.horizon_h = 12.0;
+        s.reserve_ahead = true;
+    });
+    assert_eq!((s.id.as_str(), s.horizon_h, s.reserve_ahead), ("x", 12.0, true));
+    let e = SimEvent::new(1.5, EventKind::Queue).with(|e| e.lot_id = Some("L1".into()));
+    assert_eq!(e.lot_id.as_deref(), Some("L1"));
 }

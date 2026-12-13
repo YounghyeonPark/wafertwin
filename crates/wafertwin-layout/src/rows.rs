@@ -135,7 +135,18 @@ impl BayRowsSolver {
             ));
         }
         let fits = width <= site.cleanroom_width_m && length <= site.cleanroom_length_m;
-        (Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }, fits)
+        (
+            {
+                let mut v = Layout::default();
+                v.id = format!("layout-{}", site.id);
+                v.site_id = site.id.clone();
+                v.bays = bays;
+                v.placements = placements;
+                v.issues = issues;
+                v
+            },
+            fits,
+        )
     }
 }
 
@@ -156,23 +167,27 @@ pub(crate) fn optimize(
 ) -> Vec<usize> {
     let n = groups.len();
     // distances between the slots' ports on the loop through empty bays of the longest length
-    let dummy = Layout {
-        id: "slots".into(),
-        site_id: site.id.clone(),
-        bays: slots
+    let dummy = {
+        let mut v_ = Layout::default();
+        v_.id = "slots".into();
+        v_.site_id = site.id.clone();
+        v_.bays = slots
             .iter()
             .enumerate()
-            .map(|(k, &(x, front, faces))| Bay {
-                id: format!("s{k}"),
-                x_m: x,
-                y_m: if faces == Facing::North { front - longest } else { front },
-                width_m: site.bay_width_m,
-                length_m: longest,
-                faces,
+            .map(|(k, &(x, front, faces))| {
+                let mut v = Bay::default();
+                v.id = format!("s{k}");
+                v.x_m = x;
+                v.y_m = if faces == Facing::North { front - longest } else { front };
+                v.width_m = site.bay_width_m;
+                v.length_m = longest;
+                v.faces = faces;
+                v
             })
-            .collect(),
-        placements: vec![],
-        issues: vec![],
+            .collect();
+        v_.placements = vec![];
+        v_.issues = vec![];
+        v_
     };
     let graph = build_loop(&dummy, 1.0, 1);
     let ports: Vec<String> = (0..n).map(|k| format!("port-s{k}")).collect();

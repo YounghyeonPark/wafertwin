@@ -72,6 +72,7 @@ pub const DELAY_FOOTPRINT_M: (f64, f64) = (1.0, 1.0);
 
 /// A converted workbook.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Import {
     /// The `fabspec-json` document, with `tool_groups`.
     pub spec: Value,

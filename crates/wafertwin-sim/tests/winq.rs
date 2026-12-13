@@ -36,47 +36,54 @@ fn simulate(rule: &str) -> Vec<SimEvent> {
         .iter()
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1, "dispatch_rule": rule})).unwrap())
         .collect();
-    let layout = Layout {
-        id: "l".into(),
-        site_id: "s".into(),
-        bays: names
+    let layout = {
+        let mut v_ = Layout::default();
+        v_.id = "l".into();
+        v_.site_id = "s".into();
+        v_.bays = names
             .iter()
             .enumerate()
-            .map(|(k, g)| Bay {
-                id: g.to_string(),
-                x_m: 20.0 * k as f64,
-                y_m: 0.0,
-                width_m: 10.0,
-                length_m: 20.0,
-                faces: Default::default(),
+            .map(|(k, g)| {
+                let mut v = Bay::default();
+                v.id = g.to_string();
+                v.x_m = 20.0 * k as f64;
+                v.y_m = 0.0;
+                v.width_m = 10.0;
+                v.length_m = 20.0;
+                v.faces = Default::default();
+                v
             })
-            .collect(),
-        placements: names
+            .collect();
+        v_.placements = names
             .iter()
-            .map(|g| Placement {
-                tool_id: format!("{g}-01"),
-                tool_group: g.to_string(),
-                bay: g.to_string(),
-                x_m: 0.0,
-                y_m: 0.0,
-                rotation_deg: 0.0,
+            .map(|g| {
+                let mut v = Placement::default();
+                v.tool_id = format!("{g}-01");
+                v.tool_group = g.to_string();
+                v.bay = g.to_string();
+                v.x_m = 0.0;
+                v.y_m = 0.0;
+                v.rotation_deg = 0.0;
+                v
             })
-            .collect(),
-        issues: vec![],
+            .collect();
+        v_.issues = vec![];
+        v_
     };
-    let scenario = Scenario { horizon_h: 480.0, failures: false, transport_min: Some(1.0), ..Scenario::new("winq") };
+    let scenario = {
+        let mut v = Scenario::new("winq");
+        v.horizon_h = 480.0;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry).unwrap()
 }

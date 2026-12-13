@@ -99,15 +99,10 @@ impl World {
         let groups = self.groups_with(&r["dispatch_rule"]);
         let mut registry = Registry::new();
         wafertwin_sim::dispatch::register(&mut registry);
-        let input = SimInput {
-            products: &self.products,
-            routes: &self.routes,
-            tool_groups: &groups,
-            layout: &self.layout,
-            scenario: &scenario,
-            amhs: Some(&self.amhs),
-            equipment: &self.equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v = SimInput::new(&self.products, &self.routes, &groups, &self.layout, &scenario, &self.equipment);
+            v.amhs = Some(&self.amhs);
+            v
         };
         run(input, &registry).unwrap()
     }
@@ -148,11 +143,13 @@ fn csv_and_alarms_match_python() {
         let sim_run = case["sim_run"].as_str().unwrap();
         let events = events.entry(sim_run.into()).or_insert_with(|| w.events(sim_run));
         let s = &case["sampling"];
-        let sampling = Sampling {
-            period_min: s["period_min"].as_f64().unwrap(),
-            seed: s["seed"].as_u64().unwrap(),
-            start_min: s["start_min"].as_f64().unwrap_or(0.0),
-            end_min: s["end_min"].as_f64(),
+        let sampling = {
+            let mut v = Sampling::default();
+            v.period_min = s["period_min"].as_f64().unwrap();
+            v.seed = s["seed"].as_u64().unwrap();
+            v.start_min = s["start_min"].as_f64().unwrap_or(0.0);
+            v.end_min = s["end_min"].as_f64();
+            v
         };
         let equipment = if case["equipment"] == "custom" { &w.custom } else { &w.equipment };
         let tools = tool_equipment(&w.layout, &w.groups, equipment);
@@ -221,7 +218,12 @@ fn recipe_phases_set_sensor_values() {
     let w = world();
     let tools = w.tools();
     let etch: BTreeMap<String, &EquipmentType> = tools.into_iter().filter(|(k, _)| k.starts_with("ETCH")).collect();
-    let sampling = Sampling { period_min: 0.2, end_min: Some(24.0 * 60.0), ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 0.2;
+        v.end_min = Some(24.0 * 60.0);
+        v
+    };
     let (rows, _) = readings(no_failure_run(), &etch, &sampling, &w.context("full")).unwrap();
     let phase = |sensor: &'static str, recipe: &'static str, phase: &'static str| {
         mean(&rows, move |r| {
@@ -239,7 +241,11 @@ fn tool_setting_applies_from_its_hour() {
     let w = world();
     let tools = w.tools();
     let one: BTreeMap<String, &EquipmentType> = tools.into_iter().filter(|(k, _)| k == "ETCH-03").collect();
-    let sampling = Sampling { period_min: 0.2, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 0.2;
+        v
+    };
     let (rows, _) = readings(no_failure_run(), &one, &sampling, &w.context("full")).unwrap();
     let main: Vec<&SensorReading> =
         rows.iter().filter(|r| r.sensor_id == "rf_forward" && r.phase.as_deref() == Some("main_etch")).collect();
@@ -267,7 +273,12 @@ fn readings_follow_state_drift_and_label() {
     let w = world();
     let events = w.events("seed3-10d");
     let tools = w.tools();
-    let sampling = Sampling { period_min: 10.0, seed: 2, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 10.0;
+        v.seed = 2;
+        v
+    };
     let (rows, alarms) = readings(&events, &tools, &sampling, &Context::default()).unwrap();
     let horizon = events.iter().map(|e| e.t).fold(0.0, f64::max);
     let sensors: usize = tools.values().map(|eq| sensors_for(Some(eq)).unwrap().len()).sum();
@@ -352,7 +363,11 @@ fn toy() -> (EquipmentType, Recipe, Step, Vec<SimEvent>) {
 
 fn toy_values(eq: &EquipmentType, ctx: &Context, events: &[SimEvent]) -> HashMap<u64, f64> {
     let tools = BTreeMap::from([("T-01".to_string(), eq)]);
-    let sampling = Sampling { period_min: 5.0, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 5.0;
+        v
+    };
     let (rows, _) = readings(events, &tools, &sampling, ctx).unwrap();
     rows.iter().map(|r| (r.t as u64, r.value)).collect()
 }
@@ -400,7 +415,11 @@ fn period_must_be_positive() {
     let (eq, ..) = toy();
     let tools = BTreeMap::from([("T-01".to_string(), &eq)]);
     for p in [0.0, -1.0, f64::NAN] {
-        let sampling = Sampling { period_min: p, ..Sampling::default() };
+        let sampling = {
+            let mut v = Sampling::default();
+            v.period_min = p;
+            v
+        };
         assert!(matches!(readings(&[], &tools, &sampling, &Context::default()), Err(SensorError::Period(_))));
     }
 }

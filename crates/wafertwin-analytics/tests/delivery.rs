@@ -4,7 +4,11 @@ use wafertwin_analytics::{compute, delivery, to_json, with_delivery};
 use wafertwin_core::{EventKind, SimEvent};
 
 fn lot(t: f64, kind: EventKind, id: &str) -> SimEvent {
-    SimEvent { lot_id: Some(id.into()), ..SimEvent::new(t, kind) }
+    {
+        let mut v = SimEvent::new(t, kind);
+        v.lot_id = Some(id.into());
+        v
+    }
 }
 
 /// Lots due 100 min after release.

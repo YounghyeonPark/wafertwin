@@ -22,7 +22,15 @@ pub const BACK_Y: f64 = -4.0;
 pub const HANDLING_MIN: f64 = 1.0;
 
 fn node(id: String, x_m: f64, y_m: f64, kind: NodeKind) -> AmhsNode {
-    AmhsNode { id, x_m, y_m, kind, tool_id: None }
+    {
+        let mut v = AmhsNode::default();
+        v.id = id;
+        v.x_m = x_m;
+        v.y_m = y_m;
+        v.kind = kind;
+        v.tool_id = None;
+        v
+    }
 }
 
 fn edge(src: &AmhsNode, dst: &AmhsNode, length_m: f64) -> AmhsEdge {
@@ -64,7 +72,15 @@ pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
     bays.sort_by(|a, b| a.x_m.total_cmp(&b.x_m)); // stable, like Python's sorted()
     if bays.is_empty() {
         // The Python reference returns the schema defaults here, not the arguments.
-        return AmhsGraph { id, nodes: vec![], edges: vec![], vehicle_speed_m_s: 3.0, vehicles: 10 };
+        return {
+            let mut v = AmhsGraph::default();
+            v.id = id;
+            v.nodes = vec![];
+            v.edges = vec![];
+            v.vehicle_speed_m_s = 3.0;
+            v.vehicles = 10;
+            v
+        };
     }
 
     let (mut nodes, mut edges, mut front) = (Vec::new(), Vec::new(), Vec::new());
@@ -90,7 +106,15 @@ pub fn build_loop(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph {
     edges.push(edge(&left, first, dist(&left, first)));
     nodes.push(left);
     nodes.push(right);
-    AmhsGraph { id, nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+    {
+        let mut v = AmhsGraph::default();
+        v.id = id;
+        v.nodes = nodes;
+        v.edges = edges;
+        v.vehicle_speed_m_s = speed_m_s;
+        v.vehicles = vehicles;
+        v
+    }
 }
 
 fn build_rows(layout: &Layout, ys: &[f64], speed_m_s: f64, vehicles: u32) -> AmhsGraph {
@@ -134,7 +158,15 @@ fn build_rows(layout: &Layout, ys: &[f64], speed_m_s: f64, vehicles: u32) -> Amh
         edges.push(edge(a, b, dist(a, b)));
     }
     nodes.extend(lane);
-    AmhsGraph { id: format!("amhs-{}", layout.id), nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+    {
+        let mut v = AmhsGraph::default();
+        v.id = format!("amhs-{}", layout.id);
+        v.nodes = nodes;
+        v.edges = edges;
+        v.vehicle_speed_m_s = speed_m_s;
+        v.vehicles = vehicles;
+        v
+    }
 }
 
 /// A spine's racetrack: its south leg runs east at `south_y`, its north leg
@@ -240,7 +272,15 @@ pub fn build_spines(layout: &Layout, speed_m_s: f64, vehicles: u32) -> AmhsGraph
         edges.push(edge(&nw, &sw, dist(&nw, &sw)));
         edges.push(edge(&se, &ne, dist(&se, &ne)));
     }
-    AmhsGraph { id, nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles }
+    {
+        let mut v = AmhsGraph::default();
+        v.id = id;
+        v.nodes = nodes;
+        v.edges = edges;
+        v.vehicle_speed_m_s = speed_m_s;
+        v.vehicles = vehicles;
+        v
+    }
 }
 
 /// Why a stocker cannot be added.
@@ -489,6 +529,7 @@ impl Validate for RailPort {
 
 /// A network and what is wrong with it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct RailGraph {
     /// The network.
     pub graph: AmhsGraph,
@@ -603,7 +644,15 @@ pub fn rail_graph(id: &str, rails: &[Rail], ports: &[RailPort], speed_m_s: f64, 
         edges.push(edge(&nodes[j], &nodes[p], dist(&nodes[j], &nodes[p])));
         edges.push(edge(&nodes[p], &nodes[j], dist(&nodes[j], &nodes[p])));
     }
-    let graph = AmhsGraph { id: id.to_owned(), nodes, edges, vehicle_speed_m_s: speed_m_s, vehicles };
+    let graph = {
+        let mut v = AmhsGraph::default();
+        v.id = id.to_owned();
+        v.nodes = nodes;
+        v.edges = edges;
+        v.vehicle_speed_m_s = speed_m_s;
+        v.vehicles = vehicles;
+        v
+    };
     // every port reaches the first and back
     if let Some(first) = ports.first().filter(|p| graph.nodes.iter().any(|n| n.id == p.id)) {
         let fwd = reach(&graph, &first.id, false);

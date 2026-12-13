@@ -88,6 +88,17 @@ impl BaySpineSolver {
             ));
         }
         let fits = width <= site.cleanroom_width_m && length <= site.cleanroom_length_m;
-        (Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }, fits)
+        (
+            {
+                let mut v = Layout::default();
+                v.id = format!("layout-{}", site.id);
+                v.site_id = site.id.clone();
+                v.bays = bays;
+                v.placements = placements;
+                v.issues = issues;
+                v
+            },
+            fits,
+        )
     }
 }

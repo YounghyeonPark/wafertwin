@@ -33,7 +33,11 @@ fn outputs_equal_python_given_its_layout() {
     };
     let layout: Layout = wafertwin_core::from_json(&layout).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let opts = Options { layout: Some(layout), ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.layout = Some(layout);
+        v
+    };
     let summary = run_example(&root().join("examples/minifab/fabspec.json"), dir.path(), &opts).unwrap();
     for name in OUTPUTS {
         let ours = std::fs::read(dir.path().join(name)).unwrap();
@@ -62,7 +66,11 @@ fn outputs_equal_python_given_its_layout() {
 #[test]
 fn the_rust_layout_has_no_overlaps_and_the_run_is_consistent() {
     let dir = tempfile::tempdir().unwrap();
-    let opts = Options { horizon_h: 48.0, ..Options::default() };
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 48.0;
+        v
+    };
     let summary = run_example(&root().join("examples/minifab/fabspec.json"), dir.path(), &opts).unwrap();
     for name in OUTPUTS {
         assert!(dir.path().join(name).metadata().unwrap().len() > 0, "{name}");

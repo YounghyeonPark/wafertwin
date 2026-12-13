@@ -22,21 +22,26 @@ fn simulate(every: f64, product: Value, step: Value, eq: Value, seed: u64) -> Ve
     g.as_object_mut().unwrap().extend(eq.as_object().unwrap().clone());
     let equipment: BTreeMap<String, EquipmentType> = [("G".to_string(), from_value(g).unwrap())].into();
     let groups = vec![from_value(json!({"id": "G", "equipment_type": "G", "count": 1})).unwrap()];
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario =
-        Scenario { horizon_h: 24.0 * 30.0, seed, failures: false, transport_min: Some(1.0), ..Scenario::new("random") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("random");
+        v.horizon_h = 24.0 * 30.0;
+        v.seed = seed;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
     run(input, &registry).unwrap()
 }
 

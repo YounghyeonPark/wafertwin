@@ -13,6 +13,7 @@ use wafertwin_numeric::{py_round, py_sum};
 
 /// KPIs of one tool group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct GroupKpi {
     /// Tool group id.
     pub tool_group: String,
@@ -52,6 +53,7 @@ pub struct GroupKpi {
 
 /// Fab KPIs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Kpis {
     /// Time of the last event.
     pub horizon_min: f64,
@@ -92,6 +94,7 @@ pub struct Kpis {
 
 /// Release control (CONWIP): how long planned releases waited to go in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReleaseHold {
     /// Lots released.
     pub released: usize,
@@ -110,6 +113,7 @@ pub struct ReleaseHold {
 /// Bay buffers: lots put into a stocker because their bay was full
 /// (`store`), and how long they stayed (`retrieve`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Storage {
     /// Lots stored.
     pub stores: usize,
@@ -126,6 +130,7 @@ pub struct Storage {
 /// AMHS vehicles with vehicle contention: how long lots wait for one and how
 /// busy they are. Moves count once loaded (`move_start` with a vehicle).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Transport {
     /// Loaded moves started.
     pub moves: usize,
@@ -152,6 +157,7 @@ pub struct Transport {
 /// Unshipped lots count, so a dispatcher cannot look punctual by starving old
 /// lots; their lateness runs to the end of the run, a lower bound.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Delivery {
     /// Lots shipped or past their due date at the end of the run.
     pub lots_due: usize,
@@ -174,6 +180,7 @@ pub struct Delivery {
 
 /// Cycle time and due-date performance of one product's lots.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ProductDelivery {
     /// Product id.
     pub product: String,

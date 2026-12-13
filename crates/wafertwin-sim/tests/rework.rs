@@ -33,21 +33,26 @@ fn simulate(a: Value, m: Value, seed: u64) -> Vec<SimEvent> {
         .iter()
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap())
         .collect::<Vec<_>>();
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario =
-        Scenario { horizon_h: 24.0 * 20.0, seed, failures: false, transport_min: Some(1.0), ..Scenario::new("rework") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("rework");
+        v.horizon_h = 24.0 * 20.0;
+        v.seed = seed;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
     run(input, &registry).unwrap()
 }
 
@@ -213,22 +218,26 @@ fn shared_end_step(rule: &str, max_min: Option<f64>) -> Vec<SimEvent> {
         .iter()
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1, "dispatch_rule": rule})).unwrap())
         .collect::<Vec<_>>();
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario =
-        Scenario { horizon_h: 24.0 * 20.0, failures: false, transport_min: Some(1.0), ..Scenario::new("cqt") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("cqt");
+        v.horizon_h = 24.0 * 20.0;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
     let equipment = BTreeMap::new();
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
     run(input, &registry).unwrap()
 }
 
@@ -270,22 +279,27 @@ fn own_end_step(max_lots: Option<u32>, seed: u64) -> Vec<SimEvent> {
         .iter()
         .map(|g| from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap())
         .collect::<Vec<_>>();
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays: vec![], placements: vec![], issues: vec![] };
-    let scenario =
-        Scenario { horizon_h: 24.0 * 20.0, seed, failures: false, transport_min: Some(1.0), ..Scenario::new("gate") };
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = vec![];
+        v.placements = vec![];
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("gate");
+        v.horizon_h = 24.0 * 20.0;
+        v.seed = seed;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
     let equipment = BTreeMap::new();
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &BTreeMap::new(),
-    };
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
     run(input, &registry).unwrap()
 }
 

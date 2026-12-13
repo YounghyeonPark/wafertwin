@@ -43,12 +43,22 @@ pub trait IngestPlugin: Send + Sync {
 
 /// What a layout solver may use besides tool groups and site.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SolveContext<'a> {
     /// Equipment types by id.
     pub equipment: &'a BTreeMap<String, EquipmentType>,
     /// Lot moves per month between tool groups (from, to, lots), e.g. from
     /// `wafertwin_capacity::group_flows`; empty when not known.
     pub flows: &'a [(String, String, f64)],
+}
+
+impl<'a> SolveContext<'a> {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
 }
 
 impl Default for SolveContext<'_> {
@@ -138,6 +148,7 @@ pub trait Dispatcher: Send + Sync {
 
 /// What a maintenance policy sees of a condition alarm (ADR 0007).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AlarmContext<'a> {
     /// Tool that raised the alarm.
     pub tool_id: &'a str,
@@ -149,6 +160,13 @@ pub struct AlarmContext<'a> {
     pub queue_lots: usize,
     /// Simulation time in minutes.
     pub now: f64,
+}
+
+impl<'a> AlarmContext<'a> {
+    /// An alarm of `tool_id` (in `tool_group`, in `state`) at `now` with `queue_lots` waiting.
+    pub fn new(tool_id: &'a str, tool_group: &'a str, state: &'a str, queue_lots: usize, now: f64) -> Self {
+        Self { tool_id, tool_group, state, queue_lots, now }
+    }
 }
 
 /// A maintenance policy's answer to a condition alarm.
@@ -177,11 +195,21 @@ pub trait MaintenancePolicy: Send + Sync {
 
 /// What a viewer exporter may use besides layout and events.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ExportContext<'a> {
     /// Equipment types by id.
     pub equipment: &'a BTreeMap<String, EquipmentType>,
     /// The transport network, if there is one.
     pub amhs: Option<&'a AmhsGraph>,
+}
+
+impl<'a> ExportContext<'a> {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
 }
 
 impl Default for ExportContext<'_> {

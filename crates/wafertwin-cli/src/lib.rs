@@ -45,6 +45,7 @@ pub enum Format {
 
 /// Settings of a run (the parameters of `run.py`'s `main`).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Options {
     /// Simulated hours.
     pub horizon_h: f64,
@@ -117,6 +118,15 @@ pub struct Options {
     pub reserve_ahead: bool,
 }
 
+impl Options {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
@@ -156,6 +166,7 @@ impl Default for Options {
 
 /// What a run produced, for the report.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Summary {
     /// Tools in all groups.
     pub tools: u32,
@@ -207,15 +218,18 @@ struct Setup {
 
 impl Setup {
     fn input<'a>(&'a self, scenario: &'a Scenario) -> SimInput<'a> {
-        SimInput {
-            products: &self.fab.products,
-            routes: &self.fab.routes,
-            tool_groups: &self.groups,
-            layout: &self.line,
-            scenario,
-            amhs: Some(&self.rails),
-            equipment: &self.fab.equipment,
-            recipes: &self.fab.recipes,
+        {
+            let mut v = SimInput::new(
+                &self.fab.products,
+                &self.fab.routes,
+                &self.groups,
+                &self.line,
+                scenario,
+                &self.fab.equipment,
+            );
+            v.amhs = Some(&self.rails);
+            v.recipes = &self.fab.recipes;
+            v
         }
     }
 }
@@ -258,7 +272,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
     spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
     // whole horizon at the scenario period: long-term trends, failures, RUL labels
-    let sampling = Sampling { period_min: scenario.sensor_period_min, seed: scenario.seed, ..Sampling::default() };
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = scenario.sensor_period_min;
+        v.seed = scenario.seed;
+        v
+    };
     let sensors = |name: &str, sampling: &Sampling| match opts.format {
         Format::Text => {
             write_csv(&out.join(format!("{name}.csv")), &events, &tools, sampling, &ctx).map_err(BoxError::from)
@@ -269,8 +288,13 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     let (readings, alarms) = step("sensors", sensors("sensors", &sampling))?;
     // a 6-hour window at 6-second sampling: recipe phases and transients within each step
     let trace_start = (96.0 * 60.0f64).min(opts.horizon_h * 60.0 / 2.0);
-    let trace =
-        Sampling { period_min: 0.1, start_min: trace_start, end_min: Some(trace_start + 6.0 * 60.0), ..sampling };
+    let trace = {
+        let mut v = sampling;
+        v.period_min = 0.1;
+        v.start_min = trace_start;
+        v.end_min = Some(trace_start + 6.0 * 60.0);
+        v
+    };
     let (trace_readings, _) = step("sensor trace", sensors("sensors_trace", &trace))?;
     let catalog = step("sensor catalog", sensor_catalog(&tools, scenario.seed))?;
     write(&out.join("sensor_catalog.json"), &py_json::to_string(&catalog, Style::Indent(2))?)?;
@@ -326,12 +350,12 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     let viewer = step("viewer", registry.viewers.get(wafertwin_viewer::WebViewer::NAME))?;
     step(
         "viewer",
-        viewer.export(
-            line,
-            scene_events(&events, opts.scene_hours),
-            out,
-            &ExportContext { equipment: &fab.equipment, amhs: Some(rails) },
-        ),
+        viewer.export(line, scene_events(&events, opts.scene_hours), out, &{
+            let mut v = ExportContext::default();
+            v.equipment = &fab.equipment;
+            v.amhs = Some(rails);
+            v
+        }),
     )?;
 
     Ok(Summary {
@@ -350,32 +374,39 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
 fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
     let registry = registry();
     let fab = step("ingest", wafertwin_ingest::load(spec, None, &registry))?;
-    let scenario = Scenario {
-        horizon_h: opts.horizon_h,
-        failures: opts.failures,
-        sensor_period_min: opts.sensor_period_min,
-        seed: opts.seed,
-        vehicle_contention: opts.vehicles.is_some(),
-        rail_blocking: opts
-            .rail_blocking_m
-            .map(|spacing_m| RailBlocking { spacing_m, ports_on_line: opts.ports_on_line }),
-        bay_buffer: opts.bay_buffer.map(|lots_per_tool| BayBuffer {
-            lots_per_tool,
-            stocker_lots: opts.stocker_lots,
-            handling_min: opts.stocker_handling_min,
-            cranes: opts.stocker_cranes,
-            hold_at_origin: opts.hold_at_origin,
-            port_lots: opts.port_lots,
-            ..BayBuffer::default()
-        }),
-        batch_policy: opts.batch_policy,
-        release_control: (opts.conwip.is_some() || opts.bottleneck_h.is_some()).then(|| ReleaseControl {
-            wip_lots: opts.conwip,
-            bottleneck_h: opts.bottleneck_h,
-            bottleneck: opts.bottleneck.clone(),
-        }),
-        reserve_ahead: opts.reserve_ahead,
-        ..Scenario::new("base")
+    let scenario = {
+        let mut v_ = Scenario::new("base");
+        v_.horizon_h = opts.horizon_h;
+        v_.failures = opts.failures;
+        v_.sensor_period_min = opts.sensor_period_min;
+        v_.seed = opts.seed;
+        v_.vehicle_contention = opts.vehicles.is_some();
+        v_.rail_blocking = opts.rail_blocking_m.map(|spacing_m| {
+            let mut v = RailBlocking::default();
+            v.spacing_m = spacing_m;
+            v.ports_on_line = opts.ports_on_line;
+            v
+        });
+        v_.bay_buffer = opts.bay_buffer.map(|lots_per_tool| {
+            let mut v = BayBuffer::default();
+            v.lots_per_tool = lots_per_tool;
+            v.stocker_lots = opts.stocker_lots;
+            v.handling_min = opts.stocker_handling_min;
+            v.cranes = opts.stocker_cranes;
+            v.hold_at_origin = opts.hold_at_origin;
+            v.port_lots = opts.port_lots;
+            v
+        });
+        v_.batch_policy = opts.batch_policy;
+        v_.release_control = (opts.conwip.is_some() || opts.bottleneck_h.is_some()).then(|| {
+            let mut v = ReleaseControl::default();
+            v.wip_lots = opts.conwip;
+            v.bottleneck_h = opts.bottleneck_h;
+            v.bottleneck = opts.bottleneck.clone();
+            v
+        });
+        v_.reserve_ahead = opts.reserve_ahead;
+        v_
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
     let mut groups = if fab.tool_groups.is_empty() {
@@ -417,7 +448,12 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
                     Err(_) => serde_json::json!({ "rows": r }),
                 }),
                 &registry,
-                &SolveContext { equipment: &fab.equipment, flows: &flows },
+                &{
+                    let mut v = SolveContext::default();
+                    v.equipment = &fab.equipment;
+                    v.flows = &flows;
+                    v
+                },
             ),
         )?,
     };
@@ -431,7 +467,11 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
                     amhs_issues.push(format!("smat: tool group {} has {} tools, {placed} placed", g.id, g.count));
                 }
             }
-            AmhsGraph { vehicles: opts.vehicles.unwrap_or(s.amhs.vehicles), ..s.amhs.clone() }
+            {
+                let mut v = s.amhs.clone();
+                v.vehicles = opts.vehicles.unwrap_or(s.amhs.vehicles);
+                v
+            }
         }
         None => build_loop(&line, 3.0, opts.vehicles.unwrap_or(10)),
     };
@@ -486,13 +526,15 @@ pub fn place_unplaced(
             .find(|b| b.id == bay)
             .map_or((0.0, 0.0), |b| (b.x_m + b.width_m / 2.0, b.y_m + b.length_m / 2.0));
         for k in 1..=g.count {
-            line.placements.push(wafertwin_core::Placement {
-                tool_id: format!("{}-{k:02}", g.id),
-                tool_group: g.id.clone(),
-                bay: bay.clone(),
-                x_m: x,
-                y_m: y,
-                rotation_deg: 0.0,
+            line.placements.push({
+                let mut v = wafertwin_core::Placement::default();
+                v.tool_id = format!("{}-{k:02}", g.id);
+                v.tool_group = g.id.clone();
+                v.bay = bay.clone();
+                v.x_m = x;
+                v.y_m = y;
+                v.rotation_deg = 0.0;
+                v
             });
         }
         notes.push(format!(
@@ -733,6 +775,7 @@ pub enum Control {
 
 /// One simulation of [`tune_release`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Trial {
     /// The limit (lots or hours); `None`: no release control.
     pub limit: Option<f64>,
@@ -751,6 +794,7 @@ pub struct Trial {
 
 /// What [`tune_release`] found.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Tuned {
     /// Every simulation, the one without control first.
     pub trials: Vec<Trial>,
@@ -796,14 +840,25 @@ pub fn tune_release(
         if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
             return Ok((t.feasible, 0));
         }
-        let scenario = Scenario {
-            release_control: limit.map(|l| match control {
-                Control::Conwip => ReleaseControl { wip_lots: Some(l as u32), bottleneck_h: None, bottleneck: None },
-                Control::Workload => {
-                    ReleaseControl { wip_lots: None, bottleneck_h: Some(l), bottleneck: opts.bottleneck.clone() }
+        let scenario = {
+            let mut v_ = s.scenario.clone();
+            v_.release_control = limit.map(|l| match control {
+                Control::Conwip => {
+                    let mut v = ReleaseControl::default();
+                    v.wip_lots = Some(l as u32);
+                    v.bottleneck_h = None;
+                    v.bottleneck = None;
+                    v
                 }
-            }),
-            ..s.scenario.clone()
+                Control::Workload => {
+                    let mut v = ReleaseControl::default();
+                    v.wip_lots = None;
+                    v.bottleneck_h = Some(l);
+                    v.bottleneck = opts.bottleneck.clone();
+                    v
+                }
+            });
+            v_
         };
         let mut kpi = Kpi::new(Some(&tool_group));
         let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);

@@ -163,12 +163,14 @@ pub fn plan(
             let capacity_per_tool = month * avail * target_utilization;
             let count = (load / capacity_per_tool).ceil().max(1.0) as u32;
             let util = load / (f64::from(count) * month * avail);
-            ToolGroup {
-                id: tg.to_owned(),
-                equipment_type: tg.to_owned(),
-                count,
-                dispatch_rule: "fifo".into(),
-                utilization_planned: Some(py_round(util, 3)),
+            {
+                let mut v = ToolGroup::default();
+                v.id = tg.to_owned();
+                v.equipment_type = tg.to_owned();
+                v.count = count;
+                v.dispatch_rule = "fifo".into();
+                v.utilization_planned = Some(py_round(util, 3));
+                v
             }
         })
         .collect())

@@ -37,15 +37,10 @@ fn main() {
     for d in days {
         let mut scenario = Scenario::new("bench");
         scenario.horizon_h = d * 24.0;
-        let input = SimInput {
-            products: &products,
-            routes: &routes,
-            tool_groups: &groups,
-            layout: &layout,
-            scenario: &scenario,
-            amhs: Some(&amhs),
-            equipment: &equipment,
-            recipes: &BTreeMap::new(),
+        let input = {
+            let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+            v.amhs = Some(&amhs);
+            v
         };
         let t = Instant::now();
         let events = run(input, &registry).unwrap();

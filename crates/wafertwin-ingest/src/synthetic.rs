@@ -21,6 +21,7 @@ use wafertwin_numeric::{PyRandom, py_round};
 
 /// Knobs of [`generate`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Params {
     /// Tool groups in all (at least one per family, so at least 9).
     pub tool_types: usize,
@@ -38,6 +39,15 @@ pub struct Params {
     pub target_utilization: f64,
     /// Rows of bays the cleanroom is sized for (the `bay-rows` solver; 1 for `bay-grid`).
     pub rows: u32,
+}
+
+impl Params {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
 }
 
 impl Default for Params {

@@ -73,14 +73,22 @@ trait WithLength {
 }
 impl WithLength for SiteSpec {
     fn clone_with_length(&self, m: f64) -> SiteSpec {
-        SiteSpec { cleanroom_length_m: m, ..self.clone() }
+        {
+            let mut v = self.clone();
+            v.cleanroom_length_m = m;
+            v
+        }
     }
 }
 
 #[test]
 fn ordering_by_flow_shortens_the_flow_distance() {
     let (g, s, flows) = (groups(20), site(60.0), chain(20));
-    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.flows = &flows;
+        v
+    };
     let plain = BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let opt = BayRowsSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let (a, b) = (flow_distance_m(&plain, &flows), flow_distance_m(&opt, &flows));
@@ -150,7 +158,11 @@ fn dense(n: usize) -> Vec<(String, String, f64)> {
 fn annealing_finds_the_best_order_of_a_small_line() {
     // 7 groups in 3 rows: 5,040 orders, tried one by one
     let (mut g, s, flows) = (groups(7), site(30.0), dense(7));
-    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.flows = &flows;
+        v
+    };
     let mut all = Vec::new();
     permutations(&mut g, 7, &mut all);
     let plain = BayRowsSolver { optimize: false, rows: Rows::Fewest };
@@ -164,7 +176,11 @@ fn annealing_finds_the_best_order_of_a_small_line() {
 #[test]
 fn rows_can_be_fixed_or_chosen_by_flow_distance() {
     let (g, s, flows) = (groups(20), site(60.0), chain(20)); // fewest rows: 4
-    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let ctx = {
+        let mut v = SolveContext::default();
+        v.flows = &flows;
+        v
+    };
     let rows_of = |l: &Layout| {
         let mut ys: Vec<i64> = l.bays.iter().map(|b| b.front_y().round() as i64).collect();
         ys.sort();

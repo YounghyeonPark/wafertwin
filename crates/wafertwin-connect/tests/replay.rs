@@ -25,7 +25,14 @@ fn replays_events_as_live() {
     assert_eq!(got.len(), events.len());
     for (g, e) in got.iter().zip(&events) {
         assert_eq!(g.source, Source::Live);
-        assert_eq!(SimEvent { source: Source::Sim, ..g.clone() }, *e);
+        assert_eq!(
+            {
+                let mut v = g.clone();
+                v.source = Source::Sim;
+                v
+            },
+            *e
+        );
     }
 }
 

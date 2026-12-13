@@ -79,8 +79,14 @@ fn late_share(events: &[SimEvent], due: &HashMap<String, f64>, end: f64) -> (f64
 fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
     let spec = read(root().join("examples/minifab/fabspec.json"));
     let fixture = read(root().join("crates/wafertwin-sim/tests/fixtures/python.json"));
-    let products: Vec<ProductSpec> =
-        list::<ProductSpec>(&spec["products"]).into_iter().map(|p| ProductSpec { due_flow_factor: 1.5, ..p }).collect();
+    let products: Vec<ProductSpec> = list::<ProductSpec>(&spec["products"])
+        .into_iter()
+        .map(|p| {
+            let mut v = p;
+            v.due_flow_factor = 1.5;
+            v
+        })
+        .collect();
     let routes: BTreeMap<String, Route> =
         list::<Route>(&spec["routes"]).into_iter().map(|r| (r.id.clone(), r)).collect();
     let equipment: BTreeMap<String, EquipmentType> =
@@ -89,24 +95,29 @@ fn every_rule_runs_the_example_and_due_date_rules_cut_the_worst_lateness() {
     let layout: Layout = from_value(fixture["layout"].clone()).unwrap();
     let amhs: AmhsGraph = from_value(fixture["amhs"].clone()).unwrap();
     // tight due dates (1.5 x raw process time) so that some lots are late
-    let scenario = Scenario { horizon_h: 24.0 * 10.0, ..Scenario::new("rules") };
+    let scenario = {
+        let mut v = Scenario::new("rules");
+        v.horizon_h = 24.0 * 10.0;
+        v
+    };
     let mut registry = Registry::new();
     wafertwin_sim::dispatch::register(&mut registry);
 
     let allowance = wafertwin_sim::due_allowances(&products, &routes);
     let mut result = BTreeMap::new();
     for rule in BUILT_IN {
-        let tgs: Vec<ToolGroup> =
-            groups.iter().map(|g| ToolGroup { dispatch_rule: rule.into(), ..g.clone() }).collect();
-        let input = SimInput {
-            products: &products,
-            routes: &routes,
-            tool_groups: &tgs,
-            layout: &layout,
-            scenario: &scenario,
-            amhs: Some(&amhs),
-            equipment: &equipment,
-            recipes: &BTreeMap::new(),
+        let tgs: Vec<ToolGroup> = groups
+            .iter()
+            .map(|g| {
+                let mut v = g.clone();
+                v.dispatch_rule = rule.into();
+                v
+            })
+            .collect();
+        let input = {
+            let mut v = SimInput::new(&products, &routes, &tgs, &layout, &scenario, &equipment);
+            v.amhs = Some(&amhs);
+            v
         };
         let events = run(input, &registry).unwrap();
         let due: HashMap<String, f64> = events

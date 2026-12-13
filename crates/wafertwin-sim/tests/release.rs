@@ -29,43 +29,51 @@ fn line(steps: &[(&str, f64)], control: Option<ReleaseControl>) -> Result<Vec<Si
     let (mut groups, mut bays, mut placements) = (Vec::new(), Vec::new(), Vec::new());
     for (k, (g, _)) in steps.iter().enumerate() {
         groups.push(from_value(json!({"id": g, "equipment_type": g, "count": 1})).unwrap());
-        bays.push(Bay {
-            id: g.to_string(),
-            x_m: 20.0 * k as f64,
-            y_m: 0.0,
-            width_m: 10.0,
-            length_m: 20.0,
-            faces: Default::default(),
+        bays.push({
+            let mut v = Bay::default();
+            v.id = g.to_string();
+            v.x_m = 20.0 * k as f64;
+            v.y_m = 0.0;
+            v.width_m = 10.0;
+            v.length_m = 20.0;
+            v.faces = Default::default();
+            v
         });
-        placements.push(Placement {
-            tool_id: format!("{g}-01"),
-            tool_group: g.to_string(),
-            bay: g.to_string(),
-            x_m: 0.0,
-            y_m: 0.0,
-            rotation_deg: 0.0,
+        placements.push({
+            let mut v = Placement::default();
+            v.tool_id = format!("{g}-01");
+            v.tool_group = g.to_string();
+            v.bay = g.to_string();
+            v.x_m = 0.0;
+            v.y_m = 0.0;
+            v.rotation_deg = 0.0;
+            v
         });
     }
-    let layout = Layout { id: "l".into(), site_id: "s".into(), bays, placements, issues: vec![] };
-    let scenario = Scenario {
-        horizon_h: 72.0,
-        failures: false,
-        transport_min: Some(1.0),
-        release_control: control,
-        ..Scenario::new("release")
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v.bays = bays;
+        v.placements = placements;
+        v.issues = vec![];
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("release");
+        v.horizon_h = 72.0;
+        v.failures = false;
+        v.transport_min = Some(1.0);
+        v.release_control = control;
+        v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let input = SimInput {
-        products: &products,
-        routes: &routes,
-        tool_groups: &groups,
-        layout: &layout,
-        scenario: &scenario,
-        amhs: None,
-        equipment: &equipment,
-        recipes: &recipes,
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.recipes = &recipes;
+        v
     };
     run(input, &registry)
 }
@@ -76,14 +84,23 @@ fn simulate(control: Option<ReleaseControl>) -> Vec<SimEvent> {
 }
 
 fn conwip(n: u32) -> Option<ReleaseControl> {
-    Some(ReleaseControl { wip_lots: Some(n), ..Default::default() })
+    Some({
+        let mut v = ReleaseControl::default();
+        v.wip_lots = Some(n);
+        v
+    })
 }
 
 /// A 10-minute step feeding a 30-minute bottleneck.
 const TWO: [(&str, f64); 2] = [("A", 10.0), ("B", 30.0)];
 
 fn workload(h: f64, bottleneck: Option<&str>) -> Option<ReleaseControl> {
-    Some(ReleaseControl { bottleneck_h: Some(h), bottleneck: bottleneck.map(String::from), ..Default::default() })
+    Some({
+        let mut v = ReleaseControl::default();
+        v.bottleneck_h = Some(h);
+        v.bottleneck = bottleneck.map(String::from);
+        v
+    })
 }
 
 /// Most lots at once released but not yet tracked in at a tool of `group`.
@@ -198,8 +215,17 @@ fn workload_release_counts_only_the_named_group() {
 
 #[test]
 fn both_limits_hold_together() {
-    let held =
-        line(&TWO, Some(ReleaseControl { wip_lots: Some(1), bottleneck_h: Some(10.0), bottleneck: None })).unwrap();
+    let held = line(
+        &TWO,
+        Some({
+            let mut v = ReleaseControl::default();
+            v.wip_lots = Some(1);
+            v.bottleneck_h = Some(10.0);
+            v.bottleneck = None;
+            v
+        }),
+    )
+    .unwrap();
     let mut wip = 0;
     for e in &held {
         wip += match e.kind {

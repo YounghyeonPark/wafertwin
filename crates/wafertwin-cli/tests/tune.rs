@@ -9,7 +9,11 @@ fn spec() -> PathBuf {
 }
 
 fn opts() -> Options {
-    Options { horizon_h: 24.0 * 30.0, ..Options::default() }
+    {
+        let mut v = Options::default();
+        v.horizon_h = 24.0 * 30.0;
+        v
+    }
 }
 
 fn check(control: Control) -> Vec<Trial> {
@@ -60,7 +64,11 @@ fn a_trial_is_the_run_with_that_limit() {
     .unwrap();
     let first = first.unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let o = Options { conwip: Some(first.limit.unwrap() as u32), ..opts() };
+    let o = {
+        let mut v = opts();
+        v.conwip = Some(first.limit.unwrap() as u32);
+        v
+    };
     let k = run_example(&spec(), dir.path(), &o).unwrap().kpis;
     // the full run adds the sensor alarms, which do not move lots
     assert_eq!(k.lots_shipped, first.shipped);

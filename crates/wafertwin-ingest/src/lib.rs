@@ -55,6 +55,7 @@ pub enum IngestError {
 
 /// Everything the fab spec gives.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct FabInputs {
     /// Products with their wafer starts.
     pub products: Vec<ProductSpec>,

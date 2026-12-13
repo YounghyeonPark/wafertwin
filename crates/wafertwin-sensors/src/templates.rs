@@ -29,22 +29,24 @@ struct Opt {
 const D: Opt = Opt { drift: 0.0, lo: None, hi: None, drift_states: BOTH, tau: 0.3, offset: None, gain: 0.0 };
 
 fn s(id: &str, name: &str, unit: &str, level: [(&str, f64); 3], noise: f64, o: Opt) -> SensorSpec {
-    SensorSpec {
-        id: id.into(),
-        name: name.into(),
-        unit: unit.into(),
-        level: level.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<BTreeMap<_, _>>(),
-        noise_std: noise,
-        drift_to_failure: o.drift,
-        drift_states: o.drift_states.iter().map(|s| (*s).to_string()).collect(),
-        low_limit: o.lo,
-        high_limit: o.hi,
-        period_min: None,
-        tool_offset_std: o.offset.unwrap_or(noise),
-        tool_gain_std: o.gain,
-        time_constant_min: o.tau,
-        aging_per_day: 0.0,
-        fault: None,
+    {
+        let mut v_ = SensorSpec::default();
+        v_.id = id.into();
+        v_.name = name.into();
+        v_.unit = unit.into();
+        v_.level = level.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<BTreeMap<_, _>>();
+        v_.noise_std = noise;
+        v_.drift_to_failure = o.drift;
+        v_.drift_states = o.drift_states.iter().map(|s| (*s).to_string()).collect();
+        v_.low_limit = o.lo;
+        v_.high_limit = o.hi;
+        v_.period_min = None;
+        v_.tool_offset_std = o.offset.unwrap_or(noise);
+        v_.tool_gain_std = o.gain;
+        v_.time_constant_min = o.tau;
+        v_.aging_per_day = 0.0;
+        v_.fault = None;
+        v_
     }
 }
 
