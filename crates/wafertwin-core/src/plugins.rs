@@ -166,6 +166,13 @@ pub enum MaintenanceAction {
 pub trait MaintenancePolicy: Send + Sync {
     /// The action for one alarm.
     fn on_alarm(&self, alarm: &AlarmContext<'_>) -> MaintenanceAction;
+
+    /// Whether the policy has failed (a plugin in another language raised an
+    /// error; its `on_alarm` then returns `Ignore`). The simulator stops the
+    /// run with an error.
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// What a viewer exporter may use besides layout and events.

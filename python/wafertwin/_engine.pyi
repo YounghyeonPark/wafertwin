@@ -84,6 +84,7 @@ def simulate(
     equipment_: str = "[]",
     recipes_: str = "[]",
     dispatchers: dict[str, object] | None = None,
+    policy: object | None = None,
 ) -> str: ...
 def simulate_events(
     products: str,
@@ -95,6 +96,7 @@ def simulate_events(
     equipment_: str = "[]",
     recipes_: str = "[]",
     dispatchers: dict[str, object] | None = None,
+    policy: object | None = None,
 ) -> Events: ...
 def write_sensors_csv(
     events_: EventsArg,

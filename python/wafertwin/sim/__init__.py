@@ -58,17 +58,18 @@ BUILT_IN_POLICIES = ("predictive", "predictive-now")
 """Maintenance policies the engine runs (``Scenario.maintenance_policy``, ADR 0007)."""
 
 
-def _check_policy(scenario: Scenario) -> None:
+def _python_policy(scenario: Scenario) -> object | None:
+    """The scenario's maintenance policy if it is registered from Python
+    (the built-ins run in Rust)."""
     name = scenario.maintenance_policy
-    if name and name not in BUILT_IN_POLICIES and name in registry.names("maintenance_policies"):
-        raise NotImplementedError(
-            f"maintenance policy {name!r} is a Python plugin; the engine runs only {list(BUILT_IN_POLICIES)}"
-        )
+    if name and name in registry.names("maintenance_policies"):
+        return registry.get("maintenance_policies", name)
+    return None
 
 
 def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes):
     dispatchers = _python_dispatchers(tool_groups)
-    _check_policy(scenario)
+    policy = _python_policy(scenario)
     if scenario.vehicle_contention and not (amhs and amhs.vehicles):
         raise ValueError("vehicle contention needs an AMHS graph with at least one vehicle")
     if scenario.rail_blocking and not scenario.vehicle_contention:
@@ -84,6 +85,7 @@ def _simulate(f, products, routes, tool_groups, layout, scenario, amhs, equipmen
         engine.keyed(equipment or {}),
         engine.js(list((recipes or {}).values())),
         dispatchers=dispatchers,
+        policy=policy,
         error=KeyError,
     )
 
@@ -101,8 +103,9 @@ def run(
     """Simulate ``scenario``. Raises ``KeyError`` for a route, tool group or
     dispatcher that does not exist. A dispatcher registered from Python runs
     in the engine's loop (one call per decision, so slower than the
-    built-ins); an exception it raises stops the run as ``RuntimeError``
-    with it as the cause. A recipe with ``time_min`` or ``wafer_time_min``
+    built-ins); so does a maintenance policy registered from Python (one
+    call per condition alarm). An exception either raises stops the run as
+    ``RuntimeError`` with it as the cause. A recipe with ``time_min`` or ``wafer_time_min``
     times the steps naming it."""
     text = _simulate(engine.get().simulate, products, routes, tool_groups, layout, scenario, amhs, equipment, recipes)
     return engine.events_of(text)

@@ -593,9 +593,42 @@ def test_condition_monitoring_and_maintenance_policy(fab, run2):
 
     with pytest.raises(KeyError, match="psychic"):
         kpis("psychic")
-    registry.register("maintenance_policies", "mine", object())
-    with pytest.raises(NotImplementedError, match="Python plugin"):
-        kpis("mine")
+
+    class Like:
+        """The engine's ``predictive``: maintain after the job."""
+
+        def __init__(self):
+            self.alarms = []
+
+        def on_alarm(self, alarm):
+            self.alarms.append(alarm)
+            return "after_job"
+
+    like = Like()
+    registry.register("maintenance_policies", "py-predictive", like)
+    assert kpis("py-predictive")[0] == kpis("predictive")[0]
+    assert {"tool_id", "tool_group", "state", "queue_lots", "now"} == set(like.alarms[0])
+    assert {a["state"] for a in like.alarms} <= {"IDLE", "PROD", "SETUP", "PM"}
+
+    class Busy:
+        """Maintain idle tools only."""
+
+        def on_alarm(self, alarm):
+            return "now" if alarm["state"] == "IDLE" else "ignore"
+
+    registry.register("maintenance_policies", "idle-only", Busy)
+    _, idle = kpis("idle-only")
+    done = sum(g.predictive_maintenances or 0 for g in idle.groups)
+    assert 0 < done < averted
+
+    class Wrong:
+        def on_alarm(self, alarm):
+            return "later"
+
+    registry.register("maintenance_policies", "wrong", Wrong)
+    with pytest.raises(RuntimeError, match='maintenance policy "wrong" failed') as e:
+        kpis("wrong")
+    assert isinstance(e.value.__cause__, ValueError)
 
 
 def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):

@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Python maintenance policies run in the engine: `sim.run` passes the
+  scenario's `maintenance_policy` when it is registered from Python; the
+  engine calls `on_alarm(alarm)` per condition alarm. An exception or an
+  answer other than `ignore`/`after_job`/`now` stops the run
+  (`RuntimeError` with the cause; Rust `MaintenancePolicy::failed`,
+  `SimError::PolicyFailed`).
 - Python dispatchers run in the engine: `sim.run` / `run_log` pass the tool
   groups' rules registered from Python; the engine calls `pick(queue, now)`
   per decision with `QueueEntry` objects (all fields of the Rust

@@ -621,8 +621,22 @@ registry.register("dispatchers", "least-slack", LeastSlack)
 The call costs about 1 us a decision: a Python FIFO takes the large
 synthetic fab's 30 days (208 k decisions) in 0.47 s against 0.28 s for the
 built-in one. Full example: `examples/minifab/dispatcher.py`. Maintenance
-policies from Python are not run yet (built-ins `predictive`,
-`predictive-now`; a Python one raises `NotImplementedError`). A tool group
+policies registered from Python run the same way: `on_alarm(alarm)` gets a
+dict (`tool_id`, `tool_group`, `state`, `queue_lots`, `now`) for each
+condition alarm and answers `"ignore"`, `"after_job"` or `"now"` (built-ins
+`predictive`, `predictive-now`):
+
+```python
+class IdleOnly:
+    def on_alarm(self, alarm):
+        return "now" if alarm["state"] == "IDLE" else "ignore"
+
+
+registry.register("maintenance_policies", "idle-only", IdleOnly)
+scenario = Scenario(id="s", maintenance_policy="idle-only")
+```
+
+A tool group
 picks its rule with `dispatch_rule`; due
 dates for `edd` and `cr` are release + `due_flow_factor` (per product, default
 3) x the route's raw process time.

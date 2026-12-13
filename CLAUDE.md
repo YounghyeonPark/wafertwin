@@ -117,7 +117,7 @@ Key decisions (see `docs/adr/`):
   the engine (wafertwin-py `PyDispatcher`: GIL per decision, `QueueEntry`
   pyclass, errors stop the run via `Dispatcher::failed` ->
   `SimError::DispatcherFailed` -> RuntimeError with the cause); Python
-  layout solvers run too; Python maintenance policies do not yet.
+  layout solvers and maintenance policies run too (`PyPolicy`).
   The Python classes `Spt`, `Edd`, `CriticalRatio` only name engine rules.
 - Schema changes: bump `SCHEMA_VERSION`, run `cargo run -p wafertwin-cli --
   schema`, commit `spec/schemas/`. Breaking changes need an ADR.
@@ -285,7 +285,12 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `lead_h` 4 / recall 0.8 / 1.5 h: failures 68 -> 17, CT 13.37 -> 12.45 h.
    Open: false alarms (roadmap 4), calibrating lead/recall from synthetic
    sensor alarms, APC (setting changes on alarms), policies with more context
-   (PM due soon, WIP), Python policies run by the engine.
+   (PM due soon, WIP). Python policies run by the engine done 2026-12-13
+   (`simulate(policy=obj)`, registered under `scenario.maintenance_policy`;
+   wafertwin-py `PyPolicy` on the shared `PyPlugin` guard;
+   `MaintenancePolicy::failed`, `SimError::PolicyFailed` -> RuntimeError
+   with the cause; a Python `after_job` policy gives `predictive`'s events
+   exactly).
 4. Sensor realism: done 2026-12-12, schema 0.15.0. `SensorSpec.aging_per_day`
    (since the last PM end or repair), `SensorSpec.fault` (stuck | offset,
    stream `fault:{sensor}` per tool, intervals to the events' horizon),

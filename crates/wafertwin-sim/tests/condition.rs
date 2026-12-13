@@ -1,8 +1,10 @@
 //! Condition monitoring and maintenance policies (ADR 0007).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+use wafertwin_core::plugins::{AlarmContext, MaintenanceAction, MaintenancePolicy};
 use wafertwin_core::{EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
 use wafertwin_sim::{SimError, SimInput, run};
 
@@ -36,6 +38,7 @@ fn simulate(monitoring: Option<Value>, policy: Option<&str>) -> Result<Vec<SimEv
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
+    registry.maintenance_policies.register("give-up", |_| Ok(Box::new(GiveUp(AtomicUsize::new(0)))));
     let recipes = BTreeMap::new();
     let input = SimInput {
         products: &products,
@@ -171,6 +174,28 @@ fn the_predictive_now_policy_maintains_at_the_alarm() {
     }
     assert!(lengths.iter().all(|&l| l >= 30.0 - 1e-9));
     assert!(lengths.iter().any(|&l| (l - 90.0).abs() < 1e-6));
+}
+
+/// Fails at its second alarm.
+struct GiveUp(AtomicUsize);
+
+impl MaintenancePolicy for GiveUp {
+    fn on_alarm(&self, _alarm: &AlarmContext<'_>) -> MaintenanceAction {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        MaintenanceAction::AfterJob
+    }
+
+    fn failed(&self) -> bool {
+        self.0.load(Ordering::SeqCst) >= 2
+    }
+}
+
+#[test]
+fn a_failed_policy_stops_the_run() {
+    let alarms = simulate(monitoring(1.0), None).unwrap();
+    let second = of(&alarms, EventKind::ConditionAlarm)[1].t;
+    let err = simulate(monitoring(1.0), Some("give-up")).unwrap_err();
+    assert_eq!(err, SimError::PolicyFailed { policy: "give-up".into(), t_min: second });
 }
 
 #[test]

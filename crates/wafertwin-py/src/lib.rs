@@ -29,7 +29,9 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use wafertwin_core::plugins::{Dispatcher, ExportContext, QueueEntry as Entry, SolveContext};
+use wafertwin_core::plugins::{
+    AlarmContext, Dispatcher, ExportContext, MaintenanceAction, MaintenancePolicy, QueueEntry as Entry, SolveContext,
+};
 use wafertwin_core::{
     AmhsGraph, EquipmentType, Layout, ProductSpec, Recipe, Registry, Route, Scenario, SimEvent, SiteSpec, Step,
     ToolGroup, ToolSetting, Validate, from_json, from_value,
@@ -428,15 +430,41 @@ impl From<&Entry> for QueueEntry {
     }
 }
 
-/// A Python dispatcher, shared by the groups using its rule; keeps the
-/// first error it raised.
-struct PyRule {
+/// A Python plugin, shared by its users (the groups of a dispatch rule);
+/// keeps the first error it raised.
+struct PyPlugin {
     obj: Py<PyAny>,
     needs_next_work: bool,
     error: Mutex<Option<PyErr>>,
 }
 
-struct PyDispatcher(Arc<PyRule>);
+impl PyPlugin {
+    fn new(obj: Py<PyAny>, needs_next_work: bool) -> Arc<Self> {
+        Arc::new(Self { obj, needs_next_work, error: Mutex::new(None) })
+    }
+
+    /// Runs `call` unless the plugin has failed; on an error keeps it and
+    /// returns `fallback`.
+    fn guard<T>(&self, fallback: T, call: impl FnOnce(Python<'_>) -> PyResult<T>) -> T {
+        let mut error = self.error.lock().expect("not poisoned");
+        if error.is_some() {
+            return fallback;
+        }
+        Python::attach(|py| match call(py) {
+            Ok(v) => v,
+            Err(e) => {
+                *error = Some(e);
+                fallback
+            }
+        })
+    }
+
+    fn failed(&self) -> bool {
+        self.error.lock().expect("not poisoned").is_some()
+    }
+}
+
+struct PyDispatcher(Arc<PyPlugin>);
 
 impl PyDispatcher {
     fn try_pick(&self, py: Python<'_>, queue: &[Entry], now: f64) -> PyResult<usize> {
@@ -454,17 +482,7 @@ impl PyDispatcher {
 
 impl Dispatcher for PyDispatcher {
     fn pick(&self, queue: &[Entry], now: f64) -> usize {
-        let mut error = self.0.error.lock().expect("not poisoned");
-        if error.is_some() {
-            return 0;
-        }
-        Python::attach(|py| match self.try_pick(py, queue, now) {
-            Ok(i) => i,
-            Err(e) => {
-                *error = Some(e);
-                0
-            }
-        })
+        self.0.guard(0, |py| self.try_pick(py, queue, now))
     }
 
     fn needs_next_work(&self) -> bool {
@@ -472,29 +490,68 @@ impl Dispatcher for PyDispatcher {
     }
 
     fn failed(&self) -> bool {
-        self.0.error.lock().expect("not poisoned").is_some()
+        self.0.failed()
     }
 }
 
-/// The registry with `dispatchers` (rule name -> Python object with
-/// `pick`) added, and their shared state.
-fn with_dispatchers(
+/// A Python maintenance policy: `on_alarm(alarm)` with a dict (`tool_id`,
+/// `tool_group`, `state`, `queue_lots`, `now`) returning `"ignore"`,
+/// `"after_job"` or `"now"`.
+struct PyPolicy(Arc<PyPlugin>);
+
+impl MaintenancePolicy for PyPolicy {
+    fn on_alarm(&self, alarm: &AlarmContext<'_>) -> MaintenanceAction {
+        self.0.guard(MaintenanceAction::Ignore, |py| {
+            let ctx = pyo3::types::PyDict::new(py);
+            ctx.set_item("tool_id", alarm.tool_id)?;
+            ctx.set_item("tool_group", alarm.tool_group)?;
+            ctx.set_item("state", alarm.state)?;
+            ctx.set_item("queue_lots", alarm.queue_lots)?;
+            ctx.set_item("now", alarm.now)?;
+            let answer: String = self.0.obj.call_method1(py, "on_alarm", (ctx,))?.extract(py)?;
+            match answer.as_str() {
+                "ignore" => Ok(MaintenanceAction::Ignore),
+                "after_job" => Ok(MaintenanceAction::AfterJob),
+                "now" => Ok(MaintenanceAction::Now),
+                other => Err(PyValueError::new_err(format!(
+                    "on_alarm returned {other:?}; expected 'ignore', 'after_job' or 'now'"
+                ))),
+            }
+        })
+    }
+
+    fn failed(&self) -> bool {
+        self.0.failed()
+    }
+}
+
+/// The registry with the Python `dispatchers` (rule name -> object with
+/// `pick`) and maintenance `policy` (registered under `policy_name`) added,
+/// and their shared state.
+fn with_plugins(
     py: Python<'_>,
     dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
-) -> PyResult<(Registry, Vec<Arc<PyRule>>)> {
+    policy: Option<(String, Py<PyAny>)>,
+) -> PyResult<(Registry, Vec<Arc<PyPlugin>>)> {
     let mut registry = registry();
-    let mut rules = Vec::new();
+    let mut plugins = Vec::new();
     for (name, obj) in dispatchers.unwrap_or_default() {
         let needs_next_work = match obj.getattr(py, "needs_next_work") {
             Ok(v) => v.is_truthy(py)?,
             Err(_) => false,
         };
-        let rule = Arc::new(PyRule { obj, needs_next_work, error: Mutex::new(None) });
+        let rule = PyPlugin::new(obj, needs_next_work);
         let shared = rule.clone();
         registry.dispatchers.register(name, move |_| Ok(Box::new(PyDispatcher(shared.clone()))));
-        rules.push(rule);
+        plugins.push(rule);
     }
-    Ok((registry, rules))
+    if let Some((name, obj)) = policy {
+        let plugin = PyPlugin::new(obj, false);
+        let shared = plugin.clone();
+        registry.maintenance_policies.register(name, move |_| Ok(Box::new(PyPolicy(shared.clone()))));
+        plugins.push(plugin);
+    }
+    Ok((registry, plugins))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -509,6 +566,7 @@ fn sim_events(
     equipment_: &str,
     recipes_: &str,
     dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
+    policy: Option<Py<PyAny>>,
 ) -> PyResult<Vec<SimEvent>> {
     let products: Vec<ProductSpec> = list("products", products)?;
     let routes = routes(routes_)?;
@@ -519,7 +577,12 @@ fn sim_events(
     let eq = equipment(equipment_)?;
     let recipes: BTreeMap<String, Recipe> =
         list::<Recipe>("recipes", recipes_)?.into_iter().map(|r| (r.id.clone(), r)).collect();
-    let (registry, rules) = with_dispatchers(py, dispatchers)?;
+    let policy = match (policy, &scenario.maintenance_policy) {
+        (Some(obj), Some(name)) => Some((name.clone(), obj)),
+        (Some(_), None) => return Err(PyValueError::new_err("policy: the scenario names no maintenance_policy")),
+        (None, _) => None,
+    };
+    let (registry, plugins) = with_plugins(py, dispatchers, policy)?;
     let input = wafertwin_sim::SimInput {
         products: &products,
         routes: &routes,
@@ -531,8 +594,10 @@ fn sim_events(
         recipes: &recipes,
     };
     let result = py.detach(|| wafertwin_sim::run(input, &registry));
-    if let Err(e @ wafertwin_sim::SimError::DispatcherFailed { .. }) = &result {
-        let cause = rules.iter().find_map(|r| r.error.lock().expect("not poisoned").take());
+    if let Err(e @ (wafertwin_sim::SimError::DispatcherFailed { .. } | wafertwin_sim::SimError::PolicyFailed { .. })) =
+        &result
+    {
+        let cause = plugins.iter().find_map(|r| r.error.lock().expect("not poisoned").take());
         let failed = PyRuntimeError::new_err(e.to_string());
         failed.set_cause(py, cause);
         return Err(failed);
@@ -547,7 +612,7 @@ fn sim_events(
 /// Runs the discrete-event simulation. Returns the events as JSONL.
 #[pyfunction]
 #[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]",
-                    dispatchers=None))]
+                    dispatchers=None, policy=None))]
 #[allow(clippy::too_many_arguments)]
 fn simulate(
     py: Python<'_>,
@@ -560,16 +625,28 @@ fn simulate(
     equipment_: &str,
     recipes_: &str,
     dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
+    policy: Option<Py<PyAny>>,
 ) -> PyResult<String> {
-    let events =
-        sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_, dispatchers)?;
+    let events = sim_events(
+        py,
+        products,
+        routes_,
+        tool_groups,
+        layout,
+        scenario,
+        amhs,
+        equipment_,
+        recipes_,
+        dispatchers,
+        policy,
+    )?;
     Ok(jsonl(&events))
 }
 
 /// Like [`simulate`], keeping the events in Rust.
 #[pyfunction]
 #[pyo3(signature = (products, routes_, tool_groups, layout, scenario, amhs=None, equipment_="[]", recipes_="[]",
-                    dispatchers=None))]
+                    dispatchers=None, policy=None))]
 #[allow(clippy::too_many_arguments)]
 fn simulate_events(
     py: Python<'_>,
@@ -582,9 +659,21 @@ fn simulate_events(
     equipment_: &str,
     recipes_: &str,
     dispatchers: Option<BTreeMap<String, Py<PyAny>>>,
+    policy: Option<Py<PyAny>>,
 ) -> PyResult<Events> {
-    let events =
-        sim_events(py, products, routes_, tool_groups, layout, scenario, amhs, equipment_, recipes_, dispatchers)?;
+    let events = sim_events(
+        py,
+        products,
+        routes_,
+        tool_groups,
+        layout,
+        scenario,
+        amhs,
+        equipment_,
+        recipes_,
+        dispatchers,
+        policy,
+    )?;
     Ok(Events(Arc::new(events)))
 }
 

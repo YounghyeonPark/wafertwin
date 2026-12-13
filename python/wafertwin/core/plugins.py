@@ -82,9 +82,11 @@ class Dispatcher(Protocol):
 @runtime_checkable
 class MaintenancePolicy(Protocol):
     """Answers a condition alarm (ADR 0007): ``"ignore"``, ``"after_job"`` or
-    ``"now"``. ``alarm`` holds ``tool_id``, ``tool_group``, ``state``,
-    ``queue_lots`` and ``now``. The engine runs only its built-ins
-    (``predictive``, ``predictive-now``) so far."""
+    ``"now"``. ``alarm`` holds ``tool_id``, ``tool_group``, ``state``
+    (``IDLE``, ``PROD``, ``SETUP`` or ``PM``), ``queue_lots`` and ``now``
+    (minutes). The engine calls a policy registered from Python for each
+    alarm (built-ins in Rust: ``predictive``, ``predictive-now``); an
+    exception or another answer stops the run with a ``RuntimeError``."""
 
     name: str
 

@@ -269,6 +269,14 @@ pub enum SimError {
         /// When.
         t_min: f64,
     },
+    /// The maintenance policy failed (`MaintenancePolicy::failed`); the run stopped.
+    #[error("maintenance policy {policy:?} failed at t = {t_min} min")]
+    PolicyFailed {
+        /// The policy.
+        policy: String,
+        /// When.
+        t_min: f64,
+    },
     /// A tool group's dispatch rule or the scenario's maintenance policy is not registered.
     #[error(transparent)]
     Dispatcher(#[from] PluginError),
@@ -1294,6 +1302,13 @@ impl<'a> Sim<'a> {
         let g = &self.groups[tl.group];
         let ctx = AlarmContext { tool_id: &tl.id, tool_group: &g.tg.id, state, queue_lots: g.queue.len(), now };
         let action = policy.on_alarm(&ctx);
+        if policy.failed() {
+            if self.halt.is_none() {
+                let name = self.input.scenario.maintenance_policy.clone().unwrap_or_default();
+                self.halt = Some(SimError::PolicyFailed { policy: name, t_min: now });
+            }
+            return;
+        }
         if action == MaintenanceAction::Ignore {
             return;
         }
