@@ -128,7 +128,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 69 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 72 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -423,8 +423,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    `RAIL2`, `PORT` (point in a tool block or within 0.5 m of a tool = load
    port, else nearest bay's port), `STOCKER`; `FloorPlan.amhs`, `origin_m`;
    ingest calls the engine's `rail_graph` directly (no import of `amhs`);
-   `write_dxf(amhs=...)` skips zero-length spurs. Open: hatching/symbols,
-   learned detectors, IFC.
+   `write_dxf(amhs=...)` skips zero-length spurs. IFC done 2026-12-13
+   (Python, `wafertwin.ingest.ifc`, ifcopenshell in extra `cad` and dev):
+   `read_ifc` (tools = `TOOL_CLASSES` incl. subtypes, type = `ObjectType`
+   else type object name, `types` map, id = `Tag` else `Name`; local body
+   extent = size, placement matrix = rotation; spaces `BAY...` = bays,
+   `CLEANROOM` else largest other space else extent; geometry via
+   `ifcopenshell.geom` in metres, `metres_per_unit` from the units) into
+   `floorplan.assemble`; `write_ifc` (IFC4, mm, low-level entities, not
+   `ifcopenshell.api`); round trip exact (tests `tests/test_ifc.py`,
+   `examples/minifab/floorplan.ifc`). Open: hatching/symbols, learned
+   detectors, AMHS from IFC (rails, stockers).
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

@@ -6,6 +6,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- IFC models (M1): `wafertwin.ingest.ifc.read_ifc` reads tools (building
+  element proxies, furnishing and distribution elements typed by
+  `ObjectType` or their type object), bays (`BAY...` spaces) and the
+  cleanroom from IFC2X3/IFC4/IFC4X3 into a `FloorPlan`; `write_ifc` writes
+  a layout as IFC4 (round trip exact). ifcopenshell joins the `cad` extra
+  and the dev group; `examples/minifab/floorplan.ifc`, `drawing.py` reads it.
 - Stocker cranes (schema 0.22.0): `BayBuffer.cranes` (default 1, CLI
   `--stocker-cranes N`); a lot goes to the stocker with room where the
   cranes' backlog plus the rail minutes to its bay is least (the nearest

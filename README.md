@@ -220,6 +220,18 @@ network, ready for the simulator. `examples/minifab/floorplan.dxf` draws the
 loop, a stocker and intrabay rails; read back, it gives the same rail
 distances and the same simulation as the network it was drawn from.
 
+BIM models are read from IFC (IFC2X3, IFC4, IFC4X3; `pip install
+wafertwin[cad]` brings ifcopenshell) by `wafertwin.ingest.ifc.read_ifc`:
+tools are building element proxies, furnishing or distribution elements
+(e.g. `IfcFlowTerminal`) whose `ObjectType`, or else type object name, is
+the equipment type (or mapped to one, `types={"ASML_NXT": "LITHO"}`), with
+`Tag` (else `Name`) as the tool's name; footprint and rotation come from the
+body and its placement; bays are spaces named `BAY...`, the cleanroom the
+space named `CLEANROOM` (else the largest other one). Units follow the
+model. `write_ifc` writes a layout that way (IFC4, millimetres; the mini fab
+is `examples/minifab/floorplan.ifc`), and it reads back exactly. The AMHS is
+not read from IFC yet.
+
 Plotted or scanned line drawings (black outlines, no colours) are read by
 `wafertwin.ingest.scan.read_scan`. The regions closed outlines enclose nest:
 the largest is the cleanroom, one holding tool-sized regions a bay, one
@@ -234,7 +246,7 @@ turned 1.2°, blurred, JPEG-compressed and noisy, reads back to within
 0.1 m with every tag right (`examples/minifab/floorplan_scan.png`,
 `drawing.py --scan`).
 `examples/minifab/drawing.py` reads `examples/minifab/floorplan.png` (the mini
-fab, 20 px per metre) or `floorplan.dxf` and simulates it; edit the drawing
+fab, 20 px per metre), `floorplan.dxf` or `floorplan.ifc` and simulates it; edit the drawing
 to move or add tools.
 A rendered plan reads back exactly; after JPEG compression (quality 60),
 blur and noise, positions are within one pixel. Scanned CAD drawings with
@@ -458,7 +470,7 @@ the individual tool:
 | Python / crate | Module | What it does now | Next |
 | --- | --- | --- | --- |
 | `core` / `wafertwin-core` | M0 | Pydantic schema, `fab://` ids, plugin registry, event bus, JSONL log | NATS adapter |
-| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), scanned line drawings with OCR tags (`scan`) | IFC, drawings with hatching and symbols, requirement documents |
+| `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | AMHS from IFC, drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |

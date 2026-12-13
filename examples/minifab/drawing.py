@@ -1,20 +1,23 @@
 """From a floor-plan drawing to a simulation: tools, bays and the cleanroom are
-read from an image or a DXF instead of being planned (``capacity.plan`` and
-``layout.generate``). Images need the ``image`` extra (NumPy, OpenCV), DXF
-the ``cad`` extra (ezdxf).
+read from an image, a DXF or an IFC model instead of being planned
+(``capacity.plan`` and ``layout.generate``). Images need the ``image`` extra
+(NumPy, OpenCV), DXF and IFC the ``cad`` extra (ezdxf, ifcopenshell).
 
 uv run python examples/minifab/drawing.py                  # reads examples/minifab/floorplan.png
 uv run python examples/minifab/drawing.py examples/minifab/floorplan.dxf
+uv run python examples/minifab/drawing.py examples/minifab/floorplan.ifc    # BIM model
 uv run python examples/minifab/drawing.py --scan examples/minifab/floorplan_scan.png   # line drawing, OCR tags
 uv run python examples/minifab/drawing.py my_plan.png      # your drawing, same legend
-uv run python examples/minifab/drawing.py --render         # redraws the three drawings from the planned layout
+uv run python examples/minifab/drawing.py --render         # redraws the four drawings from the planned layout
 
 Image convention: a black cleanroom wall, a blue frame around each bay
 (front, the AMHS side, at the bottom), each tool a filled rectangle in its
 type's colour from LEGEND, 20 px per metre. DXF convention: one block per
 equipment type with an ID attribute, bays on layer BAY, the wall on WALL
 (see ``wafertwin.ingest.cad``); floorplan.dxf also draws the AMHS: the
-interbay loop, a stocker and intrabay rails to every tool's load port. Scan convention: black outlines, each tool's
+interbay loop, a stocker and intrabay rails to every tool's load port. IFC
+convention: tools as building element proxies typed by equipment type, bays
+and the cleanroom as spaces (see ``wafertwin.ingest.ifc``). Scan convention: black outlines, each tool's
 id written inside it, 40 px per metre (see ``wafertwin.ingest.scan``; OCR
 needs the ``ocr`` extra, without it types come from the footprints). Writes out-drawing/ (layout.json,
 tool_groups.json, kpis.json, scene.json for the viewer).
@@ -34,6 +37,7 @@ from wafertwin import amhs, analytics, capacity, ingest, layout, sim  # noqa: E4
 from wafertwin.core import Scenario  # noqa: E402
 from wafertwin.ingest.cad import read_dxf, write_dxf  # noqa: E402
 from wafertwin.ingest.floorplan import Legend, read_floorplan, render_floorplan, write_png  # noqa: E402
+from wafertwin.ingest.ifc import read_ifc, write_ifc  # noqa: E402
 from wafertwin.ingest.scan import read_scan, render_scan  # noqa: E402
 from wafertwin.viewer import WebViewer  # noqa: E402
 
@@ -64,6 +68,8 @@ def main(
         plan = read_scan(drawing, fab.equipment, metres_per_px=1 / SCAN_PX_PER_M, site_id=fab.site.id)
     elif drawing.suffix.lower() == ".dxf":
         plan = read_dxf(drawing, equipment=fab.equipment, site_id=fab.site.id)
+    elif drawing.suffix.lower() == ".ifc":
+        plan = read_ifc(drawing, equipment=fab.equipment, site_id=fab.site.id)
     else:
         plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
     for issue in plan.issues:
@@ -102,9 +108,10 @@ def render(path: Path = HERE / "floorplan.png") -> None:
         amhs.add_stocker(amhs.build_loop(line), "STOCKER", stocker), line, groups, fab.equipment
     )
     write_dxf(line, fab.equipment, path.with_suffix(".dxf"), site=fab.site, amhs=rails)
+    write_ifc(line, fab.equipment, path.with_suffix(".ifc"), site=fab.site)
     scan = path.with_name(path.stem + "_scan.png")
     write_png(render_scan(line, fab.equipment, site=fab.site, px_per_m=SCAN_PX_PER_M), scan)
-    print(f"wrote {path}, {path.with_suffix('.dxf')} and {scan}")
+    print(f"wrote {path}, {path.with_suffix('.dxf')}, {path.with_suffix('.ifc')} and {scan}")
 
 
 if __name__ == "__main__":
