@@ -433,11 +433,11 @@ million events: 200 MB as `events.parquet` instead of 3.9 GB as JSONL, and
 bottleneck is `Diffusion_FE_100`, with FIFO everywhere. That figure
 predates the import of the PM sheet. With its weekly, monthly and quarterly
 PMs, `Planar_FE_77` and `Planar_FE_79` are down 17 % of the time and run
-95 % of the rest. The line then ships fewer lots than it releases: 6,379
+95 % of the rest. The line then ships fewer lots than it releases: 6,425
 shipped of 10,298 in 180 days, with a mean cycle time of 1,072 h. WIP grows
-from 2,468 lots at 90 days to 3,919 at 180 and 5,253 at 360. The other three
-models grow too (180 days, FIFO: LVHM 6,852 of 10,300 shipped, HVLM_E
-8,618 of 11,330, LVHM_E 9,615 of 12,364).
+from 2,514 lots at 90 days to 3,873 at 180 and 5,398 at 360. The other three
+models grow too (180 days, FIFO: LVHM 6,875 of 10,300 shipped, HVLM_E
+8,603 of 11,330, LVHM_E 9,586 of 12,364).
 
 By default, all events stay in memory during a run. Their ids and states
 are shared (`Arc<str>`, one allocation per distinct text), about 145 bytes
@@ -659,25 +659,31 @@ Reliability and sensors are part of each equipment type in the fab spec:
   limit starves the bottleneck's batches and the output drops (mini fab
   FURNACE 4 h: 1,287 lots).
 
-  On an overloaded line, a limit pays. SMT2020 HVLM (FIFO, no AMHS) releases
-  more than its planar groups can take (see above). Over 360 days:
+  On an overloaded line, a limit pays. All four SMT2020 models (FIFO, no
+  AMHS) release more than they ship (see above). Over 360 days, each cell
+  gives lots shipped / mean cycle time in hours / WIP at the end / on-time
+  share; "bottleneck" is the workload limit on the default group:
 
-  | limit | shipped | CT (h) | WIP at end | on time |
-  | --- | --- | --- | --- | --- |
-  | none | 15,342 | 1,603 | 5,253 | 14 % |
-  | bottleneck 200 h (`Diffusion_FE_122`, the default) | 15,298 | 1,009 | 1,930 | 42 % |
-  | CONWIP 2,000 | 15,057 | 1,009 | 2,000 | 47 % |
-  | CONWIP 1,600 | 14,230 | 877 | 1,600 | 82 % |
+  | model | none | bottleneck limit | CONWIP |
+  | --- | --- | --- | --- |
+  | HVLM | 15,197 / 1,604 / 5,398 / 13 % | 200 h: 15,340 / 1,016 / 1,916 / 40 % | 2,000: 15,043 / 1,011 / 2,000 / 45 % |
+  | LVHM | 15,782 / 1,391 / 4,817 / 19 % | 200 h: 15,680 / 844 / 1,716 / 82 % | 2,000: 15,838 / 947 / 2,000 / 44 % |
+  | HVLM_E | 19,600 / 1,049 / 3,057 / 28 % | 700 h: 19,301 / 901 / 2,329 / 77 % | 2,500: 19,441 / 941 / 2,500 / 53 % |
+  | LVHM_E | 21,274 / 993 / 3,447 / 48 % | 500 h: 21,297 / 871 / 2,476 / 90 % | 2,500: 21,303 / 872 / 2,500 / 89 % |
 
-  Without a limit the queues in front of the planar groups grow
-  without end, and so does the cycle time. The workload limit keeps the
-  output within 0.3 % and cuts the cycle time by 37 %. The excess waits as
-  orders before the door instead of as lots in the fab. Limiting on the
-  real bottleneck (`--bottleneck Planar_FE_79`) is no better than the
-  default group over 180 days (150 h: 6,204 shipped, CT 808 h; default 200 h:
-  6,658, 923 h; CONWIP 1,600: 6,331, 853 h). The on-time share counts due
-  dates from the actual release, so it flatters the limits; the order's
-  wait before release is in `release_hold`.
+  Without a limit the queues grow without end, and so does the cycle time.
+  A limit that keeps the output within 1-2 % cuts the cycle time by 10-40 %
+  and lifts the on-time share; the excess waits as orders before the door
+  instead of as lots in the fab. On the `_E` models even the lead time
+  (planned release to ship) does not get longer: LVHM_E 991 h at the 500 h
+  limit against 993 h without, HVLM_E 1,043 h at CONWIP 2,500 against
+  1,049 h. Too tight a limit costs output (HVLM_E at 200 h: 8,890 lots).
+  The right limit differs by model (bottleneck 200 h for HVLM and LVHM,
+  500-700 h for the `_E` models). Limiting on HVLM's busiest group
+  (`--bottleneck Planar_FE_79`) is no better than the default over 180
+  days. The on-time share counts due dates from the actual release, so it
+  flatters the limits; the order's wait before release is in
+  `release_hold`.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

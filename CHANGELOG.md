@@ -98,10 +98,11 @@ below record schema and project milestones.
   events file keeps only the simulator's events; KPIs and scene unchanged.
   With `--stream` there is no second pass: large fab, 365 days, 118 -> 97 s,
   peak 0.98 -> 0.59 GB.
-- Docs: release control on SMT2020 HVLM. Since the PM import the line is
-  overloaded (planar groups) and WIP grows without a limit. A workload
-  limit of 200 h keeps the 360-day output (15,298 vs 15,342 lots) and cuts
-  the cycle time from 1,603 to 1,009 h. The old 180-day figure (8,910
+- Docs: release control on the SMT2020 models. Since the PM import all
+  four are overloaded and WIP grows without a limit. Over 360 days a
+  workload or CONWIP limit keeps the output within 1-2 % and cuts the
+  cycle time by 10-40 % (HVLM 1,604 -> 1,016 h at 200 h); on the `_E`
+  models without a longer lead time. The old 180-day figure (8,910
   shipped, 578 h) predates PM.
 
 - SMT2020 `_E` models: lot types without a release interval (engineering
