@@ -111,7 +111,10 @@ queue's bay before leaving: 2,612 lots shipped at 784.2 h with travel
 times only. Leaving from the tool's own bay gave 2,663 lots at 775.5 h.
 Second, curves were run at the vehicle speed. Their 1 m/s limit makes the
 mean move 8 % longer (2.94 -> 3.17 min with 500 vehicles). Vehicles take
-the fastest path, not the shortest. A lot waits 0.25 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
+the fastest path, not the shortest. With rail blocking as well
+(`--rail-blocking 1` or `2`, 30 days), vehicles are blocked 0.0 min a
+move: zone control units, which stop vehicles at merges, would have
+nothing to resolve at this load. A lot waits 0.25 min for a vehicle, and the vehicles are busy 7 % of the time. Transport is not
 what limits this fab.
 
 ## A large synthetic fab

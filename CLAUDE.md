@@ -313,8 +313,10 @@ publishing the crates to crates.io (not decided).
    travel_time_min, shortest_path_edges, RailState minutes) vs
    `shortest_path_m` (physical; layout flows); SMAT `MAX_SPEED` per link.
    HVLM 90 days: 2,662 / 780.3 h; 500 vehicles 2,642 / 784.7 h, move 3.17
-   min (tests `crates/wafertwin-amhs/tests/speed.rs`). Open: ZCUs,
-   delivering straight to a tool in another bay (vehicle leg). Also
+   min (tests `crates/wafertwin-amhs/tests/speed.rs`). Rail blocking on
+   HVLM (500 vehicles, spacing 1 or 2 m, 30 days, 9 s): blocked 0.0 min a
+   move, utilization 5 %: ZCUs left out on purpose (nothing to resolve).
+   Open: delivering straight to a tool in another bay (vehicle leg). Also
    done 2026-12-11: dispatchers
    spt/edd/cr (schema 0.4.0). On the example (10 days, due 1.5 x raw) EDD/CR
    cut the worst lateness to 389 min (FIFO 426, LIFO 1425). Delivery KPIs
