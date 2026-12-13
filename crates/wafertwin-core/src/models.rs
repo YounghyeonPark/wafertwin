@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.23.0";
+pub const SCHEMA_VERSION: &str = "0.24.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1142,6 +1142,27 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "is_max_wait")]
     #[schemars(extend("default" = "max_wait"))]
     pub batch_policy: BatchPolicy,
+    /// Release control (CONWIP): planned releases wait while the line holds this many lots
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_control: Option<ReleaseControl>,
+}
+
+/// CONWIP release control: the products' planned releases are orders; an
+/// order waits (first planned, first released) while `wip_lots` lots are
+/// between release and ship, and is released when a lot ships. The release
+/// event's `value` is then the minutes it waited.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseControl {
+    /// Most lots in the line at once
+    #[schemars(range(min = 1))]
+    pub wip_lots: u32,
+}
+
+impl Validate for ReleaseControl {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).ge("wip_lots", f64::from(self.wip_lots), 1.0);
+    }
 }
 
 /// Lot room of the bays: `lots` + `lots_per_tool` x the bay's tools (at
@@ -1255,6 +1276,7 @@ impl Scenario {
             rail_blocking: None,
             bay_buffer: None,
             batch_policy: BatchPolicy::MaxWait,
+            release_control: None,
         }
     }
 }
@@ -1270,6 +1292,9 @@ impl Validate for Scenario {
         }
         if let Some(b) = &self.bay_buffer {
             b.check(&format!("{path}.bay_buffer"), issues);
+        }
+        if let Some(r) = &self.release_control {
+            r.check(&format!("{path}.release_control"), issues);
         }
     }
 }

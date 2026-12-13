@@ -99,6 +99,12 @@
 //! and where they go after their last step; they ship on arrival there. Moves
 //! from and to it take their rail time, empty runs included.
 //!
+//! Release control (`Scenario::release_control`, CONWIP): the planned
+//! releases are orders; one waits while `wip_lots` lots are between release
+//! and ship and goes in when a lot ships (first planned, first released;
+//! `lot_release.value` = minutes it waited, 0 when it went in on time). Due
+//! dates count from the actual release.
+//!
 //! Bay buffers (`Scenario::bay_buffer`): a bay holds `BayBuffer::capacity`
 //! of its tools' count in lots, counting those queued or held there and those
 //! on their way; a track-in frees a place. A lot whose bay is full when its move starts goes to the stocker
@@ -608,6 +614,11 @@ struct Sim<'a> {
     /// there or on their way.
     track_work: bool,
     members: Vec<Vec<usize>>,
+    /// Release control (CONWIP): the most lots in the line, the lots in it,
+    /// and the orders waiting (product, lot number, planned release).
+    wip_cap: Option<usize>,
+    in_line: usize,
+    orders: VecDeque<(usize, u64, f64)>,
     work: Vec<f64>,
     look_ahead: bool,
     batching: Vec<bool>,
@@ -818,6 +829,9 @@ impl<'a> Sim<'a> {
             handling: 0.0,
             track_work: false,
             members: Vec::new(),
+            wip_cap: input.scenario.release_control.as_ref().map(|r| r.wip_lots.max(1) as usize),
+            in_line: 0,
+            orders: VecDeque::new(),
             work: Vec::new(),
             look_ahead: false,
             batching: Vec::new(),
@@ -1265,6 +1279,57 @@ impl<'a> Sim<'a> {
         e.tool_id = Some(self.tools[tool].id.clone());
         e.state = Some(state.into());
         self.events.push(e);
+    }
+
+    /// Releases lot `n` of `product` into the line; `planned`: when it was
+    /// due for release (release control; the event's value is the wait).
+    fn release(&mut self, product: usize, n: u64, now: f64, planned: Option<f64>) {
+        let prod = &self.input.products[product];
+        let route = self.product_route[product];
+        let id = format!("{}-L{n:05}", prod.id);
+        let due_t = now + prod.due_flow_factor * self.remaining[route][0];
+        let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
+        let (windows, gates, ran_on) = (Vec::new(), Vec::new(), Vec::new());
+        let bay = self.stocker;
+        self.lots.push(Lot {
+            id,
+            route,
+            step: 0,
+            bay,
+            from_tool: None,
+            release_t: now,
+            due_t,
+            wafers,
+            rank,
+            windows,
+            gates,
+            ran_on,
+            park: None,
+            placed: false,
+            due_at: None,
+            work_at: None,
+        });
+        let lot = self.lots.len() - 1;
+        let mut e = event(now, EventKind::LotRelease);
+        e.lot_id = Some(self.lots[lot].id.clone());
+        if self.wip_cap.is_some() {
+            self.in_line += 1;
+            e.value = Some(now - planned.unwrap_or(now));
+        }
+        self.events.push(e);
+        self.next_step(lot, now);
+    }
+
+    /// A lot has shipped: with release control, the first order waiting
+    /// takes its place.
+    fn ship(&mut self, lot: usize, now: f64) {
+        self.emit_lot(now, EventKind::LotShip, lot, None, false);
+        if self.wip_cap.is_some() {
+            self.in_line -= 1;
+            if let Some((product, n, planned)) = self.orders.pop_front() {
+                self.release(product, n, now, Some(planned));
+            }
+        }
     }
 
     fn emit_lot(&mut self, t: f64, kind: EventKind, lot: usize, tool: Option<usize>, step: bool) {
@@ -1964,7 +2029,7 @@ impl<'a> Sim<'a> {
             if self.stocker.is_some() && self.lots[lot].bay != self.stocker {
                 self.transport(lot, now); // to the stocker, ships there
             } else {
-                self.emit_lot(now, EventKind::LotShip, lot, None, false);
+                self.ship(lot, now);
             }
         } else {
             self.transport(lot, now);
@@ -2078,36 +2143,10 @@ impl<'a> Sim<'a> {
                 break;
             }
             match action {
-                Action::Release { product, n } => {
-                    let prod = &self.input.products[product];
-                    let route = self.product_route[product];
-                    let id = format!("{}-L{n:05}", prod.id);
-                    let due_t = now + prod.due_flow_factor * self.remaining[route][0];
-                    let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
-                    let (windows, gates, ran_on) = (Vec::new(), Vec::new(), Vec::new());
-                    let bay = self.stocker;
-                    self.lots.push(Lot {
-                        id,
-                        route,
-                        step: 0,
-                        bay,
-                        from_tool: None,
-                        release_t: now,
-                        due_t,
-                        wafers,
-                        rank,
-                        windows,
-                        gates,
-                        ran_on,
-                        park: None,
-                        placed: false,
-                        due_at: None,
-                        work_at: None,
-                    });
-                    let lot = self.lots.len() - 1;
-                    self.emit_lot(now, EventKind::LotRelease, lot, None, false);
-                    self.next_step(lot, now);
-                }
+                Action::Release { product, n } => match self.wip_cap {
+                    Some(cap) if self.in_line >= cap => self.orders.push_back((product, n, now)),
+                    _ => self.release(product, n, now, None),
+                },
                 Action::Arrive { lot, group } => {
                     self.expect(lot, None, now);
                     let bay = self.groups[group].bay;
@@ -2217,7 +2256,7 @@ impl<'a> Sim<'a> {
                     e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
                     e.value = self.blocked.remove(&lot);
                     self.events.push(e);
-                    self.emit_lot(now, EventKind::LotShip, lot, None, false);
+                    self.ship(lot, now);
                 }
                 Action::Park { lot } => {
                     let stocker = self.lots[lot].park.take().expect("a parking lot has a stocker");

@@ -143,4 +143,5 @@ def run(
     layout_rows: str | None = None,
     batch_policy: str = "max_wait",
     dispatch_rule: str | None = None,
+    conwip: int | None = None,
 ) -> list[str]: ...

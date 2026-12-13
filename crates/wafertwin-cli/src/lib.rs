@@ -18,7 +18,7 @@ use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{
-    BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl,
+    BatchPolicy, BayBuffer, CoreError, Layout, RailBlocking, Registry, ReleaseControl, Scenario, SimEvent, write_jsonl,
 };
 use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
@@ -78,6 +78,8 @@ pub struct Options {
     pub batch_policy: BatchPolicy,
     /// Dispatching rule for every tool group (`None`: each group's own).
     pub dispatch_rule: Option<String>,
+    /// CONWIP release control: at most this many lots in the line.
+    pub conwip: Option<u32>,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
     /// With bay buffers: lots a stocker holds (0: no limit).
@@ -108,6 +110,7 @@ impl Default for Options {
             layout_rows: None,
             batch_policy: BatchPolicy::MaxWait,
             dispatch_rule: None,
+            conwip: None,
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
@@ -177,6 +180,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
             ..BayBuffer::default()
         }),
         batch_policy: opts.batch_policy,
+        release_control: opts.conwip.map(|wip_lots| ReleaseControl { wip_lots }),
         ..Scenario::new("base")
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan

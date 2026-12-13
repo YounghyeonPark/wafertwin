@@ -75,9 +75,25 @@
         }
       },
       "type": "object"
+    },
+    "ReleaseControl": {
+      "additionalProperties": false,
+      "description": "CONWIP release control: the products' planned releases are orders; an\norder waits (first planned, first released) while `wip_lots` lots are\nbetween release and ship, and is released when a lot ships. The release\nevent's `value` is then the minutes it waited.",
+      "properties": {
+        "wip_lots": {
+          "description": "Most lots in the line at once",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wip_lots"
+      ],
+      "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.23.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.24.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -139,6 +155,17 @@
       ],
       "description": "Vehicles block each other on the rail (needs vehicle_contention): they drive edge by edge, an edge holds as many as fit at the spacing"
     },
+    "release_control": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReleaseControl"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Release control (CONWIP): planned releases wait while the line holds this many lots"
+    },
     "seed": {
       "default": 0,
       "description": "Random seed.",
@@ -172,5 +199,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.23.0"
+  "x-wafertwin-schema-version": "0.24.0"
 }

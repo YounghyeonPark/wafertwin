@@ -24,6 +24,7 @@ from wafertwin.core import (
     Maintenance,
     QueueTimeLimit,
     RailBlocking,
+    ReleaseControl,
     Scenario,
     SensorFault,
     SetupChange,
@@ -710,3 +711,23 @@ def test_bay_buffer(fab, run2):
     events = sim.run(fab.products, fab.routes, groups, line, two, rails, fab.equipment)
     times = [e.t for e in events if e.kind in ("store", "retrieve")]
     assert all(c - a >= 3.0 - 1e-9 for a, c in zip(times, times[2:], strict=False))
+
+
+def test_conwip_release_control(fab, run2):
+    groups, line, rails, _ = run2
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    scenario = Scenario(id="t", horizon_h=24 * 7, release_control=ReleaseControl(wip_lots=12))
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    wip = most = 0
+    for e in events:
+        wip += {"lot_release": 1, "lot_ship": -1}.get(e.kind, 0)
+        most = max(most, wip)
+    assert most == 12
+    kpis = analytics.compute(events, tg)
+    hold = kpis.release_hold
+    assert hold is not None and hold.released == kpis.lots_released and hold.held > 0
+    assert 0 < hold.mean_hold_min <= hold.max_hold_min
+    plain = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24), rails)
+    assert '"release_hold"' not in analytics.compute(plain).model_dump_json()
+    with pytest.raises(ValueError):
+        ReleaseControl(wip_lots=0)

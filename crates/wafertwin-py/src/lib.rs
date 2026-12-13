@@ -625,7 +625,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
                     stocker_cranes=1, layout_rows=None,
-                    batch_policy="max_wait", dispatch_rule=None))]
+                    batch_policy="max_wait", dispatch_rule=None, conwip=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -652,6 +652,7 @@ fn run(
     layout_rows: Option<String>,
     batch_policy: &str,
     dispatch_rule: Option<String>,
+    conwip: Option<u32>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -678,6 +679,7 @@ fn run(
         batch_policy: serde_json::from_value(serde_json::Value::String(batch_policy.into()))
             .map_err(|e| err("batch_policy", e))?,
         dispatch_rule,
+        conwip,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

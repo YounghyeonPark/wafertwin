@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.23.0"
+SCHEMA_VERSION = "0.24.0"
 
 
 class _Model(BaseModel):
@@ -506,6 +506,15 @@ class BayBuffer(_Model):
     cranes: int = Field(default=1, ge=1, description="Cranes per stocker, each handling one lot at a time")
 
 
+class ReleaseControl(_Model):
+    """CONWIP release control: the products' planned releases are orders; an
+    order waits (first planned, first released) while ``wip_lots`` lots are
+    between release and ship, and is released when a lot ships. The release
+    event's ``value`` is then the minutes it waited."""
+
+    wip_lots: int = Field(ge=1, description="Most lots in the line at once")
+
+
 class Scenario(_Model):
     id: str
     horizon_h: float = Field(default=24 * 7, gt=0)
@@ -539,6 +548,10 @@ class Scenario(_Model):
         description="When a batch tool starts a batch that is not full: 'max_wait' (when the oldest lot has waited"
         " max_batch_wait_min) or 'look_ahead' (also at once unless waiting for the lots due before then takes fewer"
         " tool minutes per lot)",
+    )
+    release_control: ReleaseControl | None = Field(
+        default=None,
+        description="Release control (CONWIP): planned releases wait while the line holds this many lots",
     )
 
 

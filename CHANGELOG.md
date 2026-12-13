@@ -6,6 +6,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- CONWIP release control (schema 0.24.0): `Scenario.release_control`
+  (`ReleaseControl.wip_lots` >= 1; CLI `--conwip N`; Python
+  `sim.run(... Scenario(release_control=...))`, `run(conwip=)`). Releases
+  past the cap wait as orders and go in, oldest first, when a lot ships;
+  `lot_release.value` = the wait (only with release control).
+  `Kpis.release_hold` (released, held, mean/max hold minutes). Mini fab
+  with exponential releases, 60 days: CT 15.0 -> 13.8 h at cap 20, same
+  output.
 - Dispatcher `winq` (work in next queue): `QueueEntry.next_work_min`
   (filled in only when `Dispatcher::needs_next_work`, a new trait method
   with default `false`), CLI `--dispatch RULE` for every group. In a split

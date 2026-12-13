@@ -81,6 +81,23 @@ pub struct Kpis {
     /// Lots stored because their bay was full; only with bay buffers (`store` events).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<Storage>,
+    /// Orders held back by release control; only with it (`lot_release`
+    /// events with a value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_hold: Option<ReleaseHold>,
+}
+
+/// Release control (CONWIP): how long planned releases waited to go in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReleaseHold {
+    /// Lots released.
+    pub released: usize,
+    /// Of those, the ones that waited.
+    pub held: usize,
+    /// Mean minutes waited, over all lots released (2 decimals).
+    pub mean_hold_min: f64,
+    /// Longest wait (2 decimals).
+    pub max_hold_min: f64,
 }
 
 /// Bay buffers: lots put into a stocker because their bay was full
@@ -320,11 +337,16 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
     // bay buffers
     let (mut stores, mut stored, mut max_stored) = (0usize, 0usize, 0usize);
     let mut stays: Vec<f64> = Vec::new();
+    // release control
+    let mut holds: Vec<f64> = Vec::new();
     for e in events {
         let tool = e.tool_id.as_deref();
         match e.kind {
             EventKind::LotRelease => {
                 release.insert(e.lot_id.as_deref(), e.t);
+                if let Some(v) = e.value {
+                    holds.push(v);
+                }
             }
             EventKind::LotShip => ship.insert(e.lot_id.as_deref(), e.t),
             EventKind::ToolState => {
@@ -474,10 +496,17 @@ pub fn compute(events: &[SimEvent], tool_group_of: Option<&BTreeMap<String, Stri
         max_stored_lots: max_stored,
         stored_end: stored,
     });
+    let release_hold = (!holds.is_empty()).then(|| ReleaseHold {
+        released: holds.len(),
+        held: holds.iter().filter(|&&h| h > 0.0).count(),
+        mean_hold_min: py_round(mean(&holds), 2),
+        max_hold_min: py_round(holds.iter().copied().fold(0.0, f64::max), 2),
+    });
     Ok(Kpis {
         horizon_min: horizon,
         transport,
         storage,
+        release_hold,
         lots_released: release.len(),
         lots_shipped: ship.items.len(),
         wip_end: release.len() as i64 - ship.items.len() as i64,

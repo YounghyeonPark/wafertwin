@@ -398,6 +398,18 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    lots), spt 242.1 (833), cr 344.6 (846); PT+WINQ 216.8 and thresholded
    WINQ 154.6 dropped. Conclusion: release control (CONWIP, workload),
    not dispatching, is the lever for CT here.
+   CONWIP done 2026-12-13, schema 0.24.0: `Scenario.release_control`
+   (`ReleaseControl.wip_lots`, CLI `--conwip N`); sim `wip_cap`,
+   `in_line` (release to ship), `orders` (product, n, planned t);
+   `release()` / `ship()` (both ship sites); held release's
+   `lot_release.value` = wait (0 when not held, None without control);
+   `Kpis.release_hold`. Look-ahead batching still expects releases at
+   their planned times (a simplification). Mini fab 60 days: cap 18 CT
+   13.37 -> 13.00 h, hold 42 min; exponential releases cap 20: 15.0 ->
+   13.81 h. Large fab 95 %, 90 days: natural WIP ~360; cap 350 CT 163.2 ->
+   158.8 h, -1 % output, hold 12 h; caps >= 400 never bind (tests
+   `crates/wafertwin-sim/tests/release.rs`). Open: workload release on the
+   bottleneck.
    Still open: intrabay vehicles, acceleration, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

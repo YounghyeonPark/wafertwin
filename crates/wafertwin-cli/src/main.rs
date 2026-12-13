@@ -21,7 +21,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
-                   [--batch-policy max_wait|look_ahead] [--dispatch RULE]
+                   [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N]]
 
@@ -35,6 +35,8 @@ orders them by lot flow (default bay-grid: one row in tool-group order);
 bay-spine does the same with the rows in pairs facing each other across an
 aisle, each aisle served by a racetrack with crossovers at every bay.
 Both order the bays by simulated annealing on the flow-weighted distance.
+--conwip N holds planned releases back while N lots are in the line (CONWIP);
+each ship lets the oldest waiting order in.
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
 ls, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
@@ -255,6 +257,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--solver" => opts.solver = value(a)?,
             "--layout-rows" => opts.layout_rows = Some(value(a)?),
             "--dispatch" => opts.dispatch_rule = Some(value(a)?),
+            "--conwip" => opts.conwip = Some(value(a)?.parse().map_err(|e| format!("--conwip: {e}"))?),
             "--batch-policy" => {
                 opts.batch_policy = match value(a)?.as_str() {
                     "max_wait" | "max-wait" => wafertwin_core::BatchPolicy::MaxWait,

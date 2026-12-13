@@ -460,6 +460,35 @@ Reliability and sensors are part of each equipment type in the fab spec:
   and FIFO with lots for a nearly idle next group first (154.6 h, no gain).
   In such lines the cycle time is set more by how lots are released than by
   how they are dispatched.
+- CONWIP release control: `Scenario.release_control.wip_lots` (CLI
+  `--conwip N`) caps the lots in the line, from release to ship. A release
+  due while the line is full becomes an order. When a lot ships, the oldest
+  order goes in. Its `lot_release` event carries the wait in minutes, and
+  `kpis.json` gives `release_hold`: released, held, mean and max hold. The
+  cap moves waiting from inside the fab to before its door. The cycle time
+  is counted from the actual release, so the time a lot waits before
+  release is not in it. A cap above the line's natural WIP never binds and
+  changes nothing.
+
+  | case | cap | shipped | mean CT (h) | mean hold (min) |
+  | --- | --- | --- | --- | --- |
+  | mini fab, 60 days | none | 1,587 | 13.37 | - |
+  | | 18 | 1,587 | 13.00 | 42 |
+  | | 15 | 1,585 | 13.10 | 263 |
+  | mini fab, exponential releases | none | 1,583 | 15.00 | - |
+  | | 20 | 1,583 | 13.81 | 85 |
+  | | 15 | 1,582 | 13.27 | 856 |
+  | large fab, 95 % plan, 90 days | none | 4,440 | 163.2 | - |
+  | | 350 | 4,399 | 158.8 | 721 |
+  | | 300 | 4,141 | 146.0 | 4,538 |
+  | large fab, 85 % plan, 90 days | none | 4,491 | 139.9 | - |
+  | | 300 | 4,371 | 138.8 | - |
+
+  Random (exponential) releases gain the most, because the cap smooths
+  their bursts. A cap just below the natural WIP cuts the cycle time by a
+  few per cent at the same output. Tighter caps cost throughput, and lots
+  wait hours before release. Releasing by the work queued at the
+  bottleneck (rather than a lot count) is not built yet.
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

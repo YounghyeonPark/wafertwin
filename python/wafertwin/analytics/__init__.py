@@ -77,6 +77,17 @@ class Storage(BaseModel):
     stored_end: int
 
 
+class ReleaseHold(BaseModel):
+    """Release control (CONWIP): how long planned releases waited to go in."""
+
+    released: int
+    held: int
+    """Lots that waited."""
+    mean_hold_min: float
+    """Over all lots released."""
+    max_hold_min: float
+
+
 class Delivery(BaseModel):
     """Due-date performance of the lots shipped or past their due date at the
     end of the run (unshipped late lots count, their lateness runs to the end)."""
@@ -110,6 +121,8 @@ class Kpis(BaseModel):
     delivery: Delivery | None = None
     storage: Storage | None = None
     """Lots stored because their bay was full; only with bay buffers."""
+    release_hold: ReleaseHold | None = None
+    """Orders held back by release control; only with it."""
 
     def model_dump_json(self, **kwargs) -> str:  # type: ignore[override]
         # as the engine writes kpis.json: no "delivery" key without due dates,
@@ -121,6 +134,8 @@ class Kpis(BaseModel):
             exclude["transport"] = True
         if self.storage is None:
             exclude["storage"] = True
+        if self.release_hold is None:
+            exclude["release_hold"] = True
         if self.delivery is None:
             exclude["delivery"] = True
         elif not self.delivery.products:
