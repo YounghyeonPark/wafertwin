@@ -466,5 +466,17 @@ PyPI trusted publisher for `wafertwin`; publishing the crates to crates.io
    2 rows 33.5 -> 12.5 M lot-m/month, move 2.93 -> 2.36 min, CT 141.3 ->
    139.7 h; 4 rows 43.7 -> 17.5, CT 141.5 -> 140.2 h; blocking + ports on
    the line: 0.1 min blocked, no deadlock (tests
-   `crates/wafertwin-layout/tests/spine.rs`). Open: RL/global solvers,
-   area and bay-length objectives.
+   `crates/wafertwin-layout/tests/spine.rs`).
+   Annealing and row counts done 2026-12-13 (no schema change):
+   `rows::optimize` runs `anneal` (ANNEAL_RUNS 4 from the best so far,
+   `PyRandom::new(run)`, 4000 swaps a group, T0 = mean uphill delta of
+   20 n random swaps, geometric to 1e-3) + `swaps` polish, kept only if
+   shorter; matches brute force on 7 groups (test
+   `annealing_finds_the_best_order_of_a_small_line`); 10x the moves gain
+   nothing. `Rows` (Fewest default | Fixed(r) | Best: counts whose bays
+   fit, least `flow_distance_m`), solver field `rows`, registry config
+   `{"rows": n|"fewest"|"best"}` (`rows_of`), `generate_with`, CLI
+   `--layout-rows`, Python `BayRowsSolver(rows=)`; bay-grid rejects
+   config. Large fab: flow distance ~-10 %, moves -3-5 %, CT within noise;
+   2 rows best for rows and spine (example `layout_bench`). Open: RL
+   solvers, bay length/shape objectives.

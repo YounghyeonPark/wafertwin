@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use wafertwin_amhs::{build_loop, shortest_path_m};
 use wafertwin_core::plugins::{LayoutSolver, SolveContext};
 use wafertwin_core::{Bay, Facing, Layout, SiteSpec, ToolGroup};
-use wafertwin_numeric::py_repr;
+use wafertwin_numeric::{PyRandom, py_repr};
 
 use crate::{bay_shape, fill_bay};
 
@@ -15,6 +15,62 @@ pub const ROW_GAP_M: f64 = 5.0;
 
 /// Passes of the swap search at most.
 const MAX_PASSES: usize = 50;
+
+/// Simulated annealing after the swap search: runs (each from the best
+/// layout so far, its own random stream), swaps tried per group and run,
+/// and the final temperature as a share of the first.
+const ANNEAL_RUNS: u64 = 4;
+const ANNEAL_MOVES_PER_GROUP: usize = 4000;
+const ANNEAL_COOLING_TO: f64 = 1e-3;
+
+/// How many rows of bays `bay-rows` and `bay-spine` lay out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rows {
+    /// As few as the cleanroom's width allows.
+    #[default]
+    Fewest,
+    /// This many (more rows: narrower and longer), as far as an even
+    /// spread allows: the bays go `ceil(groups / rows)` a row, so 20 groups
+    /// in 6 rows take 5.
+    Fixed(usize),
+    /// Of the row counts whose bays fit the cleanroom, the one with the
+    /// least flow distance ([`flow_distance_m`]; fewer rows on a tie), else
+    /// as few as the width allows.
+    Best,
+}
+
+/// The layout `lay(rows)` for the row count `choice` asks for; `lay` also
+/// says whether its bays fit the cleanroom.
+pub(crate) fn choose_rows(
+    choice: Rows,
+    n: usize,
+    fewest: usize,
+    flows: &[(String, String, f64)],
+    lay: impl Fn(usize) -> (Layout, bool),
+) -> Layout {
+    let n = n.max(1);
+    match choice {
+        Rows::Fewest => lay(fewest).0,
+        Rows::Fixed(r) => lay(r.clamp(1, n)).0,
+        Rows::Best => {
+            let mut best: Option<(f64, Layout)> = None;
+            for r in 1..=n {
+                if n.div_ceil(n.div_ceil(r)) != r {
+                    continue; // the same rows as a smaller count
+                }
+                let (layout, fits) = lay(r);
+                if !fits {
+                    continue;
+                }
+                let d = flow_distance_m(&layout, flows);
+                if best.as_ref().is_none_or(|(b, _)| d < *b - 1e-9 * b.abs().max(1.0)) {
+                    best = Some((d, layout));
+                }
+            }
+            best.map_or_else(|| lay(fewest).0, |(_, l)| l)
+        }
+    }
+}
 
 /// Bays side by side in rows across the cleanroom: as many bays a row as
 /// its width holds, rows one behind the other (each [`ROW_GAP_M`] behind the
@@ -26,6 +82,8 @@ const MAX_PASSES: usize = 50;
 pub struct BayRowsSolver {
     /// Order the bays by lot flow (else in the order of the tool groups).
     pub optimize: bool,
+    /// How many rows of bays.
+    pub rows: Rows,
 }
 
 impl BayRowsSolver {
@@ -38,7 +96,16 @@ impl LayoutSolver for BayRowsSolver {
         let n = tool_groups.len();
         let pitch = site.bay_width_m + site.aisle_width_m;
         let per_row = ((site.cleanroom_width_m / pitch).floor() as usize).clamp(1, n.max(1));
-        let rows = n.div_ceil(per_row).max(1);
+        choose_rows(self.rows, n, n.div_ceil(per_row), ctx.flows, |rows| self.lay(rows, tool_groups, site, ctx))
+    }
+}
+
+impl BayRowsSolver {
+    /// The layout in `rows` rows, and whether its bays fit the cleanroom.
+    fn lay(&self, rows: usize, tool_groups: &[ToolGroup], site: &SiteSpec, ctx: &SolveContext<'_>) -> (Layout, bool) {
+        let n = tool_groups.len();
+        let pitch = site.bay_width_m + site.aisle_width_m;
+        let rows = rows.max(1);
         let per_row = n.div_ceil(rows).max(1); // spread evenly over the rows
         let longest = tool_groups.iter().map(|tg| bay_shape(tg, site, ctx).0).fold(0.0, f64::max);
         let row_pitch = longest + ROW_GAP_M;
@@ -67,7 +134,8 @@ impl LayoutSolver for BayRowsSolver {
                 py_repr(site.cleanroom_length_m)
             ));
         }
-        Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }
+        let fits = width <= site.cleanroom_width_m && length <= site.cleanroom_length_m;
+        (Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }, fits)
     }
 }
 
@@ -75,7 +143,10 @@ impl LayoutSolver for BayRowsSolver {
 /// front y and facing): pairwise swaps that shorten
 /// the flow-weighted port-to-port distance (first improvement first), from
 /// two starts: the groups' order, and the groups strung along the loop by
-/// following the heaviest flows. The better result wins (the first on a tie).
+/// following the heaviest flows. The better result wins (the first on a
+/// tie). Then simulated annealing (seeded, so the same inputs give the same
+/// layout) from the best, polished by swaps, replaces it where it is
+/// shorter.
 pub(crate) fn optimize(
     groups: &[ToolGroup],
     flows: &[(String, String, f64)],
@@ -134,7 +205,14 @@ pub(crate) fn optimize(
             best = Some((c, pos));
         }
     }
-    let pos = best.expect("two starts").1;
+    let (mut best_cost, mut pos) = best.expect("two starts");
+    for run in 0..ANNEAL_RUNS {
+        let tried = swaps(anneal(pos.clone(), &f, &d, run), &f, &d);
+        let c = cost(&tried);
+        if c < best_cost - 1e-9 * best_cost.abs().max(1.0) {
+            (best_cost, pos) = (c, tried);
+        }
+    }
     let mut order = vec![0; n];
     for (g, &s) in pos.iter().enumerate() {
         order[s] = g;
@@ -170,20 +248,76 @@ fn greedy(f: &[Vec<f64>], d: &[Vec<f64>]) -> Vec<usize> {
     pos
 }
 
+/// The part of the cost that involves group `a` or `b`.
+fn part(pos: &[usize], a: usize, b: usize, f: &[Vec<f64>], d: &[Vec<f64>]) -> f64 {
+    let mut c = 0.0;
+    for k in 0..pos.len() {
+        c += f[a][k] * d[pos[a]][pos[k]] + f[k][a] * d[pos[k]][pos[a]];
+        if k != a {
+            c += f[b][k] * d[pos[b]][pos[k]] + f[k][b] * d[pos[k]][pos[b]];
+        }
+    }
+    c
+}
+
+/// Simulated annealing on group swaps from `pos`: a swap that lengthens the
+/// cost by `delta` is taken with probability `exp(-delta / T)`; `T` starts at
+/// the mean lengthening of random swaps and cools geometrically to
+/// [`ANNEAL_COOLING_TO`] of it. Returns the best seen. Random stream:
+/// `PyRandom::new(run)`.
+fn anneal(mut pos: Vec<usize>, f: &[Vec<f64>], d: &[Vec<f64>], run: u64) -> Vec<usize> {
+    let n = pos.len();
+    if n < 2 {
+        return pos;
+    }
+    let mut rng = PyRandom::new(run);
+    let pick = |rng: &mut PyRandom| {
+        let a = (rng.random() * n as f64) as usize % n;
+        let b = (a + 1 + (rng.random() * (n - 1) as f64) as usize % (n - 1)) % n;
+        (a, b)
+    };
+    let delta = |pos: &mut Vec<usize>, a: usize, b: usize| {
+        let before = part(pos, a, b, f, d);
+        pos.swap(a, b);
+        let after = part(pos, a, b, f, d);
+        pos.swap(a, b);
+        after - before
+    };
+    let (mut up, mut ups) = (0.0, 0usize);
+    for _ in 0..20 * n {
+        let (a, b) = pick(&mut rng);
+        let dc = delta(&mut pos, a, b);
+        if dc > 0.0 {
+            up += dc;
+            ups += 1;
+        }
+    }
+    if ups == 0 {
+        return pos;
+    }
+    let moves = ANNEAL_MOVES_PER_GROUP * n;
+    let t0 = up / ups as f64;
+    let cool = wafertwin_numeric::math::pow(ANNEAL_COOLING_TO, 1.0 / moves as f64);
+    let (mut t, mut now, mut best_gain, mut best) = (t0, 0.0, 0.0, pos.clone());
+    for _ in 0..moves {
+        let (a, b) = pick(&mut rng);
+        let dc = delta(&mut pos, a, b);
+        if dc <= 0.0 || rng.random() < wafertwin_numeric::math::exp(-dc / t) {
+            pos.swap(a, b);
+            now += dc;
+            if now < best_gain {
+                (best_gain, best) = (now, pos.clone());
+            }
+        }
+        t *= cool;
+    }
+    best
+}
+
 /// Pairwise swaps from `pos` while one shortens the cost, first improvement first.
 fn swaps(mut pos: Vec<usize>, f: &[Vec<f64>], d: &[Vec<f64>]) -> Vec<usize> {
     let n = pos.len();
-    // the part of the cost that involves group a or b
-    let part = |pos: &[usize], a: usize, b: usize| {
-        let mut c = 0.0;
-        for k in 0..n {
-            c += f[a][k] * d[pos[a]][pos[k]] + f[k][a] * d[pos[k]][pos[a]];
-            if k != a {
-                c += f[b][k] * d[pos[b]][pos[k]] + f[k][b] * d[pos[k]][pos[b]];
-            }
-        }
-        c
-    };
+    let part = |pos: &[usize], a: usize, b: usize| part(pos, a, b, f, d);
     for _ in 0..MAX_PASSES {
         let mut improved = false;
         for a in 0..n {

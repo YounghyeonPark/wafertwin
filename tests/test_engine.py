@@ -456,6 +456,17 @@ def test_bay_rows_orders_bays_by_flow(tmp_path):
     rails = amhs.add_stocker(amhs.build_loop(spine), "STOCKER", -2.0)
     assert all(amhs.shortest_path_m(rails, "port-STOCKER", f"port-{b.id}") < 1e9 for b in spine.bays)
 
+    # the number of rows: fixed, or the one with the least flow distance
+    kw = {"equipment": fab.equipment, "flows": flows}
+    four = layout.BaySpineSolver(rows=4).solve(groups, fab.site, **kw)
+    assert len({(b.y_m + b.length_m if b.faces == "north" else b.y_m) for b in four.bays}) == 4
+    best = layout.BaySpineSolver(rows="best").solve(groups, fab.site, **kw)
+    assert layout.flow_distance_m(best, flows) <= layout.flow_distance_m(spine, flows) + 1e-6
+    with pytest.raises(ValueError):
+        layout.BayRowsSolver(rows=0)
+    with pytest.raises(ValueError):
+        layout.BayRowsSolver(rows="most")
+
 
 def test_event_log_stays_in_the_engine(fab, run2, tmp_path):
     groups, line, rails, events = run2

@@ -6,6 +6,16 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Layout search: `bay-rows` and `bay-spine` follow their pairwise swaps
+  with simulated annealing (4 seeded runs of 4,000 swaps a group; finds the
+  optimum of 7 groups in 3 rows, checked against all 5,040 orders), ~10 %
+  less flow distance on the large synthetic fab. Their layouts change;
+  `bay-grid` and the parity fixtures do not. Row count setting `rows`
+  (`wafertwin_layout::Rows`: `fewest`, a number, `best` = least flow
+  distance of the counts that fit; registry config `{"rows": ...}`,
+  `generate_with`, CLI `--layout-rows`, Python `BayRowsSolver(rows=...)`,
+  `BaySpineSolver(rows=...)`); `bay-grid` now rejects settings. Example
+  `layout_bench` (wafertwin-cli).
 - IFC models (M1): `wafertwin.ingest.ifc.read_ifc` reads tools (building
   element proxies, furnishing and distribution elements typed by
   `ObjectType` or their type object), bays (`BAY...` spaces) and the

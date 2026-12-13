@@ -101,8 +101,9 @@ The `bay-rows` solver (`--solver bay-rows`) puts the bays in as many rows
 as the cleanroom's width holds, and the AMHS loop snakes along the rows'
 fronts. It orders the bays by lot flow: `capacity.group_flows` gives the
 lots a month between tool groups, and pairwise swaps (from the groups'
-order and from a greedy chain along the heaviest flows) shorten the
-flow-weighted distance on the loop (`layout.flow_distance_m`).
+order and from a greedy chain along the heaviest flows), then simulated
+annealing (seeded, ~0.1 s for 30 groups) shorten the flow-weighted
+distance on the loop (`layout.flow_distance_m`).
 `wafertwin generate --rows 3` sizes the cleanroom for three rows
 (170 m x 98 m instead of 490 m x 36 m). Same fab, 30 days, 60 vehicles,
 stocker, intrabay:
@@ -110,12 +111,15 @@ stocker, intrabay:
 | layout | flow distance (M lot-m a month) | mean move (min) | mean CT (h) |
 | --- | --- | --- | --- |
 | `bay-grid`, one row, group order | 104.4 | 4.62 | 145.9 |
-| `bay-rows`, one row, by flow | 55.6 | 3.51 | 142.9 |
+| `bay-rows`, one row, by flow | 48.9 | 3.34 | 142.6 |
 | `bay-rows`, three rows, group order | 96.2 | 3.77 | 143.4 |
-| `bay-rows`, three rows, by flow | 47.9 | 3.08 | 141.8 |
+| `bay-rows`, three rows, by flow | 42.4 | 3.00 | 142.0 |
 
 Ordering by flow halves the distance and saves ~3 h of cycle time; rows
-save a little more on top.
+save a little more on top. Annealing after the swaps (in all tables here)
+shortens the distance by another ~10 % (swaps alone: 55.6 and 47.9) and the
+mean move by 3-5 %. The cycle time stays within its run-to-run noise
+(+/- 0.3 h), because transport is a small part of it.
 
 The `bay-spine` solver (`--solver bay-spine`) pairs the rows: the first
 row of a pair faces north (`Bay.faces`), the second south, across a 6 m
@@ -126,14 +130,30 @@ days, 60 vehicles, stocker, intrabay, both ordered by flow:
 
 | layout | flow distance (M lot-m a month) | mean move (min) | mean CT (h) |
 | --- | --- | --- | --- |
-| `bay-rows`, two rows (250 m x 67 m) | 33.5 | 2.93 | 141.3 |
-| `bay-spine`, one spine | 12.5 | 2.36 | 139.7 |
-| `bay-rows`, four rows (138 m x 129 m) | 43.7 | 3.02 | 141.5 |
-| `bay-spine`, two spines | 17.5 | 2.48 | 140.2 |
+| `bay-rows`, two rows (250 m x 67 m) | 29.9 | 2.82 | 141.0 |
+| `bay-spine`, one spine | 12.4 | 2.35 | 139.8 |
+| `bay-rows`, four rows (138 m x 129 m) | 39.0 | 2.95 | 141.4 |
+| `bay-spine`, two spines | 15.8 | 2.44 | 140.3 |
 
 The spine cuts the distance by ~60 % and vehicle utilization by a fifth
-(0.25 -> 0.20); with rail blocking and ports on the line moves are blocked
+(0.24 -> 0.20); with rail blocking and ports on the line moves are blocked
 0.1 min each, with no deadlock at the crossovers.
+
+Both solvers take the number of rows as a setting (`--layout-rows R`,
+`{"rows": R}`, Python `layout.BaySpineSolver(rows=R)`); `best` tries every
+row count whose bays fit the cleanroom and keeps the one with the least
+flow distance. More rows are not shorter by themselves. Flow distance in M
+lot-m a month by row count, same fab, the cleanroom's size left aside
+(`cargo run --release -p wafertwin-cli --example layout_bench -- SPEC`):
+
+| rows | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bay-rows` | 48.9 | 29.9 | 42.4 | 39.0 | 46.5 | 44.5 |
+| `bay-spine` | 23.8 | 12.4 | 18.2 | 15.8 | 18.5 | 18.9 |
+
+Two rows are best for this fab. Even counts suit the spine, which leaves an
+odd last row without a partner. The bays' area changes by less than 20 %
+over these counts.
 
 Bay buffers (`--bay-buffer K`, `Scenario.bay_buffer`) give each bay room for
 K lots per tool, counting the lots queued there and on their way; a lot
@@ -475,7 +495,7 @@ the individual tool:
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
-| `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL or global solvers, area and bay-length objectives |
+| `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |

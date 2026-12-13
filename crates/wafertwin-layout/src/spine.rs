@@ -4,7 +4,7 @@ use wafertwin_core::plugins::{LayoutSolver, SolveContext};
 use wafertwin_core::{Facing, Layout, SiteSpec, ToolGroup};
 use wafertwin_numeric::py_repr;
 
-use crate::rows::{ROW_GAP_M, optimize};
+use crate::rows::{ROW_GAP_M, Rows, choose_rows, optimize};
 use crate::{bay_shape, fill_bay};
 
 /// Width of a spine's central aisle between the facing bay fronts (m): room
@@ -26,6 +26,8 @@ pub const SPINE_AISLE_M: f64 = 6.0;
 pub struct BaySpineSolver {
     /// Order the bays by lot flow (else in the order of the tool groups).
     pub optimize: bool,
+    /// How many rows of bays (even counts pair every row).
+    pub rows: Rows,
 }
 
 impl BaySpineSolver {
@@ -38,7 +40,16 @@ impl LayoutSolver for BaySpineSolver {
         let n = tool_groups.len();
         let pitch = site.bay_width_m + site.aisle_width_m;
         let per_row = ((site.cleanroom_width_m / pitch).floor() as usize).clamp(1, n.max(1));
-        let rows = n.div_ceil(per_row).max(1);
+        choose_rows(self.rows, n, n.div_ceil(per_row), ctx.flows, |rows| self.lay(rows, tool_groups, site, ctx))
+    }
+}
+
+impl BaySpineSolver {
+    /// The layout in `rows` rows, and whether its bays fit the cleanroom.
+    fn lay(&self, rows: usize, tool_groups: &[ToolGroup], site: &SiteSpec, ctx: &SolveContext<'_>) -> (Layout, bool) {
+        let n = tool_groups.len();
+        let pitch = site.bay_width_m + site.aisle_width_m;
+        let rows = rows.max(1);
         let per_row = n.div_ceil(rows).max(1); // spread evenly over the rows
         let longest = tool_groups.iter().map(|tg| bay_shape(tg, site, ctx).0).fold(0.0, f64::max);
         let spine_pitch = 2.0 * longest + SPINE_AISLE_M + ROW_GAP_M;
@@ -76,6 +87,7 @@ impl LayoutSolver for BaySpineSolver {
                 py_repr(site.cleanroom_length_m)
             ));
         }
-        Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }
+        let fits = width <= site.cleanroom_width_m && length <= site.cleanroom_length_m;
+        (Layout { id: format!("layout-{}", site.id), site_id: site.id.clone(), bays, placements, issues }, fits)
     }
 }

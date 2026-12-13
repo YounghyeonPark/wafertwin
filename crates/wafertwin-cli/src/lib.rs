@@ -18,7 +18,7 @@ use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
 use wafertwin_analytics::Kpis;
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{BayBuffer, CoreError, Layout, RailBlocking, Registry, Scenario, SimEvent, write_jsonl};
-use wafertwin_layout::{BayGridSolver, export_usda, generate};
+use wafertwin_layout::{BayGridSolver, export_usda, generate_with};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_repr;
 use wafertwin_parquet::{write_events, write_readings};
@@ -69,6 +69,9 @@ pub struct Options {
     pub ports_on_line: bool,
     /// Layout solver (`bay-grid`, `bay-rows`, `bay-spine`); it gets the lot flows between tool groups.
     pub solver: String,
+    /// Rows of bays for `bay-rows` and `bay-spine`: a number, `fewest` or
+    /// `best` (`None`: as few as the width allows).
+    pub layout_rows: Option<String>,
     /// Bay buffers of this many lots per tool, with a buffer stocker in the middle of each AMHS lane.
     pub bay_buffer: Option<u32>,
     /// With bay buffers: lots a stocker holds (0: no limit).
@@ -96,6 +99,7 @@ impl Default for Options {
             rail_blocking_m: None,
             ports_on_line: false,
             solver: BayGridSolver::NAME.into(),
+            layout_rows: None,
             bay_buffer: None,
             stocker_lots: 0,
             stocker_handling_min: 0.0,
@@ -177,10 +181,14 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         Some(l) => l.clone(),
         None => step(
             "layout",
-            generate(
+            generate_with(
                 &groups,
                 &fab.site,
                 &opts.solver,
+                &opts.layout_rows.as_deref().map_or(serde_json::Value::Null, |r| match r.parse::<u64>() {
+                    Ok(n) => serde_json::json!({ "rows": n }),
+                    Err(_) => serde_json::json!({ "rows": r }),
+                }),
                 &registry,
                 &SolveContext { equipment: &fab.equipment, flows: &flows },
             ),

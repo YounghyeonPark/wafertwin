@@ -40,7 +40,12 @@ def synthetic_fab(
 def plan(products: str, routes_: str, equipment_: str, target_utilization: float = 0.85) -> str: ...
 def recipe_time_issues(products: str, routes_: str, recipes_: str) -> str: ...
 def generate_layout(
-    tool_groups: str, site: str, equipment_: str = "[]", solver: str = "bay-grid", flows: str = "[]"
+    tool_groups: str,
+    site: str,
+    equipment_: str = "[]",
+    solver: str = "bay-grid",
+    flows: str = "[]",
+    config: str = "null",
 ) -> str: ...
 def group_flows(products: str, routes_: str) -> str: ...
 def flow_distance_m(layout: str, flows: str) -> float: ...
@@ -135,4 +140,5 @@ def run(
     stocker_lots: int = 0,
     stocker_handling_min: float = 0.0,
     stocker_cranes: int = 1,
+    layout_rows: str | None = None,
 ) -> list[str]: ...

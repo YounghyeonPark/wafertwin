@@ -6,7 +6,7 @@ use serde_json::json;
 use wafertwin_amhs::{add_intrabay, add_stocker, build_loop, shortest_path_m};
 use wafertwin_core::plugins::{LayoutSolver, SolveContext};
 use wafertwin_core::{Layout, SiteSpec, ToolGroup, from_value};
-use wafertwin_layout::{BayGridSolver, BayRowsSolver, flow_distance_m};
+use wafertwin_layout::{BayGridSolver, BayRowsSolver, Rows, flow_distance_m};
 
 fn groups(n: usize) -> Vec<ToolGroup> {
     (0..n)
@@ -39,13 +39,16 @@ fn overlaps(l: &Layout) -> bool {
 fn one_row_without_flows_is_the_bay_grid() {
     let (g, s) = (groups(12), site(200.0));
     let ctx = SolveContext::default();
-    assert_eq!(BayRowsSolver { optimize: true }.solve(&g, &s, &ctx), BayGridSolver.solve(&g, &s, &ctx));
+    assert_eq!(
+        BayRowsSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx),
+        BayGridSolver.solve(&g, &s, &ctx)
+    );
 }
 
 #[test]
 fn bays_go_into_as_many_rows_as_the_width_needs() {
     let (g, s) = (groups(20), site(60.0)); // pitch 9 m: 6 a row, 4 rows of 5
-    let l = BayRowsSolver { optimize: false }.solve(&g, &s, &SolveContext::default());
+    let l = BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &SolveContext::default());
     assert!(l.issues.is_empty(), "{:?}", l.issues);
     let mut ys: Vec<f64> = l.bays.iter().map(|b| b.y_m).collect();
     ys.dedup();
@@ -57,8 +60,11 @@ fn bays_go_into_as_many_rows_as_the_width_needs() {
         let b = l.bays.iter().find(|b| b.id == p.bay).unwrap();
         assert!(p.x_m > b.x_m && p.x_m < b.x_m + b.width_m && p.y_m > b.y_m && p.y_m < b.y_m + b.length_m, "{p:?}");
     }
-    let narrow =
-        BayRowsSolver { optimize: false }.solve(&g, &site(60.0).clone_with_length(30.0), &SolveContext::default());
+    let narrow = BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(
+        &g,
+        &site(60.0).clone_with_length(30.0),
+        &SolveContext::default(),
+    );
     assert!(narrow.issues.iter().any(|i| i.contains("rows of bays need")), "{:?}", narrow.issues);
 }
 
@@ -75,8 +81,8 @@ impl WithLength for SiteSpec {
 fn ordering_by_flow_shortens_the_flow_distance() {
     let (g, s, flows) = (groups(20), site(60.0), chain(20));
     let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
-    let plain = BayRowsSolver { optimize: false }.solve(&g, &s, &ctx);
-    let opt = BayRowsSolver { optimize: true }.solve(&g, &s, &ctx);
+    let plain = BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx);
+    let opt = BayRowsSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let (a, b) = (flow_distance_m(&plain, &flows), flow_distance_m(&opt, &flows));
     assert!(b < 0.6 * a, "{a} -> {b} lot-m a month");
     assert!(!overlaps(&opt) && opt.issues.is_empty());
@@ -94,7 +100,7 @@ fn the_loop_through_the_rows_reaches_every_port_and_takes_stockers_and_intrabay_
     for n in [10, 15, 20] {
         // 2, 3 and 4 rows
         let (g, s) = (groups(n), site(50.0));
-        let l = BayRowsSolver { optimize: false }.solve(&g, &s, &SolveContext::default());
+        let l = BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &SolveContext::default());
         let loop_ = build_loop(&l, 3.0, 4);
         for a in &l.bays {
             for b in &l.bays {
@@ -111,4 +117,85 @@ fn the_loop_through_the_rows_reaches_every_port_and_takes_stockers_and_intrabay_
         let intra = add_intrabay(&with, &l, &g, &BTreeMap::new());
         assert!(intra.issues.is_empty(), "{n} bays: {:?}", intra.issues);
     }
+}
+
+/// Every order of `items` (Heap's algorithm).
+fn permutations(items: &mut Vec<ToolGroup>, k: usize, out: &mut Vec<Vec<ToolGroup>>) {
+    if k <= 1 {
+        out.push(items.clone());
+        return;
+    }
+    for i in 0..k {
+        permutations(items, k - 1, out);
+        let j = if k % 2 == 0 { i } else { 0 };
+        items.swap(j, k - 1);
+    }
+}
+
+/// Flows between all pairs, of uneven weights.
+fn dense(n: usize) -> Vec<(String, String, f64)> {
+    let mut f = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            let w = ((i * 3 + j * 5 + i * j) % 7) as f64;
+            if i != j && w > 0.0 {
+                f.push((format!("G{i:02}"), format!("G{j:02}"), w));
+            }
+        }
+    }
+    f
+}
+
+#[test]
+fn annealing_finds_the_best_order_of_a_small_line() {
+    // 7 groups in 3 rows: 5,040 orders, tried one by one
+    let (mut g, s, flows) = (groups(7), site(30.0), dense(7));
+    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let mut all = Vec::new();
+    permutations(&mut g, 7, &mut all);
+    let plain = BayRowsSolver { optimize: false, rows: Rows::Fewest };
+    let best = all.iter().map(|o| flow_distance_m(&plain.solve(o, &s, &ctx), &flows)).fold(f64::INFINITY, f64::min);
+    let solver = BayRowsSolver { optimize: true, rows: Rows::Fewest };
+    let got = solver.solve(&groups(7), &s, &ctx);
+    assert!((flow_distance_m(&got, &flows) - best).abs() < 1e-6 * best, "{} vs {best}", flow_distance_m(&got, &flows));
+    assert_eq!(got, solver.solve(&groups(7), &s, &ctx), "seeded: the same layout every time");
+}
+
+#[test]
+fn rows_can_be_fixed_or_chosen_by_flow_distance() {
+    let (g, s, flows) = (groups(20), site(60.0), chain(20)); // fewest rows: 4
+    let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
+    let rows_of = |l: &Layout| {
+        let mut ys: Vec<i64> = l.bays.iter().map(|b| b.front_y().round() as i64).collect();
+        ys.sort();
+        ys.dedup();
+        ys.len()
+    };
+    for r in 1..=6 {
+        // the bays spread evenly: 6 rows of at most 4 bays need only 5
+        let l = BayRowsSolver { optimize: true, rows: Rows::Fixed(r) }.solve(&g, &s, &ctx);
+        assert_eq!(rows_of(&l), if r == 6 { 5 } else { r });
+        assert_eq!(l.issues.iter().any(|i| i.contains("width")), r < 4, "{r} rows: {:?}", l.issues);
+    }
+    // best: the least flow distance of the row counts that fit (4, 5, 7, 10, 20 rows: the distinct ones)
+    let best = BayRowsSolver { optimize: true, rows: Rows::Best }.solve(&g, &s, &ctx);
+    assert!(best.issues.is_empty(), "{:?}", best.issues);
+    let d = flow_distance_m(&best, &flows);
+    for r in [4, 5, 7, 10, 20] {
+        let l = BayRowsSolver { optimize: true, rows: Rows::Fixed(r) }.solve(&g, &s, &ctx);
+        if l.issues.is_empty() {
+            assert!(d <= flow_distance_m(&l, &flows) + 1e-9, "{r} rows are shorter");
+        }
+    }
+    // the registry takes the setting
+    let mut registry = wafertwin_core::Registry::new();
+    wafertwin_layout::register(&mut registry);
+    let via = wafertwin_layout::generate_with(&g, &s, "bay-rows", &json!({"rows": "best"}), &registry, &ctx).unwrap();
+    assert_eq!(via, best);
+    let three = wafertwin_layout::generate_with(&g, &s, "bay-spine", &json!({"rows": 3}), &registry, &ctx).unwrap();
+    assert_eq!(rows_of(&three), 3);
+    for bad in [json!({"rows": 0}), json!({"rows": "most"}), json!({"cols": 2}), json!(3)] {
+        assert!(wafertwin_layout::generate_with(&g, &s, "bay-rows", &bad, &registry, &ctx).is_err(), "{bad}");
+    }
+    assert!(wafertwin_layout::generate_with(&g, &s, "bay-grid", &json!({"rows": 2}), &registry, &ctx).is_err());
 }

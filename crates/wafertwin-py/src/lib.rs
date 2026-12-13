@@ -252,17 +252,28 @@ fn recipe_time_issues(products: &str, routes_: &str, recipes_: &str) -> PyResult
     Ok(to_json(&wafertwin_capacity::recipe_time_issues(&products, &routes(routes_)?, &recipes)))
 }
 
-/// Lays out tool groups with a registered solver (`bay-grid`, `bay-rows`).
+/// Lays out tool groups with a registered solver (`bay-grid`, `bay-rows`,
+/// `bay-spine`); `config`: the solver's settings as JSON (`{"rows": R}`, R a
+/// number, `"fewest"` or `"best"`).
 /// `flows`: JSON list of `[from_group, to_group, lots_a_month]`. Returns the layout as JSON.
 #[pyfunction]
-#[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid", flows="[]"))]
-fn generate_layout(tool_groups: &str, site: &str, equipment_: &str, solver: &str, flows: &str) -> PyResult<String> {
+#[pyo3(signature = (tool_groups, site, equipment_="[]", solver="bay-grid", flows="[]", config="null"))]
+fn generate_layout(
+    tool_groups: &str,
+    site: &str,
+    equipment_: &str,
+    solver: &str,
+    flows: &str,
+    config: &str,
+) -> PyResult<String> {
     let groups: Vec<ToolGroup> = list("tool_groups", tool_groups)?;
     let site: SiteSpec = one("site", site)?;
     let eq = equipment(equipment_)?;
     let flows: Vec<(String, String, f64)> = serde_json::from_str(flows).map_err(|e| err("flows", e))?;
     let ctx = SolveContext { equipment: &eq, flows: &flows };
-    let layout = wafertwin_layout::generate(&groups, &site, solver, &registry(), &ctx).map_err(|e| err("layout", e))?;
+    let config: serde_json::Value = serde_json::from_str(config).map_err(|e| err("config", e))?;
+    let layout = wafertwin_layout::generate_with(&groups, &site, solver, &config, &registry(), &ctx)
+        .map_err(|e| err("layout", e))?;
     Ok(to_json(&layout))
 }
 
@@ -613,7 +624,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
-                    stocker_cranes=1))]
+                    stocker_cranes=1, layout_rows=None))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -637,6 +648,7 @@ fn run(
     stocker_lots: u32,
     stocker_handling_min: f64,
     stocker_cranes: u32,
+    layout_rows: Option<String>,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -659,6 +671,7 @@ fn run(
         stocker_lots,
         stocker_handling_min,
         stocker_cranes,
+        layout_rows,
     };
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;

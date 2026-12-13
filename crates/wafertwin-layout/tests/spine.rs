@@ -6,7 +6,7 @@ use serde_json::json;
 use wafertwin_amhs::{add_intrabay, add_stocker, build_loop, shortest_path_m};
 use wafertwin_core::plugins::{LayoutSolver, SolveContext};
 use wafertwin_core::{Facing, Layout, SiteSpec, ToolGroup, from_value};
-use wafertwin_layout::{BayRowsSolver, BaySpineSolver, SPINE_AISLE_M, flow_distance_m};
+use wafertwin_layout::{BayRowsSolver, BaySpineSolver, Rows, SPINE_AISLE_M, flow_distance_m};
 
 fn groups(n: usize) -> Vec<ToolGroup> {
     (0..n)
@@ -47,7 +47,7 @@ fn all_ports_reach_each_other(l: &Layout, graph: &wafertwin_core::AmhsGraph) {
 #[test]
 fn rows_pair_up_facing_each_other_across_the_aisle() {
     let (g, s) = (groups(20), site(60.0)); // pitch 9 m: 6 a row, 4 rows of 5, 2 spines
-    let l = BaySpineSolver { optimize: false }.solve(&g, &s, &SolveContext::default());
+    let l = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &SolveContext::default());
     assert!(l.issues.is_empty(), "{:?}", l.issues);
     assert!(!overlaps(&l));
     let north: Vec<_> = l.bays.iter().filter(|b| b.faces == Facing::North).collect();
@@ -69,7 +69,7 @@ fn rows_pair_up_facing_each_other_across_the_aisle() {
         }
     }
     let short = SiteSpec { cleanroom_length_m: 50.0, ..s };
-    let l = BaySpineSolver { optimize: false }.solve(&g, &short, &SolveContext::default());
+    let l = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &short, &SolveContext::default());
     assert!(l.issues.iter().any(|i| i.contains("rows of bays need")), "{:?}", l.issues);
 }
 
@@ -78,7 +78,7 @@ fn the_racetracks_reach_every_port_and_take_stockers_and_intrabay_rails() {
     for n in [5, 10, 15, 20] {
         // 1 to 4 rows: half a spine, a spine, a spine and a half, two spines
         let (g, s) = (groups(n), site(50.0));
-        let l = BaySpineSolver { optimize: false }.solve(&g, &s, &SolveContext::default());
+        let l = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &SolveContext::default());
         let graph = build_loop(&l, 3.0, 4);
         all_ports_reach_each_other(&l, &graph);
         let x = l.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
@@ -102,7 +102,7 @@ fn the_racetracks_reach_every_port_and_take_stockers_and_intrabay_rails() {
 #[test]
 fn crossovers_keep_moves_across_the_aisle_short() {
     let (g, s) = (groups(10), site(50.0)); // one spine, 5 bays a side
-    let l = BaySpineSolver { optimize: false }.solve(&g, &s, &SolveContext::default());
+    let l = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &SolveContext::default());
     let graph = build_loop(&l, 3.0, 4);
     let bay = |faces: Facing, k: usize| {
         let mut v: Vec<_> = l.bays.iter().filter(|b| b.faces == faces).collect();
@@ -121,9 +121,9 @@ fn crossovers_keep_moves_across_the_aisle_short() {
 fn a_spine_shortens_the_flow_distance_of_the_same_rows() {
     let (g, s, flows) = (groups(20), site(60.0), chain(20));
     let ctx = SolveContext { flows: &flows, ..SolveContext::default() };
-    let rows = BayRowsSolver { optimize: true }.solve(&g, &s, &ctx);
-    let plain = BaySpineSolver { optimize: false }.solve(&g, &s, &ctx);
-    let spine = BaySpineSolver { optimize: true }.solve(&g, &s, &ctx);
+    let rows = BayRowsSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);
+    let plain = BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx);
+    let spine = BaySpineSolver { optimize: true, rows: Rows::Fewest }.solve(&g, &s, &ctx);
     let (r, p, sp) = (flow_distance_m(&rows, &flows), flow_distance_m(&plain, &flows), flow_distance_m(&spine, &flows));
     assert!(sp < p, "{p} -> {sp}");
     assert!(sp < 0.85 * r, "rows {r}, spine {sp} lot-m a month");
@@ -138,9 +138,9 @@ fn lane_stockers_go_into_every_lane_and_reach_every_bay() {
     let ctx = SolveContext::default();
     // bay-rows: 3 rows, a lane each; bay-spine: 3 rows, a spine (2 lanes) and half a spine (1 lane)
     for (l, lanes) in [
-        (BayRowsSolver { optimize: false }.solve(&g, &s, &ctx), 3),
-        (BaySpineSolver { optimize: false }.solve(&g, &s, &ctx), 3),
-        (BayRowsSolver { optimize: false }.solve(&groups(4), &site(200.0), &ctx), 1),
+        (BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx), 3),
+        (BaySpineSolver { optimize: false, rows: Rows::Fewest }.solve(&g, &s, &ctx), 3),
+        (BayRowsSolver { optimize: false, rows: Rows::Fewest }.solve(&groups(4), &site(200.0), &ctx), 1),
     ] {
         let x = l.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         let graph = add_stocker(&build_loop(&l, 3.0, 4), "STOCKER", x).unwrap();

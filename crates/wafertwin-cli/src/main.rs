@@ -20,7 +20,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--intrabay]
-                   [--solver bay-grid|bay-rows|bay-spine]
+                   [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N]]
 
@@ -33,6 +33,9 @@ the spec replace the capacity plan.
 orders them by lot flow (default bay-grid: one row in tool-group order);
 bay-spine does the same with the rows in pairs facing each other across an
 aisle, each aisle served by a racetrack with crossovers at every bay.
+Both order the bays by simulated annealing on the flow-weighted distance.
+--layout-rows R gives them R rows of bays instead of as few as fit; best tries
+every row count whose bays fit the cleanroom and keeps the shortest flow distance.
 --format parquet writes events.parquet and sensors*.parquet instead of
 events.jsonl and sensors*.csv (much smaller for large fabs).
 --scene-hours puts only the first H hours into scene.json for the 3D viewer.
@@ -245,6 +248,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
                 opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?
             }
             "--solver" => opts.solver = value(a)?,
+            "--layout-rows" => opts.layout_rows = Some(value(a)?),
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),

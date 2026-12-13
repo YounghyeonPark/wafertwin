@@ -19,11 +19,11 @@ mod rows;
 mod spine;
 mod usd;
 
-use wafertwin_core::plugins::{LayoutSolver, PluginError, SolveContext};
+use wafertwin_core::plugins::{LayoutSolver, PluginConfig, PluginError, SolveContext, config_error};
 use wafertwin_core::{Bay, Facing, Layout, Placement, Registry, SiteSpec, ToolGroup};
 use wafertwin_numeric::{py_repr, py_round};
 
-pub use rows::{BayRowsSolver, ROW_GAP_M, flow_distance_m};
+pub use rows::{BayRowsSolver, ROW_GAP_M, Rows, flow_distance_m};
 pub use spine::{BaySpineSolver, SPINE_AISLE_M};
 pub use usd::{LayoutError, SensorsOf, export_usda, usda_text};
 
@@ -125,9 +125,34 @@ fn fill_bay(
 
 /// Registers the built-in solvers.
 pub fn register(registry: &mut Registry) {
-    registry.layout_solvers.register(BayGridSolver::NAME, |_| Ok(Box::new(BayGridSolver)));
-    registry.layout_solvers.register(BayRowsSolver::NAME, |_| Ok(Box::new(BayRowsSolver { optimize: true })));
-    registry.layout_solvers.register(BaySpineSolver::NAME, |_| Ok(Box::new(BaySpineSolver { optimize: true })));
+    registry.layout_solvers.register(BayGridSolver::NAME, |c| match c {
+        PluginConfig::Null => Ok(Box::new(BayGridSolver)),
+        _ => config_error("takes no settings"),
+    });
+    registry
+        .layout_solvers
+        .register(BayRowsSolver::NAME, |c| Ok(Box::new(BayRowsSolver { optimize: true, rows: rows_of(c)? })));
+    registry
+        .layout_solvers
+        .register(BaySpineSolver::NAME, |c| Ok(Box::new(BaySpineSolver { optimize: true, rows: rows_of(c)? })));
+}
+
+/// The `rows` setting of `bay-rows` and `bay-spine`: `null` or `{"rows": R}`
+/// with R a whole number >= 1, `"fewest"` or `"best"` ([`Rows`]).
+fn rows_of(config: &PluginConfig) -> Result<Rows, String> {
+    match config {
+        PluginConfig::Null => Ok(Rows::Fewest),
+        PluginConfig::Object(m) if m.keys().all(|k| k == "rows") => match m.get("rows") {
+            None | Some(PluginConfig::Null) => Ok(Rows::Fewest),
+            Some(PluginConfig::String(s)) if s == "fewest" => Ok(Rows::Fewest),
+            Some(PluginConfig::String(s)) if s == "best" => Ok(Rows::Best),
+            Some(v) => match v.as_u64() {
+                Some(r) if r >= 1 => Ok(Rows::Fixed(r as usize)),
+                _ => Err(format!("rows must be a whole number of at least 1, \"fewest\" or \"best\", not {v}")),
+            },
+        },
+        _ => Err(format!("settings are {{\"rows\": R}}, not {config}")),
+    }
 }
 
 /// Lays out `tool_groups` with the named solver from `registry`.
@@ -138,5 +163,18 @@ pub fn generate(
     registry: &Registry,
     ctx: &SolveContext<'_>,
 ) -> Result<Layout, PluginError> {
-    Ok(registry.layout_solvers.get(solver)?.solve(tool_groups, site, ctx))
+    generate_with(tool_groups, site, solver, &PluginConfig::Null, registry, ctx)
+}
+
+/// [`generate`] with the solver's settings (e.g. `{"rows": 3}` for
+/// `bay-rows` and `bay-spine`).
+pub fn generate_with(
+    tool_groups: &[ToolGroup],
+    site: &SiteSpec,
+    solver: &str,
+    config: &PluginConfig,
+    registry: &Registry,
+    ctx: &SolveContext<'_>,
+) -> Result<Layout, PluginError> {
+    Ok(registry.layout_solvers.get_with(solver, config)?.solve(tool_groups, site, ctx))
 }
