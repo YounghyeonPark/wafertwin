@@ -9,6 +9,28 @@
 //! `events.parquet`, `sensors.parquet` and `sensors_trace.parquet` instead. Their text is what the Python reference writes, except that
 //! line ends are `\n` on every platform (the CSVs use `\r\n`, as Python's
 //! `csv` module does) and the layout has the overlap fix of wafertwin-layout.
+//!
+//! The binary `wafertwin` (`cargo install wafertwin-cli`) wraps
+//! [`run_example`] (`wafertwin run`) and [`tune_release`] (`wafertwin
+//! tune`). From Rust:
+//!
+//! ```no_run
+//! use std::path::Path;
+//! use wafertwin_cli::{Control, Format, Options, run_example, tune_release};
+//!
+//! let spec = Path::new("examples/minifab/fabspec.json");
+//! let opts = Options::default().with(|o| {
+//!     o.horizon_h = 24.0 * 30.0;
+//!     o.format = Format::Parquet;
+//! });
+//! let summary = run_example(spec, Path::new("out"), &opts)?;
+//! println!("{} lots shipped", summary.kpis.lots_shipped);
+//!
+//! // the tightest workload limit that ships at least 99 % as many lots
+//! let tuned = tune_release(spec, &opts, Control::Workload, 0.01, 0.05, &mut |_| {})?;
+//! println!("{:?}", tuned.tightest.map(|t| t.limit));
+//! # Ok::<(), wafertwin_cli::BoxError>(())
+//! ```
 
 use std::collections::BTreeMap;
 use std::error::Error;

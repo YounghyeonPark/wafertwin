@@ -219,6 +219,8 @@ path entries carry `version`, kept in step by release-please `extra-files`
 (one jsonpath per crate). Flow per release: after the PyPI publish,
 `git pull`, `cargo build` (Cargo.lock picks up the version), commit the
 lock, then `cargo publish --workspace` with the local token
+(crate pages: `crates/*/README.md`, doctests in the crate docs of core,
+sim, analytics, cli; CI builds the API docs with `-D warnings`)
 (`~/.cargo/credentials.toml`); crates.io rate-limits new crates, rerun
 for the rest.
 

@@ -1,4 +1,4 @@
-//! wafertwin-connect (M10): bring real fab data in as [`SimEvent`]s.
+//! wafertwin-connect (M10): bring real fab data in as [`SimEvent`](wafertwin_core::SimEvent)s.
 //!
 //! Built-in: `replay` re-plays a JSONL event log marked as live, which is
 //! handy for testing viewers and analytics. MES, SECS/GEM and OPC UA adapters

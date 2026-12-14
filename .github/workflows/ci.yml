@@ -77,6 +77,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: API docs build as on docs.rs (no broken links)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo doc --workspace --no-deps --exclude wafertwin-py
+        env:
+          RUSTDOCFLAGS: -D warnings
       - name: Schema in spec/ matches the Rust types
         run: cargo run -q -p wafertwin-cli -- schema --check
       - name: Python API on the engine, against the frozen fixtures

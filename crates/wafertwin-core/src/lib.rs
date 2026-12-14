@@ -3,6 +3,32 @@
 //! Modules talk to each other only through the types in [`models`]. Parse
 //! external JSON with [`from_json`] or [`from_value`]: they reject unknown
 //! fields and check value constraints, like the Python reference does.
+//!
+//! The types are `#[non_exhaustive]` (ADR 0008): new fields come in minor
+//! versions. Outside this crate, build them from `default()` (required
+//! fields empty or zero, the rest at their serde defaults) or `new(..)`,
+//! then set fields, or read them from JSON:
+//!
+//! ```
+//! use wafertwin_core::{ProductSpec, Scenario, ToolGroup, from_json};
+//!
+//! let scenario = Scenario::new("base").with(|s| {
+//!     s.horizon_h = 24.0 * 30.0;
+//!     s.failures = false;
+//! });
+//! assert_eq!(scenario.max_batch_wait_min, 60.0); // a serde default
+//!
+//! let product: ProductSpec =
+//!     from_json(r#"{"id": "P1", "name": "Logic", "route_id": "R1", "wafer_starts_per_month": 5000}"#)?;
+//! assert_eq!(product.lot_size, 25);
+//!
+//! let mut group = ToolGroup::default();
+//! group.id = "LITHO".into();
+//! group.equipment_type = "LITHO".into();
+//! group.count = 3;
+//! assert_eq!(group.dispatch_rule, "fifo");
+//! # Ok::<(), wafertwin_core::CoreError>(())
+//! ```
 
 pub mod error;
 pub mod events;

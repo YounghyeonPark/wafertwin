@@ -3,7 +3,7 @@
 //! Modules talk to each other only through these types. Keep changes
 //! backwards compatible and bump [`SCHEMA_VERSION`] (semver) when they are not.
 //! Every type rejects unknown fields; value constraints are checked by
-//! [`Validate`](crate::Validate).
+//! [`Validate`].
 
 use std::collections::BTreeMap;
 

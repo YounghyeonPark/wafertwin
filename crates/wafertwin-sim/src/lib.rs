@@ -164,6 +164,40 @@
 //! The engine reproduces the Python reference event for event: the same heap
 //! order (time, then insertion sequence), the same random draws in the same
 //! order, and the same floating-point operations.
+//!
+//! A two-step line with one tool per group, run for a week:
+//!
+//! ```
+//! use std::collections::BTreeMap;
+//! use serde_json::json;
+//! use wafertwin_core::{EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, ToolGroup, from_value};
+//! use wafertwin_sim::SimInput;
+//!
+//! let products: Vec<ProductSpec> =
+//!     vec![from_value(json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 20000}))?];
+//! let route: Route = from_value(json!({"id": "R", "steps": [
+//!     {"id": "R-1", "name": "litho", "tool_group": "LITHO", "process_time_min": 40.0},
+//!     {"id": "R-2", "name": "etch", "tool_group": "ETCH", "process_time_min": 30.0}]}))?;
+//! let routes = BTreeMap::from([(route.id.clone(), route)]);
+//! let mut groups = Vec::new();
+//! let mut equipment = BTreeMap::new();
+//! for g in ["LITHO", "ETCH"] {
+//!     groups.push(from_value::<ToolGroup>(json!({"id": g, "equipment_type": g, "count": 1}))?);
+//!     equipment.insert(g.to_string(), from_value::<EquipmentType>(json!({"id": g, "name": g, "footprint_m": [3.0, 2.0]}))?);
+//! }
+//! let layout = Layout::default(); // tools get default names, moves a fixed time
+//! let scenario = Scenario::new("week").with(|s| {
+//!     s.horizon_h = 24.0 * 7.0;
+//!     s.transport_min = Some(5.0);
+//! });
+//! let mut registry = Registry::new();
+//! wafertwin_sim::register(&mut registry); // dispatchers and maintenance policies
+//! let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+//! let events = wafertwin_sim::run(input, &registry)?;
+//! let shipped = events.iter().filter(|e| e.kind == EventKind::LotShip).count();
+//! assert!(shipped > 100, "{shipped}");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod dispatch;
 pub mod maintenance;

@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories = ["simulation", "science", "command-line-utilities"]
 
 [[bin]]
 name = "wafertwin"

@@ -3,6 +3,25 @@
 //! Port of the Python reference `wafertwin.analytics`; `kpis.json` is identical
 //! (checked by `tests/parity.rs`). Sums run in event order with Python's
 //! `sum()`, so the rounded KPIs match in every digit.
+//!
+//! [`compute`] takes all events at once; [`Kpi`] takes them one by one (a
+//! streamed run, a live source):
+//!
+//! ```
+//! use wafertwin_core::{EventKind, SimEvent};
+//!
+//! let lot = |t, kind| SimEvent::new(t, kind).with(|e| e.lot_id = Some("P-L00000".into()));
+//! let events = [lot(0.0, EventKind::LotRelease), lot(600.0, EventKind::LotShip)];
+//! let kpis = wafertwin_analytics::compute(&events, None)?;
+//! assert_eq!((kpis.lots_shipped, kpis.mean_cycle_time_h), (1, Some(10.0)));
+//!
+//! let mut kpi = wafertwin_analytics::Kpi::new(None);
+//! for e in &events {
+//!     kpi.push(e)?;
+//! }
+//! assert_eq!(kpi.finish()?, kpis);
+//! # Ok::<(), wafertwin_analytics::AnalyticsError>(())
+//! ```
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
