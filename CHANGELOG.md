@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.5.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+
+### Features
+
+* **sensors:** noise bursts, dropouts and a KPI for false-alarm maintenances (schema 0.32.0) ([b1f1ed9](https://github.com/YounghyeonPark/wafertwin/commit/b1f1ed9cfdd5684d346333176845141d361d2a09))
+* **sim:** maintenance policies see the next PM and the group, maintain in a PM or ask again later ([bbc029e](https://github.com/YounghyeonPark/wafertwin/commit/bbc029e69bb56bd359f82b624391edca32437c06))
+
 ## [0.4.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
