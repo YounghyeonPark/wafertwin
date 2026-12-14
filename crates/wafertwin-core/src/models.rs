@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.34.0";
+pub const SCHEMA_VERSION: &str = "0.35.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -660,6 +660,37 @@ pub struct SensorSpec {
     /// Faults of the sensor itself: readings labelled `sensor_fault` while one lasts
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fault: Option<SensorFault>,
+    /// Run-to-run control of the process this sensor measures: corrections that cancel slow deviations (and part of the failure precursors)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apc: Option<Apc>,
+}
+
+/// Run-to-run control (APC) of the process a sensor measures: an EWMA
+/// controller. After each job (a stretch of `PROD`) the tool's correction
+/// moves by `weight` x the job's mean deviation of the settled, sound
+/// readings from their targets; readings in the drift states show the
+/// corrected process. A PM or a repair resets the correction.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Apc {
+    /// Weight of the last job's deviation (EWMA lambda)
+    #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1))]
+    pub weight: f64,
+    /// Largest correction either way (same unit); none: unlimited
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub max_correction: Option<f64>,
+}
+
+impl Validate for Apc {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).gt("weight", self.weight, 0.0).le("weight", self.weight, 1.0).gt_opt(
+            "max_correction",
+            self.max_correction,
+            0.0,
+        );
+    }
 }
 
 impl Validate for SensorSpec {
@@ -672,6 +703,9 @@ impl Validate for SensorSpec {
             .ge("time_constant_min", self.time_constant_min, 0.0);
         if let Some(f) = &self.fault {
             f.check(&format!("{path}.fault"), issues);
+        }
+        if let Some(a) = &self.apc {
+            a.check(&format!("{path}.apc"), issues);
         }
     }
 }

@@ -432,7 +432,14 @@ for the rest.
    `crates/wafertwin-sensors/tests/averted.rs`). Example, 60 days, every type
    `lead_h` 4 / recall 0.8 / 1.5 h: failures 68 -> 17, CT 13.37 -> 12.45 h.
    Open: false alarms (roadmap 4), calibrating lead/recall from synthetic
-   sensor alarms, APC (setting changes on alarms). Context done 2026-12-14
+   sensor alarms. APC done 2026-12-15, schema 0.35.0: `SensorSpec.apc`
+   (`Apc` weight, max_correction) in wafertwin-sensors, not the sim: a
+   job = a PROD segment; at a segment change c += w x mean(value -
+   target) of its settled sound readings (clamped); value -= c in drift
+   states; renewal resets c (tests `realism.rs` apc_*). Mini fab 60 days,
+   all sensors: false alarms 49 -> 7/4/3 (w 0.05/0.1/0.3), detected 67 ->
+   68/67/10 of 68, leads shorter. Open: APC driven by the policy (the
+   sim's settings), calibrating monitoring under APC. Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

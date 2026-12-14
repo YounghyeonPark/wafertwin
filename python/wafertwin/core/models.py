@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.34.0"
+SCHEMA_VERSION = "0.35.0"
 
 
 class _Model(BaseModel):
@@ -246,6 +246,19 @@ class SensorFault(_Model):
         return self
 
 
+class Apc(_Model):
+    """Run-to-run control (APC) of the process a sensor measures: an EWMA
+    controller. After each job (a stretch of ``PROD``) the tool's correction
+    moves by ``weight`` x the job's mean deviation of the settled, sound
+    readings from their targets; readings in the drift states show the
+    corrected process. A PM or a repair resets the correction."""
+
+    weight: float = Field(gt=0, le=1, description="Weight of the last job's deviation (EWMA lambda)")
+    max_correction: float | None = Field(
+        default=None, gt=0, description="Largest correction either way (same unit); none: unlimited"
+    )
+
+
 class SensorSpec(_Model):
     """One sensor designed into an equipment type.
 
@@ -281,6 +294,11 @@ class SensorSpec(_Model):
     )
     fault: SensorFault | None = Field(
         default=None, description="Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
+    )
+    apc: Apc | None = Field(
+        default=None,
+        description="Run-to-run control of the process this sensor measures: corrections that cancel slow"
+        " deviations (and part of the failure precursors)",
     )
 
 

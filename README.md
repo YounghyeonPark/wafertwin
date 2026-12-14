@@ -797,6 +797,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   and `duration_h`) come at the same times on all those sensors of a tool,
   each in its own kind: a common-cause fault to tell apart from a tool
   problem.
+- Run-to-run control: a sensor's `apc` (`weight`, optional
+  `max_correction`) is an EWMA controller of the process it measures.
+  After each job the tool's correction moves by `weight` x the job's mean
+  deviation from the targets; readings in the drift states show the
+  corrected process, and a PM or repair resets it. It cancels slow
+  deviations (ageing, tool offsets, setting errors) and so false alarms,
+  but it also chases the precursor ramp before a failure. Mini fab, 60
+  days, APC on every sensor: false alarms 49 -> 7 / 4 / 3 at weight 0.05 /
+  0.1 / 0.3, failures detected 67 -> 68 / 67 / 10 of 68, median lead per
+  type 3.5-8.9 h -> 2.1-6.1 / 1.5-5.1 / 0.2-3.7 h.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
@@ -850,7 +860,7 @@ the individual tool:
 | `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), SMAT2022 floors and OHT networks (`smat2022`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
-| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics, common-cause faults | Faults learned from real sensor data |
+| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics, common-cause faults, run-to-run control | Faults learned from real sensor data |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |

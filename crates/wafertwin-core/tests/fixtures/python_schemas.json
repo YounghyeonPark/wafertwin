@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "Route": {
   "$defs": {
@@ -309,11 +309,43 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/Route.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/Route.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "EquipmentType": {
   "$defs": {
+   "Apc": {
+    "additionalProperties": false,
+    "description": "Run-to-run control (APC) of the process a sensor measures: an EWMA\ncontroller. After each job (a stretch of ``PROD``) the tool's correction\nmoves by ``weight`` x the job's mean deviation of the settled, sound\nreadings from their targets; readings in the drift states show the\ncorrected process. A PM or a repair resets the correction.",
+    "properties": {
+     "weight": {
+      "description": "Weight of the last job's deviation (EWMA lambda)",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Weight",
+      "type": "number"
+     },
+     "max_correction": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Largest correction either way (same unit); none: unlimited",
+      "title": "Max Correction"
+     }
+    },
+    "required": [
+     "weight"
+    ],
+    "title": "Apc",
+    "type": "object"
+   },
    "ConditionMonitoring": {
     "additionalProperties": false,
     "description": "Condition monitoring of an equipment type (ADR 0007): a detector that\nraises a ``condition_alarm`` ``lead_h`` before a share ``recall`` of the\nfailures. A ``Scenario.maintenance_policy`` decides whether the tool is\nmaintained, which averts the failure.",
@@ -605,6 +637,18 @@
       ],
       "default": null,
       "description": "Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
+     },
+     "apc": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Apc"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Run-to-run control of the process this sensor measures: corrections that cancel slow deviations (and part of the failure precursors)"
      }
     },
     "required": [
@@ -841,8 +885,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -885,8 +929,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "Layout": {
   "$defs": {
@@ -1015,8 +1059,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/Layout.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/Layout.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1143,8 +1187,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "Scenario": {
   "$defs": {
@@ -1421,8 +1465,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1572,11 +1616,43 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "SensorSpec": {
   "$defs": {
+   "Apc": {
+    "additionalProperties": false,
+    "description": "Run-to-run control (APC) of the process a sensor measures: an EWMA\ncontroller. After each job (a stretch of ``PROD``) the tool's correction\nmoves by ``weight`` x the job's mean deviation of the settled, sound\nreadings from their targets; readings in the drift states show the\ncorrected process. A PM or a repair resets the correction.",
+    "properties": {
+     "weight": {
+      "description": "Weight of the last job's deviation (EWMA lambda)",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Weight",
+      "type": "number"
+     },
+     "max_correction": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Largest correction either way (same unit); none: unlimited",
+      "title": "Max Correction"
+     }
+    },
+    "required": [
+     "weight"
+    ],
+    "title": "Apc",
+    "type": "object"
+   },
    "SensorFault": {
     "additionalProperties": false,
     "description": "Random faults of a sensor (not of the tool): they start at exponential\nintervals, ``per_week`` on average per tool, and last ``duration_h``.",
@@ -1758,6 +1834,18 @@
     ],
     "default": null,
     "description": "Faults of the sensor itself: readings labelled `sensor_fault` while one lasts"
+   },
+   "apc": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/Apc"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Run-to-run control of the process this sensor measures: corrections that cancel slow deviations (and part of the failure precursors)"
    }
   },
   "required": [
@@ -1768,8 +1856,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -1882,8 +1970,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "Recipe": {
   "$defs": {
@@ -1981,8 +2069,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.35.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2033,7 +2121,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.34.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.35.0"
  }
 }

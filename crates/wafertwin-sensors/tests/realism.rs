@@ -233,3 +233,100 @@ fn a_common_cause_needs_one_rate_and_duration() {
     let err = eq.unwrap_err().to_string();
     assert!(err.contains("psu") && err.contains("sensors[1].fault"), "{err}");
 }
+
+/// A 60-min job every 2 h for two weeks; with `pm` a PM at day 7, with
+/// `fail` a failure at day 10 (repaired after 2 h).
+fn jobs(pm: bool, fail: bool) -> Vec<SimEvent> {
+    let mut events = vec![state(0.0, "IDLE")];
+    let mut t: f64 = 60.0;
+    while t < 14.0 * 1440.0 {
+        let slot = |day: f64| t >= day * 1440.0 && t < day * 1440.0 + 120.0;
+        let (pm_now, fail_now) = (pm && slot(7.0), fail && slot(10.0));
+        if pm_now {
+            events.push(state(t, "PM"));
+            events.push(state(t + 60.0, "IDLE"));
+        } else if fail_now {
+            let mut e = SimEvent::new(t, EventKind::Failure);
+            e.tool_id = Some("E-01".into());
+            events.push(e);
+            events.push(state(t, "DOWN"));
+            let mut e = SimEvent::new(t + 120.0, EventKind::Repair);
+            e.tool_id = Some("E-01".into());
+            events.push(e);
+            events.push(state(t + 120.0, "IDLE"));
+        } else {
+            let mut e = SimEvent::new(t, EventKind::TrackIn);
+            e.tool_id = Some("E-01".into());
+            e.lot_id = Some(format!("L{t}").into());
+            e.step_id = Some("s".into());
+            events.push(e);
+            events.push(state(t, "PROD"));
+            events.push(state(t + 60.0, "IDLE"));
+        }
+        t += 120.0;
+    }
+    events.push(state(14.0 * 1440.0, "IDLE"));
+    events
+}
+
+fn controlled(sensor: Value, events: &[SimEvent]) -> (Vec<wafertwin_core::SensorReading>, Vec<SimEvent>) {
+    let mut x = json!({"id": "x", "name": "x", "unit": "u", "level": {"IDLE": 100.0, "PROD": 100.0, "PM": 0.0},
+        "noise_std": 0.5, "high_limit": 110.0});
+    x.as_object_mut().unwrap().extend(sensor.as_object().unwrap().clone());
+    let eq: EquipmentType = from_value(json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0],
+        "degradation_window_h": 12.0, "sensors": [x]}))
+    .unwrap();
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 5.0;
+        v
+    };
+    readings(events, &tools(&eq), &sampling, &Context::default()).unwrap()
+}
+
+#[test]
+fn apc_cancels_ageing_and_starts_afresh_after_a_pm() {
+    let events = jobs(true, false);
+    let (plain, alarms) = controlled(json!({"aging_per_day": 3.0}), &events);
+    let (rows, apc_alarms) = controlled(json!({"aging_per_day": 3.0, "apc": {"weight": 0.5}}), &events);
+    // 3 a day crosses the limit at 110 after ~3 days without control, never with it
+    let pm_t = 7.0 * 1440.0 + 60.0;
+    assert!(alarms.iter().all(|a| a.t > 2.5 * 1440.0) && alarms.iter().any(|a| a.t < pm_t), "{}", alarms.len());
+    assert!(apc_alarms.is_empty(), "{}", apc_alarms.len());
+    let worst = |rows: &[wafertwin_core::SensorReading], from: f64, to: f64| {
+        rows.iter()
+            .filter(|r| r.t >= from && r.t < to && r.state == "PROD")
+            .map(|r| (r.value - 100.0).abs())
+            .fold(0.0, f64::max)
+    };
+    assert!(worst(&plain, 6.0 * 1440.0, 7.0 * 1440.0) > 17.0);
+    assert!(worst(&rows, 6.0 * 1440.0, 7.0 * 1440.0) < 3.0);
+    // the PM resets ageing and correction alike: right after it no overshoot
+    assert!(worst(&rows, pm_t + 60.0, 7.5 * 1440.0) < 3.0);
+    // a correction limit lets the ageing through once it is used up (5 + 10 at ~5 days)
+    let (_, capped) = controlled(json!({"aging_per_day": 3.0, "apc": {"weight": 0.5, "max_correction": 5.0}}), &events);
+    let first = capped.first().map(|a| a.t / 1440.0).unwrap();
+    assert!((4.5..5.5).contains(&first), "{first}");
+}
+
+#[test]
+fn apc_hides_part_of_a_failure_precursor() {
+    let events = jobs(false, true);
+    let sensor = json!({"drift_to_failure": 30.0});
+    let (_, alarms) = controlled(sensor.clone(), &events);
+    let mut with = sensor;
+    with["apc"] = json!({"weight": 0.5});
+    let (_, apc_alarms) = controlled(with, &events);
+    let failure = events.iter().find(|e| e.kind == EventKind::Failure).unwrap().t;
+    let lead = |a: &[SimEvent]| a.iter().find(|e| e.t < failure).map(|e| failure - e.t);
+    // 30 over 12 h crosses +10 8 h ahead; the controller chases the ramp and delays the alarm
+    let (plain, apc) = (lead(&alarms).unwrap(), lead(&apc_alarms));
+    assert!((440.0..=500.0).contains(&plain), "{plain}");
+    assert!(apc.is_none_or(|a| a < plain - 30.0), "{apc:?} vs {plain}");
+}
+
+#[test]
+fn apc_needs_a_weight_in_0_1() {
+    let apc: Result<wafertwin_core::Apc, _> = from_value(json!({"weight": 1.5}));
+    assert!(apc.unwrap_err().to_string().contains("weight"));
+}

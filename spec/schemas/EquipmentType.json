@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "Apc": {
+      "additionalProperties": false,
+      "description": "Run-to-run control (APC) of the process a sensor measures: an EWMA\ncontroller. After each job (a stretch of `PROD`) the tool's correction\nmoves by `weight` x the job's mean deviation of the settled, sound\nreadings from their targets; readings in the drift states show the\ncorrected process. A PM or a repair resets the correction.",
+      "properties": {
+        "max_correction": {
+          "description": "Largest correction either way (same unit); none: unlimited",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Weight of the last job's deviation (EWMA lambda)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "maximum": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "weight"
+      ],
+      "type": "object"
+    },
     "ConditionMonitoring": {
       "additionalProperties": false,
       "description": "Condition monitoring of an equipment type (ADR 0007): a detector that\nraises a `condition_alarm` `lead_h` before a share `recall` of the\nfailures. A `Scenario::maintenance_policy` decides whether the tool is\nmaintained, which averts the failure.",
@@ -211,6 +237,17 @@
           "format": "double",
           "type": "number"
         },
+        "apc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Apc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Run-to-run control of the process this sensor measures: corrections that cancel slow deviations (and part of the failure precursors)"
+        },
         "drift_states": {
           "default": [
             "PROD",
@@ -357,7 +394,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.34.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -503,5 +540,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.34.0"
+  "x-wafertwin-schema-version": "0.35.0"
 }

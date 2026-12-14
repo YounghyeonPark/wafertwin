@@ -16,6 +16,7 @@ import pytest
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
 from wafertwin.core import (
     AmhsGraph,
+    Apc,
     BayBuffer,
     ConditionMonitoring,
     EquipmentType,
@@ -717,6 +718,20 @@ def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
     assert rows and all(r.sensor_fault == "stuck" and r.sensor_id == spec.id for r in rows)
     worn_stats = {s.equipment_type: s for s in sensors.alarm_stats(events, worn_alarms, worn)}
     assert worn_stats["ETCH"].false_alarms >= stats["ETCH"].false_alarms
+
+    # run-to-run control cancels the ageing: fewer false alarms
+    with pytest.raises(ValueError, match="weight"):
+        Apc(weight=0)
+    aged = spec.model_copy(update={"fault": None})
+    controlled = aged.model_copy(update={"apc": Apc(weight=0.2, max_correction=50)})
+    for s, name in [(aged, "aged"), (controlled, "apc")]:
+        types = {t: (eq.model_copy(update={"sensors": [s]}) if e.id == "ETCH" else e) for t, e in tools.items()}
+        _, found = sensors.write_csv(events, types, tmp_path / f"{name}.csv", period_min=10)
+        n = {s.equipment_type: s for s in sensors.alarm_stats(events, found, types)}["ETCH"].false_alarms
+        if name == "aged":
+            aged_false = n
+        else:
+            assert n < aged_false, (n, aged_false)
 
     # condition monitoring calibrated from the stats raises false alarms too
     etch = stats["ETCH"]

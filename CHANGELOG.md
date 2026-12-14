@@ -128,6 +128,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.35.0: `SensorSpec.apc` (`Apc`: `weight`, `max_correction`),
+  run-to-run control in the sensor synthesis. After each job an EWMA
+  correction moves by `weight` x the job's mean deviation from the
+  targets; readings in the drift states show the corrected process; a PM
+  or repair resets it. Mini fab, 60 days, APC on every sensor: false
+  alarms 49 -> 7 / 4 / 3 at weight 0.05 / 0.1 / 0.3, failures detected
+  67 -> 68 / 67 / 10 of 68, shorter leads.
 - Schema 0.34.0: `Scenario.send_to_free_tool` (CLI `--send-to-free-tool`,
   Python `run(send_to_free_tool=)`; needs `deliver_to_tool_bay`, not with
   `bay_buffer`). A lot bound for a group that stands in several bays goes

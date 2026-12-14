@@ -444,6 +444,9 @@ where
             let mut last_target: Option<f64> = None;
             let mut changed_at = f64::NEG_INFINITY;
             let mut out_of_limits = false;
+            // run-to-run control: the correction, the current job's deviations, renewals seen
+            let (mut apc_c, mut apc_sum, mut apc_n) = (0.0, 0.0, 0usize);
+            let (mut apc_job, mut apc_renewals): (Option<usize>, usize) = (None, 0);
             let mut k = (sampling.start_min / step_min - 1e-9).ceil() as i64;
             loop {
                 let t = k as f64 * step_min;
@@ -459,8 +462,26 @@ where
                 let (mut recipe_id, mut phase_name, mut setpoint) = (None, None, None);
                 let (mut lo, mut hi) = (spec.low_limit, spec.high_limit);
                 let j = seg_t.partition_point(|&x| x <= t);
-                if state == "PROD" && j > 0 && segs[j - 1].t0 <= t && t < segs[j - 1].t1 {
-                    let seg = &segs[j - 1];
+                let job = (state == "PROD" && j > 0 && segs[j - 1].t0 <= t && t < segs[j - 1].t1).then(|| j - 1);
+                if let Some(apc) = &spec.apc {
+                    if job != apc_job {
+                        // a job ended: move the correction by its mean deviation
+                        if apc_n > 0 {
+                            apc_c += apc.weight * (apc_sum / apc_n as f64);
+                            if let Some(m) = apc.max_correction {
+                                apc_c = apc_c.clamp(-m, m);
+                            }
+                        }
+                        (apc_sum, apc_n, apc_job) = (0.0, 0, job);
+                    }
+                    let r = renewals.partition_point(|&x| x <= t);
+                    if r != apc_renewals {
+                        // a PM or repair: the controller starts afresh
+                        (apc_renewals, apc_c, apc_sum, apc_n) = (r, 0.0, 0.0, 0);
+                    }
+                }
+                if let Some(j) = job {
+                    let seg = &segs[j];
                     let table = phase_tables.entry(&seg.step_id).or_insert_with(|| PhaseTable::of(ctx, &seg.step_id));
                     if let Some(table) = table {
                         let elapsed = seg.elapsed0 + (t - seg.t0);
@@ -514,6 +535,10 @@ where
                     offset += hist[h - 1].offsets.get(&spec.id).copied().unwrap_or(0.0);
                 }
                 let mut value = gain * yv + offset;
+                let drifting = spec.drift_states.iter().any(|s| s == state);
+                if spec.apc.is_some() && drifting {
+                    value -= apc_c;
+                }
                 if spec.noise_std != 0.0 {
                     value += noise.gauss(0.0, spec.noise_std);
                 }
@@ -536,8 +561,12 @@ where
                     None => stuck = None,
                 }
                 last_value = Some(value);
+                if spec.apc.is_some() && job.is_some() && settled && sensor_fault.is_none() {
+                    apc_sum += value - target;
+                    apc_n += 1;
+                }
 
-                if spec.drift_states.iter().any(|s| s == state) && settled {
+                if drifting && settled {
                     let bad = lo.is_some_and(|l| value < l) || hi.is_some_and(|h| value > h);
                     if bad && !out_of_limits {
                         let mut e = SimEvent::new(t, EventKind::Alarm);
