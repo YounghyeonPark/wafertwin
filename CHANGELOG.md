@@ -4,6 +4,15 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.6.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.5.0...v0.6.0) (2026-12-14)
+
+
+### Features
+
+* **sensors:** common-cause faults across the sensors of a tool (schema 0.33.0) ([1cc9a70](https://github.com/YounghyeonPark/wafertwin/commit/1cc9a705886eb52a0ec0f6f07c5eb7d0eb34c251))
+* **sensors:** run-to-run control (APC) of the measured process (schema 0.35.0) ([457642f](https://github.com/YounghyeonPark/wafertwin/commit/457642f41a05da93bdf27c3a09f20c4fd2370ad9))
+* **sim:** send lots to the bay of a free tool of a group in several bays (schema 0.34.0) ([9ced7be](https://github.com/YounghyeonPark/wafertwin/commit/9ced7be04a65045d58903dbb475a88067b45a7fd))
+
 ## [0.5.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 
