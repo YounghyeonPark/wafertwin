@@ -6,6 +6,8 @@ an ``Events`` handle that keeps them in Rust). Errors raise ``ValueError``.
 The public ``wafertwin.*`` functions call these through ``wafertwin.core.engine``.
 """
 
+from collections.abc import Callable
+
 SCHEMA_VERSION: str
 __version__: str
 
@@ -139,9 +141,49 @@ def kpis(events_: EventsArg, tool_group_of: str | None = None, due_allowance_min
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...
 def scene(layout: str, events_: EventsArg, equipment_: str = "[]", amhs: str | None = None) -> str: ...
+
+class RunOptions:
+    """The options of ``run`` and ``tune`` (``run_options``)."""
+
+def run_options(
+    horizon_h: float = 336.0,
+    failures: bool = True,
+    sensor_period_min: float = 5.0,
+    seed: int = 0,
+    target_utilization: float = 0.85,
+    layout: str | None = None,
+    parquet: bool = False,
+    scene_hours: float | None = None,
+    vehicles: int | None = None,
+    stocker: bool = False,
+    intrabay: bool = False,
+    rail_blocking_m: float | None = None,
+    ports_on_line: bool = False,
+    solver: str = "bay-grid",
+    bay_buffer: int | None = None,
+    stocker_lots: int = 0,
+    stocker_handling_min: float = 0.0,
+    stocker_cranes: int = 1,
+    hold_at_origin: bool = False,
+    layout_rows: str | None = None,
+    batch_policy: str = "max_wait",
+    dispatch_rule: str | None = None,
+    conwip: int | None = None,
+    bottleneck_h: float | None = None,
+    bottleneck: str | None = None,
+    stream: bool = False,
+    port_lots: int = 0,
+    smat: str | None = None,
+    alarms_apart: bool = False,
+    reserve_ahead: bool = False,
+    transport_min: float | None = None,
+    transport_offset_min: float = 0.0,
+    deliver_to_tool_bay: bool = False,
+) -> RunOptions: ...
 def run(
     spec: str,
     out: str,
+    *,
     horizon_h: float = 336.0,
     failures: bool = True,
     sensor_period_min: float = 5.0,
@@ -176,3 +218,45 @@ def run(
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
 ) -> list[str]: ...
+def tune(
+    spec: str,
+    control: str = "workload",
+    max_loss: float = 0.01,
+    tolerance: float = 0.05,
+    seeds: int = 1,
+    progress: Callable[[str], object] | None = None,
+    *,
+    horizon_h: float = 336.0,
+    failures: bool = True,
+    sensor_period_min: float = 5.0,
+    seed: int = 0,
+    target_utilization: float = 0.85,
+    layout: str | None = None,
+    parquet: bool = False,
+    scene_hours: float | None = None,
+    vehicles: int | None = None,
+    stocker: bool = False,
+    intrabay: bool = False,
+    rail_blocking_m: float | None = None,
+    ports_on_line: bool = False,
+    solver: str = "bay-grid",
+    bay_buffer: int | None = None,
+    stocker_lots: int = 0,
+    stocker_handling_min: float = 0.0,
+    stocker_cranes: int = 1,
+    hold_at_origin: bool = False,
+    layout_rows: str | None = None,
+    batch_policy: str = "max_wait",
+    dispatch_rule: str | None = None,
+    conwip: int | None = None,
+    bottleneck_h: float | None = None,
+    bottleneck: str | None = None,
+    stream: bool = False,
+    port_lots: int = 0,
+    smat: str | None = None,
+    alarms_apart: bool = False,
+    reserve_ahead: bool = False,
+    transport_min: float | None = None,
+    transport_offset_min: float = 0.0,
+    deliver_to_tool_bay: bool = False,
+) -> str: ...

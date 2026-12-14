@@ -887,10 +887,13 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
     }))
 }
 
-/// The whole example run (`wafertwin run`): writes the outputs into `out` and
-/// returns the report lines.
+/// The options of [`run`] and [`tune`] (`wafertwin_cli::Options`).
+#[pyclass(frozen, module = "wafertwin._engine")]
+struct RunOptions(wafertwin_cli::Options);
+
+/// The run options from their keywords: the arguments of `run` after `out`.
 #[pyfunction]
-#[pyo3(signature = (spec, out, horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
+#[pyo3(signature = (horizon_h=336.0, failures=true, sensor_period_min=5.0, seed=0,
                     target_utilization=0.85, layout=None, parquet=false, scene_hours=None, vehicles=None,
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
@@ -899,10 +902,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false))]
 #[allow(clippy::too_many_arguments)]
-fn run(
-    py: Python<'_>,
-    spec: &str,
-    out: &str,
+fn run_options(
     horizon_h: f64,
     failures: bool,
     sensor_period_min: f64,
@@ -936,7 +936,7 @@ fn run(
     transport_min: Option<f64>,
     transport_offset_min: f64,
     deliver_to_tool_bay: bool,
-) -> PyResult<Vec<String>> {
+) -> PyResult<RunOptions> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
     let opts = {
@@ -977,9 +977,109 @@ fn run(
         v.deliver_to_tool_bay = deliver_to_tool_bay;
         v
     };
+    Ok(RunOptions(opts))
+}
+
+/// The options from `run`'s keywords.
+fn options_of(py: Python<'_>, kwargs: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<wafertwin_cli::Options> {
+    let f = wrap_pyfunction!(run_options, py)?;
+    let o = f.call((), kwargs)?;
+    Ok(o.cast::<RunOptions>()?.get().0.clone())
+}
+
+/// The whole example run (`wafertwin run`): writes the outputs into `out` and
+/// returns the report lines. The keywords are those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, out, **kwargs))]
+fn run(
+    py: Python<'_>,
+    spec: &str,
+    out: &str,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<Vec<String>> {
+    let opts = options_of(py, kwargs)?;
     let summary =
         py.detach(|| wafertwin_cli::run_example(Path::new(spec), Path::new(out), &opts)).map_err(|e| err("run", e))?;
     Ok(wafertwin_cli::report(&summary))
+}
+
+/// A trial as JSON: its means, runs and 95 % half-widths.
+fn trial_js(t: &wafertwin_cli::Trial) -> Value {
+    let runs: Vec<Value> = t
+        .runs
+        .iter()
+        .map(|r| {
+            json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h,
+                   "lead_time_h": r.lead_time_h, "wip_end": r.wip_end})
+        })
+        .collect();
+    json!({
+        "limit": t.limit, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
+        "lead_time_h": t.lead_time_h, "wip_end": t.wip_end, "feasible": t.feasible, "runs": runs,
+        "ci95": {
+            "shipped": t.ci95(|r| Some(r.shipped as f64)),
+            "cycle_time_h": t.ci95(|r| r.cycle_time_h),
+            "lead_time_h": t.ci95(|r| r.lead_time_h),
+        },
+    })
+}
+
+/// `wafertwin tune`: searches the release-control limit (`control`
+/// "workload" or "conwip") by simulation only and returns the trials, the
+/// tightest feasible one and the best (least lead time) as JSON. `progress`
+/// gets each trial's JSON as it ends; an exception there is raised after
+/// the search. The other keywords are those of `run_options` (not
+/// `conwip` or `bottleneck_h`).
+#[pyfunction]
+#[pyo3(signature = (spec, control="workload", max_loss=0.01, tolerance=0.05, seeds=1, progress=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn tune(
+    py: Python<'_>,
+    spec: &str,
+    control: &str,
+    max_loss: f64,
+    tolerance: f64,
+    seeds: u32,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    if opts.conwip.is_some() || opts.bottleneck_h.is_some() {
+        return Err(PyValueError::new_err("tune sets the limit itself: leave out conwip and bottleneck_h"));
+    }
+    let control = match control {
+        "workload" => wafertwin_cli::Control::Workload,
+        "conwip" => wafertwin_cli::Control::Conwip,
+        other => return Err(PyValueError::new_err(format!("control: {other:?} is not workload or conwip"))),
+    };
+    let tuning = wafertwin_cli::Tuning::default().with(|t| {
+        t.control = control;
+        t.max_loss = max_loss;
+        t.tolerance = tolerance;
+        t.seeds = seeds;
+    });
+    let mut failed: Option<PyErr> = None;
+    let tuned = py.detach(|| {
+        let mut report = |t: &wafertwin_cli::Trial| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = trial_js(t).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::tune_release_with(Path::new(spec), &opts, &tuning, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let tuned = tuned.map_err(|e| PyValueError::new_err(format!("tune: {e}")))?;
+    let trials: Vec<Value> = tuned.trials.iter().map(trial_js).collect();
+    Ok(json!({
+        "trials": trials,
+        "tightest": tuned.tightest.as_ref().map(trial_js),
+        "best": trial_js(&tuned.best),
+    })
+    .to_string())
 }
 
 /// The Rust crates of wafertwin (stage 8a of ADR 0004: low-level, JSON in and out).
@@ -1019,5 +1119,8 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(usda, m)?)?;
     m.add_function(wrap_pyfunction!(scene, m)?)?;
     m.add_function(wrap_pyfunction!(run, m)?)?;
+    m.add_function(wrap_pyfunction!(run_options, m)?)?;
+    m.add_function(wrap_pyfunction!(tune, m)?)?;
+    m.add_class::<RunOptions>()?;
     Ok(())
 }

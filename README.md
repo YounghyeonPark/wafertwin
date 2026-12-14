@@ -743,6 +743,18 @@ Reliability and sensors are part of each equipment type in the fab spec:
   single seed only roughly obeys. On the mini fab the search finds a
   limit that cuts the cycle time, but none beats running without control
   on lead time.
+
+  From Python the engine runs the same search and returns JSON (trials
+  with their runs and 95 % half-widths, `tightest`, `best`); the other
+  keywords are those of `run`:
+
+  ```python
+  import json
+  from wafertwin import _engine
+
+  tuned = json.loads(_engine.tune("fab.xlsx", control="workload", seeds=5, progress=print, horizon_h=8640))
+  print(tuned["tightest"]["limit"], tuned["best"]["lead_time_h"])
+  ```
 - A step may need a `setup` state (a reticle, an implant species). A tool in
   another state is set up first: state `SETUP` for `setup_min`, or for the
   time the equipment type's `setup_changes` give for that change

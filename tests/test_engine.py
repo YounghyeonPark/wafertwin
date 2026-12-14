@@ -453,6 +453,35 @@ def test_low_level_errors_and_the_whole_run(tmp_path):
         assert (tmp_path / name).stat().st_size > 0
 
 
+def test_tune_searches_the_release_limit_by_simulation():
+    e = engine.get()
+    seen = []
+    tuned = json.loads(
+        e.tune(str(SPEC), control="conwip", seeds=2, progress=seen.append, horizon_h=24.0 * 10, failures=False)
+    )
+    trials = tuned["trials"]
+    assert trials[0]["limit"] is None and trials[0]["feasible"]
+    assert [json.loads(s) for s in seen] == trials
+    assert all(len(t["runs"]) == 2 and t["ci95"]["shipped"] is not None for t in trials)
+    assert [r["seed"] for r in trials[0]["runs"]] == [0, 1]
+    best = tuned["best"]
+    assert best["feasible"] and best in trials
+    if tuned["tightest"] is not None:
+        assert tuned["tightest"]["feasible"] and tuned["tightest"]["limit"] >= 1
+    with pytest.raises(ValueError, match="conwip and bottleneck_h"):
+        e.tune(str(SPEC), conwip=5)
+    with pytest.raises(ValueError, match="control"):
+        e.tune(str(SPEC), control="nope")
+    with pytest.raises(TypeError, match="nope"):
+        e.tune(str(SPEC), nope=1)
+
+    def stop(_):
+        raise KeyError("enough")
+
+    with pytest.raises(KeyError, match="enough"):
+        e.tune(str(SPEC), progress=stop, horizon_h=48.0, failures=False)
+
+
 SMT_MINI = ROOT / "crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx"
 
 

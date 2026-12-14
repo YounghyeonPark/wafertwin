@@ -112,6 +112,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Python `_engine.tune(spec, control=, max_loss=, tolerance=, seeds=,
+  progress=, **run options)`: `wafertwin tune` from Python, JSON out
+  (trials with runs and `ci95`, `tightest`, `best`); `progress` gets each
+  trial as it ends. `_engine.run_options(...)` holds the keywords;
+  `_engine.run(spec, out, **options)` takes them by keyword only.
 - Schema 0.31.0: `Scenario.deliver_to_tool_bay` (CLI
   `--deliver-to-tool-bay`, Python `run(deliver_to_tool_bay=)`): a lot run
   on a tool outside its group's bay (SMAT2022 floors) is tracked in at the

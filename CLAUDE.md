@@ -250,7 +250,11 @@ for the rest.
    available_parallelism; feasible on the mean; `Trial.runs`, `ci95`
    Student t): 5 seeds keep the limits except LVHM 200 -> 209 h; CT -12 to
    -39 %, lead time equal within the 95 % intervals (HVLM shorter: 1,589
-   +/- 9 vs 1,622 +/- 21 h). Random transport done 2026-12-14, schema
+   +/- 9 vs 1,622 +/- 21 h). Python `_engine.tune` (2026-12-14; JSON out,
+   `progress` per trial, raised after the search; run keywords via the
+   `run_options` pyfunction / `RunOptions` pyclass, `run(spec, out,
+   **kw)`; test `test_tune_searches_the_release_limit_by_simulation`).
+   Random transport done 2026-12-14, schema
    0.30.0: `Scenario.transport_offset_min` (needs transport_min, < it;
    `Sim::move_draw` at the move's start, stream lots/transport, plans use
    `move_min`); CLI `--transport-min/--transport-offset`; HVLM 90 days
