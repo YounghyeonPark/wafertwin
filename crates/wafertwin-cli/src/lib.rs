@@ -138,6 +138,9 @@ pub struct Options {
     /// Super hot lots hold a tool at their next step from their track-in
     /// at the current one ([`Scenario::reserve_ahead`]).
     pub reserve_ahead: bool,
+    /// Lots for a tool in another bay ride on to that bay after track-in
+    /// ([`Scenario::deliver_to_tool_bay`]).
+    pub deliver_to_tool_bay: bool,
     /// A fixed transport time in minutes instead of the AMHS travel times
     /// ([`Scenario::transport_min`]).
     pub transport_min: Option<f64>,
@@ -187,6 +190,7 @@ impl Default for Options {
             stream: false,
             alarms_apart: false,
             reserve_ahead: false,
+            deliver_to_tool_bay: false,
             transport_min: None,
             transport_offset_min: 0.0,
         }
@@ -435,6 +439,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             v
         });
         v_.reserve_ahead = opts.reserve_ahead;
+        v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
         v_.transport_min = opts.transport_min;
         v_.transport_offset_min = opts.transport_offset_min;
         v_

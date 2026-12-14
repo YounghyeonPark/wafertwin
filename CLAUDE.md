@@ -378,7 +378,15 @@ for the rest.
    min (tests `crates/wafertwin-amhs/tests/speed.rs`). Rail blocking on
    HVLM (500 vehicles, spacing 1 or 2 m, 30 days, 9 s): blocked 0.0 min a
    move, utilization 5 %: ZCUs left out on purpose (nothing to resolve).
-   Open: delivering straight to a tool in another bay (vehicle leg).
+   Vehicle leg done 2026-12-14, schema 0.31.0: `Scenario.deliver_to_tool_bay`
+   (CLI `--deliver-to-tool-bay`): at track-in on a tool with `Tool.bay`,
+   `Lot.to_tool` set, `deliver` (vehicle request or move_draw),
+   `Action::Delivered`; `Job.waiting` (end/prod_at infinite meanwhile;
+   `pause_job` only records `paused_until`), last one: prod_at = max(start
+   + setup, now + `Tool.own_in`, paused_until); state LOAD. HVLM 500
+   vehicles: moves +17 %, 2,659 / 780.8 h vs 2,628 / 792.8 (tests
+   `multibay.rs`). Open: dispatching to the tool before the move (lots
+   wait at the group's bay first).
    All four models done 2026-12-14 (90 days, FIFO; shipped / CT h):
    with LTL read (2026-12-14): HVLM gen 2,637/791.4, SMAT 2,620/786.9,
    +500 veh 2,628/792.8; LVHM 2,987/699.3, 2,949/699.9, 2,942/696.0;

@@ -90,7 +90,12 @@ Each bay gets a port where the rail enters it from an interbay. The
 simulator keeps one bay per tool group, but 30 of the 106 HVLM groups stand
 in two or more bays. A group's queue is in the bay with most of its tools.
 A lot for one of its tools elsewhere rides on from there over the rails,
-and when it is done it leaves from that tool's own bay. The `Delay` groups have no tools
+and when it is done it leaves from that tool's own bay. With
+`--deliver-to-tool-bay` that ride is a move of its own after track-in:
+with `--vehicles` a vehicle carries the lot to the tool's bay, and the
+tool loads until the job's last lot is there. HVLM, 500 vehicles, 90 days:
+moves +17 % (1.48 -> 1.73 M), 2,659 lots / 780.8 h against 2,628 / 792.8
+h; LVHM_E 3,786 / 664.2 h against 3,792 / 663.5 h, within the noise. The `Delay` groups have no tools
 on the floor. They wait in the bay of the group most often run just before
 them.
 

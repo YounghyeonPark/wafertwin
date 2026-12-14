@@ -174,4 +174,5 @@ def run(
     reserve_ahead: bool = False,
     transport_min: float | None = None,
     transport_offset_min: float = 0.0,
+    deliver_to_tool_bay: bool = False,
 ) -> list[str]: ...

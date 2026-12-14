@@ -437,6 +437,11 @@ enum Action {
     PmEnd {
         tool: usize,
     },
+    /// A lot tracked in at a tool in another bay got to that bay
+    /// (`Scenario::deliver_to_tool_bay`).
+    Delivered {
+        lot: usize,
+    },
     SetupDone {
         tool: usize,
         epoch: u64,
@@ -482,6 +487,8 @@ struct Lot {
     bay: Option<usize>,
     /// The tool it tracked out of, until its next move (intrabay rails).
     from_tool: Option<usize>,
+    /// The tool in another bay it tracked in at, until it gets to that bay.
+    to_tool: Option<usize>,
     release_t: f64,
     due_t: f64,
     wafers: u32,
@@ -559,6 +566,15 @@ struct Job {
     end: f64,
     /// When processing starts: after the setup, if there is one.
     prod_at: f64,
+    /// Lots still on their way to the tool's bay (`deliver_to_tool_bay`);
+    /// while any are, `end` and `prod_at` are unknown (infinite).
+    waiting: usize,
+    /// While waiting: the job's start, its setup and process minutes, and
+    /// the end of a failure or maintenance meanwhile.
+    start: f64,
+    setup_min: f64,
+    process_min: f64,
+    paused_until: f64,
 }
 
 struct Tool<'a> {
@@ -601,6 +617,9 @@ struct Tool<'a> {
     /// Minutes from the bay's port to the tool's load port and back, handling
     /// included, when the AMHS graph has one (intrabay rails).
     intrabay: Option<(f64, f64)>,
+    /// Minutes from its own bay's port to its load port, handling included
+    /// (intrabay rails, a tool outside its group's bay).
+    own_in: f64,
     /// Its own bay, when not its group's (a group standing in several bays):
     /// a lot it ran leaves from there.
     bay: Option<usize>,
@@ -751,6 +770,9 @@ struct Sim<'a> {
     /// Super hot lots hold a tool at their next step from track-in on
     /// (`Scenario::reserve_ahead`).
     reserve_ahead: bool,
+    /// Lots for a tool in another bay ride on there after track-in
+    /// (`Scenario::deliver_to_tool_bay`).
+    to_tool_bay: bool,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -998,6 +1020,7 @@ impl<'a> Sim<'a> {
             members: Vec::new(),
             control: input.scenario.release_control.is_some(),
             reserve_ahead: input.scenario.reserve_ahead,
+            to_tool_bay: input.scenario.deliver_to_tool_bay,
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1091,6 +1114,7 @@ impl<'a> Sim<'a> {
                     false_alarm_rng: None,
                     down: false,
                     intrabay: None,
+                    own_in: 0.0,
                     bay: None,
                     on_port: 0,
                     blocked: false,
@@ -1278,6 +1302,14 @@ impl<'a> Sim<'a> {
                     return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                 }
                 sim.tools[t].intrabay = Some((HANDLING_MIN + inward / per_min, HANDLING_MIN + outward / per_min));
+                if sim.tools[t].bay.is_some() {
+                    // delivered to its own bay first (deliver_to_tool_bay)
+                    let own_in = travel_path_m(amhs, &own, port);
+                    if !own_in.is_finite() {
+                        return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
+                    }
+                    sim.tools[t].own_in = HANDLING_MIN + own_in / per_min;
+                }
             }
         }
 
@@ -1419,6 +1451,11 @@ impl<'a> Sim<'a> {
         let tl = &mut self.tools[tool];
         let Some(job) = tl.job.as_mut() else { return false };
         tl.epoch += 1;
+        if job.waiting > 0 {
+            // its lots are still on their way: it starts no earlier than this
+            job.paused_until = job.paused_until.max(now + pause);
+            return true;
+        }
         job.end = now + pause + (job.end - now);
         let (end, epoch) = (job.end, tl.epoch);
         if job.prod_at > now {
@@ -1452,6 +1489,7 @@ impl<'a> Sim<'a> {
         let tl = &self.tools[tool];
         let state = match &tl.job {
             _ if tl.in_pm => "PM",
+            Some(job) if job.waiting > 0 => "LOAD",
             Some(job) if job.prod_at > now => "SETUP",
             Some(_) => "PROD",
             None => "IDLE",
@@ -1538,6 +1576,7 @@ impl<'a> Sim<'a> {
             step: 0,
             bay,
             from_tool: None,
+            to_tool: None,
             release_t: now,
             due_t,
             wafers,
@@ -1865,6 +1904,10 @@ impl<'a> Sim<'a> {
     /// done with its route, the line's stocker.
     fn destination(&self, lot: usize) -> (Option<usize>, usize) {
         let l = &self.lots[lot];
+        if let Some(t) = l.to_tool {
+            let bay = self.tools[t].bay.expect("only a tool in another bay is delivered to");
+            return (Some(self.tools[t].group), bay);
+        }
         match self.step_groups[l.route].get(l.step) {
             Some(&group) => (Some(group), l.park.unwrap_or(self.groups[group].bay)),
             None => (None, self.stocker.expect("only lots with a stocker move after their last step")),
@@ -1874,6 +1917,7 @@ impl<'a> Sim<'a> {
     /// The action when a move of `lot` ends.
     fn arrival(&self, lot: usize, group: Option<usize>) -> Action {
         match group {
+            _ if self.lots[lot].to_tool.is_some() => Action::Delivered { lot },
             _ if self.lots[lot].park.is_some() => Action::Park { lot },
             Some(group) => Action::Arrive { lot, group },
             None => Action::Store { lot },
@@ -2028,8 +2072,11 @@ impl<'a> Sim<'a> {
         let l = &self.lots[lot];
         let Some(&g) = self.step_groups[l.route].get(l.step + 1) else { return 0.0 };
         let tools = &self.members[g];
-        let running: f64 =
-            tools.iter().filter_map(|&t| self.tools[t].job.as_ref()).map(|j| (j.end - now).max(0.0)).sum();
+        let running: f64 = tools
+            .iter()
+            .filter_map(|&t| self.tools[t].job.as_ref())
+            .map(|j| if j.waiting > 0 { j.setup_min + j.process_min } else { (j.end - now).max(0.0) })
+            .sum();
         (running + self.work[g].max(0.0)) / tools.len().max(1) as f64
     }
 
@@ -2046,6 +2093,60 @@ impl<'a> Sim<'a> {
             self.due[g].insert(lot, eta);
             self.lots[lot].due_at = Some(g);
         }
+    }
+
+    /// Sends a lot tracked in at a tool in another bay on to that bay: by
+    /// vehicle under contention, else in the move time.
+    fn deliver(&mut self, lot: usize, now: f64) {
+        let l = &self.lots[lot];
+        if !self.vehicles.is_empty() {
+            let mut e = event(now, EventKind::MoveRequest);
+            e.lot_id = Some(l.id.clone());
+            e.location = Some(self.place(l.bay));
+            self.events.push(e);
+            self.requests.push(lot);
+            self.dispatch_vehicles(now);
+            return;
+        }
+        let (_, dst) = self.destination(lot);
+        let dt = self.move_draw(l.bay, dst);
+        let l = &self.lots[lot];
+        let mut e = event(now, EventKind::MoveStart);
+        e.lot_id = Some(l.id.clone());
+        e.location = Some(self.place(l.bay));
+        self.events.push(e);
+        self.at(now + dt, Action::Delivered { lot });
+    }
+
+    /// A lot got to its tool's bay; with the job's last one there, the
+    /// lots ride to the load port and the job is timed.
+    fn delivered(&mut self, lot: usize, now: f64) {
+        let tool = self.lots[lot].to_tool.take().expect("a delivered lot has a tool");
+        let bay = self.tools[tool].bay.expect("a tool in another bay");
+        self.lots[lot].bay = Some(bay);
+        let mut e = event(now, EventKind::MoveEnd);
+        e.lot_id = Some(self.lots[lot].id.clone());
+        e.location = Some(self.bays[bay].clone());
+        e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
+        e.value = self.blocked.remove(&lot);
+        self.events.push(e);
+        let own_in = self.tools[tool].own_in;
+        let tl = &mut self.tools[tool];
+        let job = tl.job.as_mut().expect("a delivery is for a job");
+        job.waiting -= 1;
+        if job.waiting > 0 {
+            return;
+        }
+        job.prod_at = (job.start + job.setup_min).max(now + own_in).max(job.paused_until);
+        job.end = job.prod_at + job.process_min;
+        let (prod_at, end, epoch) = (job.prod_at, job.end, tl.epoch);
+        let down = tl.down || tl.in_pm;
+        if prod_at > now {
+            self.at(prod_at, Action::SetupDone { tool, epoch });
+        } else if !down {
+            self.emit_tool_state(now, tool, "PROD");
+        }
+        self.at(end, Action::Done { tool, epoch });
     }
 
     fn transport(&mut self, lot: usize, now: f64) {
@@ -2301,8 +2402,11 @@ impl<'a> Sim<'a> {
                 let (group, rule) = (tg.id.clone(), tg.dispatch_rule.clone());
                 self.halt = Some(SimError::DispatcherFailed { group, rule, t_min: now });
             }
-            // the lots ride the intrabay rail to the tool meanwhile
-            let deliver_min = self.tools[tool].intrabay.map_or(0.0, |(inward, _)| inward);
+            // the lots ride the intrabay rail to the tool meanwhile, or first
+            // on to the tool's bay when it stands in another one
+            let to_bay = self.to_tool_bay && self.tools[tool].bay.is_some();
+            let deliver_min =
+                if to_bay { f64::INFINITY } else { self.tools[tool].intrabay.map_or(0.0, |(inward, _)| inward) };
             let tl = &mut self.tools[tool];
             match setup {
                 Some((_, Some(state))) if tl.setup != Some(state) => {
@@ -2313,7 +2417,7 @@ impl<'a> Sim<'a> {
                 }
                 _ => tl.campaign_left = tl.campaign_left.saturating_sub(1),
             }
-            let state = if setup_min > 0.0 {
+            let state = if setup_min > 0.0 && !to_bay {
                 "SETUP"
             } else if deliver_min > 0.0 {
                 "LOAD"
@@ -2359,7 +2463,42 @@ impl<'a> Sim<'a> {
                 }
             }
             let taken = batch.len();
-            self.tools[tool].job = Some(Job { batch, end, prod_at });
+            if to_bay {
+                for &lot in &batch {
+                    self.lots[lot].to_tool = Some(tool);
+                }
+                let waiting = batch.len();
+                let lots = batch.clone();
+                self.tools[tool].job = Some(Job {
+                    batch,
+                    end,
+                    prod_at,
+                    waiting,
+                    start: now,
+                    setup_min,
+                    process_min: process_time,
+                    paused_until: now,
+                });
+                if self.buffer.is_some() {
+                    let bay = self.groups[gi].bay;
+                    self.bay_lots[bay] -= taken;
+                    self.unpark(bay, now);
+                }
+                for lot in lots {
+                    self.deliver(lot, now);
+                }
+                continue;
+            }
+            self.tools[tool].job = Some(Job {
+                batch,
+                end,
+                prod_at,
+                waiting: 0,
+                start: now,
+                setup_min,
+                process_min: process_time,
+                paused_until: now,
+            });
             if self.buffer.is_some() {
                 // the lots left the bay's buffer for the tool
                 let bay = self.groups[gi].bay;
@@ -2656,7 +2795,13 @@ impl<'a> Sim<'a> {
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
                     if let Some(job) = &self.tools[tool].job {
-                        let state = if job.prod_at > now { "SETUP" } else { "PROD" };
+                        let state = if job.waiting > 0 {
+                            "LOAD"
+                        } else if job.prod_at > now {
+                            "SETUP"
+                        } else {
+                            "PROD"
+                        };
                         self.emit_tool_state(now, tool, state);
                     } else {
                         self.release_tool(tool, now);
@@ -2738,7 +2883,13 @@ impl<'a> Sim<'a> {
                     self.tools[tool].in_pm = false;
                     if let Some(job) = &self.tools[tool].job {
                         // a job paused by the maintenance resumes
-                        let state = if job.prod_at > now { "SETUP" } else { "PROD" };
+                        let state = if job.waiting > 0 {
+                            "LOAD"
+                        } else if job.prod_at > now {
+                            "SETUP"
+                        } else {
+                            "PROD"
+                        };
                         self.emit_tool_state(now, tool, state);
                     } else {
                         self.release_tool(tool, now);
@@ -2758,6 +2909,7 @@ impl<'a> Sim<'a> {
                         self.start_pm(tool, now);
                     }
                 }
+                Action::Delivered { lot } => self.delivered(lot, now),
                 Action::SetupDone { tool, epoch } => {
                     if epoch == self.tools[tool].epoch {
                         self.emit_tool_state(now, tool, "PROD");

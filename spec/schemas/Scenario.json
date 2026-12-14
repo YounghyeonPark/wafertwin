@@ -121,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.30.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.31.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -141,6 +141,11 @@
         }
       ],
       "description": "Bays hold a limited number of lots: a lot whose bay is full waits in the stocker nearest to it (needs a stocker in the AMHS graph)"
+    },
+    "deliver_to_tool_bay": {
+      "default": false,
+      "description": "Lots run on a tool outside their group's bay ride a vehicle from the group's bay to the tool's bay after track-in (or take the fixed move time); the tool processes them when the last has arrived",
+      "type": "boolean"
     },
     "failures": {
       "default": true,
@@ -239,5 +244,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.30.0"
+  "x-wafertwin-schema-version": "0.31.0"
 }

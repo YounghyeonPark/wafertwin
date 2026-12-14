@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.30.0"
+SCHEMA_VERSION = "0.31.0"
 
 
 class _Model(BaseModel):
@@ -611,6 +611,11 @@ class Scenario(_Model):
         default=False,
         description="Super hot lots hold a tool at their next step from their track-in at the current one"
         " (SMT2020's reservation), not only from the move there",
+    )
+    deliver_to_tool_bay: bool = Field(
+        default=False,
+        description="Lots run on a tool outside their group's bay ride a vehicle from the group's bay to the tool's"
+        " bay after track-in (or take the fixed move time); the tool processes them when the last has arrived",
     )
 
     @model_validator(mode="after")

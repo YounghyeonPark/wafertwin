@@ -897,7 +897,7 @@ fn scene(layout: &str, events_: &Bound<'_, PyAny>, equipment_: &str, amhs: Optio
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
-                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0))]
+                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false))]
 #[allow(clippy::too_many_arguments)]
 fn run(
     py: Python<'_>,
@@ -935,6 +935,7 @@ fn run(
     reserve_ahead: bool,
     transport_min: Option<f64>,
     transport_offset_min: f64,
+    deliver_to_tool_bay: bool,
 ) -> PyResult<Vec<String>> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -973,6 +974,7 @@ fn run(
         v.reserve_ahead = reserve_ahead;
         v.transport_min = transport_min;
         v.transport_offset_min = transport_offset_min;
+        v.deliver_to_tool_bay = deliver_to_tool_bay;
         v
     };
     let summary =

@@ -25,6 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
+                   [--deliver-to-tool-bay]
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
@@ -48,6 +49,11 @@ of the highest planned utilization) that it has not started yet.
 --reserve-ahead makes a super hot lot hold a tool at its next step from its
 track-in at the current one (SMT2020's reservation), so the tool is free when
 it arrives; without it the lot holds one from its move there.
+
+--deliver-to-tool-bay: a lot run on a tool outside its group's bay (SMAT
+layouts) rides on from the group's bay to the tool's bay after track-in, by
+vehicle under --vehicles, and the tool starts when the last lot has arrived;
+without it the lot rides the rails there without a vehicle.
 --transport-min M makes every move take M minutes instead of the AMHS travel
 time; --transport-offset O draws each move uniformly within M +/- O (SMT2020:
 7.5 +/- 2.5).
@@ -359,6 +365,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stream" => opts.stream = true,
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
+            "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
             "--transport-min" => opts.transport_min = Some(num(a, value(a)?)?),
             "--transport-offset" => opts.transport_offset_min = num(a, value(a)?)?,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),

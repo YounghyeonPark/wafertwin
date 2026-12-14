@@ -112,7 +112,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
-- Schema 0.30.0: `Scenario.transport_offset_min` (CLI `--transport-min M
+- Schema 0.31.0: `Scenario.deliver_to_tool_bay` (CLI
+  `--deliver-to-tool-bay`, Python `run(deliver_to_tool_bay=)`): a lot run
+  on a tool outside its group's bay (SMAT2022 floors) is tracked in at the
+  group's bay and then moves to the tool's bay, by vehicle under
+  contention (else in the move time). The tool shows `LOAD` and starts
+  when the job's last lot is there (plus the intrabay ride from that bay's
+  port); a failure meanwhile delays the start to its repair. Without it,
+  such lots ride the rails there without a vehicle, as before.
+- Schema 0.30.0 (released in 0.3.0): `Scenario.transport_offset_min` (CLI `--transport-min M
   --transport-offset O`, Python `run(transport_min=, transport_offset_min=)`):
   with a fixed transport time each move takes a uniform time within M +/- O
   (stream `lots/transport`; plans such as look-ahead batching use the

@@ -67,6 +67,10 @@ fn setup() -> (Vec<ProductSpec>, BTreeMap<String, Route>, Vec<ToolGroup>, Layout
 }
 
 fn simulate(intrabay: bool, vehicles: bool) -> Vec<SimEvent> {
+    simulate_with(intrabay, vehicles, false)
+}
+
+fn simulate_with(intrabay: bool, vehicles: bool, to_bay: bool) -> Vec<SimEvent> {
     let (products, routes, groups, layout) = setup();
     let base: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 2);
     let rails =
@@ -76,6 +80,7 @@ fn simulate(intrabay: bool, vehicles: bool) -> Vec<SimEvent> {
         v.horizon_h = 48.0;
         v.failures = false;
         v.vehicle_contention = vehicles;
+        v.deliver_to_tool_bay = to_bay;
         v
     };
     let mut registry = Registry::new();
@@ -121,5 +126,72 @@ fn a_lot_leaves_from_the_bay_of_the_tool_that_ran_it() {
         }
         assert!(from.get("X").copied().unwrap_or(0) > 20, "{from:?}");
         assert!(from.get("A").copied().unwrap_or(0) > 20, "{from:?}");
+    }
+}
+
+#[test]
+fn a_lot_for_a_tool_in_another_bay_rides_there_after_track_in() {
+    for (intrabay, vehicles) in [(false, false), (true, false), (false, true), (true, true)] {
+        let events = simulate_with(intrabay, vehicles, true);
+        let mut track_in: HashMap<&str, (f64, &str)> = HashMap::new();
+        let mut moved: HashMap<&str, f64> = HashMap::new();
+        let (mut far, mut near) = (0, 0);
+        for e in &events {
+            let lot = e.lot_id.as_deref().unwrap_or("");
+            match e.kind {
+                EventKind::TrackIn => drop(track_in.insert(lot, (e.t, e.tool_id.as_deref().unwrap()))),
+                EventKind::MoveStart if track_in.contains_key(lot) => {
+                    let (_, tool) = track_in[lot];
+                    assert_eq!(tool, "A-01", "only lots for the tool in bay X move while tracked in");
+                    assert_eq!(e.location.as_deref(), Some("A"), "{lot} leaves from its group's bay");
+                    if vehicles {
+                        assert!(e.vehicle_id.is_some(), "{lot} rides a vehicle");
+                    }
+                }
+                EventKind::MoveEnd if track_in.contains_key(lot) => {
+                    assert_eq!(e.location.as_deref(), Some("X"), "{lot} goes to the tool's bay");
+                    moved.insert(lot, e.t);
+                }
+                EventKind::TrackOut => {
+                    let (t_in, tool) = track_in.remove(lot).unwrap();
+                    if tool == "A-01" {
+                        // processed only after it got to bay X
+                        let at = moved.remove(lot).unwrap_or_else(|| panic!("{lot} never got to bay X"));
+                        assert!(at > t_in && e.t >= at + 20.0 - 1e-9, "{lot}: in {t_in}, there {at}, out {}", e.t);
+                        far += 1;
+                    } else {
+                        assert!(!moved.contains_key(lot));
+                        near += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(far > 20 && near > 20, "{far} {near} ({intrabay}, {vehicles})");
+    }
+}
+
+#[test]
+fn the_far_tool_loads_until_its_lots_are_there() {
+    let events = simulate_with(true, true, false);
+    let plain = events.iter().filter(|e| e.kind == EventKind::TrackOut).count();
+    let events = simulate_with(true, true, true);
+    let delivered = events.iter().filter(|e| e.kind == EventKind::TrackOut).count();
+    // the vehicle leg costs time at A-01, little output at 25 % load
+    assert!(delivered + 10 >= plain, "{delivered} vs {plain}");
+    let states: Vec<(f64, &str)> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::ToolState && e.tool_id.as_deref() == Some("A-01"))
+        .map(|e| (e.t, e.state.as_deref().unwrap()))
+        .collect();
+    let ins: Vec<f64> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::TrackIn && e.tool_id.as_deref() == Some("A-01"))
+        .map(|e| e.t)
+        .collect();
+    for t in ins {
+        let k = states.iter().rposition(|s| s.0 == t).expect("a state change at the track-in");
+        assert_eq!(states[k].1, "LOAD");
+        assert_eq!(states[k + 1].1, "PROD", "{:?}", &states[k..k + 2]);
     }
 }
