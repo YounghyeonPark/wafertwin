@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.3.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.2.0...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** wafertwin tune --seeds runs every limit on several seeds ([4b15406](https://github.com/YounghyeonPark/wafertwin/commit/4b15406d6c4cb05712470d2cd802c41588b7350e))
+* **sim:** random transport times around a fixed time (schema 0.30.0) ([4b15406](https://github.com/YounghyeonPark/wafertwin/commit/4b15406d6c4cb05712470d2cd802c41588b7350e))
+
 ## [0.2.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
