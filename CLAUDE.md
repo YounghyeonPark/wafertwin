@@ -424,8 +424,18 @@ for the rest.
    `crates/wafertwin-sensors/tests/averted.rs`). Example, 60 days, every type
    `lead_h` 4 / recall 0.8 / 1.5 h: failures 68 -> 17, CT 13.37 -> 12.45 h.
    Open: false alarms (roadmap 4), calibrating lead/recall from synthetic
-   sensor alarms, APC (setting changes on alarms), policies with more context
-   (PM due soon, WIP). Python policies run by the engine done 2026-12-13
+   sensor alarms, APC (setting changes on alarms). Context done 2026-12-14
+   (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
+   (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
+   `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;
+   `start_pm` maintains in it, max duration, `renew_at_pm_end` draws the
+   TTF at PmEnd; a due PM starts at once on a free tool) and `Defer(min)`
+   (`Action::Reask` with life + alarm time, `Tool.deferred` stops false
+   alarms meanwhile); built-ins `predictive-pm`, `predictive-defer`
+   (`DEFER_STEP_MIN` 30); py answers `"with_pm"`, `("defer", m)` (tests
+   `crates/wafertwin-sim/tests/policy_context.rs`). Mini fab 60 days,
+   calibrated, 1 h PM / 12 h: CT 13.63 -> 13.46 h, availability 90.9 ->
+   91.2 %; defer no effect. Python policies run by the engine done 2026-12-13
    (`simulate(policy=obj)`, registered under `scenario.maintenance_policy`;
    wafertwin-py `PyPolicy` on the shared `PyPlugin` guard;
    `MaintenancePolicy::failed`, `SimError::PolicyFailed` -> RuntimeError

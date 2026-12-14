@@ -385,6 +385,13 @@ enum Action {
     FalseAlarm {
         tool: usize,
     },
+    /// The policy is asked again about the alarm of `since` (`MaintenanceAction::Defer`);
+    /// ignored unless `life` is the tool's current one.
+    Reask {
+        tool: usize,
+        life: u64,
+        since: f64,
+    },
     /// A vehicle has driven `empty` minutes to the lot and loads it.
     Pickup {
         lot: usize,
@@ -608,6 +615,14 @@ struct Tool<'a> {
     fail_t: f64,
     /// A maintenance after a condition alarm waits for the current job or PM.
     maint_due: bool,
+    /// A maintenance after a condition alarm waits for the next PM (`MaintenanceAction::WithPm`).
+    maint_with_pm: bool,
+    /// The running PM includes a maintenance: a new failure is drawn at its end.
+    renew_at_pm_end: bool,
+    /// The policy asked to be asked again about an alarm (`MaintenanceAction::Defer`).
+    deferred: bool,
+    /// When each time-based PM plan is next due (infinite for counter-based plans).
+    pm_next: Vec<f64>,
     /// Draws whether condition monitoring detects a failure, made at the first draw.
     monitor_rng: Option<PyRandom>,
     /// Draws the intervals between false alarms.
@@ -1110,6 +1125,10 @@ impl<'a> Sim<'a> {
                     life: 0,
                     fail_t: f64::INFINITY,
                     maint_due: false,
+                    maint_with_pm: false,
+                    renew_at_pm_end: false,
+                    deferred: false,
+                    pm_next: vec![f64::INFINITY; pm.len()],
                     monitor_rng: None,
                     false_alarm_rng: None,
                     down: false,
@@ -1196,7 +1215,9 @@ impl<'a> Sim<'a> {
                 }
                 for (plan, m) in sim.tools[tool].pm.iter().enumerate() {
                     if let Some(every) = m.every_h {
-                        sim.at(m.first_h.unwrap_or(every) * 60.0, Action::PmDue { tool, plan });
+                        let t = m.first_h.unwrap_or(every) * 60.0;
+                        sim.tools[tool].pm_next[plan] = t;
+                        sim.at(t, Action::PmDue { tool, plan });
                     }
                 }
             }
@@ -1485,8 +1506,25 @@ impl<'a> Sim<'a> {
         e.tool_id = Some(self.tools[tool].id.clone());
         e.value = real.then(|| self.tools[tool].fail_t - now);
         self.events.push(e);
+        self.ask_policy(tool, now, now);
+    }
+
+    /// Asks the maintenance policy about the alarm raised at `since` and acts on its answer.
+    fn ask_policy(&mut self, tool: usize, now: f64, since: f64) {
         let Some(policy) = self.policy.as_ref() else { return };
         let tl = &self.tools[tool];
+        let pm_in_min = if tl.pm_due.is_empty() {
+            let next = tl.pm_next.iter().copied().fold(f64::INFINITY, f64::min);
+            next.is_finite().then_some(next - now)
+        } else {
+            Some(0.0)
+        };
+        let (mut tools, mut tools_up) = (0, 0);
+        for t in self.tools.iter().filter(|t| t.group == tl.group) {
+            tools += 1;
+            tools_up += usize::from(!t.down && !t.in_pm);
+        }
+        let lead_h = self.monitoring(tool).lead_h;
         let state = match &tl.job {
             _ if tl.in_pm => "PM",
             Some(job) if job.waiting > 0 => "LOAD",
@@ -1495,7 +1533,13 @@ impl<'a> Sim<'a> {
             None => "IDLE",
         };
         let g = &self.groups[tl.group];
-        let ctx = AlarmContext::new(&tl.id, &g.tg.id, state, g.queue.len(), now);
+        let ctx = AlarmContext::new(&tl.id, &g.tg.id, state, g.queue.len(), now).with(|c| {
+            c.tools = tools;
+            c.tools_up = tools_up;
+            c.pm_in_min = pm_in_min;
+            c.lead_h = lead_h;
+            c.alarm_age_min = now - since;
+        });
         let action = policy.on_alarm(&ctx);
         if policy.failed() {
             if self.halt.is_none() {
@@ -1504,8 +1548,23 @@ impl<'a> Sim<'a> {
             }
             return;
         }
-        if action == MaintenanceAction::Ignore {
-            return;
+        match action {
+            MaintenanceAction::Ignore => return,
+            MaintenanceAction::Defer(min) => {
+                let tl = &mut self.tools[tool];
+                tl.deferred = true;
+                let life = tl.life;
+                self.at(now + min.max(0.0), Action::Reask { tool, life, since });
+                return;
+            }
+            MaintenanceAction::WithPm if pm_in_min.is_some() => {
+                self.tools[tool].maint_with_pm = true;
+                if !self.tools[tool].pm_due.is_empty() && (self.take_free(tool) || self.unblock(tool)) {
+                    self.start_pm(tool, now);
+                }
+                return;
+            }
+            _ => {}
         }
         if self.take_free(tool) || self.unblock(tool) {
             self.start_maintenance(tool, now);
@@ -2656,19 +2715,29 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Starts the oldest due PM on a tool that is neither free nor busy.
+    /// Starts the oldest due PM on a tool that is neither free nor busy; a
+    /// maintenance waiting for it runs in it.
     fn start_pm(&mut self, tool: usize, now: f64) {
         let tl = &mut self.tools[tool];
         let plan = tl.pm_due.pop_front().expect("a PM is due");
         tl.in_pm = true;
         tl.wafers_since_pm[plan] = 0;
         let m = &tl.pm[plan];
-        let hours = if m.duration_offset_h > 0.0 {
+        let mut hours = if m.duration_offset_h > 0.0 {
             let rng = tl.pm_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "pm"));
             uniform(rng, m.duration_h, m.duration_offset_h)
         } else {
             m.duration_h
         };
+        if std::mem::take(&mut tl.maint_with_pm) {
+            tl.life += 1;
+            tl.renew_at_pm_end = true;
+            let mut e = event(now, EventKind::PredictiveMaintenance);
+            e.tool_id = Some(tl.id.clone());
+            e.value = Some(tl.fail_t - now);
+            self.events.push(e);
+            hours = hours.max(self.monitoring(tool).maintenance_h);
+        }
         let end = now + hours * 60.0;
         self.emit_tool_state(now, tool, "PM");
         self.at(end, Action::PmEnd { tool });
@@ -2773,6 +2842,7 @@ impl<'a> Sim<'a> {
                 Action::Fail { tool, .. } if self.tools[tool].in_pm => self.tools[tool].fail_after_pm = true,
                 Action::Fail { tool, .. } => {
                     self.tools[tool].maint_due = false; // the repair renews the tool
+                    self.tools[tool].maint_with_pm = false;
                     self.tools[tool].down = true;
                     let ttr = self.sample_ttr_min(tool);
                     let mut e = event(now, EventKind::Failure);
@@ -2875,8 +2945,15 @@ impl<'a> Sim<'a> {
                     self.schedule_false_alarm(tool, now);
                     let tl = &self.tools[tool];
                     // only a running tool raises one, and none while a maintenance is pending
-                    if !tl.down && !tl.in_pm && !tl.maint_due {
+                    if !tl.down && !tl.in_pm && !tl.maint_due && !tl.maint_with_pm && !tl.deferred {
                         self.condition_alarm(tool, now, false);
+                    }
+                }
+                Action::Reask { tool, life, since } => {
+                    let tl = &mut self.tools[tool];
+                    tl.deferred = false;
+                    if life == tl.life && !tl.down && !tl.maint_due && !tl.maint_with_pm {
+                        self.ask_policy(tool, now, since);
                     }
                 }
                 Action::MaintEnd { tool } => {
@@ -2899,6 +2976,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::PmDue { tool, plan } => {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
+                    self.tools[tool].pm_next[plan] = now + every * 60.0;
                     self.at(now + every * 60.0, Action::PmDue { tool, plan });
                     self.pm_due(tool, plan);
                     let g = &mut self.groups[self.tools[tool].group];
@@ -2922,6 +3000,10 @@ impl<'a> Sim<'a> {
                         self.at(now, Action::Fail { tool, life });
                     } else {
                         self.release_tool(tool, now);
+                    }
+                    if std::mem::take(&mut self.tools[tool].renew_at_pm_end) {
+                        let t = now + self.sample_ttf_min(tool);
+                        self.schedule_failure(tool, now, t);
                     }
                 }
             }

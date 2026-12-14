@@ -120,6 +120,19 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Maintenance policies with context (no schema change): `AlarmContext`
+  adds `tools`, `tools_up`, `pm_in_min` (to the tool's next time-based PM),
+  `lead_h` and `alarm_age_min`; `MaintenanceAction` (now
+  `#[non_exhaustive]`, no longer `Eq`) adds `WithPm` (maintain in the next
+  PM, which takes the longer of the two) and `Defer(min)` (ask again
+  later, unless the tool fails or is maintained). Built-ins
+  `predictive-pm` (with the PM when it comes within the lead time) and
+  `predictive-defer` (wait up to half the lead while the queue holds more
+  lots than tools up). Python policies get the new keys and may answer
+  `"with_pm"` or `("defer", minutes)`. Mini fab, 60 days, calibrated
+  monitoring, a 1 h PM every 12 h: `predictive` CT 13.63 h / availability
+  90.9 %, `predictive-pm` 13.46 h / 91.2 %, `predictive-defer` as
+  `predictive`.
 - Schema 0.32.0: sensor fault kinds `noise` (a burst with
   `SensorFault.noise_std` more noise, from a stream of its own, so the
   readings outside bursts stay the same) and `dropout` (no readings, so no

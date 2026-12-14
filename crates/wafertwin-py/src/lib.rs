@@ -507,8 +507,9 @@ impl Dispatcher for PyDispatcher {
 }
 
 /// A Python maintenance policy: `on_alarm(alarm)` with a dict (`tool_id`,
-/// `tool_group`, `state`, `queue_lots`, `now`) returning `"ignore"`,
-/// `"after_job"` or `"now"`.
+/// `tool_group`, `state`, `queue_lots`, `now`, `tools`, `tools_up`,
+/// `pm_in_min`, `lead_h`, `alarm_age_min`) returning `"ignore"`,
+/// `"after_job"`, `"now"`, `"with_pm"` or `("defer", minutes)`.
 struct PyPolicy(Arc<PyPlugin>);
 
 impl MaintenancePolicy for PyPolicy {
@@ -520,13 +521,26 @@ impl MaintenancePolicy for PyPolicy {
             ctx.set_item("state", alarm.state)?;
             ctx.set_item("queue_lots", alarm.queue_lots)?;
             ctx.set_item("now", alarm.now)?;
-            let answer: String = self.0.obj.call_method1(py, "on_alarm", (ctx,))?.extract(py)?;
-            match answer.as_str() {
-                "ignore" => Ok(MaintenanceAction::Ignore),
-                "after_job" => Ok(MaintenanceAction::AfterJob),
-                "now" => Ok(MaintenanceAction::Now),
-                other => Err(PyValueError::new_err(format!(
-                    "on_alarm returned {other:?}; expected 'ignore', 'after_job' or 'now'"
+            ctx.set_item("tools", alarm.tools)?;
+            ctx.set_item("tools_up", alarm.tools_up)?;
+            ctx.set_item("pm_in_min", alarm.pm_in_min)?;
+            ctx.set_item("lead_h", alarm.lead_h)?;
+            ctx.set_item("alarm_age_min", alarm.alarm_age_min)?;
+            let answer = self.0.obj.call_method1(py, "on_alarm", (ctx,))?;
+            if let Ok((word, min)) = answer.extract::<(String, f64)>(py)
+                && word == "defer"
+            {
+                return Ok(MaintenanceAction::Defer(min));
+            }
+            let word: Option<String> = answer.extract(py).ok();
+            match word.as_deref() {
+                Some("ignore") => Ok(MaintenanceAction::Ignore),
+                Some("after_job") => Ok(MaintenanceAction::AfterJob),
+                Some("now") => Ok(MaintenanceAction::Now),
+                Some("with_pm") => Ok(MaintenanceAction::WithPm),
+                _ => Err(PyValueError::new_err(format!(
+                    "on_alarm returned {}; expected 'ignore', 'after_job', 'now', 'with_pm' or ('defer', minutes)",
+                    answer.bind(py).repr()?
                 ))),
             }
         })

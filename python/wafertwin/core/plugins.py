@@ -81,16 +81,20 @@ class Dispatcher(Protocol):
 
 @runtime_checkable
 class MaintenancePolicy(Protocol):
-    """Answers a condition alarm (ADR 0007): ``"ignore"``, ``"after_job"`` or
-    ``"now"``. ``alarm`` holds ``tool_id``, ``tool_group``, ``state``
-    (``IDLE``, ``PROD``, ``SETUP`` or ``PM``), ``queue_lots`` and ``now``
-    (minutes). The engine calls a policy registered from Python for each
-    alarm (built-ins in Rust: ``predictive``, ``predictive-now``); an
-    exception or another answer stops the run with a ``RuntimeError``."""
+    """Answers a condition alarm (ADR 0007): ``"ignore"``, ``"after_job"``,
+    ``"now"``, ``"with_pm"`` (maintain in the next PM) or ``("defer",
+    minutes)`` (ask again then). ``alarm`` holds ``tool_id``, ``tool_group``,
+    ``state`` (``IDLE``, ``PROD``, ``SETUP``, ``LOAD`` or ``PM``),
+    ``queue_lots``, ``now`` (minutes), ``tools`` and ``tools_up`` (the
+    group's), ``pm_in_min`` (to the next time-based PM, 0 when due, ``None``
+    without one), ``lead_h`` and ``alarm_age_min``. The engine calls a policy
+    registered from Python for each alarm (built-ins in Rust: ``predictive``,
+    ``predictive-now``, ``predictive-pm``, ``predictive-defer``); an exception
+    or another answer stops the run with a ``RuntimeError``."""
 
     name: str
 
-    def on_alarm(self, alarm: dict[str, Any]) -> str: ...
+    def on_alarm(self, alarm: dict[str, Any]) -> str | tuple[str, float]: ...
 
 
 @runtime_checkable

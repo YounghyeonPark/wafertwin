@@ -530,7 +530,10 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `PM` and averts the failure (a `predictive_maintenance` event); without a
   policy alarms are only recorded. `kpis.json` counts `condition_alarms` and
   `predictive_maintenances` per group, so policies can be compared on
-  failures, availability and cycle time.
+  failures, availability and cycle time. `predictive-pm` maintains in the
+  tool's next time-based PM when that comes within the lead time (one stop,
+  as long as the longer of the two), `predictive-defer` waits up to half
+  the lead while the group's queue holds more lots than tools up.
 
   ```json
   "monitoring": {"lead_h": 4, "recall": 0.8, "maintenance_h": 1.5}
@@ -541,7 +544,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `value`); a policy acts on them too, so they cost maintenance time.
   `sensors.alarm_stats(events, alarms, tools)` measures recall, median lead
   and false alarms per week of the synthetic sensor alarms per equipment
-  type, the numbers to set `monitoring` from.
+  type, the numbers to set `monitoring` from. Mini fab, 60 days,
+  monitoring set from them, a 1 h PM every 12 h on every type: no policy
+  CT 14.95 h / availability 90.2 %, `predictive` 13.63 h / 90.9 %,
+  `predictive-pm` 13.46 h / 91.2 %; `predictive-defer` changes nothing
+  here (the queues seldom exceed the tools up).
 - Vehicle contention: with `Scenario.vehicle_contention` (CLI `--vehicles
   N`) every move needs one of the AMHS graph's `vehicles`. A lot asks for
   one (`move_request`); the free vehicle nearest to it drives empty to its
@@ -878,9 +885,11 @@ The call costs about 1 us a decision: a Python FIFO takes the large
 synthetic fab's 30 days (208 k decisions) in 0.47 s against 0.28 s for the
 built-in one. Full example: `examples/minifab/dispatcher.py`. Maintenance
 policies registered from Python run the same way: `on_alarm(alarm)` gets a
-dict (`tool_id`, `tool_group`, `state`, `queue_lots`, `now`) for each
-condition alarm and answers `"ignore"`, `"after_job"` or `"now"` (built-ins
-`predictive`, `predictive-now`):
+dict (`tool_id`, `tool_group`, `state`, `queue_lots`, `now`, `tools`,
+`tools_up`, `pm_in_min`, `lead_h`, `alarm_age_min`) for each condition
+alarm and answers `"ignore"`, `"after_job"`, `"now"`, `"with_pm"` or
+`("defer", minutes)` (built-ins `predictive`, `predictive-now`,
+`predictive-pm`, `predictive-defer`):
 
 ```python
 class IdleOnly:

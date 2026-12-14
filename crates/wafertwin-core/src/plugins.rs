@@ -160,17 +160,38 @@ pub struct AlarmContext<'a> {
     pub queue_lots: usize,
     /// Simulation time in minutes.
     pub now: f64,
+    /// Tools in the group (0 when not set).
+    pub tools: usize,
+    /// Tools of the group neither down nor in a PM or maintenance.
+    pub tools_up: usize,
+    /// Minutes to the tool's next time-based PM, 0 when one is due; `None`
+    /// without a time-based PM plan.
+    pub pm_in_min: Option<f64>,
+    /// Hours the detector warns ahead of a failure (`ConditionMonitoring::lead_h`).
+    pub lead_h: f64,
+    /// Minutes since the alarm: 0 at the alarm, more when the policy asked
+    /// to be asked again ([`MaintenanceAction::Defer`]).
+    pub alarm_age_min: f64,
 }
 
 impl<'a> AlarmContext<'a> {
     /// An alarm of `tool_id` (in `tool_group`, in `state`) at `now` with `queue_lots` waiting.
     pub fn new(tool_id: &'a str, tool_group: &'a str, state: &'a str, queue_lots: usize, now: f64) -> Self {
-        Self { tool_id, tool_group, state, queue_lots, now }
+        let (tools, tools_up, pm_in_min, lead_h, alarm_age_min) = (0, 0, None, 0.0, 0.0);
+        Self { tool_id, tool_group, state, queue_lots, now, tools, tools_up, pm_in_min, lead_h, alarm_age_min }
+    }
+
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
     }
 }
 
 /// A maintenance policy's answer to a condition alarm.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum MaintenanceAction {
     /// Carry on; the failure comes.
     Ignore,
@@ -178,6 +199,13 @@ pub enum MaintenanceAction {
     AfterJob,
     /// Maintain at once; a running job pauses and resumes after it.
     Now,
+    /// Maintain in the tool's next PM (it takes the longer of the two),
+    /// unless the failure comes first; a PM already due starts after the
+    /// current job. Like `AfterJob` without a time-based PM plan.
+    WithPm,
+    /// Ask again after this many minutes, unless the tool fails or is
+    /// maintained meanwhile.
+    Defer(f64),
 }
 
 /// Decides what a condition alarm leads to.

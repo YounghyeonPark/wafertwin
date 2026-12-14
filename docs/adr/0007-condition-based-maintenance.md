@@ -34,6 +34,11 @@ an alarm comes and how many failures get one.
   after the current job, or maintain now (the job is paused and resumes
   after it, as after a failure). Built-ins: `predictive` (after the job) and
   `predictive-now`. Without a policy alarms are only recorded.
+  Amended 2026-12-14: the policy also sees the group's tools and tools up,
+  minutes to the tool's next time-based PM, the lead time and the alarm's
+  age, and may answer maintain in the next PM (`WithPm`: the PM takes the
+  longer of the two durations and renews the tool) or ask again later
+  (`Defer`). Built-ins `predictive-pm`, `predictive-defer`.
 - A maintenance runs in tool state `PM` (it counts against availability)
   and renews the tool like a repair: the pending failure is cancelled and a
   new time to failure is drawn when it ends. Its start is a

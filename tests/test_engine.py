@@ -636,8 +636,26 @@ def test_condition_monitoring_and_maintenance_policy(fab, run2):
     like = Like()
     registry.register("maintenance_policies", "py-predictive", like)
     assert kpis("py-predictive")[0] == kpis("predictive")[0]
-    assert {"tool_id", "tool_group", "state", "queue_lots", "now"} == set(like.alarms[0])
+    context = {"tools", "tools_up", "pm_in_min", "lead_h", "alarm_age_min"}
+    assert {"tool_id", "tool_group", "state", "queue_lots", "now"} | context == set(like.alarms[0])
     assert {a["state"] for a in like.alarms} <= {"IDLE", "PROD", "SETUP", "PM"}
+    assert all(a["lead_h"] == 2 and a["alarm_age_min"] == 0 for a in like.alarms)
+
+    class Later:
+        """Ask again in 15 min, then like ``predictive``."""
+
+        def on_alarm(self, alarm):
+            return ("defer", 15.0) if alarm["alarm_age_min"] == 0 else "after_job"
+
+    registry.register("maintenance_policies", "py-later", Later)
+    events, _ = kpis("py-later")
+    alarm_t = {}
+    for e in events:
+        if e.kind == "condition_alarm":
+            alarm_t[e.tool_id] = e.t
+        elif e.kind == "predictive_maintenance":
+            assert e.t >= alarm_t[e.tool_id] + 15 - 1e-9
+    assert kpis("predictive-pm")[0] == kpis("predictive")[0]  # the example has no time-based PM
 
     class Busy:
         """Maintain idle tools only."""
