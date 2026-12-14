@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.32.0"
+SCHEMA_VERSION = "0.33.0"
 
 
 class _Model(BaseModel):
@@ -231,6 +231,11 @@ class SensorFault(_Model):
     kind: Literal["stuck", "offset", "noise", "dropout"] = "stuck"
     offset: float = Field(default=0.0, description="Error of an `offset` fault (same unit)")
     noise_std: float = Field(default=0.0, ge=0, description="Added noise (standard deviation) of a `noise` fault")
+    common: str | None = Field(
+        default=None,
+        description="Name of a common cause (a shared module, cable or power supply): the sensors of a tool whose "
+        "faults name it fail together, each in its own kind; they need the same per_week and duration_h",
+    )
 
     @model_validator(mode="after")
     def _offset_needs_a_value(self) -> SensorFault:
@@ -389,6 +394,18 @@ class EquipmentType(_Model):
     monitoring: ConditionMonitoring | None = Field(
         default=None, description="Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
     )
+
+    @model_validator(mode="after")
+    def _common_causes_agree(self) -> EquipmentType:
+        causes: dict[str, tuple[float, float]] = {}
+        for s in self.sensors:
+            if s.fault is not None and s.fault.common is not None:
+                first = causes.setdefault(s.fault.common, (s.fault.per_week, s.fault.duration_h))
+                if first != (s.fault.per_week, s.fault.duration_h):
+                    raise ValueError(
+                        f"faults with common cause {s.fault.common!r} need the same per_week and duration_h"
+                    )
+        return self
 
 
 # ---------------------------------------------------------- capacity (M4)

@@ -132,6 +132,13 @@
       "additionalProperties": false,
       "description": "Random faults of a sensor (not of the tool): they start at exponential\nintervals, `per_week` on average per tool, and last `duration_h`.",
       "properties": {
+        "common": {
+          "description": "Name of a common cause (a shared module, cable or power supply): the sensors of a tool whose faults name it fail together, each in its own kind; they need the same per_week and duration_h",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "duration_h": {
           "description": "Hours a fault lasts",
           "exclusiveMinimum": 0,
@@ -350,7 +357,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -496,5 +503,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.32.0"
+  "x-wafertwin-schema-version": "0.33.0"
 }

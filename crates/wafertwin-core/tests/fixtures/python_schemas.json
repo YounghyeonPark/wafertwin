@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/Route.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/Route.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -463,6 +463,19 @@
       "minimum": 0,
       "title": "Noise Std",
       "type": "number"
+     },
+     "common": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Name of a common cause (a shared module, cable or power supply): the sensors of a tool whose faults name it fail together, each in its own kind; they need the same per_week and duration_h",
+      "title": "Common"
      }
     },
     "required": [
@@ -828,8 +841,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -872,8 +885,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "Layout": {
   "$defs": {
@@ -1002,8 +1015,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/Layout.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/Layout.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1130,8 +1143,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "Scenario": {
   "$defs": {
@@ -1402,8 +1415,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1553,8 +1566,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -1597,6 +1610,19 @@
       "minimum": 0,
       "title": "Noise Std",
       "type": "number"
+     },
+     "common": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Name of a common cause (a shared module, cable or power supply): the sensors of a tool whose faults name it fail together, each in its own kind; they need the same per_week and duration_h",
+      "title": "Common"
      }
     },
     "required": [
@@ -1736,8 +1762,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -1850,8 +1876,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "Recipe": {
   "$defs": {
@@ -1949,8 +1975,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.33.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2001,7 +2027,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.32.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.32.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.33.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.33.0"
  }
 }

@@ -456,7 +456,11 @@ for the rest.
    stream `burst:{sensor}`, readings outside bursts unchanged) and
    `Dropout` (no reading, no limit check); `GroupKpi.false_alarm_maintenances`
    (maintenance whose tool's latest condition alarm had no value): the
-   example above 52 of 131. Open: correlated faults across sensors.
+   example above 52 of 131. Common-cause faults done 2026-12-15, schema
+   0.33.0: `SensorFault.common` (intervals per tool and cause from stream
+   `fault:common:{name}`, drawn with the first sensor's fault; equal
+   per_week/duration_h checked in `EquipmentType` validation, Rust and
+   pydantic; tests `realism.rs` `sensors_with_a_common_cause_fail_together`).
 5. Vehicle contention done 2026-12-12, schema 0.16.0
    (`Scenario.vehicle_contention`, `AmhsGraph.vehicles`, CLI `--vehicles N`;
    nearest free vehicle to the highest-rank, oldest request; empty runs on

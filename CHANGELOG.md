@@ -128,6 +128,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.33.0: `SensorFault.common` names a common cause. The sensors of
+  a tool whose faults name it fail at the same times (one stream
+  `fault:common:{name}` per tool), each in its own kind; they need the
+  same `per_week` and `duration_h` (checked on the equipment type).
 - Maintenance policies with context (no schema change): `AlarmContext`
   adds `tools`, `tools_up`, `pm_in_min` (to the tool's next time-based PM),
   `lead_h` and `alarm_age_min`; `MaintenanceAction` (now

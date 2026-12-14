@@ -682,6 +682,18 @@ def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
     groups, line, rails, _ = run2
     with pytest.raises(ValueError, match="offset"):
         SensorFault(per_week=1, duration_h=1, kind="offset")
+    with pytest.raises(ValueError, match="common cause 'psu'"):
+        EquipmentType(
+            id="X",
+            name="x",
+            footprint_m=(1, 1),
+            sensors=[
+                sensors.sensors_for(fab.equipment["ETCH"])[i].model_copy(
+                    update={"fault": SensorFault(per_week=i + 1, duration_h=1, kind="dropout", common="psu")}
+                )
+                for i in range(2)
+            ],
+        )
     scenario = Scenario(id="t", horizon_h=24 * 14, seed=2)
     events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
     tools = sensors.tool_equipment(line, groups, fab.equipment)

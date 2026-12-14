@@ -177,3 +177,59 @@ fn a_noise_fault_needs_its_noise() {
         wafertwin_core::from_value(json!({"per_week": 1.0, "duration_h": 1.0, "kind": "noise"}));
     assert!(fault.unwrap_err().to_string().contains("noise_std"));
 }
+
+/// Sensors `a`, `b` (a common cause "daq") and `c` (its own faults), two weeks idle at 1 min.
+fn common_cause(c_common: Option<&str>) -> Vec<wafertwin_core::SensorReading> {
+    let sensor = |id: &str, fault: Value| json!({"id": id, "name": id, "unit": "u", "level": {"IDLE": 100.0}, "noise_std": 1.0, "fault": fault});
+    let mut c = json!({"per_week": 5.0, "duration_h": 2.0, "kind": "offset", "offset": 3.0});
+    if let Some(name) = c_common {
+        c["common"] = json!(name);
+    }
+    let eq: EquipmentType = from_value(json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0], "sensors": [
+        sensor("a", json!({"per_week": 5.0, "duration_h": 2.0, "kind": "offset", "offset": 5.0, "common": "daq"})),
+        sensor("b", json!({"per_week": 5.0, "duration_h": 2.0, "kind": "dropout", "common": "daq"})),
+        sensor("c", c),
+    ]}))
+    .unwrap();
+    let events = vec![state(0.0, "IDLE"), state(14.0 * 1440.0, "IDLE")];
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 1.0;
+        v
+    };
+    readings(&events, &tools(&eq), &sampling, &Context::default()).unwrap().0
+}
+
+#[test]
+fn sensors_with_a_common_cause_fail_together() {
+    let rows = common_cause(None);
+    let of = |id: &str| rows.iter().filter(|r| r.sensor_id == id).collect::<Vec<_>>();
+    let (a, b, c) = (of("a"), of("b"), of("c"));
+    let a_bad: Vec<f64> = a.iter().filter(|r| r.sensor_fault.is_some()).map(|r| r.t).collect();
+    let b_times: std::collections::BTreeSet<u64> = b.iter().map(|r| r.t as u64).collect();
+    // b reads exactly when a is sound
+    assert!(a_bad.len() > 500, "{}", a_bad.len());
+    assert_eq!(b.len() + a_bad.len(), a.len());
+    assert!(a_bad.iter().all(|t| !b_times.contains(&(*t as u64))));
+    // c fails on its own
+    let c_bad: Vec<f64> = c.iter().filter(|r| r.sensor_fault.is_some()).map(|r| r.t).collect();
+    assert!(c_bad.len() > 500 && c_bad != a_bad);
+    // joined to the cause, c fails with a and b
+    let rows = common_cause(Some("daq"));
+    let joined: Vec<f64> =
+        rows.iter().filter(|r| r.sensor_id == "c" && r.sensor_fault.is_some()).map(|r| r.t).collect();
+    assert_eq!(joined, a_bad);
+}
+
+#[test]
+fn a_common_cause_needs_one_rate_and_duration() {
+    let sensor = |id: &str, per_week: f64| {
+        json!({"id": id, "name": id, "unit": "u", "level": {"IDLE": 1.0},
+            "fault": {"per_week": per_week, "duration_h": 1.0, "kind": "dropout", "common": "psu"}})
+    };
+    let eq: Result<EquipmentType, _> = from_value(
+        json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0], "sensors": [sensor("a", 1.0), sensor("b", 2.0)]}),
+    );
+    let err = eq.unwrap_err().to_string();
+    assert!(err.contains("psu") && err.contains("sensors[1].fault"), "{err}");
+}

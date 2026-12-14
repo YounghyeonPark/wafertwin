@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.32.0";
+pub const SCHEMA_VERSION: &str = "0.33.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -715,6 +715,9 @@ pub struct SensorFault {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(range(min = 0.0), extend("default" = 0.0))]
     pub noise_std: f64,
+    /// Name of a common cause (a shared module, cable or power supply): the sensors of a tool whose faults name it fail together, each in its own kind; they need the same per_week and duration_h
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common: Option<String>,
 }
 
 impl Validate for SensorFault {
@@ -872,6 +875,19 @@ impl Validate for EquipmentType {
             .each("setup_changes", &self.setup_changes);
         if let Some(m) = &self.monitoring {
             m.check(&format!("{path}.monitoring"), issues);
+        }
+        // sensors with a common cause share its fault intervals
+        let mut causes: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+        for (i, s) in self.sensors.iter().enumerate() {
+            let Some(f) = s.fault.as_ref() else { continue };
+            let Some(c) = f.common.as_deref() else { continue };
+            let first = *causes.entry(c).or_insert((f.per_week, f.duration_h));
+            if first != (f.per_week, f.duration_h) {
+                Checker::new(path, issues).fail(
+                    &format!("sensors[{i}].fault"),
+                    format!("faults with common cause {c:?} need the same per_week and duration_h"),
+                );
+            }
         }
     }
 }

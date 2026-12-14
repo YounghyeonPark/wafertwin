@@ -413,10 +413,25 @@ where
         renewals.extend(index.repairs.get(tool_id.as_str()).map_or(&[][..], Vec::as_slice));
         renewals.sort_by(f64::total_cmp);
 
+        // faults of a common cause, drawn once per tool (stream `fault:common:{name}`)
+        let mut common: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
         for spec in sensors_for(Some(eq))? {
-            let faults = spec.fault.as_ref().map_or_else(Vec::new, |f| {
-                fault_intervals(f, &mut tool_rng(sampling.seed, tool_id, &format!("fault:{}", spec.id)), index.horizon)
-            });
+            let faults = match spec.fault.as_ref() {
+                None => Vec::new(),
+                Some(f) => match &f.common {
+                    Some(c) => common
+                        .entry(c.clone())
+                        .or_insert_with(|| {
+                            let mut rng = tool_rng(sampling.seed, tool_id, &format!("fault:common:{c}"));
+                            fault_intervals(f, &mut rng, index.horizon)
+                        })
+                        .clone(),
+                    None => {
+                        let mut rng = tool_rng(sampling.seed, tool_id, &format!("fault:{}", spec.id));
+                        fault_intervals(f, &mut rng, index.horizon)
+                    }
+                },
+            };
             let mut stuck: Option<f64> = None;
             let mut last_value: Option<f64> = None;
             let step_min = spec.period_min.unwrap_or(sampling.period_min);
