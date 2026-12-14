@@ -439,7 +439,11 @@ for the rest.
    states; renewal resets c (tests `realism.rs` apc_*). Mini fab 60 days,
    all sensors: false alarms 49 -> 7/4/3 (w 0.05/0.1/0.3), detected 67 ->
    68/67/10 of 68, leads shorter. Open: APC driven by the policy (the
-   sim's settings), calibrating monitoring under APC. Context done 2026-12-14
+   sim's settings), calibrating monitoring under APC done 2026-12-15 (README; seeds 0-2,
+   w 0.05: false maintenances 52/33/56 -> 7/6/10, CT predictive
+   12.57/12.47/12.52 -> 12.39/12.38/12.40 h; with PM 12 h predictive-pm
+   = predictive within noise under APC, its gain was absorbing false
+   alarms; w 0.1 no better). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

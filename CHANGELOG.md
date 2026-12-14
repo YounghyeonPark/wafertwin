@@ -137,6 +137,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Docs: monitoring calibrated under APC (mini fab, 60 days, seeds 0-2).
+  Weight 0.05 cuts false-alarm maintenances 52 / 33 / 56 -> 7 / 6 / 10 and
+  `predictive`'s cycle time by ~0.13 h; with a PM every 12 h
+  `predictive-pm` no longer beats `predictive`.
 - Schema 0.35.0: `SensorSpec.apc` (`Apc`: `weight`, `max_correction`),
   run-to-run control in the sensor synthesis. After each job an EWMA
   correction moves by `weight` x the job's mean deviation from the

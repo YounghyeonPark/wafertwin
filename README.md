@@ -807,6 +807,14 @@ Reliability and sensors are part of each equipment type in the fab spec:
   days, APC on every sensor: false alarms 49 -> 7 / 4 / 3 at weight 0.05 /
   0.1 / 0.3, failures detected 67 -> 68 / 67 / 10 of 68, median lead per
   type 3.5-8.9 h -> 2.1-6.1 / 1.5-5.1 / 0.2-3.7 h.
+  Monitoring re-set from those alarms (seeds 0-2, `predictive`, no PM):
+  maintenances of false alarms 52 / 33 / 56 -> 7 / 6 / 10 at weight 0.05,
+  cycle time 12.57 / 12.47 / 12.52 h -> 12.39 / 12.38 / 12.40 h,
+  availability +0.2-0.3 points; the shorter leads (1.5 h and up) still
+  leave time for a 1.5 h maintenance. Weight 0.1 gains nothing more (one
+  seed lets 4 failures through). With a 1 h PM every 12 h, `predictive-pm`
+  beats `predictive` by 0.04-0.24 h without APC but not with it (13.44-13.49
+  h either way): its gain was folding false-alarm maintenances into PMs.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
