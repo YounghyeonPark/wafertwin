@@ -9,6 +9,7 @@ below record schema and project milestones.
 
 ### Features
 
+* **py:** tune the release-control limit from Python ([ab9bfa2](https://github.com/YounghyeonPark/wafertwin/commit/ab9bfa269cfc625b41d52c675a779c1e3ed191b3))
 * **sim:** lots for a tool in another bay ride a vehicle there (schema 0.31.0) ([0307974](https://github.com/YounghyeonPark/wafertwin/commit/0307974aa44d7b7d846774fc99662b05a5a5e835))
 
 ## [0.3.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.2.0...v0.3.0) (2026-12-14)
