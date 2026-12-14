@@ -68,6 +68,10 @@ pub struct GroupKpi {
     /// Maintenances after condition alarms (each averted a failure); only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predictive_maintenances: Option<usize>,
+    /// Of those, the ones answering a false alarm (no failure was coming:
+    /// the tool's latest condition alarm had no `value`); only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub false_alarm_maintenances: Option<usize>,
 }
 
 /// Fab KPIs.
@@ -342,6 +346,9 @@ pub struct Kpi {
     violations: Vec<usize>,
     condition_alarms: Vec<usize>,
     maintenances: Vec<usize>,
+    false_maintenances: Vec<usize>,
+    /// Per tool: whether its latest condition alarm was a false one.
+    false_alarm: HashMap<Name, bool>,
     // transport with vehicle contention
     requested: HashMap<Lot, f64>,
     loaded_at: HashMap<Lot, f64>,
@@ -385,6 +392,8 @@ impl Kpi {
             violations: Vec::new(),
             condition_alarms: Vec::new(),
             maintenances: Vec::new(),
+            false_maintenances: Vec::new(),
+            false_alarm: HashMap::new(),
             requested: HashMap::new(),
             loaded_at: HashMap::new(),
             waits_t: Vec::new(),
@@ -478,8 +487,17 @@ impl Kpi {
                     self.blocked_t.extend(e.value);
                 }
             }
-            EventKind::ConditionAlarm => *slot(&mut self.condition_alarms, self.groups.of(&tool)?) += 1,
-            EventKind::PredictiveMaintenance => *slot(&mut self.maintenances, self.groups.of(&tool)?) += 1,
+            EventKind::ConditionAlarm => {
+                *slot(&mut self.condition_alarms, self.groups.of(&tool)?) += 1;
+                self.false_alarm.insert(tool, e.value.is_none());
+            }
+            EventKind::PredictiveMaintenance => {
+                let g = self.groups.of(&tool)?;
+                *slot(&mut self.maintenances, g) += 1;
+                if self.false_alarm.get(&tool).copied().unwrap_or(false) {
+                    *slot(&mut self.false_maintenances, g) += 1;
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -518,6 +536,7 @@ impl Kpi {
         let violations: HashMap<String, usize> = by_name(&names, self.violations);
         let condition_alarms: HashMap<String, usize> = by_name(&names, self.condition_alarms);
         let maintenances: HashMap<String, usize> = by_name(&names, self.maintenances);
+        let false_maintenances: HashMap<String, usize> = by_name(&names, self.false_maintenances);
         let some = |n: usize| (n > 0).then_some(n);
 
         let share = |g: &str, state: &str, n: usize| -> f64 {
@@ -556,6 +575,7 @@ impl Kpi {
                     queue_time_violations: violations.get(g).copied().and_then(some),
                     condition_alarms: condition_alarms.get(g).copied().and_then(some),
                     predictive_maintenances: maintenances.get(g).copied().and_then(some),
+                    false_alarm_maintenances: false_maintenances.get(g).copied().and_then(some),
                 }
             })
             .collect();

@@ -34,6 +34,8 @@ class GroupKpi(BaseModel):
     """Condition monitoring alarms; only when there were any."""
     predictive_maintenances: int | None = None
     """Maintenances after condition alarms (each averted a failure); only when there were any."""
+    false_alarm_maintenances: int | None = None
+    """Of those, the ones answering a false alarm (the latest alarm had no value); only when there were any."""
 
 
 class ProductDelivery(BaseModel):
@@ -139,6 +141,7 @@ class Kpis(BaseModel):
             "queue_time_violations",
             "condition_alarms",
             "predictive_maintenances",
+            "false_alarm_maintenances",
         )
         exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
         if self.transport is None:

@@ -774,11 +774,13 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Leaving a limit raises an `alarm` event.
 - Not every alarm is a precursor. `aging_per_day` lets a sensor creep since
   the tool's last PM or repair (a drift unrelated to failures), and `fault`
-  gives the sensor faults of its own: `stuck` (holds its last reading) or
-  `offset` (reads `offset` away) for `duration_h`, `per_week` on average per
-  tool. Readings during a fault carry `sensor_fault` (`stuck`, `offset`), a
-  label for sensor fault detection; the CSV gets that column only when some
-  sensor has a fault model.
+  gives the sensor faults of its own: `stuck` (holds its last reading),
+  `offset` (reads `offset` away), `noise` (a burst with `noise_std` more
+  noise, drawn apart so the readings outside it stay the same) or `dropout`
+  (no readings, so no limit checks) for `duration_h`, `per_week` on average
+  per tool. Readings during a fault carry `sensor_fault` (`stuck`,
+  `offset`, `noise`), a label for sensor fault detection; the CSV gets that
+  column only when some sensor has a fault model.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
@@ -832,7 +834,7 @@ the individual tool:
 | `ingest` / `wafertwin-ingest` | M1 | `fabspec-json` reader, SMT2020 workbooks (`smt2020-xlsx`), SMAT2022 floors and OHT networks (`smat2022`), floor-plan images (`floorplan`), DXF (`cad`), IFC (`ifc`), scanned line drawings with OCR tags (`scan`) | drawings with hatching and symbols, requirement documents |
 | `process` / `wafertwin-process` | M2 | Route analysis (re-entrancy, raw process time) | SMT2020 import, ViennaPS plugin |
 | `equipment` / `wafertwin-equipment` | M3 | Catalog, reliability models (exponential/Weibull failures, lognormal repairs) | USD asset library, AAS (BaSyx) |
-| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Dropouts, noise bursts |
+| `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics | Correlated faults across sensors |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
 | `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |

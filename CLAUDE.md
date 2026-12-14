@@ -441,8 +441,12 @@ for the rest.
    60 days: sensor alarms detect ~all failures (recall 0.9-1.0, lead 3.5-8.9 h;
    synthetic precursors are strong), false alarms only FURNACE 2.0 and LITHO
    0.9 per week; monitoring set from them + `predictive`: failures 68 -> 1,
-   131 maintenances (53 false), CT 13.37 -> 12.57 h. Open: dropout (missing
-   values), noise bursts, KPI for false-alarm maintenances.
+   131 maintenances (53 false), CT 13.37 -> 12.57 h. Done 2026-12-14,
+   schema 0.32.0: `SensorFaultKind::Noise` (`SensorFault.noise_std`, own
+   stream `burst:{sensor}`, readings outside bursts unchanged) and
+   `Dropout` (no reading, no limit check); `GroupKpi.false_alarm_maintenances`
+   (maintenance whose tool's latest condition alarm had no value): the
+   example above 52 of 131. Open: correlated faults across sensors.
 5. Vehicle contention done 2026-12-12, schema 0.16.0
    (`Scenario.vehicle_contention`, `AmhsGraph.vehicles`, CLI `--vehicles N`;
    nearest free vehicle to the highest-rank, oldest request; empty runs on

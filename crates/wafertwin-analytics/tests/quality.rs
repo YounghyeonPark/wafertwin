@@ -46,3 +46,31 @@ fn no_keys_without_rework_or_violations() {
     let json = to_json(&k);
     assert!(!json.contains("rework") && !json.contains("queue_time"), "{json}");
 }
+
+#[test]
+fn maintenances_after_false_alarms_are_counted_apart() {
+    let alarm = |t: f64, tool: &str, value: Option<f64>| {
+        let mut v = at(t, EventKind::ConditionAlarm, tool);
+        v.value = value;
+        v
+    };
+    let events = vec![
+        state(0.0, "E-01", "IDLE"),
+        state(0.0, "E-02", "IDLE"),
+        alarm(1.0, "E-01", Some(240.0)),
+        at(1.0, EventKind::PredictiveMaintenance, "E-01"),
+        alarm(5.0, "E-01", None),
+        at(6.0, EventKind::PredictiveMaintenance, "E-01"),
+        alarm(7.0, "E-02", None),
+        alarm(8.0, "E-02", Some(30.0)), // a real one after the false one: it counts
+        at(8.0, EventKind::PredictiveMaintenance, "E-02"),
+        state(20.0, "E-01", "IDLE"),
+    ];
+    let k = compute(&events, None).unwrap();
+    let g = &k.groups[0];
+    assert_eq!(
+        (g.condition_alarms, g.predictive_maintenances, g.false_alarm_maintenances),
+        (Some(4), Some(3), Some(1))
+    );
+    assert!(to_json(&k).contains("\"false_alarm_maintenances\": 1"));
+}

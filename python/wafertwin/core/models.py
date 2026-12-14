@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.31.0"
+SCHEMA_VERSION = "0.32.0"
 
 
 class _Model(BaseModel):
@@ -228,13 +228,16 @@ class SensorFault(_Model):
 
     per_week: float = Field(gt=0, description="Faults per week and tool, on average")
     duration_h: float = Field(gt=0, description="Hours a fault lasts")
-    kind: Literal["stuck", "offset"] = "stuck"
+    kind: Literal["stuck", "offset", "noise", "dropout"] = "stuck"
     offset: float = Field(default=0.0, description="Error of an `offset` fault (same unit)")
+    noise_std: float = Field(default=0.0, ge=0, description="Added noise (standard deviation) of a `noise` fault")
 
     @model_validator(mode="after")
     def _offset_needs_a_value(self) -> SensorFault:
         if self.kind == "offset" and self.offset == 0:
             raise ValueError("an offset fault needs a non-zero offset")
+        if self.kind == "noise" and self.noise_std <= 0:
+            raise ValueError("a noise fault needs a positive noise_std")
         return self
 
 
@@ -695,7 +698,7 @@ class SensorReading(_Model):
     phase: str | None = None
     target: float | None = Field(default=None, description="Nominal setpoint or level, before tool effects")
     minutes_to_failure: float | None = None
-    sensor_fault: Literal["stuck", "offset"] | None = Field(
+    sensor_fault: Literal["stuck", "offset", "noise", "dropout"] | None = Field(
         default=None, description="Kind of the sensor fault under way (`stuck`, `offset`), if any"
     )
     source: Literal["sim", "live"] = "sim"

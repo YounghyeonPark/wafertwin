@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.31.0";
+pub const SCHEMA_VERSION: &str = "0.32.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -685,6 +685,10 @@ string_enum! {
         Stuck = "stuck",
         /// Reads `offset` away from the true value.
         Offset = "offset",
+        /// Reads with `noise_std` more noise (a noise burst).
+        Noise = "noise",
+        /// Gives no readings (a dropout).
+        Dropout = "dropout",
     }
 }
 
@@ -707,6 +711,10 @@ pub struct SensorFault {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(extend("default" = 0.0))]
     pub offset: f64,
+    /// Added noise (standard deviation) of a `noise` fault
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub noise_std: f64,
 }
 
 impl Validate for SensorFault {
@@ -714,6 +722,10 @@ impl Validate for SensorFault {
         Checker::new(path, issues).gt("per_week", self.per_week, 0.0).gt("duration_h", self.duration_h, 0.0);
         if self.kind == SensorFaultKind::Offset && self.offset == 0.0 {
             Checker::new(path, issues).fail("offset", "an offset fault needs a non-zero offset".into());
+        }
+        Checker::new(path, issues).ge("noise_std", self.noise_std, 0.0);
+        if self.kind == SensorFaultKind::Noise && self.noise_std <= 0.0 {
+            Checker::new(path, issues).fail("noise_std", "a noise fault needs a positive noise_std".into());
         }
     }
 }

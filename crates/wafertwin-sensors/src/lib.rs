@@ -421,6 +421,8 @@ where
             let mut last_value: Option<f64> = None;
             let step_min = spec.period_min.unwrap_or(sampling.period_min);
             let mut noise = tool_rng(sampling.seed, tool_id, &format!("sensor:{}", spec.id));
+            // noise bursts draw from a stream of their own
+            let mut burst = tool_rng(sampling.seed, tool_id, &format!("burst:{}", spec.id));
             let (base_gain, base_offset) = tool_variation(sampling.seed, tool_id, &spec);
             let mut y: Option<f64> = None;
             let mut prev_t = 0.0;
@@ -507,11 +509,15 @@ where
                     (Some(fault), Some(&(start, _))) if start <= t => Some(fault),
                     _ => None,
                 };
-                match sensor_fault {
-                    Some(fault) if fault.kind == SensorFaultKind::Stuck => {
+                match sensor_fault.map(|f| (f.kind, f)) {
+                    Some((SensorFaultKind::Stuck, _)) => {
                         value = *stuck.get_or_insert(last_value.unwrap_or(value));
                     }
-                    Some(fault) => value = py_round(value + fault.offset, 6),
+                    Some((SensorFaultKind::Noise, fault)) => {
+                        value = py_round(value + burst.gauss(0.0, fault.noise_std), 6);
+                    }
+                    Some((SensorFaultKind::Dropout, _)) => continue, // no reading, no limit check
+                    Some((_, fault)) => value = py_round(value + fault.offset, 6),
                     None => stuck = None,
                 }
                 last_value = Some(value);

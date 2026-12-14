@@ -134,3 +134,46 @@ fn alarm_stats_measure_recall_lead_and_false_alarms() {
     assert_eq!((s.recall, s.lead_h, s.false_alarms), (Some(0.667), Some(6.0), 2));
     assert_eq!(s.false_alarms_per_week, 2.0);
 }
+
+#[test]
+fn noise_bursts_widen_the_readings_and_leave_the_rest_alone() {
+    let (plain, _, _) = faulty(json!({"per_week": 10.0, "duration_h": 1.0, "kind": "offset", "offset": 1e-9}));
+    let (rows, alarms, _) = faulty(json!({"per_week": 10.0, "duration_h": 1.0, "kind": "noise", "noise_std": 20.0}));
+    assert_eq!(rows.len(), plain.len());
+    let (bad, good): (Vec<_>, Vec<_>) = rows.iter().partition(|r| r.sensor_fault.is_some());
+    assert!(bad.iter().all(|r| r.sensor_fault == Some(SensorFaultKind::Noise)));
+    let sd = |xs: &[&wafertwin_core::SensorReading]| {
+        let m = xs.iter().map(|r| r.value).sum::<f64>() / xs.len() as f64;
+        (xs.iter().map(|r| (r.value - m).powi(2)).sum::<f64>() / xs.len() as f64).sqrt()
+    };
+    // the bursts' own draws: outside them the readings are the plain ones
+    assert!((15.0..25.0).contains(&sd(&bad)), "{}", sd(&bad));
+    assert!((0.8..1.2).contains(&sd(&good)), "{}", sd(&good));
+    for (r, p) in rows.iter().zip(&plain) {
+        if r.sensor_fault.is_none() {
+            assert_eq!(r.value, p.value, "at {}", r.t);
+        }
+    }
+    // a burst crosses the 120 limit now and then: false alarms
+    assert!(!alarms.is_empty());
+}
+
+#[test]
+fn dropouts_leave_gaps_without_readings() {
+    let (all, _, _) = faulty(json!({"per_week": 10.0, "duration_h": 1.0, "kind": "offset", "offset": 1e-9}));
+    let (rows, alarms, _) = faulty(json!({"per_week": 10.0, "duration_h": 1.0, "kind": "dropout"}));
+    let missing = all.len() - rows.len();
+    let share = missing as f64 / all.len() as f64;
+    assert!((0.03..0.10).contains(&share), "{share}");
+    assert!(rows.iter().all(|r| r.sensor_fault.is_none()));
+    let gaps = rows.windows(2).filter(|w| w[1].t - w[0].t > 1.5).count();
+    assert!(gaps > 10, "{gaps}");
+    assert!(alarms.is_empty());
+}
+
+#[test]
+fn a_noise_fault_needs_its_noise() {
+    let fault: Result<wafertwin_core::SensorFault, _> =
+        wafertwin_core::from_value(json!({"per_week": 1.0, "duration_h": 1.0, "kind": "noise"}));
+    assert!(fault.unwrap_err().to_string().contains("noise_std"));
+}

@@ -120,6 +120,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.32.0: sensor fault kinds `noise` (a burst with
+  `SensorFault.noise_std` more noise, from a stream of its own, so the
+  readings outside bursts stay the same) and `dropout` (no readings, so no
+  limit checks). KPI `GroupKpi.false_alarm_maintenances`: predictive
+  maintenances whose tool's latest condition alarm was a false one (mini
+  fab, 60 days, monitoring calibrated from the sensor alarms: 52 of 131).
 - Python `_engine.tune(spec, control=, max_loss=, tolerance=, seeds=,
   progress=, **run options)`: `wafertwin tune` from Python, JSON out
   (trials with runs and `ci95`, `tightest`, `best`); `progress` gets each
