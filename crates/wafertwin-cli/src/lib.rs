@@ -141,6 +141,9 @@ pub struct Options {
     /// Lots for a tool in another bay ride on to that bay after track-in
     /// ([`Scenario::deliver_to_tool_bay`]).
     pub deliver_to_tool_bay: bool,
+    /// Lots go to the bay of a free tool of a group standing in several bays
+    /// ([`Scenario::send_to_free_tool`]).
+    pub send_to_free_tool: bool,
     /// A fixed transport time in minutes instead of the AMHS travel times
     /// ([`Scenario::transport_min`]).
     pub transport_min: Option<f64>,
@@ -191,6 +194,7 @@ impl Default for Options {
             alarms_apart: false,
             reserve_ahead: false,
             deliver_to_tool_bay: false,
+            send_to_free_tool: false,
             transport_min: None,
             transport_offset_min: 0.0,
         }
@@ -440,6 +444,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         });
         v_.reserve_ahead = opts.reserve_ahead;
         v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
+        v_.send_to_free_tool = opts.send_to_free_tool;
         v_.transport_min = opts.transport_min;
         v_.transport_offset_min = opts.transport_offset_min;
         v_

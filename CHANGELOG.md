@@ -128,6 +128,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.34.0: `Scenario.send_to_free_tool` (CLI `--send-to-free-tool`,
+  Python `run(send_to_free_tool=)`; needs `deliver_to_tool_bay`, not with
+  `bay_buffer`). A lot bound for a group that stands in several bays goes
+  to the bay of a free tool there when none is free in the group's bay; a
+  free tool takes lots in its own bay first; only lots not yet in the
+  tool's bay ride on after track-in. HVLM, 500 vehicles, 90 days, seeds
+  0-2: moves -5 %, output and cycle time unchanged.
 - Schema 0.33.0: `SensorFault.common` names a common cause. The sensors of
   a tool whose faults name it fail at the same times (one stream
   `fault:common:{name}` per tool), each in its own kind; they need the

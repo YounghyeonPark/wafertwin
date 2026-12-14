@@ -25,7 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
-                   [--deliver-to-tool-bay]
+                   [--deliver-to-tool-bay [--send-to-free-tool]]
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
@@ -54,6 +54,9 @@ it arrives; without it the lot holds one from its move there.
 layouts) rides on from the group's bay to the tool's bay after track-in, by
 vehicle under --vehicles, and the tool starts when the last lot has arrived;
 without it the lot rides the rails there without a vehicle.
+--send-to-free-tool sends a lot to the bay of a free tool of its group when
+none is free in the group's bay, and a free tool takes lots in its own bay
+first, so fewer lots ride on after track-in.
 --transport-min M makes every move take M minutes instead of the AMHS travel
 time; --transport-offset O draws each move uniformly within M +/- O (SMT2020:
 7.5 +/- 2.5).
@@ -366,6 +369,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
             "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
+            "--send-to-free-tool" => opts.send_to_free_tool = true,
             "--transport-min" => opts.transport_min = Some(num(a, value(a)?)?),
             "--transport-offset" => opts.transport_offset_min = num(a, value(a)?)?,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),

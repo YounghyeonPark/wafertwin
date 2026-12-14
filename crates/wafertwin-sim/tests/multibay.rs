@@ -71,6 +71,11 @@ fn simulate(intrabay: bool, vehicles: bool) -> Vec<SimEvent> {
 }
 
 fn simulate_with(intrabay: bool, vehicles: bool, to_bay: bool) -> Vec<SimEvent> {
+    simulate_free(intrabay, vehicles, to_bay, false)
+}
+
+/// With `free`, lots go to the bay of a free tool (`send_to_free_tool`).
+fn simulate_free(intrabay: bool, vehicles: bool, to_bay: bool, free: bool) -> Vec<SimEvent> {
     let (products, routes, groups, layout) = setup();
     let base: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 2);
     let rails =
@@ -81,6 +86,7 @@ fn simulate_with(intrabay: bool, vehicles: bool, to_bay: bool) -> Vec<SimEvent> 
         v.failures = false;
         v.vehicle_contention = vehicles;
         v.deliver_to_tool_bay = to_bay;
+        v.send_to_free_tool = free;
         v
     };
     let mut registry = Registry::new();
@@ -194,4 +200,51 @@ fn the_far_tool_loads_until_its_lots_are_there() {
         assert_eq!(states[k].1, "LOAD");
         assert_eq!(states[k + 1].1, "PROD", "{:?}", &states[k..k + 2]);
     }
+}
+
+#[test]
+fn a_lot_goes_to_the_bay_of_a_free_tool() {
+    for (intrabay, vehicles) in [(false, false), (true, false), (false, true), (true, true)] {
+        let after = simulate_with(intrabay, vehicles, true);
+        let events = simulate_free(intrabay, vehicles, true, true);
+        let mut queued_at: HashMap<&str, &str> = HashMap::new();
+        let mut track_in: HashMap<&str, &str> = HashMap::new();
+        let (mut in_x, mut rides) = (0, 0);
+        for e in &events {
+            let lot = e.lot_id.as_deref().unwrap_or("");
+            match e.kind {
+                EventKind::Queue => drop(queued_at.insert(lot, e.location.as_deref().unwrap())),
+                EventKind::TrackIn => {
+                    let tool = e.tool_id.as_deref().unwrap();
+                    track_in.insert(lot, tool);
+                    if tool == "A-01" && queued_at.get(lot) == Some(&"X") {
+                        in_x += 1;
+                    }
+                }
+                EventKind::MoveStart if track_in.contains_key(lot) => {
+                    // a ride after track-in: only to a tool in another bay than the lot's
+                    let from = e.location.as_deref().unwrap();
+                    let tool = track_in[lot];
+                    assert!(from == "A" && tool == "A-01" || from == "X" && tool == "A-02", "{lot} {from} {tool}");
+                    rides += 1;
+                }
+                EventKind::TrackOut => drop(track_in.remove(lot)),
+                _ => {}
+            }
+        }
+        // most lots for A-01 queue in its bay: far fewer moves than riding on after track-in
+        assert!(in_x > 20, "{in_x} ({intrabay}, {vehicles})");
+        let moves = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::MoveStart).count();
+        assert!(moves(&events) + in_x / 2 < moves(&after), "{} vs {} ({rides} rides)", moves(&events), moves(&after));
+        let out = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::LotShip).count();
+        assert!(out(&events) + 2 >= out(&after));
+    }
+}
+
+#[test]
+fn sending_to_a_free_tool_needs_delivery_to_the_tool_bay() {
+    let mut s = Scenario::new("s");
+    s.send_to_free_tool = true;
+    let err = wafertwin_core::from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("deliver_to_tool_bay"), "{err}");
 }

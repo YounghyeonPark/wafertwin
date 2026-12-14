@@ -389,8 +389,16 @@ for the rest.
    `pause_job` only records `paused_until`), last one: prod_at = max(start
    + setup, now + `Tool.own_in`, paused_until); state LOAD. HVLM 500
    vehicles: moves +17 %, 2,659 / 780.8 h vs 2,628 / 792.8 (tests
-   `multibay.rs`). Open: dispatching to the tool before the move (lots
-   wait at the group's bay first).
+   `multibay.rs`). Free tool done 2026-12-15, schema 0.34.0:
+   `Scenario.send_to_free_tool` (CLI `--send-to-free-tool`; validation:
+   needs deliver_to_tool_bay, no bay_buffer): in `transport`, `aim` picks
+   the nearest free far tool (`Tool.aimed` == 0) when none is free in the
+   group's bay; `Lot.aim` -> `destination`, Arrive queues in that bay;
+   `try_start` prefers the free tool in the head lot's bay; at track-in
+   only lots not in `tool_bay(tool)` ride (`in_min`: own_in or intrabay
+   in); flag off unchanged (goldens hold). HVLM 500 vehicles 90 days,
+   seeds 0-2: moves 1.73 -> 1.64 M (seed 0), 2,625 / 790.9 h vs 2,624 /
+   790.6 h. Open: a real pre-dispatch (lot bound to a tool at move start).
    All four models done 2026-12-14 (90 days, FIFO; shipped / CT h):
    with LTL read (2026-12-14): HVLM gen 2,637/791.4, SMAT 2,620/786.9,
    +500 veh 2,628/792.8; LVHM 2,987/699.3, 2,949/699.9, 2,942/696.0;

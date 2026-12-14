@@ -914,7 +914,7 @@ struct RunOptions(wafertwin_cli::Options);
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
-                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false))]
+                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
     horizon_h: f64,
@@ -950,6 +950,7 @@ fn run_options(
     transport_min: Option<f64>,
     transport_offset_min: f64,
     deliver_to_tool_bay: bool,
+    send_to_free_tool: bool,
 ) -> PyResult<RunOptions> {
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
@@ -989,6 +990,7 @@ fn run_options(
         v.transport_min = transport_min;
         v.transport_offset_min = transport_offset_min;
         v.deliver_to_tool_bay = deliver_to_tool_bay;
+        v.send_to_free_tool = send_to_free_tool;
         v
     };
     Ok(RunOptions(opts))

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.33.0";
+pub const SCHEMA_VERSION: &str = "0.34.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1234,6 +1234,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub deliver_to_tool_bay: bool,
+    /// A lot bound for a group standing in several bays goes to the bay of a free tool there when none is free in the group's bay; a free tool takes lots in its own bay first (needs deliver_to_tool_bay; not with bay_buffer)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub send_to_free_tool: bool,
 }
 
 /// Release control: the products' planned releases are orders; an order
@@ -1414,6 +1418,7 @@ impl Scenario {
             release_control: None,
             reserve_ahead: false,
             deliver_to_tool_bay: false,
+            send_to_free_tool: false,
         }
     }
 }
@@ -1445,6 +1450,13 @@ impl Validate for Scenario {
         }
         if let Some(r) = &self.release_control {
             r.check(&format!("{path}.release_control"), issues);
+        }
+        if self.send_to_free_tool && !self.deliver_to_tool_bay {
+            Checker::new(path, issues).fail("send_to_free_tool", "send_to_free_tool needs deliver_to_tool_bay".into());
+        }
+        if self.send_to_free_tool && self.bay_buffer.is_some() {
+            Checker::new(path, issues)
+                .fail("send_to_free_tool", "send_to_free_tool does not work with bay_buffer".into());
         }
     }
 }

@@ -95,7 +95,12 @@ and when it is done it leaves from that tool's own bay. With
 with `--vehicles` a vehicle carries the lot to the tool's bay, and the
 tool loads until the job's last lot is there. HVLM, 500 vehicles, 90 days:
 moves +17 % (1.48 -> 1.73 M), 2,659 lots / 780.8 h against 2,628 / 792.8
-h; LVHM_E 3,786 / 664.2 h against 3,792 / 663.5 h, within the noise. The `Delay` groups have no tools
+h; LVHM_E 3,786 / 664.2 h against 3,792 / 663.5 h, within the noise.
+`--send-to-free-tool` (with it) sends a lot to the bay of a free tool of
+its group when none is free in the group's bay, and a free tool takes the
+lots in its own bay first, so fewer lots ride on after track-in. HVLM, same
+setting, mean of seeds 0-2: moves -5 % (1.73 -> 1.64 M for seed 0),
+2,625 lots / 790.9 h against 2,624 / 790.6 h. The `Delay` groups have no tools
 on the floor. They wait in the bay of the group most often run just before
 them.
 

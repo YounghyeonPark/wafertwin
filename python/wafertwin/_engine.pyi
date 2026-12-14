@@ -179,6 +179,7 @@ def run_options(
     transport_min: float | None = None,
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
+    send_to_free_tool: bool = False,
 ) -> RunOptions: ...
 def run(
     spec: str,
@@ -217,6 +218,7 @@ def run(
     transport_min: float | None = None,
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
+    send_to_free_tool: bool = False,
 ) -> list[str]: ...
 def tune(
     spec: str,
@@ -259,4 +261,5 @@ def tune(
     transport_min: float | None = None,
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
+    send_to_free_tool: bool = False,
 ) -> str: ...

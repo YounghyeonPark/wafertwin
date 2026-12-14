@@ -523,6 +523,8 @@ struct Lot {
     bn_left: f64,
     /// The group where it holds a tool (super hot lots), counted in its `reserved`.
     reserved_at: Option<usize>,
+    /// The free tool whose bay it is moving to (`Scenario::send_to_free_tool`).
+    aim: Option<usize>,
 }
 
 /// Look-ahead batching: whether a batch of `waiting` lots (at most
@@ -642,6 +644,8 @@ struct Tool<'a> {
     on_port: u32,
     /// Its port is full: it takes no job until a lot leaves it (state BLOCKED).
     blocked: bool,
+    /// Lots moving to its bay because it was free (`Scenario::send_to_free_tool`).
+    aimed: u32,
 }
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
@@ -788,6 +792,8 @@ struct Sim<'a> {
     /// Lots for a tool in another bay ride on there after track-in
     /// (`Scenario::deliver_to_tool_bay`).
     to_tool_bay: bool,
+    /// Lots go to the bay of a free tool (`Scenario::send_to_free_tool`).
+    to_free_tool: bool,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -1036,6 +1042,7 @@ impl<'a> Sim<'a> {
             control: input.scenario.release_control.is_some(),
             reserve_ahead: input.scenario.reserve_ahead,
             to_tool_bay: input.scenario.deliver_to_tool_bay,
+            to_free_tool: input.scenario.send_to_free_tool,
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1137,6 +1144,7 @@ impl<'a> Sim<'a> {
                     bay: None,
                     on_port: 0,
                     blocked: false,
+                    aimed: 0,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -1651,6 +1659,7 @@ impl<'a> Sim<'a> {
             work_at: None,
             bn_left: 0.0,
             reserved_at: None,
+            aim: None,
         });
         let lot = self.lots.len() - 1;
         let mut e = event(now, EventKind::LotRelease);
@@ -1963,13 +1972,50 @@ impl<'a> Sim<'a> {
     /// done with its route, the line's stocker.
     fn destination(&self, lot: usize) -> (Option<usize>, usize) {
         let l = &self.lots[lot];
-        if let Some(t) = l.to_tool {
-            let bay = self.tools[t].bay.expect("only a tool in another bay is delivered to");
-            return (Some(self.tools[t].group), bay);
+        if let Some(t) = l.to_tool.or(l.aim) {
+            return (Some(self.tools[t].group), self.tool_bay(t));
         }
         match self.step_groups[l.route].get(l.step) {
             Some(&group) => (Some(group), l.park.unwrap_or(self.groups[group].bay)),
             None => (None, self.stocker.expect("only lots with a stocker move after their last step")),
+        }
+    }
+
+    /// The bay a tool stands in: its own, or its group's.
+    fn tool_bay(&self, tool: usize) -> usize {
+        self.tools[tool].bay.unwrap_or(self.groups[self.tools[tool].group].bay)
+    }
+
+    /// Minutes from the port of the tool's bay to its load port, handling included.
+    fn in_min(&self, tool: usize) -> f64 {
+        let tl = &self.tools[tool];
+        if tl.bay.is_some() { tl.own_in } else { tl.intrabay.map_or(0.0, |(inward, _)| inward) }
+    }
+
+    /// `Scenario::send_to_free_tool`: with no tool free in the group's bay,
+    /// the lot aims at the free tool in another bay nearest to it that no
+    /// other lot aims at.
+    fn aim(&mut self, lot: usize, group: usize) {
+        let g = &self.groups[group];
+        if g.free.iter().any(|&t| self.tools[t].bay.is_none()) {
+            return;
+        }
+        let candidates: Vec<(usize, usize)> = g
+            .free
+            .iter()
+            .filter_map(|&t| self.tools[t].bay.filter(|_| self.tools[t].aimed == 0).map(|b| (t, b)))
+            .collect();
+        let here = self.lots[lot].bay;
+        let mut best: Option<(usize, f64)> = None;
+        for (t, b) in candidates {
+            let minutes = self.move_min(here, b);
+            if best.is_none_or(|(_, m)| minutes < m) {
+                best = Some((t, minutes));
+            }
+        }
+        if let Some((t, _)) = best {
+            self.lots[lot].aim = Some(t);
+            self.tools[t].aimed += 1;
         }
     }
 
@@ -2181,7 +2227,7 @@ impl<'a> Sim<'a> {
     /// lots ride to the load port and the job is timed.
     fn delivered(&mut self, lot: usize, now: f64) {
         let tool = self.lots[lot].to_tool.take().expect("a delivered lot has a tool");
-        let bay = self.tools[tool].bay.expect("a tool in another bay");
+        let bay = self.tool_bay(tool);
         self.lots[lot].bay = Some(bay);
         let mut e = event(now, EventKind::MoveEnd);
         e.lot_id = Some(self.lots[lot].id.clone());
@@ -2189,7 +2235,7 @@ impl<'a> Sim<'a> {
         e.vehicle_id = self.carrying.remove(&lot).map(|v| self.vehicles[v].id.clone());
         e.value = self.blocked.remove(&lot);
         self.events.push(e);
-        let own_in = self.tools[tool].own_in;
+        let own_in = self.in_min(tool);
         let tl = &mut self.tools[tool];
         let job = tl.job.as_mut().expect("a delivery is for a job");
         job.waiting -= 1;
@@ -2256,6 +2302,9 @@ impl<'a> Sim<'a> {
             } else {
                 self.bay_lots[bay] += 1;
             }
+        }
+        if let (true, Some(g), None) = (self.to_free_tool, group, self.lots[lot].to_tool) {
+            self.aim(lot, g);
         }
         let (group, dst) = self.destination(lot);
         if let (true, Some(g), None) = (self.track_work, group, self.lots[lot].work_at) {
@@ -2379,6 +2428,11 @@ impl<'a> Sim<'a> {
             let pos = match (want, chosen) {
                 (_, Some((_, p, _, _))) => p,
                 (Some(_), None) if g.has_setups => g.free.iter().position(|&t| tools[t].setup == want).unwrap_or(0),
+                // a free tool in the bay of the head lot
+                _ if self.to_free_tool => {
+                    let at = lots[g.queue_lots[0]].bay;
+                    g.free.iter().position(|&t| Some(tools[t].bay.unwrap_or(g.bay)) == at).unwrap_or(0)
+                }
                 _ => 0,
             };
             let tool = g.free.remove(pos);
@@ -2463,9 +2517,21 @@ impl<'a> Sim<'a> {
             }
             // the lots ride the intrabay rail to the tool meanwhile, or first
             // on to the tool's bay when it stands in another one
-            let to_bay = self.to_tool_bay && self.tools[tool].bay.is_some();
-            let deliver_min =
-                if to_bay { f64::INFINITY } else { self.tools[tool].intrabay.map_or(0.0, |(inward, _)| inward) };
+            // (with send_to_free_tool: the lots not in the tool's bay yet)
+            let tool_bay = self.tool_bay(tool);
+            let rides: Vec<usize> = if self.to_free_tool {
+                batch.iter().copied().filter(|&l| self.lots[l].bay != Some(tool_bay)).collect()
+            } else if self.to_tool_bay && self.tools[tool].bay.is_some() {
+                batch.clone()
+            } else {
+                Vec::new()
+            };
+            let to_bay = !rides.is_empty();
+            let deliver_min = match self.tools[tool].intrabay {
+                _ if to_bay => f64::INFINITY,
+                _ if self.to_free_tool => self.in_min(tool),
+                inward => inward.map_or(0.0, |(inward, _)| inward),
+            };
             let tl = &mut self.tools[tool];
             match setup {
                 Some((_, Some(state))) if tl.setup != Some(state) => {
@@ -2523,11 +2589,11 @@ impl<'a> Sim<'a> {
             }
             let taken = batch.len();
             if to_bay {
-                for &lot in &batch {
+                for &lot in &rides {
                     self.lots[lot].to_tool = Some(tool);
                 }
-                let waiting = batch.len();
-                let lots = batch.clone();
+                let waiting = rides.len();
+                let lots = rides;
                 self.tools[tool].job = Some(Job {
                     batch,
                     end,
@@ -2790,7 +2856,13 @@ impl<'a> Sim<'a> {
                 Action::Open => self.admit(now),
                 Action::Arrive { lot, group } => {
                     self.expect(lot, None, now);
-                    let bay = self.groups[group].bay;
+                    let bay = match self.lots[lot].aim.take() {
+                        Some(t) => {
+                            self.tools[t].aimed -= 1;
+                            self.tool_bay(t)
+                        }
+                        None => self.groups[group].bay,
+                    };
                     if let Some(g) = self.lots[lot].reserved_at.take() {
                         self.groups[g].reserved -= 1;
                     }

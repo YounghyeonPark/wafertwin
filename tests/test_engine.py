@@ -774,6 +774,29 @@ def test_line_stocker(fab, run2, tmp_path):
     assert any(r[2] == -5.0 or r[4] == -5.0 for r in runs)
 
 
+def test_lots_go_to_the_bay_of_a_free_tool(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValueError, match="deliver_to_tool_bay"):
+        Scenario(id="t", send_to_free_tool=True)
+    # the first tool of a two-tool group stands in another group's bay
+    group = next(g for g in groups if g.count > 1)
+    first = next(p for p in line.placements if p.tool_group == group.id)
+    other = next(b.id for b in line.bays if b.id != first.bay)
+    placements = [p.model_copy(update={"bay": other}) if p is first else p for p in line.placements]
+    split = line.model_copy(update={"placements": placements})
+
+    def run(free):
+        s = Scenario(id="t", horizon_h=24 * 7, failures=False, deliver_to_tool_bay=True, send_to_free_tool=free)
+        return sim.run(fab.products, fab.routes, groups, split, s, rails, fab.equipment, fab.recipes)
+
+    after, free = run(False), run(True)
+    steps = {s.id for r in fab.routes.values() for s in r.steps if s.tool_group == group.id}
+    far = lambda ev: sum(e.kind == "queue" and e.location == other and e.step_id in steps for e in ev)  # noqa: E731
+    assert far(after) == 0 < far(free)
+    moves = lambda ev: sum(e.kind == "move_start" for e in ev)  # noqa: E731
+    assert moves(free) < moves(after)
+
+
 def test_rail_graph_from_drawn_rails():
     rails = [amhs.Rail([(0, 0), (10, 0), (10, 5), (0, 5), (0, 0)]), amhs.Rail([(5, 0), (5, -3)], two_way=True)]
     ports = [amhs.RailPort("port-A", 2, 6), amhs.RailPort("tool-T", 5, -3, tool_id="T")]
