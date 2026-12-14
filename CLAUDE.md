@@ -213,7 +213,7 @@ CODE_OF_CONDUCT.md; Pages via GitHub Actions). First release 0.1.0 on PyPI
 2026-12-14 (trusted publisher, environment `pypi`; flow: run Release ->
 release-please PR -> merge -> run Release with `publish`; the PR put its
 entry before the old "## 0.3.0 (unreleased)" heading, moved to the top by
-hand). crates.io: 15 crates published with 0.2.0 (2026-12-14, wafertwin-py
+hand). crates.io: 15 crates published with 0.2.0 and 0.3.0 (2026-12-14, wafertwin-py
 `publish = false`), same version as PyPI. The `[workspace.dependencies]`
 path entries carry `version`, kept in step by release-please `extra-files`
 (one jsonpath per crate). Flow per release: after the PyPI publish,
