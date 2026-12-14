@@ -417,7 +417,12 @@ is the next step.
   times (`CQT`): a late track-in is recorded as a `queue_time_violation`
   event and counted in the KPIs; the lot carries on;
 - random times: uniform process times and PM durations (mean +/- `OFFSET`)
-  and exponential release intervals.
+  and exponential release intervals;
+- transport (`Transport`, 7.5 +/- 2.5 min uniform): the AMHS model sets the
+  travel times; `run --transport-min 7.5 --transport-offset 2.5`
+  (`Scenario.transport_min`, `transport_offset_min`) uses SMT2020's instead.
+  HVLM 90 days: fixed 7.5 min 2,677 lots / 796.2 h, uniform 2,657 / 795.9
+  h, the generated AMHS 2,637 / 791.4 h.
 
 Super hot lots (`SuperHotLotFIRST_and_Reservation`) go first in every
 queue and hold a tool at their next step from their move there; with
@@ -425,9 +430,9 @@ queue and hold a tool at their next step from their move there; with
 (SMT2020's reservation). On HVLM (90 days) that changes little: a super hot
 lot's 726 h are 620 h of processing and 56 h of transport.
 
-**Not modelled yet** (listed by `import`): random transport times (the AMHS model sets them; all setup times
-in the workbooks are constant), and other distributions (their means are
-used).
+**Not modelled yet** (listed by `import`): other distributions than
+uniform and exponential (their means are used; all setup times in the
+workbooks are constant).
 
 At this scale, write Parquet and keep the 3D scene short:
 
@@ -712,6 +717,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | LVHM | 200 h | 15,673 (15,782) | 871 (1,391) | 1,416 (1,391) |
   | HVLM_E | 735 h | 19,442 (19,600) | 929 (1,049) | 1,036 (1,049) |
   | LVHM_E | 437 h | 21,083 (21,274) | 808 (993) | 1,000 (993) |
+
+  `--seeds N` runs every limit on N seeds in parallel, compares the mean
+  output and prints means +/- 95 % intervals. With 5 seeds the limits hold
+  except LVHM's (200 h ships too few on average; 209 h):
+
+  | model (360 days, 5 seeds) | limit | shipped (none) | CT h (none) | lead time h (none) |
+  | --- | --- | --- | --- | --- |
+  | HVLM | 184 h | 15,197 ±113 (15,244 ±79) | 985 ±17 (1,622 ±21) | 1,589 ±9 (1,622 ±21) |
+  | LVHM | 209 h | 15,766 ±59 (15,820 ±63) | 886 ±12 (1,376 ±12) | 1,392 ±17 (1,376 ±12) |
+  | HVLM_E | 735 h | 19,369 ±63 (19,526 ±86) | 935 ±4 (1,063 ±14) | 1,058 ±17 (1,063 ±14) |
+  | LVHM_E | 437 h | 21,085 ±16 (21,242 ±72) | 807 ±1 (997 ±8) | 998 ±3 (997 ±8) |
+
+  The cycle time falls by 12-39 % at the same lead time (shorter on HVLM):
+  the wait moves from the fab to the order book.
 
   Each search takes 11-13 runs (HVLM: a few minutes). On LVHM the
   shortest lead time came at 228 h (15,908 shipped, more than without a

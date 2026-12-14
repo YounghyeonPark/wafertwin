@@ -121,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.29.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.30.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -221,6 +221,13 @@
         "null"
       ]
     },
+    "transport_offset_min": {
+      "default": 0.0,
+      "description": "Random transport times: with transport_min, each move takes a uniform time within transport_min +/- this",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
     "vehicle_contention": {
       "default": false,
       "description": "Moves need one of the AMHS graph's vehicles: lots wait for a free one, which drives empty to fetch them",
@@ -232,5 +239,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.29.0"
+  "x-wafertwin-schema-version": "0.30.0"
 }

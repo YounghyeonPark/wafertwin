@@ -47,7 +47,7 @@
 //!
 //! Not modelled yet, and reported in [`Import::notes`]:
 //! the groups' other dispatching rules (wafertwin always puts priorities first) and the `Transport` sheet (the AMHS model
-//! sets transport times; `Scenario::transport_min` can use SMT2020's mean).
+//! sets transport times; `Scenario::transport_min` and `transport_offset_min` can use SMT2020's uniform ones).
 //! Equipment footprints are not part of SMT2020: every tool gets a generic
 //! 2 m x 3 m (1 m x 1 m for `Delay` groups, which stand for waiting, not tools).
 
@@ -836,7 +836,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
     if prioritized + super_hot > 0 {
         notes.push(format!(
             "lot priorities from PRIORITY ({prioritized} lot types) and {super_hot} super hot lot types: \
-             dispatched first in every group, whatever its rule; a super hot lot holds a tool at its next step              from its move there (from its track-in with `run --reserve-ahead`, SMT2020's reservation)"
+             dispatched first in every group, whatever its rule; a super hot lot holds a tool at its next step from its move there (from its track-in with `run --reserve-ahead`, SMT2020's reservation)"
         ));
     }
     if exponential > 0 {
@@ -860,8 +860,9 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<Import, String> {
         let t = Table::new("Transport", range);
         if let Some(row) = t.rows.first() {
             if let Some(mean) = t.minutes(row, "MEAN", "TT UNITS")? {
+                let offset = t.minutes(row, "OFFSET", "TT UNITS")?.unwrap_or(0.0);
                 notes.push(format!(
-                    "transport times come from the AMHS model; SMT2020's mean is {mean} min (Scenario.transport_min)"
+                    "transport times come from the AMHS model; SMT2020's are {mean} +/- {offset} min (run --transport-min {mean} --transport-offset {offset}: Scenario.transport_min, transport_offset_min)"
                 ));
             }
         }

@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.29.0"
+SCHEMA_VERSION = "0.30.0"
 
 
 class _Model(BaseModel):
@@ -567,6 +567,12 @@ class Scenario(_Model):
     horizon_h: float = Field(default=24 * 7, gt=0)
     seed: int = 0
     transport_min: float | None = Field(default=None, description="Fixed transport time; None = derive from AMHS graph")
+    transport_offset_min: float = Field(
+        default=0.0,
+        ge=0,
+        description="Random transport times: with transport_min, each move takes a uniform time within"
+        " transport_min +/- this",
+    )
     max_batch_wait_min: float = Field(default=60.0, ge=0, description="Longest a batch tool waits for a full batch")
     failures: bool = Field(default=True, description="Simulate breakdowns from MTBF/MTTR")
     sensor_period_min: float = Field(default=5.0, gt=0, description="Default sensor sampling period")
@@ -606,6 +612,17 @@ class Scenario(_Model):
         description="Super hot lots hold a tool at their next step from their track-in at the current one"
         " (SMT2020's reservation), not only from the move there",
     )
+
+    @model_validator(mode="after")
+    def _transport_offset(self) -> Scenario:
+        if self.transport_offset_min > 0:
+            if self.transport_min is None:
+                raise ValueError("transport_offset_min needs transport_min")
+            if self.transport_min <= self.transport_offset_min:
+                raise ValueError(
+                    f"transport_offset_min must be < {self.transport_min}, got {self.transport_offset_min}"
+                )
+        return self
 
 
 # ------------------------------------------------------------- events

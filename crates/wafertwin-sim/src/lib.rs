@@ -692,6 +692,8 @@ struct Sim<'a> {
     events: Vec<SimEvent>,
     /// Decides which lots run sampled steps.
     sampling: PyRandom,
+    /// Draws random transport times (`Scenario::transport_offset_min`, with a fixed `transport_min`).
+    transport: Option<PyRandom>,
     /// Decides which lots are reworked.
     rework: PyRandom,
     /// Per route and step: the step a reworked lot goes back to, with the probability.
@@ -1038,6 +1040,8 @@ impl<'a> Sim<'a> {
             seq: 0,
             events: Vec::new(),
             sampling: tool_rng(input.scenario.seed, "lots", "sampling"),
+            transport: (input.scenario.transport_min.is_some() && input.scenario.transport_offset_min > 0.0)
+                .then(|| tool_rng(input.scenario.seed, "lots", "transport")),
         };
         let seed = input.scenario.seed;
         let mut group_tools: Vec<Vec<usize>> = Vec::new();
@@ -1637,6 +1641,17 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Minutes of the loaded move starting now: [`Sim::move_min`], drawn
+    /// within `transport_min` +/- `transport_offset_min` when that is set
+    /// (the plans, e.g. look-ahead batching, use the mean).
+    fn move_draw(&mut self, src: Option<usize>, dst: usize) -> f64 {
+        let mean = self.move_min(src, dst);
+        match &mut self.transport {
+            Some(rng) => uniform(rng, mean, self.input.scenario.transport_offset_min),
+            None => mean,
+        }
+    }
+
     /// Minutes from the load port of the tool the lot left to its bay's port
     /// (intrabay rails), once per track-out.
     fn outward_min(&mut self, lot: usize) -> f64 {
@@ -2109,7 +2124,7 @@ impl<'a> Sim<'a> {
             self.dispatch_vehicles(now);
             return;
         }
-        let dt = self.move_min(l.bay, dst) + self.outward_min(lot);
+        let dt = self.move_draw(l.bay, dst) + self.outward_min(lot);
         let l = &self.lots[lot];
         let mut e = event(now, EventKind::MoveStart);
         e.lot_id = Some(l.id.clone());
@@ -2664,7 +2679,7 @@ impl<'a> Sim<'a> {
                     e.vehicle_id = Some(self.vehicles[vehicle].id.clone());
                     e.value = Some(empty);
                     self.events.push(e);
-                    let dt = self.move_min(src, dst) + self.outward_min(lot);
+                    let dt = self.move_draw(src, dst) + self.outward_min(lot);
                     self.vehicles[vehicle].at = Some(dst);
                     self.carrying.insert(lot, vehicle);
                     let arrive = self.arrival(lot, group);

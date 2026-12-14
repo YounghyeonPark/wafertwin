@@ -104,6 +104,18 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.30.0: `Scenario.transport_offset_min` (CLI `--transport-min M
+  --transport-offset O`, Python `run(transport_min=, transport_offset_min=)`):
+  with a fixed transport time each move takes a uniform time within M +/- O
+  (stream `lots/transport`; plans such as look-ahead batching use the
+  mean). The SMT2020 import notes the workbook's 7.5 +/- 2.5 min. Without an
+  offset nothing changes.
+- `wafertwin tune --seeds N` (`Tuning`, `tune_release_with`): every limit
+  runs on N seeds in parallel; a limit ships enough when its mean does,
+  and the report gives means +/- 95 % intervals (`Trial::runs`,
+  `Trial::ci95`). `tune_release` stays the one-seed search.
+- Docs: crate READMEs, metadata and runnable examples for docs.rs.
+
 - Rust API (ADR 0008, breaking for Rust callers only): the canonical
   types, `EventKind`, the plugin contexts, `SimInput`, the CLI's
   `Options` and the KPI and result types are `#[non_exhaustive]`, so new

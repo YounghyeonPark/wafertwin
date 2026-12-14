@@ -142,7 +142,7 @@ fn mini_workbook_converts() {
         "not read (step not found, or rework not back, or 100 %): Route_A 2 rework to 9",
         "1 steps with LTL dedication (STEP FOR LTL DEDICATION as dedicated_to)",
         "lot priorities from PRIORITY (3 lot types) and 1 super hot lot types",
-        "SMT2020's mean is 7.5 min",
+        "SMT2020's are 7.5 +/- 2.5 min (run --transport-min 7.5 --transport-offset 2.5",
         "1 steps with uniform process times (process_time_offset_min",
         "1 with uniform durations",
         "1 lot types released at exponential intervals",

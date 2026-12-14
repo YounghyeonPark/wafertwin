@@ -245,7 +245,16 @@ for the rest.
    360 days, 1 % loss: HVLM 184 h 15,067 / 963 h / lead 1,580; LVHM 200
    h 15,673 / 871 / 1,416 (best 228 h 15,908 / 929 / 1,362); HVLM_E 735
    h 19,442 / 929 / 1,036; LVHM_E 437 h 21,083 / 808 / 1,000; 11-13 runs
-   each (tests `crates/wafertwin-cli/tests/tune.rs`); with `--format parquet
+   each (tests `crates/wafertwin-cli/tests/tune.rs`). `--seeds N`
+   (`Tuning`, `tune_release_with`, seeds in `std::thread::scope` chunks of
+   available_parallelism; feasible on the mean; `Trial.runs`, `ci95`
+   Student t): 5 seeds keep the limits except LVHM 200 -> 209 h; CT -12 to
+   -39 %, lead time equal within the 95 % intervals (HVLM shorter: 1,589
+   +/- 9 vs 1,622 +/- 21 h). Random transport done 2026-12-14, schema
+   0.30.0: `Scenario.transport_offset_min` (needs transport_min, < it;
+   `Sim::move_draw` at the move's start, stream lots/transport, plans use
+   `move_min`); CLI `--transport-min/--transport-offset`; HVLM 90 days
+   fixed 7.5 2,677 / 796.2 h, 7.5 +/- 2.5 2,657 / 795.9 h; with `--format parquet
    --scene-hours 24` ~20 s (sim 6 s, Parquet 9 s, KPIs 2 s; events.parquet
    200 MB vs 3.9 GB JSONL). Memory: all events are held; since 2026-12-13
    `SimEvent`'s 7 text fields are `Option<Name>` (`Name = Arc<str>`, serde

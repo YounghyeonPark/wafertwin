@@ -4,7 +4,7 @@
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
 //! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]`
 //!
-//! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [run options]`
+//! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use wafertwin_cli::{Control, Format, Options, Trial, report, run_example, tune_release};
+use wafertwin_cli::{Control, Format, Options, Trial, Tuning, report, run_example, tune_release_with};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
@@ -25,6 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
+                   [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
                    [--smat SMAT.xlsx]
@@ -47,6 +48,9 @@ of the highest planned utilization) that it has not started yet.
 --reserve-ahead makes a super hot lot hold a tool at its next step from its
 track-in at the current one (SMT2020's reservation), so the tool is free when
 it arrives; without it the lot holds one from its move there.
+--transport-min M makes every move take M minutes instead of the AMHS travel
+time; --transport-offset O draws each move uniformly within M +/- O (SMT2020:
+7.5 +/- 2.5).
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
 ls, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
@@ -80,7 +84,7 @@ included) from a SMAT2022 workbook of the same model as SPEC.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back.
 
-       wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [run options]
+       wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]
 
 Searches the release-control limit (workload: --bottleneck-h, the default;
 conwip: --conwip) that cuts the cycle time most while shipping at least 1 - F
@@ -88,7 +92,9 @@ conwip: --conwip) that cuts the cycle time most while shipping at least 1 - F
 (no outputs). It brackets the limit and bisects until the bracket is within
 --tolerance (default 0.05, relative; CONWIP: one lot), printing each run, then
 the tightest limit and the one of the shortest lead time (planned release to
-ship). --bottleneck picks the workload's group; other run options apply to
+ship). --seeds N runs every limit on N seeds (--seed and the next ones, in
+parallel), compares their mean output and prints means ± 95 % intervals.
+--bottleneck picks the workload's group; other run options apply to
 every run.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
@@ -253,7 +259,7 @@ fn generate(args: &[String]) -> ExitCode {
 
 /// `wafertwin tune`: the release-control limit.
 fn tune(args: &[String]) -> ExitCode {
-    let (mut control, mut max_loss, mut tolerance) = (Control::Workload, 0.01, 0.05);
+    let mut tuning = Tuning::default();
     let mut rest = vec!["run".to_string()];
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
@@ -261,14 +267,15 @@ fn tune(args: &[String]) -> ExitCode {
             let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
             match a.as_str() {
                 "--control" => {
-                    control = match v()?.as_str() {
+                    tuning.control = match v()?.as_str() {
                         "workload" => Control::Workload,
                         "conwip" => Control::Conwip,
                         other => return Err(format!("--control: workload or conwip, not {other}")),
                     }
                 }
-                "--max-loss" => max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
-                "--tolerance" => tolerance = v()?.parse().map_err(|e| format!("--tolerance: {e}"))?,
+                "--max-loss" => tuning.max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
+                "--tolerance" => tuning.tolerance = v()?.parse().map_err(|e| format!("--tolerance: {e}"))?,
+                "--seeds" => tuning.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune searches it")),
                 _ => rest.push(a.clone()),
             }
@@ -283,23 +290,26 @@ fn tune(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     };
-    let unit = match control {
+    let unit = match tuning.control {
         Control::Workload => "h",
         Control::Conwip => " lots",
     };
     let line = |t: &Trial| {
-        let h = |x: Option<f64>| x.map_or("-".into(), |x| format!("{x:.1}"));
+        // with several seeds: mean +/- the 95 % interval's half-width
+        let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+        let h = |x: Option<f64>, ci| x.map_or("-".into(), |x| format!("{x:.1}{}", pm(ci, 1)));
         format!(
-            "{:>12}  shipped {:>6}  cycle time {:>7} h  lead time {:>7} h  wip end {:>5}{}",
+            "{:>12}  shipped {:>6}{}  cycle time {:>7} h  lead time {:>7} h  wip end {:>5}{}",
             t.limit.map_or("none".into(), |l| format!("{l:.1}{unit}")),
             t.shipped,
-            h(t.cycle_time_h),
-            h(t.lead_time_h),
+            pm(t.ci95(|r| Some(r.shipped as f64)), 0),
+            h(t.cycle_time_h, t.ci95(|r| r.cycle_time_h)),
+            h(t.lead_time_h, t.ci95(|r| r.lead_time_h)),
             t.wip_end,
             if t.feasible { "" } else { "  (ships too few)" }
         )
     };
-    match tune_release(&spec, &opts, control, max_loss, tolerance, &mut |t| println!("{}", line(t))) {
+    match tune_release_with(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
         Ok(tuned) => {
             match &tuned.tightest {
                 Some(t) => println!("tightest limit: {}", line(t).trim_start()),
@@ -349,6 +359,8 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stream" => opts.stream = true,
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
+            "--transport-min" => opts.transport_min = Some(num(a, value(a)?)?),
+            "--transport-offset" => opts.transport_offset_min = num(a, value(a)?)?,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),
             "--port-lots" => opts.port_lots = value(a)?.parse().map_err(|e| format!("--port-lots: {e}"))?,
             "--stocker-cranes" => {

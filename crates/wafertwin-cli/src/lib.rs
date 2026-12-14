@@ -138,6 +138,11 @@ pub struct Options {
     /// Super hot lots hold a tool at their next step from their track-in
     /// at the current one ([`Scenario::reserve_ahead`]).
     pub reserve_ahead: bool,
+    /// A fixed transport time in minutes instead of the AMHS travel times
+    /// ([`Scenario::transport_min`]).
+    pub transport_min: Option<f64>,
+    /// With `transport_min`: each move takes a uniform time within it +/- this.
+    pub transport_offset_min: f64,
 }
 
 impl Options {
@@ -182,6 +187,8 @@ impl Default for Options {
             stream: false,
             alarms_apart: false,
             reserve_ahead: false,
+            transport_min: None,
+            transport_offset_min: 0.0,
         }
     }
 }
@@ -428,6 +435,8 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             v
         });
         v_.reserve_ahead = opts.reserve_ahead;
+        v_.transport_min = opts.transport_min;
+        v_.transport_offset_min = opts.transport_offset_min;
         v_
     };
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
@@ -795,12 +804,42 @@ pub enum Control {
     Workload,
 }
 
-/// One simulation of [`tune_release`].
+/// What [`tune_release_with`] searches, and how.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Trial {
-    /// The limit (lots or hours); `None`: no release control.
-    pub limit: Option<f64>,
+pub struct Tuning {
+    /// The limit to search.
+    pub control: Control,
+    /// Share of the lots shipped without control a limit may lose.
+    pub max_loss: f64,
+    /// Relative width of the final bracket (workload; CONWIP stops at one lot).
+    pub tolerance: f64,
+    /// Seeds per trial (`Options::seed` and the next ones): figures are
+    /// means over them, and a limit ships enough when its mean does.
+    pub seeds: u32,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self { control: Control::Workload, max_loss: 0.01, tolerance: 0.05, seeds: 1 }
+    }
+}
+
+impl Tuning {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
+/// One seed's simulation in a [`Trial`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Run {
+    /// The scenario seed.
+    pub seed: u64,
     /// Lots shipped.
     pub shipped: usize,
     /// Mean cycle time (release to ship), hours.
@@ -810,15 +849,59 @@ pub struct Trial {
     pub lead_time_h: Option<f64>,
     /// Lots in the line at the end.
     pub wip_end: i64,
-    /// Whether it ships enough (at least `1 - max_loss` of the run without control).
+}
+
+/// One limit tried by [`tune_release`]: its runs (one per seed) and their means.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Trial {
+    /// The limit (lots or hours); `None`: no release control.
+    pub limit: Option<f64>,
+    /// Lots shipped (mean over the seeds, rounded).
+    pub shipped: usize,
+    /// Mean cycle time (release to ship), hours (mean over the seeds).
+    pub cycle_time_h: Option<f64>,
+    /// Mean lead time (planned release to ship), hours: the cycle time
+    /// without release control (mean over the seeds).
+    pub lead_time_h: Option<f64>,
+    /// Lots in the line at the end (mean over the seeds, rounded).
+    pub wip_end: i64,
+    /// Whether it ships enough: its mean at least `1 - max_loss` of the
+    /// mean without control.
     pub feasible: bool,
+    /// The runs, by seed.
+    pub runs: Vec<Run>,
+}
+
+/// Student's t for a two-sided 95 % interval with `df` degrees of freedom.
+fn t95(df: usize) -> f64 {
+    const T: [f64; 30] = [
+        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+    ];
+    T.get(df.wrapping_sub(1)).copied().unwrap_or(1.96)
+}
+
+impl Trial {
+    /// Half-width of the 95 % confidence interval of the mean of `figure`
+    /// over the runs (Student's t); `None` with fewer than two values.
+    pub fn ci95(&self, figure: impl Fn(&Run) -> Option<f64>) -> Option<f64> {
+        let xs: Vec<f64> = self.runs.iter().filter_map(figure).collect();
+        let n = xs.len();
+        if n < 2 {
+            return None;
+        }
+        let mean = xs.iter().sum::<f64>() / n as f64;
+        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1) as f64;
+        Some(t95(n - 1) * (var / n as f64).sqrt())
+    }
 }
 
 /// What [`tune_release`] found.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Tuned {
-    /// Every simulation, the one without control first.
+    /// Every limit tried, the run without control first.
     pub trials: Vec<Trial>,
     /// The smallest limit found that ships enough (the shortest cycle time
     /// at the allowed loss); `None` if none did.
@@ -826,6 +909,58 @@ pub struct Tuned {
     /// Of the trials that ship enough, the one of the shortest lead time
     /// (possibly the run without control).
     pub best: Trial,
+}
+
+/// [`tune_release_with`] on one seed.
+pub fn tune_release(
+    spec: &Path,
+    opts: &Options,
+    control: Control,
+    max_loss: f64,
+    tolerance: f64,
+    progress: &mut dyn FnMut(&Trial),
+) -> Result<Tuned, BoxError> {
+    let tuning = Tuning { control, max_loss, tolerance, seeds: 1 };
+    tune_release_with(spec, opts, &tuning, progress)
+}
+
+/// One run of the line: its KPIs and the most lots in it at once.
+fn run_once(s: &Setup, scenario: &Scenario, tool_group: &BTreeMap<String, String>) -> Result<(Run, i64), BoxError> {
+    let mut kpi = Kpi::new(Some(tool_group));
+    let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);
+    let run = wafertwin_sim::run_with(s.input(scenario), &s.registry, &mut |batch| {
+        for e in batch.drain(..) {
+            match e.kind {
+                EventKind::LotRelease => in_line += 1,
+                EventKind::LotShip => in_line -= 1,
+                _ => {}
+            }
+            most = most.max(in_line);
+            if failed.is_none() {
+                failed = kpi.push(&e).err();
+            }
+        }
+    });
+    run.map_err(|e| format!("simulation: {e}"))?;
+    if let Some(e) = failed {
+        return Err(format!("KPIs: {e}").into());
+    }
+    let k = step("KPIs", kpi.finish())?;
+    let lead_time_h = k.release_hold.as_ref().map_or(k.mean_cycle_time_h, |h| h.mean_lead_time_h);
+    let run = Run {
+        seed: scenario.seed,
+        shipped: k.lots_shipped,
+        cycle_time_h: k.mean_cycle_time_h,
+        lead_time_h,
+        wip_end: k.wip_end,
+    };
+    Ok((run, most))
+}
+
+/// Mean of the values present.
+fn mean_of(xs: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    let xs: Vec<f64> = xs.flatten().collect();
+    (!xs.is_empty()).then(|| xs.iter().sum::<f64>() / xs.len() as f64)
 }
 
 /// Searches the release-control limit that cuts the cycle time most while
@@ -837,81 +972,80 @@ pub struct Tuned {
 /// 24 h, doubling until it ships enough, then halving until it does not)
 /// and bisects geometrically until the bracket is within `tolerance`
 /// (relative; CONWIP stops at one lot). Throughput is taken as growing with
-/// the limit, which holds up to the noise of a single seed. `progress` sees
-/// each trial as it ends.
-pub fn tune_release(
+/// the limit; with one seed that holds only up to its noise, so `seeds`
+/// runs each limit on several seeds (in parallel) and compares means.
+/// `progress` sees each trial as it ends.
+pub fn tune_release_with(
     spec: &Path,
     opts: &Options,
-    control: Control,
-    max_loss: f64,
-    tolerance: f64,
+    tuning: &Tuning,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
+    let Tuning { control, max_loss, tolerance, seeds } = *tuning;
     if !(0.0..1.0).contains(&max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
     if tolerance.is_nan() || tolerance <= 0.0 {
         return Err(format!("tolerance {tolerance} not positive").into());
     }
-    let s = setup(spec, &Options { conwip: None, bottleneck_h: None, ..opts.clone() })?;
+    if seeds == 0 {
+        return Err("tuning needs at least one seed".into());
+    }
+    let mut base = opts.clone();
+    base.conwip = None;
+    base.bottleneck_h = None;
+    let s = setup(spec, &base)?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    let mut trials = Vec::new();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut trials: Vec<Trial> = Vec::new();
     let mut target = 0.0;
     let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {
         if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
             return Ok((t.feasible, 0));
         }
-        let scenario = {
-            let mut v_ = s.scenario.clone();
-            v_.release_control = limit.map(|l| match control {
-                Control::Conwip => {
-                    let mut v = ReleaseControl::default();
-                    v.wip_lots = Some(l as u32);
-                    v.bottleneck_h = None;
-                    v.bottleneck = None;
-                    v
-                }
-                Control::Workload => {
-                    let mut v = ReleaseControl::default();
-                    v.wip_lots = None;
-                    v.bottleneck_h = Some(l);
-                    v.bottleneck = opts.bottleneck.clone();
-                    v
-                }
-            });
-            v_
-        };
-        let mut kpi = Kpi::new(Some(&tool_group));
-        let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);
-        let run = wafertwin_sim::run_with(s.input(&scenario), &s.registry, &mut |batch| {
-            for e in batch.drain(..) {
-                match e.kind {
-                    EventKind::LotRelease => in_line += 1,
-                    EventKind::LotShip => in_line -= 1,
-                    _ => {}
-                }
-                most = most.max(in_line);
-                if failed.is_none() {
-                    failed = kpi.push(&e).err();
-                }
+        let mut control_at = ReleaseControl::default();
+        match (control, limit) {
+            (_, None) => {}
+            (Control::Conwip, Some(l)) => control_at.wip_lots = Some(l as u32),
+            (Control::Workload, Some(l)) => {
+                control_at.bottleneck_h = Some(l);
+                control_at.bottleneck.clone_from(&opts.bottleneck);
             }
-        });
-        run.map_err(|e| format!("simulation: {e}"))?;
-        if let Some(e) = failed {
-            return Err(format!("KPIs: {e}").into());
         }
-        let k = step("KPIs", kpi.finish())?;
+        let scenarios: Vec<Scenario> = (0..u64::from(seeds))
+            .map(|k| {
+                let mut sc = s.scenario.clone();
+                sc.seed = opts.seed + k;
+                sc.release_control = limit.map(|_| control_at.clone());
+                sc
+            })
+            .collect();
+        let mut done = Vec::new();
+        for chunk in scenarios.chunks(threads) {
+            let results: Vec<Result<(Run, i64), BoxError>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk.iter().map(|sc| scope.spawn(|| run_once(&s, sc, &tool_group))).collect();
+                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
+            });
+            for r in results {
+                done.push(r?);
+            }
+        }
+        let most = done.iter().map(|d| d.1).max().unwrap_or(0);
+        let runs: Vec<Run> = done.into_iter().map(|d| d.0).collect();
+        let n = runs.len() as f64;
+        let shipped = runs.iter().map(|r| r.shipped as f64).sum::<f64>() / n;
         if limit.is_none() {
-            target = (1.0 - max_loss) * k.lots_shipped as f64;
+            target = (1.0 - max_loss) * shipped;
         }
         let trial = Trial {
             limit,
-            shipped: k.lots_shipped,
-            cycle_time_h: k.mean_cycle_time_h,
-            lead_time_h: k.release_hold.as_ref().map_or(k.mean_cycle_time_h, |h| h.mean_lead_time_h),
-            wip_end: k.wip_end,
-            feasible: k.lots_shipped as f64 >= target,
+            shipped: shipped.round() as usize,
+            cycle_time_h: mean_of(runs.iter().map(|r| r.cycle_time_h)),
+            lead_time_h: mean_of(runs.iter().map(|r| r.lead_time_h)),
+            wip_end: (runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / n).round() as i64,
+            feasible: shipped >= target,
+            runs,
         };
         progress(&trial);
         let ok = trial.feasible;

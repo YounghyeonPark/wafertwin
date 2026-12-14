@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.29.0";
+pub const SCHEMA_VERSION: &str = "0.30.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1163,6 +1163,10 @@ pub struct Scenario {
     /// Fixed transport time; None = derive from AMHS graph
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport_min: Option<f64>,
+    /// Random transport times: with transport_min, each move takes a uniform time within transport_min +/- this
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub transport_offset_min: f64,
     /// Longest a batch tool waits for a full batch
     #[serde(default = "d_max_batch_wait")]
     #[schemars(range(min = 0))]
@@ -1366,6 +1370,7 @@ impl Scenario {
             horizon_h: d_horizon(),
             seed: 0,
             transport_min: None,
+            transport_offset_min: 0.0,
             max_batch_wait_min: d_max_batch_wait(),
             failures: true,
             sensor_period_min: d_sensor_period(),
@@ -1385,7 +1390,20 @@ impl Validate for Scenario {
         Checker::new(path, issues)
             .gt("horizon_h", self.horizon_h, 0.0)
             .ge("max_batch_wait_min", self.max_batch_wait_min, 0.0)
-            .gt("sensor_period_min", self.sensor_period_min, 0.0);
+            .gt("sensor_period_min", self.sensor_period_min, 0.0)
+            .ge("transport_offset_min", self.transport_offset_min, 0.0);
+        if self.transport_offset_min > 0.0 {
+            match self.transport_min {
+                // times stay positive
+                Some(t) => {
+                    Checker::new(path, issues).lt("transport_offset_min", self.transport_offset_min, t);
+                }
+                None => {
+                    Checker::new(path, issues)
+                        .fail("transport_offset_min", "transport_offset_min needs transport_min".into());
+                }
+            }
+        }
         if let Some(b) = &self.rail_blocking {
             b.check(&format!("{path}.rail_blocking"), issues);
         }

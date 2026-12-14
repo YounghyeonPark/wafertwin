@@ -172,4 +172,6 @@ def run(
     smat: str | None = None,
     alarms_apart: bool = False,
     reserve_ahead: bool = False,
+    transport_min: float | None = None,
+    transport_offset_min: float = 0.0,
 ) -> list[str]: ...

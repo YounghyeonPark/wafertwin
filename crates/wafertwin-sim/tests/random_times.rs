@@ -11,6 +11,18 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// One product (a lot every `every` min) on one step of 10 min on tool G-01;
 /// `product`, `step` and `eq` go into the product, the step and G's type.
 fn simulate(every: f64, product: Value, step: Value, eq: Value, seed: u64) -> Vec<SimEvent> {
+    simulate_moves(every, product, step, eq, seed, (1.0, 0.0))
+}
+
+/// [`simulate`] with moves of `transport.0` +/- `transport.1` minutes.
+fn simulate_moves(
+    every: f64,
+    product: Value,
+    step: Value,
+    eq: Value,
+    seed: u64,
+    transport: (f64, f64),
+) -> Vec<SimEvent> {
     let mut p = json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every});
     p.as_object_mut().unwrap().extend(product.as_object().unwrap().clone());
     let products: Vec<ProductSpec> = vec![from_value(p).unwrap()];
@@ -36,7 +48,8 @@ fn simulate(every: f64, product: Value, step: Value, eq: Value, seed: u64) -> Ve
         v.horizon_h = 24.0 * 30.0;
         v.seed = seed;
         v.failures = false;
-        v.transport_min = Some(1.0);
+        v.transport_min = Some(transport.0);
+        v.transport_offset_min = transport.1;
         v
     };
     let mut registry = Registry::new();
@@ -149,4 +162,46 @@ fn offsets_must_keep_times_positive() {
         "wafer_starts_per_month": 1.0, "release_dist": "poisson"}))
         .is_err()
     );
+}
+
+/// Move start to move end of every lot.
+fn move_times(events: &[SimEvent]) -> Vec<f64> {
+    let mut starts = BTreeMap::new();
+    let mut out = Vec::new();
+    for e in events {
+        match e.kind {
+            EventKind::MoveStart => {
+                starts.insert(e.lot_id.clone(), e.t);
+            }
+            EventKind::MoveEnd => out.push(e.t - starts[&e.lot_id]),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn transport_times_are_uniform_around_the_fixed_time() {
+    // SMT2020: 7.5 +/- 2.5 min
+    let events = simulate_moves(60.0, json!({}), json!({}), json!({}), 0, (7.5, 2.5));
+    let times = move_times(&events);
+    assert!(times.len() > 600);
+    assert!(times.iter().all(|t| (5.0..=10.0).contains(t)), "{times:?}");
+    assert!((mean(&times) - 7.5).abs() < 0.2, "mean {}", mean(&times));
+    assert!(times.iter().any(|&t| t < 5.5) && times.iter().any(|&t| t > 9.5));
+    // another seed draws other times
+    let other = move_times(&simulate_moves(60.0, json!({}), json!({}), json!({}), 1, (7.5, 2.5)));
+    assert_ne!(times, other);
+    // without an offset every move takes the fixed time, as before
+    let fixed = simulate_moves(60.0, json!({}), json!({}), json!({}), 0, (7.5, 0.0));
+    assert!(move_times(&fixed).iter().all(|&t| t == 7.5));
+}
+
+#[test]
+fn a_transport_offset_needs_a_smaller_fixed_time() {
+    let check = |v: Value| from_value::<Scenario>(v).is_ok();
+    assert!(check(json!({"id": "s", "transport_min": 7.5, "transport_offset_min": 2.5})));
+    assert!(!check(json!({"id": "s", "transport_offset_min": 2.5})));
+    assert!(!check(json!({"id": "s", "transport_min": 2.0, "transport_offset_min": 2.5})));
+    assert!(!check(json!({"id": "s", "transport_min": 2.0, "transport_offset_min": -1.0})));
 }

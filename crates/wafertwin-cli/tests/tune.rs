@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wafertwin_cli::{Control, Options, Trial, run_example, tune_release};
+use wafertwin_cli::{Control, Options, Trial, Tuning, run_example, tune_release, tune_release_with};
 
 fn spec() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json")
@@ -81,4 +81,27 @@ fn a_bad_loss_is_refused() {
     for loss in [-0.1, 1.0] {
         assert!(tune_release(&spec(), &opts(), Control::Workload, loss, 0.05, &mut |_| {}).is_err());
     }
+}
+
+#[test]
+fn several_seeds_give_means_and_intervals() {
+    let tuning = Tuning::default().with(|t| t.seeds = 3);
+    let tuned = tune_release_with(&spec(), &opts(), &tuning, &mut |_| {}).unwrap();
+    let one = tune_release(&spec(), &opts(), Control::Workload, 0.01, 0.05, &mut |_| {}).unwrap();
+    for t in &tuned.trials {
+        assert_eq!(t.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [0, 1, 2]);
+        let mean = t.runs.iter().map(|r| r.shipped as f64).sum::<f64>() / 3.0;
+        assert_eq!(t.shipped, mean.round() as usize);
+        let ct = t.runs.iter().map(|r| r.cycle_time_h.unwrap()).sum::<f64>() / 3.0;
+        assert!((t.cycle_time_h.unwrap() - ct).abs() < 1e-9);
+        assert!(t.ci95(|r| r.cycle_time_h).is_some_and(|c| c >= 0.0));
+        // seed 0's run is the single-seed search's run at the same limit
+        if let Some(s) = one.trials.iter().find(|s| s.limit == t.limit) {
+            assert_eq!(s.runs, t.runs[..1]);
+        }
+    }
+    assert!(one.trials.iter().all(|t| t.runs.len() == 1 && t.ci95(|r| r.cycle_time_h).is_none()));
+    // the seeds run in parallel, the result does not depend on it
+    assert_eq!(tune_release_with(&spec(), &opts(), &tuning, &mut |_| {}).unwrap(), tuned);
+    assert!(tune_release_with(&spec(), &opts(), &Tuning::default().with(|t| t.seeds = 0), &mut |_| {}).is_err());
 }
