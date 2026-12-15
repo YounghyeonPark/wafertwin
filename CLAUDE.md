@@ -398,7 +398,18 @@ for the rest.
    only lots not in `tool_bay(tool)` ride (`in_min`: own_in or intrabay
    in); flag off unchanged (goldens hold). HVLM 500 vehicles 90 days,
    seeds 0-2: moves 1.73 -> 1.64 M (seed 0), 2,625 / 790.9 h vs 2,624 /
-   790.6 h. Open: a real pre-dispatch (lot bound to a tool at move start).
+   790.6 h. Pre-dispatch done 2026-12-15, schema 0.37.0:
+   `Scenario.pre_dispatch` (CLI `--pre-dispatch`; needs deliver_to_tool_bay,
+   not with send_to_free_tool / bay_buffer): `Sim::bind` in `transport`
+   (groups with a tool in another bay get `has_dedication`; not super hot;
+   LTL-dedicated lots only to their tool; skip down / in PM tools; ready =
+   max(now + move_min, job end or waiting job's estimate + `Tool.bound_min`));
+   `Lot.bound` (tool, minutes) + `aim`; `dedicated_tool` returns the bound
+   tool first; `unbind` at track-in; `unbind_tool` at Fail /
+   start_maintenance / start_pm (+ BatchTimeout now); rides as with
+   send_to_free_tool. CLI setup now validates the Scenario. HVLM 500 veh,
+   seeds 0-2: moves 1.72 -> 1.49 M, 2,662 vs 2,638 shipped, CT 791.7 vs
+   790.3 h (tests `multibay.rs`).
    All four models done 2026-12-14 (90 days, FIFO; shipped / CT h):
    with LTL read (2026-12-14): HVLM gen 2,637/791.4, SMAT 2,620/786.9,
    +500 veh 2,628/792.8; LVHM 2,987/699.3, 2,949/699.9, 2,942/696.0;

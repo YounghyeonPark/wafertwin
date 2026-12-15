@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.36.0";
+pub const SCHEMA_VERSION: &str = "0.37.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1314,6 +1314,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub send_to_free_tool: bool,
+    /// At its move's start a lot for a group standing in several bays is bound to the tool expected to be ready for it first (travel to the tool's bay against the end of its job and the work already bound to it) and goes to that tool's bay; only that tool runs it, unless the tool fails or goes into a PM first (needs deliver_to_tool_bay; not with send_to_free_tool or bay_buffer)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub pre_dispatch: bool,
 }
 
 /// Release control: the products' planned releases are orders; an order
@@ -1495,6 +1499,7 @@ impl Scenario {
             reserve_ahead: false,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
+            pre_dispatch: false,
         }
     }
 }
@@ -1533,6 +1538,13 @@ impl Validate for Scenario {
         if self.send_to_free_tool && self.bay_buffer.is_some() {
             Checker::new(path, issues)
                 .fail("send_to_free_tool", "send_to_free_tool does not work with bay_buffer".into());
+        }
+        if self.pre_dispatch && !self.deliver_to_tool_bay {
+            Checker::new(path, issues).fail("pre_dispatch", "pre_dispatch needs deliver_to_tool_bay".into());
+        }
+        if self.pre_dispatch && (self.send_to_free_tool || self.bay_buffer.is_some()) {
+            Checker::new(path, issues)
+                .fail("pre_dispatch", "pre_dispatch does not work with send_to_free_tool or bay_buffer".into());
         }
     }
 }

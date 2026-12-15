@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.36.0"
+SCHEMA_VERSION = "0.37.0"
 
 
 class _Model(BaseModel):
@@ -676,6 +676,13 @@ class Scenario(_Model):
         " is free in the group's bay; a free tool takes lots in its own bay first (needs deliver_to_tool_bay; not"
         " with bay_buffer)",
     )
+    pre_dispatch: bool = Field(
+        default=False,
+        description="At its move's start a lot for a group standing in several bays is bound to the tool expected to be"
+        " ready for it first (travel to the tool's bay against the end of its job and the work already bound"
+        " to it) and goes to that tool's bay; only that tool runs it, unless the tool fails or goes into a PM"
+        " first (needs deliver_to_tool_bay; not with send_to_free_tool or bay_buffer)",
+    )
 
     @model_validator(mode="after")
     def _transport_offset(self) -> Scenario:
@@ -690,6 +697,10 @@ class Scenario(_Model):
             raise ValueError("send_to_free_tool needs deliver_to_tool_bay")
         if self.send_to_free_tool and self.bay_buffer is not None:
             raise ValueError("send_to_free_tool does not work with bay_buffer")
+        if self.pre_dispatch and not self.deliver_to_tool_bay:
+            raise ValueError("pre_dispatch needs deliver_to_tool_bay")
+        if self.pre_dispatch and (self.send_to_free_tool or self.bay_buffer is not None):
+            raise ValueError("pre_dispatch does not work with send_to_free_tool or bay_buffer")
         return self
 
 

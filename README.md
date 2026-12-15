@@ -100,7 +100,16 @@ h; LVHM_E 3,786 / 664.2 h against 3,792 / 663.5 h, within the noise.
 its group when none is free in the group's bay, and a free tool takes the
 lots in its own bay first, so fewer lots ride on after track-in. HVLM, same
 setting, mean of seeds 0-2: moves -5 % (1.73 -> 1.64 M for seed 0),
-2,625 lots / 790.9 h against 2,624 / 790.6 h. The `Delay` groups have no tools
+2,625 lots / 790.9 h against 2,624 / 790.6 h. `--pre-dispatch` (with
+`--deliver-to-tool-bay`, `Scenario.pre_dispatch`) binds a lot at its move's
+start to the tool of its group ready for it first: the later of its
+arrival at the tool's bay and the end of the tool's job plus the work
+already bound to it. The lot goes to that tool's bay and only that tool
+runs it; a failure or PM of the tool lets its lots go to any tool. HVLM,
+same setting, seeds 0-2: moves 1.72 -> 1.49 M (-14 %, as many as without
+the ride after track-in), 2,662 lots against 2,638 (seeds 2,660-2,663
+against 2,626-2,662), cycle time 791.7 against 790.3 h (within the noise);
+`--send-to-free-tool` here 1.64 M, 2,636 / 790.8 h. The `Delay` groups have no tools
 on the floor. They wait in the bay of the group most often run just before
 them.
 

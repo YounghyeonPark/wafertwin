@@ -144,6 +144,8 @@ pub struct Options {
     /// Lots go to the bay of a free tool of a group standing in several bays
     /// ([`Scenario::send_to_free_tool`]).
     pub send_to_free_tool: bool,
+    /// Lots are bound to a tool at their move's start ([`Scenario::pre_dispatch`]).
+    pub pre_dispatch: bool,
     /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
     /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
     pub vehicle_accel_m_s2: Option<f64>,
@@ -200,6 +202,7 @@ impl Default for Options {
             reserve_ahead: false,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
+            pre_dispatch: false,
             vehicle_accel_m_s2: None,
             vehicle_decel_m_s2: None,
             transport_min: None,
@@ -452,10 +455,12 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         v_.reserve_ahead = opts.reserve_ahead;
         v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
         v_.send_to_free_tool = opts.send_to_free_tool;
+        v_.pre_dispatch = opts.pre_dispatch;
         v_.transport_min = opts.transport_min;
         v_.transport_offset_min = opts.transport_offset_min;
         v_
     };
+    step("scenario", wafertwin_core::Validate::validate(&scenario))?;
     // fixed tool counts (e.g. SMT2020) replace the capacity plan
     let mut groups = if fab.tool_groups.is_empty() {
         step("capacity", wafertwin_capacity::plan(&fab.products, &fab.routes, &fab.equipment, opts.target_utilization))?

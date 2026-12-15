@@ -810,16 +810,22 @@ def test_lots_go_to_the_bay_of_a_free_tool(fab, run2):
     placements = [p.model_copy(update={"bay": other}) if p is first else p for p in line.placements]
     split = line.model_copy(update={"placements": placements})
 
-    def run(free):
-        s = Scenario(id="t", horizon_h=24 * 7, failures=False, deliver_to_tool_bay=True, send_to_free_tool=free)
+    def run(free, pre=False):
+        s = Scenario(
+            id="t", horizon_h=24 * 7, failures=False, deliver_to_tool_bay=True, send_to_free_tool=free, pre_dispatch=pre
+        )
         return sim.run(fab.products, fab.routes, groups, split, s, rails, fab.equipment, fab.recipes)
 
-    after, free = run(False), run(True)
+    after, free, pre = run(False), run(True), run(False, pre=True)
     steps = {s.id for r in fab.routes.values() for s in r.steps if s.tool_group == group.id}
     far = lambda ev: sum(e.kind == "queue" and e.location == other and e.step_id in steps for e in ev)  # noqa: E731
     assert far(after) == 0 < far(free)
+    assert far(pre) > 0
     moves = lambda ev: sum(e.kind == "move_start" for e in ev)  # noqa: E731
     assert moves(free) < moves(after)
+    assert moves(pre) < moves(after)
+    with pytest.raises(ValueError, match="send_to_free_tool"):
+        Scenario(id="t", deliver_to_tool_bay=True, send_to_free_tool=True, pre_dispatch=True)
 
 
 def test_rail_graph_from_drawn_rails():

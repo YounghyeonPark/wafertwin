@@ -76,6 +76,12 @@ fn simulate_with(intrabay: bool, vehicles: bool, to_bay: bool) -> Vec<SimEvent> 
 
 /// With `free`, lots go to the bay of a free tool (`send_to_free_tool`).
 fn simulate_free(intrabay: bool, vehicles: bool, to_bay: bool, free: bool) -> Vec<SimEvent> {
+    simulate_opts(intrabay, vehicles, to_bay, free, false, false)
+}
+
+/// With `pre`, lots are bound to a tool at their move's start
+/// (`pre_dispatch`); with `failing`, group A's tools fail (MTBF 10 h, MTTR 2 h).
+fn simulate_opts(intrabay: bool, vehicles: bool, to_bay: bool, free: bool, pre: bool, failing: bool) -> Vec<SimEvent> {
     let (products, routes, groups, layout) = setup();
     let base: AmhsGraph = wafertwin_amhs::build_loop(&layout, 1.0, 2);
     let rails =
@@ -87,11 +93,19 @@ fn simulate_free(intrabay: bool, vehicles: bool, to_bay: bool, free: bool) -> Ve
         v.vehicle_contention = vehicles;
         v.deliver_to_tool_bay = to_bay;
         v.send_to_free_tool = free;
+        v.pre_dispatch = pre;
+        v.failures = failing;
         v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
-    let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
+    let recipes = BTreeMap::new();
+    let equipment: BTreeMap<String, wafertwin_core::EquipmentType> = if failing {
+        let eq = json!({"id": "A", "name": "A", "footprint_m": [2.0, 2.0], "mtbf_h": 10.0, "mttr_h": 2.0});
+        [("A".to_string(), from_value(eq).unwrap())].into()
+    } else {
+        BTreeMap::new()
+    };
     let input = {
         let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
         v.amhs = Some(&rails);
@@ -239,6 +253,74 @@ fn a_lot_goes_to_the_bay_of_a_free_tool() {
         let out = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::LotShip).count();
         assert!(out(&events) + 2 >= out(&after));
     }
+}
+
+/// Per lot of group A: the bay it queued in and the tool it ran on, and the
+/// lots that rode on after their track-in.
+fn runs_of_a(events: &[SimEvent]) -> (Vec<(String, String)>, usize) {
+    let mut queued_at: HashMap<&str, &str> = HashMap::new();
+    let mut tracked: HashMap<&str, ()> = HashMap::new();
+    let (mut runs, mut rides) = (Vec::new(), 0);
+    for e in events {
+        let lot = e.lot_id.as_deref().unwrap_or("");
+        match e.kind {
+            EventKind::Queue => drop(queued_at.insert(lot, e.location.as_deref().unwrap())),
+            EventKind::TrackIn => {
+                let tool = e.tool_id.as_deref().unwrap();
+                if tool.starts_with("A-") {
+                    runs.push((queued_at[lot].to_string(), tool.to_string()));
+                    tracked.insert(lot, ());
+                }
+            }
+            EventKind::MoveStart if tracked.contains_key(lot) => rides += 1,
+            EventKind::TrackOut => drop(tracked.remove(lot)),
+            _ => {}
+        }
+    }
+    (runs, rides)
+}
+
+#[test]
+fn a_pre_dispatched_lot_goes_to_its_tool_and_runs_there() {
+    for (intrabay, vehicles) in [(false, false), (true, false), (false, true), (true, true)] {
+        let after = simulate_with(intrabay, vehicles, true);
+        let events = simulate_opts(intrabay, vehicles, true, false, true, false);
+        let (runs, rides) = runs_of_a(&events);
+        // no ride after track-in: each lot waits in the bay of the tool it is bound to
+        assert_eq!(rides, 0, "({intrabay}, {vehicles})");
+        assert!(runs.iter().all(|(bay, tool)| (bay == "X") == (tool == "A-01")), "({intrabay}, {vehicles})");
+        let in_x = runs.iter().filter(|(bay, _)| bay == "X").count();
+        assert!(in_x > 40, "{in_x} lots in X ({intrabay}, {vehicles})");
+        let moves = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::MoveStart).count();
+        assert!(moves(&events) + in_x / 2 < moves(&after), "{} vs {}", moves(&events), moves(&after));
+        let out = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::LotShip).count();
+        assert!(out(&events) + 2 >= out(&after), "{} vs {}", out(&events), out(&after));
+    }
+}
+
+#[test]
+fn a_failing_tool_lets_its_lots_go() {
+    let events = simulate_opts(false, false, true, false, true, true);
+    let (runs, rides) = runs_of_a(&events);
+    assert!(events.iter().any(|e| e.kind == EventKind::Failure));
+    // lots bound to a tool that failed run on the other one, riding to it
+    assert!(rides > 0);
+    assert!(runs.iter().any(|(bay, tool)| (bay == "X") != (tool == "A-01")));
+    let out = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::LotShip).count();
+    let unbound = simulate_opts(false, false, true, false, false, true);
+    assert!(out(&events) + 10 >= out(&unbound), "{} vs {}", out(&events), out(&unbound));
+}
+
+#[test]
+fn pre_dispatch_needs_delivery_to_the_tool_bay_and_not_free_tools() {
+    let mut s = Scenario::new("s");
+    s.pre_dispatch = true;
+    let check = |s: &Scenario| wafertwin_core::from_value::<Scenario>(serde_json::to_value(s).unwrap());
+    assert!(check(&s).unwrap_err().to_string().contains("deliver_to_tool_bay"));
+    s.deliver_to_tool_bay = true;
+    assert!(check(&s).is_ok());
+    s.send_to_free_tool = true;
+    assert!(check(&s).unwrap_err().to_string().contains("send_to_free_tool"));
 }
 
 #[test]

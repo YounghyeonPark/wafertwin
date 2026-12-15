@@ -525,6 +525,9 @@ struct Lot {
     reserved_at: Option<usize>,
     /// The free tool whose bay it is moving to (`Scenario::send_to_free_tool`).
     aim: Option<usize>,
+    /// The tool it is bound to and its minutes counted in that tool's
+    /// `bound_min` (`Scenario::pre_dispatch`), from its move's start to its track-in.
+    bound: Option<(usize, f64)>,
 }
 
 /// Look-ahead batching: whether a batch of `waiting` lots (at most
@@ -646,6 +649,9 @@ struct Tool<'a> {
     blocked: bool,
     /// Lots moving to its bay because it was free (`Scenario::send_to_free_tool`).
     aimed: u32,
+    /// Lots bound to it (`Scenario::pre_dispatch`) and their process minutes.
+    bound: Vec<usize>,
+    bound_min: f64,
 }
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
@@ -794,6 +800,8 @@ struct Sim<'a> {
     to_tool_bay: bool,
     /// Lots go to the bay of a free tool (`Scenario::send_to_free_tool`).
     to_free_tool: bool,
+    /// Lots are bound to a tool at their move's start (`Scenario::pre_dispatch`).
+    pre_dispatch: bool,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -841,6 +849,9 @@ fn stuck_vehicles(on: &[Option<usize>], waits: &[Option<usize>]) -> Vec<usize> {
 /// The tool a lot must run its current step on (LTL dedication), if any.
 fn dedicated_tool(lots: &[Lot], dedicated: &[Vec<Option<usize>>], lot: usize) -> Option<usize> {
     let l = &lots[lot];
+    if let Some((t, _)) = l.bound {
+        return Some(t);
+    }
     let at = dedicated[l.route][l.step]?;
     l.ran_on.iter().find(|r| r.0 == at).map(|r| r.1)
 }
@@ -1043,6 +1054,7 @@ impl<'a> Sim<'a> {
             reserve_ahead: input.scenario.reserve_ahead,
             to_tool_bay: input.scenario.deliver_to_tool_bay,
             to_free_tool: input.scenario.send_to_free_tool,
+            pre_dispatch: input.scenario.pre_dispatch,
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1145,6 +1157,8 @@ impl<'a> Sim<'a> {
                     on_port: 0,
                     blocked: false,
                     aimed: 0,
+                    bound: Vec::new(),
+                    bound_min: 0.0,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -1179,6 +1193,13 @@ impl<'a> Sim<'a> {
                 sim.bays.len() - 1
             });
             sim.tools[t].bay = Some(b);
+        }
+        if sim.pre_dispatch {
+            for (g, members) in sim.members.iter().enumerate() {
+                if members.iter().any(|&t| sim.tools[t].bay.is_some()) {
+                    sim.groups[g].has_dedication = true;
+                }
+            }
         }
 
         sim.work = vec![0.0; sim.groups.len()];
@@ -1600,6 +1621,8 @@ impl<'a> Sim<'a> {
         tl.maint_due = false;
         tl.life += 1;
         tl.in_pm = true;
+        self.unbind_tool(tool, now);
+        let tl = &mut self.tools[tool];
         let mut e = event(now, EventKind::PredictiveMaintenance);
         e.tool_id = Some(tl.id.clone());
         e.value = Some(tl.fail_t - now);
@@ -1663,6 +1686,7 @@ impl<'a> Sim<'a> {
             bn_left: 0.0,
             reserved_at: None,
             aim: None,
+            bound: None,
         });
         let lot = self.lots.len() - 1;
         let mut e = event(now, EventKind::LotRelease);
@@ -2033,6 +2057,68 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// `Scenario::pre_dispatch`: binds the lot to the tool of `group` ready
+    /// for it first: the later of its arrival at the tool's bay and the end
+    /// of the tool's job plus the work already bound to it (tools down or in
+    /// a PM are left out, and with LTL dedication all but the lot's tool;
+    /// with none left the lot stays unbound). Earliest wins,
+    /// the first tool on a tie; the lot moves to that tool's bay.
+    fn bind(&mut self, lot: usize, group: usize, now: f64) {
+        let here = self.lots[lot].bay;
+        let l = &self.lots[lot];
+        let s = &self.routes[l.route].steps[l.step];
+        let minutes = s.process_time_min / f64::from(s.batch_size_lots.max(1));
+        // LTL dedication: only the tool its earlier step ran on
+        let must = dedicated_tool(&self.lots, &self.dedicated, lot);
+        let mut best: Option<(usize, f64)> = None;
+        for k in 0..self.members[group].len() {
+            let t = self.members[group][k];
+            let tl = &self.tools[t];
+            if tl.down || tl.in_pm || must.is_some_and(|d| d != t) {
+                continue;
+            }
+            let free_at = match &tl.job {
+                None => now,
+                Some(j) if j.waiting > 0 => (j.start + j.setup_min).max(now) + j.process_min,
+                Some(j) => j.end.max(now),
+            } + tl.bound_min;
+            let ready = (now + self.move_min(here, self.tool_bay(t))).max(free_at);
+            if best.is_none_or(|(_, r)| ready < r) {
+                best = Some((t, ready));
+            }
+        }
+        let Some((t, _)) = best else { return };
+        self.lots[lot].bound = Some((t, minutes));
+        self.lots[lot].aim = Some(t);
+        let tl = &mut self.tools[t];
+        tl.aimed += 1;
+        tl.bound.push(lot);
+        tl.bound_min += minutes;
+    }
+
+    /// Frees a lot of its binding (at its track-in).
+    fn unbind(&mut self, lot: usize) {
+        if let Some((t, minutes)) = self.lots[lot].bound.take() {
+            let tl = &mut self.tools[t];
+            tl.bound.retain(|&l| l != lot);
+            tl.bound_min = if tl.bound.is_empty() { 0.0 } else { tl.bound_min - minutes };
+        }
+    }
+
+    /// A tool fails or goes into a PM: the lots bound to it may run on any
+    /// tool of the group (those on their way still go to its bay).
+    fn unbind_tool(&mut self, tool: usize, now: f64) {
+        let lots = std::mem::take(&mut self.tools[tool].bound);
+        if lots.is_empty() {
+            return;
+        }
+        for &lot in &lots {
+            self.lots[lot].bound = None;
+        }
+        self.tools[tool].bound_min = 0.0;
+        self.at(now, Action::BatchTimeout { group: self.tools[tool].group });
+    }
+
     /// The action when a move of `lot` ends.
     fn arrival(&self, lot: usize, group: Option<usize>) -> Action {
         match group {
@@ -2320,6 +2406,12 @@ impl<'a> Sim<'a> {
         if let (true, Some(g), None) = (self.to_free_tool, group, self.lots[lot].to_tool) {
             self.aim(lot, g);
         }
+        if let (true, Some(g), None, None) = (self.pre_dispatch, group, self.lots[lot].to_tool, self.lots[lot].bound)
+            && self.groups[g].has_dedication
+            && !self.lots[lot].rank.0
+        {
+            self.bind(lot, g, now);
+        }
         let (group, dst) = self.destination(lot);
         if let (true, Some(g), None) = (self.track_work, group, self.lots[lot].work_at) {
             let l = &self.lots[lot];
@@ -2531,9 +2623,12 @@ impl<'a> Sim<'a> {
             }
             // the lots ride the intrabay rail to the tool meanwhile, or first
             // on to the tool's bay when it stands in another one
-            // (with send_to_free_tool: the lots not in the tool's bay yet)
+            // (with send_to_free_tool or pre_dispatch: the lots not in the tool's bay yet)
+            for &lot in &batch {
+                self.unbind(lot);
+            }
             let tool_bay = self.tool_bay(tool);
-            let rides: Vec<usize> = if self.to_free_tool {
+            let rides: Vec<usize> = if self.to_free_tool || self.pre_dispatch {
                 batch.iter().copied().filter(|&l| self.lots[l].bay != Some(tool_bay)).collect()
             } else if self.to_tool_bay && self.tools[tool].bay.is_some() {
                 batch.clone()
@@ -2543,7 +2638,7 @@ impl<'a> Sim<'a> {
             let to_bay = !rides.is_empty();
             let deliver_min = match self.tools[tool].intrabay {
                 _ if to_bay => f64::INFINITY,
-                _ if self.to_free_tool => self.in_min(tool),
+                _ if self.to_free_tool || self.pre_dispatch => self.in_min(tool),
                 inward => inward.map_or(0.0, |(inward, _)| inward),
             };
             let tl = &mut self.tools[tool];
@@ -2801,6 +2896,8 @@ impl<'a> Sim<'a> {
         let tl = &mut self.tools[tool];
         let plan = tl.pm_due.pop_front().expect("a PM is due");
         tl.in_pm = true;
+        self.unbind_tool(tool, now);
+        let tl = &mut self.tools[tool];
         tl.wafers_since_pm[plan] = 0;
         let m = &tl.pm[plan];
         let mut hours = if m.duration_offset_h > 0.0 {
@@ -2930,6 +3027,7 @@ impl<'a> Sim<'a> {
                     self.tools[tool].maint_due = false; // the repair renews the tool
                     self.tools[tool].maint_with_pm = false;
                     self.tools[tool].down = true;
+                    self.unbind_tool(tool, now);
                     let ttr = self.sample_ttr_min(tool);
                     let mut e = event(now, EventKind::Failure);
                     e.tool_id = Some(self.tools[tool].id.clone());

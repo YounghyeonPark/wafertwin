@@ -137,6 +137,16 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.37.0: `Scenario.pre_dispatch` (needs `deliver_to_tool_bay`,
+  not with `send_to_free_tool` or `bay_buffer`). At its move's start a lot
+  for a group standing in several bays is bound to the tool ready for it
+  first and goes to that tool's bay; only that tool runs it (through the
+  LTL dedication path), until a failure, maintenance or PM of the tool lets
+  it go. CLI `--pre-dispatch`, Python `run(pre_dispatch=)`. HVLM, 500
+  vehicles, 90 days, seeds 0-2: moves -14 %, lots shipped +1 %, cycle time
+  unchanged.
+- The CLI (and Python `run`) validates the scenario it builds: e.g.
+  `--send-to-free-tool` without `--deliver-to-tool-bay` is an error now.
 - Schema 0.36.0: `AmhsGraph.vehicle_accel_m_s2` and `vehicle_decel_m_s2`
   (deceleration defaults to the acceleration and needs one). Every AMHS
   trip starts and ends at a standstill (`AmhsGraph::ramp_min`, trapezoidal
