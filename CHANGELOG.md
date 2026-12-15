@@ -4,6 +4,13 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.11.1](https://github.com/YounghyeonPark/wafertwin/compare/v0.11.0...v0.11.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **amhs:** passing lanes at bay ports and stockers too ([7b4253f](https://github.com/YounghyeonPark/wafertwin/commit/7b4253fc14079d62b30e8448f660cbbc55e3adbb))
+
 ## [0.11.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.10.0...v0.11.0) (2026-12-15)
 
 
