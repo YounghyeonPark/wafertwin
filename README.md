@@ -760,7 +760,17 @@ Reliability and sensors are part of each equipment type in the fab spec:
   0-2 2,669 / 787.7 h at 0, 2,675 / 782.3 at 0.1 (seeds 1 and 2 unchanged,
   seed 0 diverges: 775.4), 2,653 / 787.5 at 3. No robust gain: where the
   batch tools are the bottleneck, starting sooner costs the capacity it
-  would save in waiting.
+  would save in waiting. A capacity-aware rule was tried and not kept:
+  look-ahead where a group's planned load (lots a minute x minutes a lot
+  at full batches / tools) with this step's batches at the lots waiting
+  reaches 90 %, else at once unless waiting costs the lots less waiting
+  than the due lots would meet for the next free tool. It kept a 75 %
+  group's decisions and ran single lots at 40 % in tests, but changed
+  nothing on the mini fab (12.83 h), cost the large fab 1 h (139.2 vs
+  138.2 h; at a 70 % threshold no group qualifies and it equals the
+  look-ahead) and stayed within the seed spread on HVLM (seeds 0-2
+  2,650 / 784.3 h vs 2,669 / 787.7). Planned load leaves out downtime
+  and setups, so the groups it calls spare are not.
 - The `winq` dispatcher (work in next queue) picks the lot whose next
   step's tool group has the least work waiting per tool: what its running
   jobs have left, plus the lots queued there or on their way. It keeps tools

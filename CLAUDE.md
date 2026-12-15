@@ -627,8 +627,10 @@ for the rest.
    moderate load (2 furnaces 75 %: queue 85 vs 66 min max_wait) and was
    dropped before commit. Mini 12.83 h at all W; large 138.2 -> 137.5 h
    at W 3; HVLM seeds 0-2: 787.7 (W 0), 782.3 (0.1, one seed diverging),
-   787.5 h (3). Open: batching that sees capacity (bottleneck batch
-   groups).
+   787.5 h (3). Capacity-aware batching tried 2026-12-16, not kept
+   (README): planned load per group at full batches, threshold 0.9,
+   spare -> lot-wait rule; large fab 139.2 vs 138.2 h, mini and HVLM
+   unchanged. Open: load measured in the run (availability, setups).
    Dispatcher `winq` done 2026-12-13 (no schema change; plugin API:
    `QueueEntry.next_work_min`, `Dispatcher::needs_next_work` default false):
    sim keeps `work[g]` (process min per lot of lots moving to / queued at g:
