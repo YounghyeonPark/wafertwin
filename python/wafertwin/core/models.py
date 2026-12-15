@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.41.0"
+SCHEMA_VERSION = "0.42.0"
 
 
 class _Model(BaseModel):
@@ -559,6 +559,11 @@ class RailBlocking(_Model):
         description="Ports stand on the main line: a vehicle loading or unloading stops on the rail, and the "
         "vehicles behind it wait until it is done (each move's handling minute splits into half at the pickup "
         "and half at the drop).",
+    )
+    single_track: bool = Field(
+        default=False,
+        description="An edge and its reverse are one track: a vehicle enters a run of two-way edges only when no "
+        "oncoming vehicle holds any of them, and holds each for its direction until it leaves it.",
     )
 
 

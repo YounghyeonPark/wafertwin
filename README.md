@@ -636,8 +636,26 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Spacing alone costs nothing (as on the main line); loading on the rail
   does: 4 a bay lose 8 % of the output (the wait for a vehicle grows from
   0.3 to 1.0 min), and 6 to 8 are needed to come within 3 %, where more
-  vehicles wait more behind each other but less for a free one. The
-  viewer draws the bay vehicles along the intrabay rail, teal when loaded
+  vehicles wait more behind each other but less for a free one.
+  `RailBlocking.single_track` (CLI `--single-track` with
+  `--rail-blocking`, `--intrabay-single-track` with
+  `--intrabay-blocking`) makes a two-way rail one track: a vehicle
+  reserves the whole run of two-way edges ahead of it for its direction
+  before it enters, and waits in front of it while an oncoming vehicle
+  holds it (counted as blocked time). Off, nothing changes. On the
+  generated large fab (30 days, 60 line vehicles, intrabay rails, 88 of
+  106 aisle edges two-way; no bay vehicles 1,277 / 145.9 h), shipped /
+  CT h (blocked min a ride):
+
+  | vehicles a bay | free | two lanes | one track | lanes + ports on the line | track + ports on the line |
+  | --- | --- | --- | --- | --- | --- |
+  | 2 | 1,171 / 167.6 | 1,178 / 167.9 (0.00) | 1,169 / 169.7 (0.01) | 1,160 / 169.6 (0.05) | 1,167 / 169.6 (0.06) |
+  | 3 | 1,270 / 148.2 | 1,269 / 148.2 (0.00) | 1,265 / 148.4 (0.01) | 1,267 / 149.4 (0.11) | 1,266 / 149.8 (0.15) |
+  | 4 | 1,275 / 146.3 | 1,278 / 146.7 (0.00) | 1,275 / 146.3 (0.01) | 1,271 / 147.7 (0.15) | 1,269 / 148.9 (0.25) |
+
+  A bay aisle is a dead-end spur, so oncoming vehicles meet rarely: one
+  track costs at most ~1 h CT, less than loading on the rail. 1 a bay
+  jams whatever the rail (436-438 shipped). The viewer draws the bay vehicles along the intrabay rail, teal when loaded
   (scene.json `intrabay_vehicles`: per vehicle `[t0, t1, loaded, [[x,
   y], ...]]` along the rail nodes; times as the simulator's for the rail
   distance, the loaded run ending at `intrabay_arrive` with blocking).

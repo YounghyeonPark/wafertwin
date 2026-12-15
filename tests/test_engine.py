@@ -884,6 +884,11 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2, tmp_path):
     runs = json.loads(path.read_text())["intrabay_vehicles"]
     assert set(runs) == {e.vehicle_id for e in blocked if e.kind == "intrabay_move"}
     assert all(t0 <= t1 and loaded in (0, 1) and len(pts) >= 2 for r in runs.values() for t0, t1, loaded, pts in r)
+    # two-way aisles as one track: the same rides, oncoming vehicles wait for each other
+    one_track = run(3, RailBlocking(spacing_m=20, ports_on_line=True, single_track=True))
+    assert len([e for e in one_track if e.kind == "intrabay_arrive"]) > 0
+    assert analytics.compute(one_track).intrabay.mean_blocked_min >= kb.intrabay.mean_blocked_min
+    assert "single_track" not in RailBlocking().model_dump(exclude_defaults=True)
 
 
 def test_rail_blocking(fab, run2):

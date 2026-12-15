@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.41.0";
+pub const SCHEMA_VERSION: &str = "0.42.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1490,11 +1490,17 @@ pub struct RailBlocking {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub ports_on_line: bool,
+    /// An edge and its reverse are one track: a vehicle enters a run of
+    /// two-way edges only when no oncoming vehicle holds any of them, and
+    /// holds each for its direction until it leaves it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub single_track: bool,
 }
 
 impl Default for RailBlocking {
     fn default() -> Self {
-        Self { spacing_m: d_spacing(), ports_on_line: false }
+        Self { spacing_m: d_spacing(), ports_on_line: false, single_track: false }
     }
 }
 

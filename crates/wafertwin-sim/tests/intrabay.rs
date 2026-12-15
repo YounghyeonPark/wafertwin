@@ -155,7 +155,7 @@ fn simulate_blocking(vehicles: u32, every: f64, blocking: Option<RailBlocking>) 
 /// As `simulate_blocking`, with `tools` tools a group along its bay's aisle
 /// (the first as in `setup`, the others 3 m apart beyond it).
 fn simulate_bay(vehicles: u32, every: f64, blocking: Option<RailBlocking>, tools: u32) -> Vec<SimEvent> {
-    simulate_bay_result(vehicles, every, blocking, tools, false).unwrap()
+    simulate_bay_result(vehicles, every, blocking, tools, false, false).unwrap()
 }
 
 /// As `simulate_bay`; `on_loop`: the load ports stand on a one-way loop
@@ -167,6 +167,7 @@ fn simulate_bay_result(
     blocking: Option<RailBlocking>,
     tools: u32,
     on_loop: bool,
+    random: bool,
 ) -> Result<Vec<SimEvent>, SimError> {
     let (_, routes, mut groups, mut layout) = setup();
     for (i, g) in ["A", "B"].iter().enumerate() {
@@ -179,9 +180,8 @@ fn simulate_bay_result(
         }
     }
     let products = vec![
-        from_value(
-            json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
-        )
+        from_value(json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every,
+                "release_dist": if random { "exponential" } else { "constant" }}))
         .unwrap(),
     ];
     let scenario = {
@@ -341,10 +341,40 @@ fn intrabay_vehicles_load_on_a_loop_past_the_tools() {
     // load ports on a one-way loop (SMAT2022 rails): a vehicle loading at a
     // port stops the ones behind it, up to the loop's end
     for (n, tools, every, spacing) in [(4, 4, 3.0, 1.0), (4, 6, 3.0, 1.0), (3, 4, 3.0, 20.0)] {
-        let events = simulate_bay_result(n, every, blocking(spacing, true), tools, true).unwrap();
+        let events = simulate_bay_result(n, every, blocking(spacing, true), tools, true, false).unwrap();
         assert!(ships(&events).len() > 500, "{n} {tools}");
         let blocked: f64 =
             events.iter().filter(|e| e.kind == EventKind::IntrabayArrive).map(|e| e.value.unwrap()).sum();
         assert!(blocked > 0.0, "{n} {tools} {spacing}");
     }
+}
+
+/// Intrabay blocking at `spacing` metres, two-way aisles one track.
+fn single_track(spacing: f64) -> Option<RailBlocking> {
+    let mut v = blocking(spacing, false)?;
+    v.single_track = true;
+    Some(v)
+}
+
+fn blocked_min(events: &[SimEvent]) -> f64 {
+    events.iter().filter(|e| e.kind == EventKind::IntrabayArrive).map(|e| e.value.unwrap()).sum()
+}
+
+#[test]
+fn a_lone_vehicle_on_a_single_track_is_not_held_up() {
+    let two_lanes = simulate_blocking(1, 30.0, blocking(2.0, false));
+    let one_track = simulate_blocking(1, 30.0, single_track(2.0));
+    assert_eq!(ships(&two_lanes), ships(&one_track));
+    assert_eq!(blocked_min(&one_track), 0.0);
+}
+
+#[test]
+fn oncoming_vehicles_wait_for_the_single_track_to_clear() {
+    // three tools and vehicles a bay, lots at random: rides in and out cross
+    // on the aisle; at 0.5 m a vehicle two lanes hardly ever block, one track does
+    let run = |b| simulate_bay_result(3, 5.0, b, 3, false, true).unwrap();
+    let (two_lanes, one_track) = (run(blocking(0.5, false)), run(single_track(0.5)));
+    let (a, b) = (blocked_min(&two_lanes), blocked_min(&one_track));
+    assert!(b > a + 1.0, "two lanes {a} min, one track {b} min");
+    assert_eq!(ships(&one_track).len(), ships(&two_lanes).len());
 }

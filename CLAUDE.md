@@ -703,7 +703,18 @@ for the rest.
    (viewer depends on wafertwin-amhs); index.html draws them along the
    polyline, `?t=H` starts paused (checked in headless Chrome, mini fab
    2 a bay; test `crates/wafertwin-viewer/tests/vehicles.rs`).
-   Still open: overtaking / several lanes, head-on on two-way rails.
+   Single track done 2026-12-15, schema 0.42.0:
+   `RailBlocking.single_track` (CLI `--single-track` needs
+   `--rail-blocking`, `--intrabay-single-track` needs
+   `--intrabay-blocking`): `RailState.twin` (reverse edge, only then),
+   `lock` / `lock_waiters`; `reserve(path, i, locked)` takes the run of
+   two-way edges unless a twin is locked, `release` at `leave`/`ib_leave`
+   retries the lock waiters (not in `waits_for`: the deadlock check
+   ignores them); `Vehicle`/`IbVehicle.locked`, `lock_since`. SMAT rails
+   have no two-way edges; large generated fab 30 days, 60 line vehicles,
+   2/3/4 a bay: one track <= 0.01 min blocked, + ports on the line
+   0.06/0.15/0.25 vs lanes 0.05/0.11/0.15, CT within ~1 h (tests
+   `intrabay.rs` single track). Still open: overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split

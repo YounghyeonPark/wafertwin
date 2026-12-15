@@ -152,6 +152,10 @@ pub struct Options {
     pub intrabay_blocking_m: Option<f64>,
     /// With it, load ports stand on the intrabay rail ([`RailBlocking::ports_on_line`]).
     pub intrabay_ports_on_line: bool,
+    /// Two-way rails are one track on the main line ([`RailBlocking::single_track`]).
+    pub single_track: bool,
+    /// The same on the intrabay rails.
+    pub intrabay_single_track: bool,
     /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
     /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
     pub vehicle_accel_m_s2: Option<f64>,
@@ -212,6 +216,8 @@ impl Default for Options {
             intrabay_vehicles: 0,
             intrabay_blocking_m: None,
             intrabay_ports_on_line: false,
+            single_track: false,
+            intrabay_single_track: false,
             vehicle_accel_m_s2: None,
             vehicle_decel_m_s2: None,
             transport_min: None,
@@ -441,6 +447,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             let mut v = RailBlocking::default();
             v.spacing_m = spacing_m;
             v.ports_on_line = opts.ports_on_line;
+            v.single_track = opts.single_track;
             v
         });
         v_.bay_buffer = opts.bay_buffer.map(|lots_per_tool| {
@@ -470,6 +477,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             let mut v = RailBlocking::default();
             v.spacing_m = spacing_m;
             v.ports_on_line = opts.intrabay_ports_on_line;
+            v.single_track = opts.intrabay_single_track;
             v
         });
         v_.transport_min = opts.transport_min;

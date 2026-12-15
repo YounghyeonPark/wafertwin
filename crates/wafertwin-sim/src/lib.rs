@@ -696,6 +696,10 @@ struct IbVehicle {
     waits_for: Option<(usize, f64)>,
     stopped_since: Option<f64>,
     blocked: f64,
+    /// Single track: the path index up to which its direction is reserved,
+    /// and since when it waits for oncoming vehicles to clear the track.
+    locked: usize,
+    lock_since: Option<f64>,
 }
 
 /// A lot's ride between its bay's port and a tool's load port, waiting for
@@ -721,6 +725,10 @@ struct Vehicle {
     waits_for: Option<(usize, f64)>,
     /// Since when it waits behind a vehicle loading on the line (ports on the line).
     stopped_since: Option<f64>,
+    /// Single track: the path index up to which its direction is reserved,
+    /// and since when it waits for oncoming vehicles to clear the track.
+    locked: usize,
+    lock_since: Option<f64>,
 }
 
 /// A vehicle's run along rail edges (rail blocking).
@@ -758,6 +766,13 @@ struct RailState {
     /// (every edge out of it goes back where the edge in came from).
     edge_dst: Vec<usize>,
     spur_end: Vec<bool>,
+    /// Single track (`RailBlocking::single_track`): per edge its reverse,
+    /// if there is one (both are one track), the vehicles that reserved it
+    /// for their direction, and the vehicles waiting for oncoming ones to
+    /// clear a track, in order.
+    twin: Vec<Option<usize>>,
+    lock: Vec<u32>,
+    lock_waiters: Vec<usize>,
 }
 
 impl RailState {
@@ -787,7 +802,50 @@ impl RailState {
             occ: vec![0; amhs.edges.len()],
             waiting: vec![VecDeque::new(); amhs.edges.len()],
             paths: HashMap::new(),
+            twin: if blocking.single_track {
+                let index: HashMap<(&str, &str), usize> =
+                    amhs.edges.iter().enumerate().map(|(k, e)| ((e.src.as_str(), e.dst.as_str()), k)).collect();
+                amhs.edges
+                    .iter()
+                    .map(|e| index.get(&(e.dst.as_str(), e.src.as_str())).copied().filter(|_| e.src != e.dst))
+                    .collect()
+            } else {
+                vec![None; amhs.edges.len()]
+            },
+            lock: vec![0; amhs.edges.len()],
+            lock_waiters: Vec::new(),
         }
+    }
+
+    /// Single track: a vehicle about to enter `path[i]` reserves the run of
+    /// two-way edges from there for its direction, unless an oncoming
+    /// vehicle holds one of them; returns where the run ends (`i` itself
+    /// when `path[i]` is one-way or already reserved, i.e. `i < locked`).
+    fn reserve(&mut self, path: &[usize], i: usize, locked: usize) -> Option<usize> {
+        if i < locked || self.twin[path[i]].is_none() {
+            return Some(locked);
+        }
+        let mut j = i;
+        while j < path.len() && self.twin[path[j]].is_some() {
+            j += 1;
+        }
+        if path[i..j].iter().any(|&e| self.twin[e].is_some_and(|r| self.lock[r] > 0)) {
+            return None;
+        }
+        for &e in &path[i..j] {
+            self.lock[e] += 1;
+        }
+        Some(j)
+    }
+
+    /// Single track: a vehicle left `edge`; true when that frees the track
+    /// for oncoming vehicles.
+    fn release(&mut self, edge: usize) -> bool {
+        if self.twin[edge].is_none() {
+            return false;
+        }
+        self.lock[edge] -= 1;
+        self.lock[edge] == 0
     }
 
     /// Ports on the line: holds the edge nobody may leave while a vehicle
@@ -1513,6 +1571,8 @@ impl<'a> Sim<'a> {
                             on: None,
                             waits_for: None,
                             stopped_since: None,
+                            locked: 0,
+                            lock_since: None,
                             blocked: 0.0,
                         })
                         .collect();
@@ -1546,6 +1606,8 @@ impl<'a> Sim<'a> {
                     on: None,
                     waits_for: None,
                     stopped_since: None,
+                    locked: 0,
+                    lock_since: None,
                 })
                 .collect();
         }
@@ -2004,6 +2066,7 @@ impl<'a> Sim<'a> {
             _ => 0.0,
         };
         self.vehicles[vehicle].trip = Some(Trip { path, next: 0, start_t: now, end });
+        self.vehicles[vehicle].locked = 0;
         if ramp > 0.0 {
             self.at(now + ramp, Action::Hop { vehicle });
         } else {
@@ -2032,6 +2095,17 @@ impl<'a> Sim<'a> {
             return;
         };
         let rail = self.rail.as_mut().expect("rail blocking");
+        let v = &mut self.vehicles[vehicle];
+        let trip = v.trip.as_ref().expect("checked");
+        match rail.reserve(&trip.path, trip.next, v.locked) {
+            Some(j) => v.locked = j,
+            None => {
+                // oncoming vehicles on the single track ahead: wait for them
+                rail.lock_waiters.push(vehicle);
+                v.lock_since = Some(now);
+                return;
+            }
+        }
         if rail.occ[next] >= rail.cap[next] {
             rail.waiting[next].push_back(vehicle);
             self.vehicles[vehicle].waits_for = Some((next, now));
@@ -2053,7 +2127,20 @@ impl<'a> Sim<'a> {
     /// has room (one stopped behind a vehicle loading ahead does not take
     /// the place).
     fn leave(&mut self, edge: usize, now: f64) {
-        self.rail.as_mut().expect("rail blocking").occ[edge] -= 1;
+        let rail = self.rail.as_mut().expect("rail blocking");
+        rail.occ[edge] -= 1;
+        if rail.release(edge) {
+            // the track is free: the vehicles waiting for oncoming ones try again
+            for w in std::mem::take(&mut rail.lock_waiters) {
+                let since = self.vehicles[w].lock_since.take().expect("a vehicle waiting for the track");
+                if let Some(TripEnd::Deliver(lot) | TripEnd::Fetch(lot)) =
+                    self.vehicles[w].trip.as_ref().map(|t| &t.end)
+                {
+                    *self.blocked.entry(*lot).or_insert(0.0) += now - since;
+                }
+                self.hop(w, now);
+            }
+        }
         loop {
             let rail = self.rail.as_mut().expect("rail blocking");
             if rail.occ[edge] >= rail.cap[edge] {
@@ -2693,6 +2780,7 @@ impl<'a> Sim<'a> {
             0.0
         };
         self.ib[bay][v].trip = Some((path, 0, loaded));
+        self.ib[bay][v].locked = 0;
         if ramp > 0.0 {
             self.at(now + ramp, Action::IbHop { bay, vehicle: v });
         } else {
@@ -2722,6 +2810,17 @@ impl<'a> Sim<'a> {
             return;
         };
         let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+        let veh = &mut self.ib[bay][v];
+        let (path, next, _) = veh.trip.as_ref().expect("checked");
+        match rail.reserve(path, *next, veh.locked) {
+            Some(j) => veh.locked = j,
+            None => {
+                // oncoming vehicles on the single track ahead: wait for them
+                rail.lock_waiters.push(flat);
+                veh.lock_since = Some(now);
+                return;
+            }
+        }
         if rail.occ[edge] >= rail.cap[edge] {
             rail.waiting[edge].push_back(flat);
             self.ib[bay][v].waits_for = Some((edge, now));
@@ -2743,7 +2842,17 @@ impl<'a> Sim<'a> {
     /// while it has room (one stopped behind a vehicle loading ahead does
     /// not take the place).
     fn ib_leave(&mut self, edge: usize, now: f64) {
-        self.ib_rail.as_mut().expect("intrabay blocking").occ[edge] -= 1;
+        let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+        rail.occ[edge] -= 1;
+        if rail.release(edge) {
+            // the track is free: the vehicles waiting for oncoming ones try again
+            for w in std::mem::take(&mut rail.lock_waiters) {
+                let (b, v) = self.ib_flat[w];
+                let since = self.ib[b][v].lock_since.take().expect("a vehicle waiting for the track");
+                self.ib[b][v].blocked += now - since;
+                self.ib_hop(b, v, now);
+            }
+        }
         loop {
             let rail = self.ib_rail.as_mut().expect("intrabay blocking");
             if rail.occ[edge] >= rail.cap[edge] {

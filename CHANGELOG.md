@@ -161,6 +161,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.42.0: `RailBlocking.single_track` (default false). A two-way
+  rail is one track: a vehicle reserves the run of two-way edges ahead
+  for its direction and waits while an oncoming one holds it, on the
+  main line (CLI `--single-track`) and the intrabay rails
+  (`--intrabay-single-track`); Python `run(single_track=,
+  intrabay_single_track=)`. Large generated fab: at most ~1 h CT, less
+  than loading on the rail.
+
 - Viewer: scene.json `intrabay_vehicles` (only with them): each bay
   vehicle's runs `[t0, t1, loaded, [[x, y], ...]]` along the rail, drawn
   as small teal boxes; `?t=H` opens the viewer paused at hour H. No schema
