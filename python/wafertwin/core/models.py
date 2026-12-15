@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.40.0"
+SCHEMA_VERSION = "0.41.0"
 
 
 class _Model(BaseModel):
@@ -710,6 +710,12 @@ class Scenario(_Model):
         " load port at track-in and back at track-out, waiting for a free one (0: the lots ride without"
         " vehicles; needs intrabay rails; not with deliver_to_tool_bay)",
     )
+    intrabay_blocking: RailBlocking | None = Field(
+        default=None,
+        description="Intrabay vehicles block each other on the intrabay rails (needs intrabay_vehicles): they drive"
+        " edge by edge, an edge holds as many as fit at the spacing; with ports_on_line one loading or unloading"
+        " at a load port stops the ones behind it",
+    )
 
     @model_validator(mode="after")
     def _transport_offset(self) -> Scenario:
@@ -726,6 +732,8 @@ class Scenario(_Model):
             raise ValueError("send_to_free_tool does not work with bay_buffer")
         if self.intrabay_vehicles > 0 and self.deliver_to_tool_bay:
             raise ValueError("intrabay_vehicles does not work with deliver_to_tool_bay")
+        if self.intrabay_blocking is not None and self.intrabay_vehicles == 0:
+            raise ValueError("intrabay_blocking needs intrabay_vehicles")
         if self.pre_dispatch and not self.deliver_to_tool_bay:
             raise ValueError("pre_dispatch needs deliver_to_tool_bay")
         if self.pre_dispatch and (self.send_to_free_tool or self.bay_buffer is not None):
@@ -756,6 +764,7 @@ EventKind = Literal[
     "store",
     "retrieve",
     "intrabay_move",
+    "intrabay_arrive",
 ]
 
 

@@ -613,7 +613,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   bays of ~37 tools: 1 a bay jams (382 lots shipped, wait 9.5 min), 2
   a bay 1,232 lots, 4 a bay 2,547 / 802.6 h (wait 0.3 min), 6 and 8 a bay
   2,610 / 797.6 and 2,591 / 803.7 h against 2,640 / 788.1 h riding
-  without vehicles. `amhs.rail_graph(rails, ports)` builds a
+  without vehicles. With `Scenario.intrabay_blocking` (a `RailBlocking`;
+  CLI `--intrabay-blocking M`, `--intrabay-ports-on-line`; needs
+  `intrabay_vehicles`) those vehicles drive edge by edge as under rail
+  blocking, on a rail state of their own (the main line's vehicles do not
+  see them): an edge holds `max(1, floor(L / spacing_m))`, and with
+  ports on the line a vehicle loading or unloading stops the ones behind
+  it. Each ride ends in an `intrabay_arrive` event (value = minutes
+  blocked; only in this mode), `kpis.json` `intrabay.mean_blocked_min`.
+  Two-way aisle rails are two lanes (no head-on conflicts). A lone
+  vehicle takes as long as without blocking. HVLM, same runs, shipped /
+  CT h (blocked min a ride):
+
+  | vehicles a bay | free | spacing 2 m | + ports on the line |
+  | --- | --- | --- | --- |
+  | 4 | 2,547 / 802.6 | 2,565 / 808.0 (0.00) | 2,348 / 846.6 (0.25) |
+  | 6 | 2,610 / 797.6 | 2,605 / 801.3 (0.00) | 2,547 / 810.1 (0.35) |
+  | 8 | 2,591 / 803.7 | 2,613 / 795.4 (0.00) | 2,568 / 807.0 (0.41) |
+
+  Spacing alone costs nothing (as on the main line); loading on the rail
+  does: 4 a bay lose 8 % of the output (the wait for a vehicle grows from
+  0.3 to 1.0 min), and 6 to 8 are needed to come within 3 %, where more
+  vehicles wait more behind each other but less for a free one.
+  `amhs.rail_graph(rails, ports)` builds a
   network from drawn rails: points within 5 cm join, a rail ending on another
   splits it, each port gets a spur to the nearest rail; ports cut off from
   the others are reported.
@@ -930,7 +952,7 @@ the individual tool:
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics, common-cause faults, run-to-run control | Faults learned from real sensor data |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
-| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time with speed limits and acceleration | Intrabay vehicles, several stockers |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time with speed limits and acceleration | Single-track two-way rails, several stockers a bay |
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first, work in next queue), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.40.0";
+pub const SCHEMA_VERSION: &str = "0.41.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -215,6 +215,8 @@ string_enum! {
         Retrieve = "retrieve",
         /// A bay's own vehicle takes a lot between the bay's port and a tool's load port (`Scenario::intrabay_vehicles`); `location` = the bay, `value` = minutes the lot waited for it.
         IntrabayMove = "intrabay_move",
+        /// With intrabay blocking (`Scenario::intrabay_blocking`) a bay's own vehicle has brought its lot to the ride's end (unloading follows); `value` = minutes it waited on the rail for the vehicles ahead on this ride.
+        IntrabayArrive = "intrabay_arrive",
     }
 }
 
@@ -1339,6 +1341,9 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     #[schemars(extend("default" = 0))]
     pub intrabay_vehicles: u32,
+    /// Intrabay vehicles block each other on the intrabay rails (needs intrabay_vehicles): they drive edge by edge, an edge holds as many as fit at the spacing; with ports_on_line one loading or unloading at a load port stops the ones behind it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intrabay_blocking: Option<RailBlocking>,
 }
 
 /// Release control: the products' planned releases are orders; an order
@@ -1522,6 +1527,7 @@ impl Scenario {
             send_to_free_tool: false,
             pre_dispatch: false,
             intrabay_vehicles: 0,
+            intrabay_blocking: None,
         }
     }
 }
@@ -1550,6 +1556,13 @@ impl Validate for Scenario {
         }
         if let Some(b) = &self.bay_buffer {
             b.check(&format!("{path}.bay_buffer"), issues);
+        }
+        if let Some(b) = &self.intrabay_blocking {
+            b.check(&format!("{path}.intrabay_blocking"), issues);
+            if self.intrabay_vehicles == 0 {
+                Checker::new(path, issues)
+                    .fail("intrabay_blocking", "intrabay_blocking needs intrabay_vehicles".into());
+            }
         }
         if let Some(r) = &self.release_control {
             r.check(&format!("{path}.release_control"), issues);

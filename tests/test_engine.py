@@ -859,8 +859,8 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2):
         Scenario(id="t", intrabay_vehicles=1, deliver_to_tool_bay=True)
     ib_rails, _ = amhs.add_intrabay(rails, line, groups, fab.equipment)
 
-    def run(n):
-        s = Scenario(id="t", horizon_h=48, failures=False, intrabay_vehicles=n)
+    def run(n, blocking=None):
+        s = Scenario(id="t", horizon_h=48, failures=False, intrabay_vehicles=n, intrabay_blocking=blocking)
         return sim.run(fab.products, fab.routes, groups, line, s, ib_rails, fab.equipment, fab.recipes)
 
     one, three = run(1), run(3)
@@ -870,6 +870,15 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2):
     assert k1.intrabay.moves == len(rides)
     assert k3.intrabay.mean_wait_min <= k1.intrabay.mean_wait_min
     assert analytics.compute(run(0)).intrabay is None
+    assert k1.intrabay.mean_blocked_min is None
+    # intrabay blocking: an arrival per ride, the minutes blocked on the rail
+    with pytest.raises(ValueError, match="intrabay_blocking needs intrabay_vehicles"):
+        Scenario(id="t", intrabay_blocking=RailBlocking())
+    blocked = run(3, RailBlocking(spacing_m=20, ports_on_line=True))
+    arrive = [e for e in blocked if e.kind == "intrabay_arrive"]
+    assert arrive and all(e.value >= 0 for e in arrive)
+    kb = analytics.compute(blocked)
+    assert kb.intrabay.mean_blocked_min is not None and kb.intrabay.mean_blocked_min >= 0
 
 
 def test_rail_blocking(fab, run2):

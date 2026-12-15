@@ -153,6 +153,19 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.41.0: `Scenario.intrabay_blocking` (a `RailBlocking`, needs
+  `intrabay_vehicles`) and event kind `intrabay_arrive` (value = minutes
+  blocked), `Intrabay.mean_blocked_min`. Each bay's own vehicles block
+  each other on the intrabay rails, edge by edge, optionally loading on
+  the rail. CLI `--intrabay-blocking M`, `--intrabay-ports-on-line`,
+  Python `run(intrabay_blocking_m=, intrabay_ports_on_line=)`. The events
+  fixture gets an `intrabay_arrive` line. HVLM: spacing alone costs
+  nothing, loading on the rail costs 4 vehicles a bay 8 % of the output.
+- Fix: with ports on the line, a vehicle woken to enter a freed edge
+  while it stood behind a loading one kept the place, so those waiting
+  after it waited for an empty edge and the run stopped with a rail
+  deadlock of one vehicle. A freed edge now wakes waiters while it has
+  room (main line and intrabay; the goldens hold).
 - Schema 0.40.0: `Apc.baseline_jobs` (needs `alarm_correction`): the
   correction after that many jobs from the start or a PM or repair is the
   tool's baseline, and the correction alarm watches the change from it

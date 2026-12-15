@@ -121,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.41.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -162,6 +162,17 @@
     "id": {
       "description": "Scenario id.",
       "type": "string"
+    },
+    "intrabay_blocking": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RailBlocking"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Intrabay vehicles block each other on the intrabay rails (needs intrabay_vehicles): they drive edge by edge, an edge holds as many as fit at the spacing; with ports_on_line one loading or unloading at a load port stops the ones behind it"
     },
     "intrabay_vehicles": {
       "default": 0,
@@ -261,5 +272,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.40.0"
+  "x-wafertwin-schema-version": "0.41.0"
 }

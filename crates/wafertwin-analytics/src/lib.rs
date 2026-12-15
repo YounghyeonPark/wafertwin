@@ -166,6 +166,10 @@ pub struct Intrabay {
     pub mean_wait_min: f64,
     /// Longest such wait (2 decimals).
     pub max_wait_min: f64,
+    /// With intrabay blocking: mean minutes a ride's vehicle waited on the
+    /// rail for the vehicles ahead (`intrabay_arrive` events; 2 decimals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_blocked_min: Option<f64>,
 }
 
 /// AMHS vehicles with vehicle contention: how long lots wait for one and how
@@ -379,6 +383,7 @@ pub struct Kpi {
     // intrabay vehicles
     ib_waits: Vec<f64>,
     ib_vehicles: HashSet<Name>,
+    ib_blocked: Vec<f64>,
     // bay buffers
     stores: usize,
     stored: usize,
@@ -425,6 +430,7 @@ impl Kpi {
             any_request: false,
             ib_waits: Vec::new(),
             ib_vehicles: HashSet::new(),
+            ib_blocked: Vec::new(),
             stores: 0,
             stored: 0,
             max_stored: 0,
@@ -494,6 +500,7 @@ impl Kpi {
                 self.stored = self.stored.saturating_sub(1);
                 self.stays.extend(e.value);
             }
+            EventKind::IntrabayArrive => self.ib_blocked.push(e.value.unwrap_or(0.0)),
             EventKind::IntrabayMove => {
                 self.ib_waits.push(e.value.unwrap_or(0.0));
                 if let Some(v) = &e.vehicle_id {
@@ -646,6 +653,7 @@ impl Kpi {
             vehicles: self.ib_vehicles.len(),
             mean_wait_min: py_round(mean(&self.ib_waits), 2),
             max_wait_min: py_round(self.ib_waits.iter().copied().fold(0.0, f64::max), 2),
+            mean_blocked_min: (!self.ib_blocked.is_empty()).then(|| py_round(mean(&self.ib_blocked), 2)),
         });
         let held_for = &self.held_for;
         let release_hold = (!self.holds.is_empty()).then(|| ReleaseHold {

@@ -148,6 +148,10 @@ pub struct Options {
     pub pre_dispatch: bool,
     /// Vehicles of each bay's own on its intrabay rail ([`Scenario::intrabay_vehicles`]; 0: none).
     pub intrabay_vehicles: u32,
+    /// Intrabay blocking spacing in metres ([`Scenario::intrabay_blocking`]; `None`: none).
+    pub intrabay_blocking_m: Option<f64>,
+    /// With it, load ports stand on the intrabay rail ([`RailBlocking::ports_on_line`]).
+    pub intrabay_ports_on_line: bool,
     /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
     /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
     pub vehicle_accel_m_s2: Option<f64>,
@@ -206,6 +210,8 @@ impl Default for Options {
             send_to_free_tool: false,
             pre_dispatch: false,
             intrabay_vehicles: 0,
+            intrabay_blocking_m: None,
+            intrabay_ports_on_line: false,
             vehicle_accel_m_s2: None,
             vehicle_decel_m_s2: None,
             transport_min: None,
@@ -460,6 +466,12 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         v_.send_to_free_tool = opts.send_to_free_tool;
         v_.pre_dispatch = opts.pre_dispatch;
         v_.intrabay_vehicles = opts.intrabay_vehicles;
+        v_.intrabay_blocking = opts.intrabay_blocking_m.map(|spacing_m| {
+            let mut v = RailBlocking::default();
+            v.spacing_m = spacing_m;
+            v.ports_on_line = opts.intrabay_ports_on_line;
+            v
+        });
         v_.transport_min = opts.transport_min;
         v_.transport_offset_min = opts.transport_offset_min;
         v_
@@ -810,6 +822,9 @@ pub fn report(s: &Summary) -> Vec<String> {
             py_repr(ib.mean_wait_min),
             py_repr(ib.max_wait_min)
         ));
+        if let Some(b) = ib.mean_blocked_min {
+            lines.push(format!("intrabay blocking: mean {} min a ride waiting for vehicles ahead", py_repr(b)));
+        }
     }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",

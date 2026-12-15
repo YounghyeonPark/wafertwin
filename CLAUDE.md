@@ -677,7 +677,25 @@ for the rest.
    lot ships from its last step without a stocker (as before). Event
    `intrabay_move`, `Kpis.intrabay`. HVLM SMAT 500 veh 90 days: 1/2/4/6/8
    a bay 382 / 1,232 / 2,547 / 2,610 / 2,591 shipped vs 2,640 without.
-   Still open: overtaking / several lanes, blocking on intrabay rails.
+   Intrabay blocking done 2026-12-15, schema 0.41.0:
+   `Scenario.intrabay_blocking: Option<RailBlocking>` (needs
+   intrabay_vehicles; CLI `--intrabay-blocking M`,
+   `--intrabay-ports-on-line`): sim `ib_rail` (own `RailState`, built by
+   `RailState::new`, shared `hold_edge`, `path`), `ib_flat`, IbVehicle
+   leg/trip/on/waits_for/stopped_since/blocked, `ib_start_trip` (empty
+   then loaded, ramp first), `ib_hop`, `ib_leave`, `ib_hold`/`ib_unhold`,
+   `ib_end_trip` (event `intrabay_arrive`, value = blocked min; then
+   handling -> IntrabayDone), `ib_check_deadlock`; Actions IbHop,
+   IbUnhold, IbCarry. Main-line vehicles do not see intrabay ones; two-way
+   aisles are two lanes. Fix (same commit): `leave`/`ib_leave` wake
+   waiters while the edge has room (a woken one stopped behind a loader
+   kept the place: one-vehicle "deadlock" on HVLM 6/8 a bay; goldens
+   hold). HVLM 500 veh 90 days, 4/6/8 a bay: spacing 2 m 2,565 / 2,605
+   / 2,613 shipped (blocked 0.0 min), + ports on the line 2,348 / 2,547 /
+   2,568 (0.25-0.41 min) vs free 2,547 / 2,610 / 2,591 (tests
+   `intrabay.rs`, incl. ports on a one-way loop as in SMAT; small scenes
+   never hit the wake bug).
+   Still open: overtaking / several lanes, head-on on two-way rails.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split

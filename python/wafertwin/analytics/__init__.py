@@ -88,6 +88,8 @@ class Intrabay(BaseModel):
     vehicles: int
     mean_wait_min: float
     max_wait_min: float
+    mean_blocked_min: float | None = None
+    """With intrabay blocking: mean minutes a ride's vehicle waited on the rail for the vehicles ahead."""
 
 
 class ReleaseHold(BaseModel):

@@ -21,7 +21,8 @@ use wafertwin_cli::{Control, Format, Options, Trial, Tuning, report, run_example
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet [--stream]] [--alarms-apart] [--scene-hours H] [--vehicles N] [--rail-blocking M]
-                   [--ports-on-line] [--stocker] [--intrabay [--intrabay-vehicles N]] [--vehicle-accel A [--vehicle-decel D]]
+                   [--ports-on-line] [--stocker] [--intrabay [--intrabay-vehicles N [--intrabay-blocking M [--intrabay-ports-on-line]]]]
+                   [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
@@ -98,7 +99,9 @@ included) from a SMAT2022 workbook of the same model as SPEC.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back. --intrabay-vehicles N (with it
 or --smat) gives each bay N vehicles of its own for those rides; lots wait for
-a free one.
+a free one. --intrabay-blocking M makes them block each other on the intrabay
+rails as --rail-blocking does on the main line (M metres a vehicle);
+--intrabay-ports-on-line with it puts the load ports on the intrabay rail.
 
        wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]
 
@@ -371,6 +374,8 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
                 opts.intrabay_vehicles = value(a)?.parse().map_err(|e| format!("--intrabay-vehicles: {e}"))?;
             }
             "--ports-on-line" => opts.ports_on_line = true,
+            "--intrabay-blocking" => opts.intrabay_blocking_m = Some(num(a, value(a)?)?),
+            "--intrabay-ports-on-line" => opts.intrabay_ports_on_line = true,
             "--bay-buffer" => opts.bay_buffer = Some(value(a)?.parse().map_err(|e| format!("--bay-buffer: {e}"))?),
             "--stocker-lots" => opts.stocker_lots = value(a)?.parse().map_err(|e| format!("--stocker-lots: {e}"))?,
             "--stocker-handling" => opts.stocker_handling_min = num(a, value(a)?)?,
@@ -434,6 +439,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
     }
     if [opts.vehicle_accel_m_s2, opts.vehicle_decel_m_s2].iter().flatten().any(|&x| x.is_nan() || x <= 0.0) {
         return Err("--vehicle-accel and --vehicle-decel must be positive".into());
+    }
+    if opts.intrabay_blocking_m.is_some() && opts.intrabay_vehicles == 0 {
+        return Err("--intrabay-blocking needs --intrabay-vehicles".into());
+    }
+    if opts.intrabay_ports_on_line && opts.intrabay_blocking_m.is_none() {
+        return Err("--intrabay-ports-on-line needs --intrabay-blocking".into());
     }
     if opts.ports_on_line && opts.rail_blocking_m.is_none() {
         return Err("--ports-on-line needs --rail-blocking".into());

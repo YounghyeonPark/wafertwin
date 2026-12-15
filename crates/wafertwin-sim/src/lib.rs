@@ -212,7 +212,7 @@ use wafertwin_core::plugins::{
 };
 use wafertwin_core::{
     AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, Name, NodeKind,
-    ProductSpec, Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
+    ProductSpec, RailBlocking, Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
 use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
@@ -449,6 +449,20 @@ enum Action {
     Delivered {
         lot: usize,
     },
+    /// An intrabay vehicle reached the end of its rail edge (`Scenario::intrabay_blocking`).
+    IbHop {
+        bay: usize,
+        vehicle: usize,
+    },
+    /// An intrabay vehicle done loading on the rail lets the ones behind it go.
+    IbUnhold {
+        edge: usize,
+    },
+    /// An intrabay vehicle has loaded its lot on the rail and sets off.
+    IbCarry {
+        bay: usize,
+        vehicle: usize,
+    },
     /// A bay's own vehicle has taken a lot to (`inward`) or from a tool's load port.
     IntrabayDone {
         bay: usize,
@@ -670,10 +684,23 @@ struct IbVehicle {
     /// Rail node it stands at or is heading to.
     at: Name,
     busy: bool,
+    /// With intrabay blocking: its index among all bays' vehicles, the ride
+    /// it is on, its run along the rail (empty or `loaded`), the edge it is
+    /// on, the edge it waits to enter (since when), since when it waits
+    /// behind a vehicle loading on the rail, and the minutes it was blocked
+    /// on this ride.
+    flat: usize,
+    leg: Option<IbLeg>,
+    trip: Option<(Vec<usize>, usize, bool)>,
+    on: Option<usize>,
+    waits_for: Option<(usize, f64)>,
+    stopped_since: Option<f64>,
+    blocked: f64,
 }
 
 /// A lot's ride between its bay's port and a tool's load port, waiting for
 /// an intrabay vehicle since `since`.
+#[derive(Clone, Copy)]
 struct IbLeg {
     lot: usize,
     tool: usize,
@@ -731,6 +758,60 @@ struct RailState {
     /// (every edge out of it goes back where the edge in came from).
     edge_dst: Vec<usize>,
     spur_end: Vec<bool>,
+}
+
+impl RailState {
+    /// The graph's edges with their capacities at the spacing, no vehicle on them.
+    fn new(amhs: &AmhsGraph, blocking: &RailBlocking) -> Self {
+        let per_min = amhs.vehicle_speed_m_s * 60.0;
+        let index: HashMap<&str, usize> = amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+        let edge_dst: Vec<usize> = amhs.edges.iter().map(|e| index.get(e.dst.as_str()).copied().unwrap_or(0)).collect();
+        let spur_end = amhs
+            .nodes
+            .iter()
+            .map(|n| {
+                let mut out = amhs.edges.iter().filter(|e| e.src == n.id).map(|e| &e.dst);
+                let first = out.next();
+                first.is_some_and(|f| out.all(|d| d == f) && amhs.edges.iter().all(|e| e.dst != n.id || e.src == *f))
+            })
+            .collect();
+        RailState {
+            on_line: blocking.ports_on_line,
+            held: vec![0; amhs.edges.len()],
+            stopped: vec![VecDeque::new(); amhs.edges.len()],
+            edge_dst,
+            spur_end,
+            port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
+            minutes: amhs.edges.iter().map(|e| e.travel_m(amhs.vehicle_speed_m_s) / per_min).collect(),
+            cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
+            occ: vec![0; amhs.edges.len()],
+            waiting: vec![VecDeque::new(); amhs.edges.len()],
+            paths: HashMap::new(),
+        }
+    }
+
+    /// Ports on the line: holds the edge nobody may leave while a vehicle
+    /// loads at the end of `path` (the edge into the spur's junction when
+    /// the port ends a spur, else the edge into the port).
+    fn hold_edge(&mut self, path: &[usize]) -> Option<usize> {
+        let &last = path.last()?;
+        let edge = if self.spur_end[self.edge_dst[last]] && path.len() >= 2 { path[path.len() - 2] } else { last };
+        self.held[edge] += 1;
+        Some(edge)
+    }
+
+    /// Edges from node `from` to node `to` on the shortest path (cached;
+    /// none when either is not a node, they are equal or no path joins them).
+    fn path(&mut self, amhs: &AmhsGraph, from: &str, to: &str) -> Vec<usize> {
+        match (self.port.get(from), self.port.get(to)) {
+            (Some(&a), Some(&b)) if a != b => self
+                .paths
+                .entry((a, b))
+                .or_insert_with(|| shortest_path_edges(amhs, &amhs.nodes[a].id, &amhs.nodes[b].id).unwrap_or_default())
+                .clone(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// CPython's `random.uniform(mean - offset, mean + offset)`.
@@ -835,6 +916,10 @@ struct Sim<'a> {
     ib_queue: Vec<VecDeque<IbLeg>>,
     /// Minutes an intrabay vehicle drives empty between two rail nodes.
     ib_empty: HashMap<(Name, Name), f64>,
+    /// Intrabay blocking: edges and their occupancy by intrabay vehicles,
+    /// and each of those as (bay, vehicle) by its `flat` index.
+    ib_rail: Option<RailState>,
+    ib_flat: Vec<(usize, usize)>,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -1091,6 +1176,8 @@ impl<'a> Sim<'a> {
             ib: Vec::new(),
             ib_queue: Vec::new(),
             ib_empty: HashMap::new(),
+            ib_rail: None,
+            ib_flat: Vec::new(),
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1420,8 +1507,25 @@ impl<'a> Sim<'a> {
                             id: format!("IB-{}-{:02}", sim.bays[bay], k + 1).into(),
                             at: at.clone(),
                             busy: false,
+                            flat: 0,
+                            leg: None,
+                            trip: None,
+                            on: None,
+                            waits_for: None,
+                            stopped_since: None,
+                            blocked: 0.0,
                         })
                         .collect();
+                }
+            }
+            if let Some(blocking) = &input.scenario.intrabay_blocking {
+                let amhs = input.amhs.expect("intrabay rails have a graph");
+                sim.ib_rail = Some(RailState::new(amhs, blocking));
+                for b in 0..sim.ib.len() {
+                    for v in 0..sim.ib[b].len() {
+                        sim.ib[b][v].flat = sim.ib_flat.len();
+                        sim.ib_flat.push((b, v));
+                    }
                 }
             }
         }
@@ -1452,33 +1556,7 @@ impl<'a> Sim<'a> {
                 return Err(SimError::BlockingWithoutContention);
             }
             let amhs = input.amhs.expect("contention has a graph");
-            let per_min = amhs.vehicle_speed_m_s * 60.0;
-            let index: HashMap<&str, usize> = amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
-            let edge_dst: Vec<usize> =
-                amhs.edges.iter().map(|e| index.get(e.dst.as_str()).copied().unwrap_or(0)).collect();
-            let spur_end = amhs
-                .nodes
-                .iter()
-                .map(|n| {
-                    let mut out = amhs.edges.iter().filter(|e| e.src == n.id).map(|e| &e.dst);
-                    let first = out.next();
-                    first
-                        .is_some_and(|f| out.all(|d| d == f) && amhs.edges.iter().all(|e| e.dst != n.id || e.src == *f))
-                })
-                .collect();
-            sim.rail = Some(RailState {
-                on_line: blocking.ports_on_line,
-                held: vec![0; amhs.edges.len()],
-                stopped: vec![VecDeque::new(); amhs.edges.len()],
-                edge_dst,
-                spur_end,
-                port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
-                minutes: amhs.edges.iter().map(|e| e.travel_m(amhs.vehicle_speed_m_s) / per_min).collect(),
-                cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
-                occ: vec![0; amhs.edges.len()],
-                waiting: vec![VecDeque::new(); amhs.edges.len()],
-                paths: HashMap::new(),
-            });
+            sim.rail = Some(RailState::new(amhs, blocking));
         }
 
         // Releases at a steady rate up to the horizon.
@@ -1971,11 +2049,17 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// A vehicle leaves `edge`: the first one waiting for it moves on.
+    /// A vehicle leaves `edge`: the ones waiting for it move on while it
+    /// has room (one stopped behind a vehicle loading ahead does not take
+    /// the place).
     fn leave(&mut self, edge: usize, now: f64) {
-        let rail = self.rail.as_mut().expect("rail blocking");
-        rail.occ[edge] -= 1;
-        if let Some(w) = rail.waiting[edge].pop_front() {
+        self.rail.as_mut().expect("rail blocking").occ[edge] -= 1;
+        loop {
+            let rail = self.rail.as_mut().expect("rail blocking");
+            if rail.occ[edge] >= rail.cap[edge] {
+                break;
+            }
+            let Some(w) = rail.waiting[edge].pop_front() else { break };
             let (_, since) = self.vehicles[w].waits_for.take().expect("a waiting vehicle");
             if let Some(TripEnd::Deliver(lot) | TripEnd::Fetch(lot)) = self.vehicles[w].trip.as_ref().map(|t| &t.end) {
                 *self.blocked.entry(*lot).or_insert(0.0) += now - since;
@@ -1989,9 +2073,7 @@ impl<'a> Sim<'a> {
     /// end of (the edge into the spur's junction, or into the port itself).
     fn hold(&mut self, path: &[usize], minutes: f64, now: f64) {
         let rail = self.rail.as_mut().expect("rail blocking");
-        let Some(&last) = path.last() else { return };
-        let edge = if rail.spur_end[rail.edge_dst[last]] && path.len() >= 2 { path[path.len() - 2] } else { last };
-        rail.held[edge] += 1;
+        let Some(edge) = rail.hold_edge(path) else { return };
         self.at(now + minutes, Action::Unhold { edge });
     }
 
@@ -2577,7 +2659,7 @@ impl<'a> Sim<'a> {
             let loaded = if leg.inward { inward } else { outward };
             let veh = &mut self.ib[bay][v];
             veh.busy = true;
-            veh.at = dst;
+            let from = std::mem::replace(&mut veh.at, dst);
             let vehicle_id = veh.id.clone();
             let mut e = event(now, EventKind::IntrabayMove);
             e.lot_id = Some(self.lots[leg.lot].id.clone());
@@ -2586,10 +2668,176 @@ impl<'a> Sim<'a> {
             e.location = Some(self.bays[bay].clone());
             e.value = Some(now - leg.since);
             self.events.push(e);
+            if self.ib_rail.is_some() {
+                let veh = &mut self.ib[bay][v];
+                veh.leg = Some(leg);
+                veh.blocked = 0.0;
+                self.ib_start_trip(bay, v, &from, &src, false, now);
+                continue;
+            }
             let done = Action::IntrabayDone { bay, vehicle: v, lot: leg.lot, tool: leg.tool, inward: leg.inward };
             let empty = if empty.is_finite() { empty } else { 0.0 };
             self.at(now + empty + loaded, done);
         }
+    }
+
+    /// Intrabay blocking: sends a bay's vehicle from rail node `from` to `to`,
+    /// empty to fetch its lot or `loaded`.
+    fn ib_start_trip(&mut self, bay: usize, v: usize, from: &str, to: &str, loaded: bool, now: f64) {
+        let amhs = self.input.amhs.expect("intrabay rails have a graph");
+        let path = self.ib_rail.as_mut().expect("intrabay blocking").path(amhs, from, to);
+        // speeding up and slowing down: the vehicle sets off later
+        let ramp = if amhs.vehicle_accel_m_s2.is_some() {
+            amhs.ramp_min(path.iter().map(|&e| amhs.edges[e].travel_m(amhs.vehicle_speed_m_s)).sum())
+        } else {
+            0.0
+        };
+        self.ib[bay][v].trip = Some((path, 0, loaded));
+        if ramp > 0.0 {
+            self.at(now + ramp, Action::IbHop { bay, vehicle: v });
+        } else {
+            self.ib_hop(bay, v, now);
+        }
+    }
+
+    /// An intrabay vehicle at the end of its edge (or starting): enters the
+    /// next edge if it has room, else waits for it; at the end its run ends.
+    fn ib_hop(&mut self, bay: usize, v: usize, now: f64) {
+        let flat = self.ib[bay][v].flat;
+        if let Some(edge) = self.ib[bay][v].on {
+            let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+            if rail.held[edge] > 0 {
+                // a vehicle loads on the rail ahead: wait behind it
+                rail.stopped[edge].push_back(flat);
+                self.ib[bay][v].stopped_since = Some(now);
+                return;
+            }
+        }
+        let (path, next, _) = self.ib[bay][v].trip.as_ref().expect("a hop belongs to a run");
+        let Some(&edge) = path.get(*next) else {
+            if let Some(edge) = self.ib[bay][v].on.take() {
+                self.ib_leave(edge, now);
+            }
+            self.ib_end_trip(bay, v, now);
+            return;
+        };
+        let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+        if rail.occ[edge] >= rail.cap[edge] {
+            rail.waiting[edge].push_back(flat);
+            self.ib[bay][v].waits_for = Some((edge, now));
+            self.ib_check_deadlock(now);
+            return;
+        }
+        rail.occ[edge] += 1;
+        let dt = rail.minutes[edge];
+        let veh = &mut self.ib[bay][v];
+        veh.trip.as_mut().expect("checked").1 += 1;
+        let left = veh.on.replace(edge);
+        self.at(now + dt, Action::IbHop { bay, vehicle: v });
+        if let Some(edge) = left {
+            self.ib_leave(edge, now);
+        }
+    }
+
+    /// An intrabay vehicle leaves `edge`: the ones waiting for it move on
+    /// while it has room (one stopped behind a vehicle loading ahead does
+    /// not take the place).
+    fn ib_leave(&mut self, edge: usize, now: f64) {
+        self.ib_rail.as_mut().expect("intrabay blocking").occ[edge] -= 1;
+        loop {
+            let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+            if rail.occ[edge] >= rail.cap[edge] {
+                break;
+            }
+            let Some(w) = rail.waiting[edge].pop_front() else { break };
+            let (b, v) = self.ib_flat[w];
+            let (_, since) = self.ib[b][v].waits_for.take().expect("a waiting vehicle");
+            self.ib[b][v].blocked += now - since;
+            self.ib_hop(b, v, now);
+        }
+    }
+
+    /// Ports on the rail: an intrabay vehicle at the end of `path` loads or
+    /// unloads standing on it for `minutes`.
+    fn ib_hold(&mut self, path: &[usize], minutes: f64, now: f64) {
+        let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+        let Some(edge) = rail.hold_edge(path) else { return };
+        self.at(now + minutes, Action::IbUnhold { edge });
+    }
+
+    /// An intrabay vehicle done loading on the rail: the ones behind it drive on.
+    fn ib_unhold(&mut self, edge: usize, now: f64) {
+        self.ib_rail.as_mut().expect("intrabay blocking").held[edge] -= 1;
+        loop {
+            let rail = self.ib_rail.as_mut().expect("intrabay blocking");
+            if rail.held[edge] > 0 {
+                break;
+            }
+            let Some(w) = rail.stopped[edge].pop_front() else { break };
+            let (b, v) = self.ib_flat[w];
+            let since = self.ib[b][v].stopped_since.take().expect("a stopped vehicle");
+            self.ib[b][v].blocked += now - since;
+            self.ib_hop(b, v, now);
+        }
+    }
+
+    /// Stops the run when waiting intrabay vehicles wait only for each other.
+    fn ib_check_deadlock(&mut self, now: f64) {
+        let all = || self.ib_flat.iter().map(|&(b, v)| &self.ib[b][v]);
+        let on: Vec<Option<usize>> = all().map(|v| v.on).collect();
+        let waits: Vec<Option<usize>> = all().map(|v| v.waits_for.map(|w| w.0)).collect();
+        let stuck = stuck_vehicles(&on, &waits);
+        if !stuck.is_empty() {
+            let vehicles = stuck
+                .iter()
+                .map(|&k| {
+                    let (b, v) = self.ib_flat[k];
+                    self.ib[b][v].id.to_string()
+                })
+                .collect();
+            self.halt = Some(SimError::RailDeadlock { t_min: now, vehicles });
+        }
+    }
+
+    /// An intrabay vehicle got to the end of its run: it loads the lot (half
+    /// the handling on the rail with ports on the line) and carries it, or
+    /// unloads it.
+    fn ib_end_trip(&mut self, bay: usize, v: usize, now: f64) {
+        let (path, _, loaded) = self.ib[bay][v].trip.take().expect("a run ends");
+        let on_line = self.ib_rail.as_ref().is_some_and(|r| r.on_line);
+        let leg = self.ib[bay][v].leg.expect("a busy vehicle has a ride");
+        if !loaded {
+            if on_line {
+                self.ib_hold(&path, HANDLING_MIN / 2.0, now);
+                self.at(now + HANDLING_MIN / 2.0, Action::IbCarry { bay, vehicle: v });
+            } else {
+                self.ib_carry(bay, v, now);
+            }
+            return;
+        }
+        let mut handling = HANDLING_MIN;
+        if on_line {
+            handling = HANDLING_MIN / 2.0;
+            self.ib_hold(&path, handling, now);
+        }
+        let veh = &mut self.ib[bay][v];
+        let mut e = event(now, EventKind::IntrabayArrive);
+        e.lot_id = Some(self.lots[leg.lot].id.clone());
+        e.tool_id = Some(self.tools[leg.tool].id.clone());
+        e.vehicle_id = Some(veh.id.clone());
+        e.location = Some(self.bays[bay].clone());
+        e.value = Some(std::mem::take(&mut veh.blocked));
+        veh.leg = None;
+        self.events.push(e);
+        let done = Action::IntrabayDone { bay, vehicle: v, lot: leg.lot, tool: leg.tool, inward: leg.inward };
+        self.at(now + handling, done);
+    }
+
+    /// An intrabay vehicle has its lot: it drives it to the ride's end.
+    fn ib_carry(&mut self, bay: usize, v: usize, now: f64) {
+        let leg = self.ib[bay][v].leg.expect("a busy vehicle has a ride");
+        let (src, dst) = self.leg_ends(&leg);
+        self.ib_start_trip(bay, v, &src, &dst, true, now);
     }
 
     fn try_start(&mut self, gi: usize, now: f64) {
@@ -3321,6 +3569,9 @@ impl<'a> Sim<'a> {
                     }
                 }
                 Action::Delivered { lot } => self.delivered(lot, now),
+                Action::IbHop { bay, vehicle } => self.ib_hop(bay, vehicle, now),
+                Action::IbUnhold { edge } => self.ib_unhold(edge, now),
+                Action::IbCarry { bay, vehicle } => self.ib_carry(bay, vehicle, now),
                 Action::IntrabayDone { bay, vehicle, lot, tool, inward } => {
                     self.ib[bay][vehicle].busy = false;
                     if inward {

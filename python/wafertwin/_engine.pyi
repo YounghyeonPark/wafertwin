@@ -182,6 +182,8 @@ def run_options(
     send_to_free_tool: bool = False,
     pre_dispatch: bool = False,
     intrabay_vehicles: int = 0,
+    intrabay_blocking_m: float | None = None,
+    intrabay_ports_on_line: bool = False,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> RunOptions: ...
@@ -225,6 +227,8 @@ def run(
     send_to_free_tool: bool = False,
     pre_dispatch: bool = False,
     intrabay_vehicles: int = 0,
+    intrabay_blocking_m: float | None = None,
+    intrabay_ports_on_line: bool = False,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> list[str]: ...
@@ -272,6 +276,8 @@ def tune(
     send_to_free_tool: bool = False,
     pre_dispatch: bool = False,
     intrabay_vehicles: int = 0,
+    intrabay_blocking_m: float | None = None,
+    intrabay_ports_on_line: bool = False,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> str: ...

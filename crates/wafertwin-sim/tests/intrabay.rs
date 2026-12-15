@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use wafertwin_core::{
-    AmhsGraph, Bay, EventKind, Layout, Placement, ProductSpec, Registry, Route, Scenario, SimEvent, ToolGroup,
-    from_value,
+    AmhsEdge, AmhsGraph, AmhsNode, Bay, EventKind, Layout, NodeKind, Placement, ProductSpec, RailBlocking, Registry,
+    Route, Scenario, SimEvent, ToolGroup, from_value,
 };
 use wafertwin_sim::{SimError, SimInput, run};
 
@@ -137,7 +137,47 @@ fn a_load_port_off_the_rails_is_an_error() {
 
 /// With intrabay rails and `vehicles` of each bay's own, a lot every `every` min.
 fn simulate_ib(vehicles: u32, every: f64) -> Vec<SimEvent> {
-    let (_, routes, groups, layout) = setup();
+    simulate_blocking(vehicles, every, None)
+}
+
+/// Intrabay blocking at `spacing` metres a vehicle, ports on the rail or not.
+fn blocking(spacing: f64, on_line: bool) -> Option<RailBlocking> {
+    let mut v = RailBlocking::default();
+    v.spacing_m = spacing;
+    v.ports_on_line = on_line;
+    Some(v)
+}
+
+fn simulate_blocking(vehicles: u32, every: f64, blocking: Option<RailBlocking>) -> Vec<SimEvent> {
+    simulate_bay(vehicles, every, blocking, 1)
+}
+
+/// As `simulate_blocking`, with `tools` tools a group along its bay's aisle
+/// (the first as in `setup`, the others 3 m apart beyond it).
+fn simulate_bay(vehicles: u32, every: f64, blocking: Option<RailBlocking>, tools: u32) -> Vec<SimEvent> {
+    simulate_bay_result(vehicles, every, blocking, tools, false).unwrap()
+}
+
+/// As `simulate_bay`; `on_loop`: the load ports stand on a one-way loop
+/// from each bay's port past its tools, 3 m apart (as on SMAT2022 rails),
+/// instead of on spurs off a two-way aisle.
+fn simulate_bay_result(
+    vehicles: u32,
+    every: f64,
+    blocking: Option<RailBlocking>,
+    tools: u32,
+    on_loop: bool,
+) -> Result<Vec<SimEvent>, SimError> {
+    let (_, routes, mut groups, mut layout) = setup();
+    for (i, g) in ["A", "B"].iter().enumerate() {
+        groups[i] = from_value(json!({"id": g, "equipment_type": g, "count": tools})).unwrap();
+        for k in 2..=tools {
+            let mut p = layout.placements[i].clone();
+            p.tool_id = format!("{g}-{k:02}");
+            p.y_m = (p.y_m + 3.0 * f64::from(k - 1)).min(19.0);
+            layout.placements.push(p);
+        }
+    }
     let products = vec![
         from_value(
             json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
@@ -149,19 +189,43 @@ fn simulate_ib(vehicles: u32, every: f64) -> Vec<SimEvent> {
         v.horizon_h = 48.0;
         v.failures = false;
         v.intrabay_vehicles = vehicles;
+        v.intrabay_blocking = blocking;
         v
     };
     let mut registry = Registry::new();
     wafertwin_sim::register(&mut registry);
     let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
-    let rails = rails(true);
+    let rails = {
+        let mut base = wafertwin_amhs::build_loop(&layout, 1.0, 2);
+        if on_loop {
+            for g in ["A", "B"] {
+                let mut stops = vec![format!("port-{g}")];
+                for k in 1..=tools {
+                    let id = format!("{g}-{k:02}");
+                    let mut n = AmhsNode::default();
+                    n.id = format!("tool-{id}");
+                    n.kind = NodeKind::Port;
+                    n.tool_id = Some(id);
+                    stops.push(n.id.clone());
+                    base.nodes.push(n);
+                }
+                stops.push(format!("port-{g}"));
+                for w in stops.windows(2) {
+                    base.edges.push(AmhsEdge::new(w[0].clone(), w[1].clone(), 3.0));
+                }
+            }
+            base
+        } else {
+            wafertwin_amhs::add_intrabay(&base, &layout, &groups, &BTreeMap::new()).graph
+        }
+    };
     let input = {
         let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
         v.amhs = Some(&rails);
         v.recipes = &recipes;
         v
     };
-    run(input, &registry).unwrap()
+    run(input, &registry)
 }
 
 fn ships(events: &[SimEvent]) -> Vec<(String, f64)> {
@@ -225,4 +289,62 @@ fn intrabay_vehicles_do_not_go_with_delivery_to_the_tool_bay() {
     s.deliver_to_tool_bay = true;
     let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
     assert!(err.contains("intrabay_vehicles"), "{err}");
+}
+
+#[test]
+fn a_lone_intrabay_vehicle_is_not_blocked() {
+    // one vehicle a bay, one lot at a time: edge by edge it takes as long as
+    // the free ride, loading on the rail or not (half the handling at each end)
+    let free = simulate_ib(1, 30.0);
+    for on_line in [false, true] {
+        let events = simulate_blocking(1, 30.0, blocking(2.0, on_line));
+        let (a, b) = (ships(&free), ships(&events));
+        assert_eq!(a.len(), b.len());
+        for ((lot, t), (_, u)) in a.iter().zip(&b) {
+            assert!((u - t).abs() < 1e-6, "{lot}: {t} vs {u}");
+        }
+        let arrive: Vec<&SimEvent> = events.iter().filter(|e| e.kind == EventKind::IntrabayArrive).collect();
+        let rides = events.iter().filter(|e| e.kind == EventKind::IntrabayMove).count();
+        assert!(rides - arrive.len() <= 2, "{rides} rides, {} arrivals", arrive.len());
+        assert!(arrive.iter().all(|e| e.value == Some(0.0)));
+    }
+    // and no arrivals without blocking
+    assert!(free.iter().all(|e| e.kind != EventKind::IntrabayArrive));
+}
+
+#[test]
+fn intrabay_vehicles_wait_for_the_ones_ahead() {
+    // three tools and three vehicles a bay, a lot every 4 min, one
+    // vehicle an edge and the load ports on the rail: vehicles queue behind
+    // each other
+    let free = simulate_bay(3, 4.0, None, 3);
+    let blocked = simulate_bay(3, 4.0, blocking(20.0, true), 3);
+    let minutes: f64 = blocked.iter().filter(|e| e.kind == EventKind::IntrabayArrive).map(|e| e.value.unwrap()).sum();
+    assert!(minutes > 0.0, "{minutes}");
+    let mean_ct = |ev: &[SimEvent]| {
+        let s = ships(ev);
+        s.iter().map(|x| x.1).sum::<f64>() / s.len() as f64
+    };
+    assert!(mean_ct(&blocked) > mean_ct(&free), "{} vs {}", mean_ct(&blocked), mean_ct(&free));
+}
+
+#[test]
+fn intrabay_blocking_needs_intrabay_vehicles() {
+    let mut s = Scenario::new("s");
+    s.intrabay_blocking = blocking(2.0, false);
+    let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("intrabay_blocking needs intrabay_vehicles"), "{err}");
+}
+
+#[test]
+fn intrabay_vehicles_load_on_a_loop_past_the_tools() {
+    // load ports on a one-way loop (SMAT2022 rails): a vehicle loading at a
+    // port stops the ones behind it, up to the loop's end
+    for (n, tools, every, spacing) in [(4, 4, 3.0, 1.0), (4, 6, 3.0, 1.0), (3, 4, 3.0, 20.0)] {
+        let events = simulate_bay_result(n, every, blocking(spacing, true), tools, true).unwrap();
+        assert!(ships(&events).len() > 500, "{n} {tools}");
+        let blocked: f64 =
+            events.iter().filter(|e| e.kind == EventKind::IntrabayArrive).map(|e| e.value.unwrap()).sum();
+        assert!(blocked > 0.0, "{n} {tools} {spacing}");
+    }
 }
