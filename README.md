@@ -646,20 +646,24 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   | vehicles a bay | one lane | two at the ports | two lanes | free |
   | --- | --- | --- | --- | --- |
-  | 4 | 2,348 / 846.6 (0.25) | 2,514 / 814.2 (0.12) | 2,568 / 805.5 (0.01) | 2,547 / 802.6 |
-  | 6 | 2,547 / 810.1 (0.35) | 2,566 / 803.2 (0.22) | 2,590 / 794.5 (0.02) | 2,610 / 797.6 |
-  | 8 | 2,568 / 807.0 (0.41) | 2,591 / 801.4 (0.28) | 2,624 / 798.8 (0.02) | 2,591 / 803.7 |
+  | 4 | 2,348 / 846.6 (0.25) | 2,487 / 815.1 (0.01) | 2,568 / 805.5 (0.01) | 2,547 / 802.6 |
+  | 6 | 2,547 / 810.1 (0.35) | 2,606 / 797.8 (0.02) | 2,590 / 794.5 (0.02) | 2,610 / 797.6 |
+  | 8 | 2,568 / 807.0 (0.41) | 2,588 / 798.0 (0.02) | 2,624 / 798.8 (0.02) | 2,591 / 803.7 |
 
   Two lanes everywhere win back the whole loss of loading on the rail: 4
   vehicles a bay do as well as without blocking (the wait for a vehicle
   falls from 1.0 to 0.3 min). `AmhsEdge.lanes` sets one edge's lanes
   (None: `RailBlocking.lanes`); `wafertwin_amhs::widen_at_ports(graph,
   n)` (CLI `--port-lanes N`) gives N lanes to the edges where vehicles
-  stop to load: the edges into each load port, or into a spur's junction
-  when the port ends a spur. On HVLM that is 1,043 of 4,588 edges (2.8 of
-  11.2 km). There ("two at the ports" above) it halves the blocked time
-  and wins back 75 % of the lost lots at 4 vehicles a bay, ~40 % at 6
-  and 8: vehicles still queue behind each other between the ports.
+  stop to load: the edges into each port (a tool's load port, a stocker
+  or a bay's `port-{bay}`, a junction on SMAT2022 rails), or into a
+  spur's junction when the port ends a spur. On HVLM that is 1,124 of
+  4,588 edges (2.85 of 11.2 km). There ("two at the ports" above) the
+  blocked time is that of two lanes everywhere; seeds 0-2 at 4 a bay:
+  2,517 lots shipped / CT 808.0 h, two lanes everywhere 2,551 / 807.2,
+  free 2,546 / 803.3 (seeds spread +/- 25 lots). Without the bay ports
+  (first version) the busy bay entries stayed one lane and 4 a bay lost
+  half the blocked time only.
   `RailBlocking.single_track` (CLI `--single-track` with
   `--rail-blocking`, `--intrabay-single-track` with
   `--intrabay-blocking`) makes a two-way rail one track: a vehicle

@@ -177,6 +177,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Fix: `widen_at_ports` also widens at bay ports (`port-{bay}`, junctions
+  on SMAT2022 rails) and stockers, where outward intrabay rides unload;
+  the bay entries were left one lane. HVLM, 4 vehicles a bay, seeds 0-2:
+  2,517 lots shipped (two lanes everywhere 2,551, free 2,546).
 - Schema 0.44.0: `AmhsEdge.lanes` (None: the scenario's
   `RailBlocking.lanes`) and `wafertwin_amhs::widen_at_ports(graph, n)`,
   CLI `--port-lanes N`, Python `run(port_lanes=)`: lanes only where

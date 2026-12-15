@@ -786,13 +786,15 @@ impl Ord for Item<'_> {
 }
 
 /// The graph with `lanes` one-way lanes on the edges where vehicles stop
-/// to load at a port under rail blocking with ports on the line: the edges
-/// into each port, or, when the port ends a spur (every edge out of it goes
-/// back where the edges in come from), the edges into the spur's junction
-/// from elsewhere. Other edges keep theirs.
+/// to load under rail blocking with ports on the line, at every port: a
+/// tool's load port, a stocker, or a bay's `port-{bay}` (whatever its kind:
+/// SMAT2022 bay ports are junctions). Those are the edges into the port,
+/// or, when it ends a spur (every edge out of it goes back where the edges
+/// in come from), the edges into the spur's junction from elsewhere. Other
+/// edges keep theirs.
 pub fn widen_at_ports(graph: &AmhsGraph, lanes: u32) -> AmhsGraph {
     let mut out = graph.clone();
-    let ports = graph.nodes.iter().filter(|n| n.kind == NodeKind::Port);
+    let ports = graph.nodes.iter().filter(|n| n.kind != NodeKind::Junction || n.id.starts_with("port-"));
     let mut wide: HashSet<(&str, &str)> = HashSet::new();
     for p in ports {
         let id = p.id.as_str();

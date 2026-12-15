@@ -42,3 +42,23 @@ fn ports_on_a_loop_and_at_spur_ends_get_lanes_where_vehicles_stop() {
     let json = serde_json::to_string(&w).unwrap();
     assert_eq!(json.matches("\"lanes\"").count(), 2);
 }
+
+#[test]
+fn a_bay_port_gets_lanes_whatever_its_kind() {
+    // SMAT2022: port-{bay} is a junction at the end of a 0 m spur off the
+    // bay's entry; vehicles unload there, so the edge into the entry widens
+    let mut g = AmhsGraph::default();
+    g.nodes = vec![
+        node("i", NodeKind::Junction),
+        node("e", NodeKind::Junction),
+        node("port-B1", NodeKind::Junction),
+        node("x", NodeKind::Junction),
+    ];
+    g.edges = [("i", "e"), ("e", "port-B1"), ("port-B1", "e"), ("e", "x"), ("x", "i")]
+        .iter()
+        .map(|(s, d)| AmhsEdge::new(*s, *d, 1.5))
+        .collect();
+    let w = widen_at_ports(&g, 2);
+    assert_eq!(lanes(&w, "i", "e"), Some(2));
+    assert_eq!(w.edges.iter().filter(|e| e.lanes.is_some()).count(), 1);
+}
