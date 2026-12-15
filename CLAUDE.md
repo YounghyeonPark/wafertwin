@@ -460,8 +460,13 @@ for the rest.
    before the job update. Mini fab w 0.1, 20 % of drift_to_failure,
    seeds 0-2: detected 67/76/79 -> 68/79/81, false maintenances 4/6/10 ->
    21/22/19, CT unchanged; tool offsets (CMP slurry_flow ~ -16) need the
-   threshold above them. Open: APC in the simulator's settings (would
-   need an ADR amending 0002). Context done 2026-12-14
+   threshold above them. Baseline done 2026-12-15, schema 0.40.0:
+   `Apc.baseline_jobs` (needs alarm_correction; sensors `apc_jobs` /
+   `apc_base`, reset at renewal; the update that sets it raises none;
+   value = change). Mini fab w 0.1, 20 %, base 10, seeds 0-2: false
+   maintenances 21/22/19 -> 7/8/11, detected 68/79/81, failures left
+   0/2/0; 10 % + base 5: leads 4.2-7.6 h, 24-32 false. Open: APC in the
+   simulator's settings (would need an ADR amending 0002). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

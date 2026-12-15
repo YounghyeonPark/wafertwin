@@ -153,6 +153,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.40.0: `Apc.baseline_jobs` (needs `alarm_correction`): the
+  correction after that many jobs from the start or a PM or repair is the
+  tool's baseline, and the correction alarm watches the change from it
+  (value = the change), so a tool's own offset raises none. Mini fab,
+  baseline 10 jobs: false-alarm maintenances 21 / 22 / 19 -> 7 / 8 / 11
+  at the same detection.
 - Schema 0.39.0: `Scenario.intrabay_vehicles` (per bay; not with
   `deliver_to_tool_bay`), event kind `intrabay_move` (value = minutes
   waited), `Kpis.intrabay`. Each bay's own vehicles carry lots between the

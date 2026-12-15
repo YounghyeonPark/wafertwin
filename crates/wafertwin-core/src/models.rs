@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.39.0";
+pub const SCHEMA_VERSION: &str = "0.40.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -687,6 +687,10 @@ pub struct Apc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub alarm_correction: Option<f64>,
+    /// With alarm_correction: the correction after this many jobs from the start or a PM or repair is the tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own offset raises none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("minimum" = 1))]
+    pub baseline_jobs: Option<u32>,
 }
 
 impl Validate for Apc {
@@ -696,6 +700,13 @@ impl Validate for Apc {
             .le("weight", self.weight, 1.0)
             .gt_opt("max_correction", self.max_correction, 0.0)
             .gt_opt("alarm_correction", self.alarm_correction, 0.0);
+        let mut c = Checker::new(path, issues);
+        if self.baseline_jobs == Some(0) {
+            c.fail("baseline_jobs", "must be at least 1".into());
+        }
+        if self.baseline_jobs.is_some() && self.alarm_correction.is_none() {
+            c.fail("baseline_jobs", "baseline_jobs needs alarm_correction".into());
+        }
     }
 }
 

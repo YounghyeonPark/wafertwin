@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Route.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Route.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -352,6 +352,20 @@
       "default": null,
       "description": "An alarm when the correction reaches this size either way (sensor id {sensor}:apc, value = the correction): the controller's effort watched instead of the corrected readings; once until the next PM or repair",
       "title": "Alarm Correction"
+     },
+     "baseline_jobs": {
+      "anyOf": [
+       {
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With alarm_correction: the correction after this many jobs from the start or a PM or repair is the tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own offset raises none",
+      "title": "Baseline Jobs"
      }
     },
     "required": [
@@ -899,8 +913,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -943,8 +957,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "Layout": {
   "$defs": {
@@ -1073,8 +1087,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Layout.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Layout.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1229,8 +1243,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "Scenario": {
   "$defs": {
@@ -1520,8 +1534,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1672,8 +1686,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -1715,6 +1729,20 @@
       "default": null,
       "description": "An alarm when the correction reaches this size either way (sensor id {sensor}:apc, value = the correction): the controller's effort watched instead of the corrected readings; once until the next PM or repair",
       "title": "Alarm Correction"
+     },
+     "baseline_jobs": {
+      "anyOf": [
+       {
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With alarm_correction: the correction after this many jobs from the start or a PM or repair is the tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own offset raises none",
+      "title": "Baseline Jobs"
      }
     },
     "required": [
@@ -1926,8 +1954,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2040,8 +2068,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "Recipe": {
   "$defs": {
@@ -2139,8 +2167,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.40.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2191,7 +2219,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.39.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.40.0"
  }
 }

@@ -13,6 +13,15 @@
             "null"
           ]
         },
+        "baseline_jobs": {
+          "description": "With alarm_correction: the correction after this many jobs from the start or a PM or repair is the tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own offset raises none",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "max_correction": {
           "description": "Largest correction either way (same unit); none: unlimited",
           "exclusiveMinimum": 0,
@@ -109,7 +118,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/SensorSpec.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/SensorSpec.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One sensor designed into an equipment type.\n\ntarget = recipe setpoint while processing (else `level[state]`)\n         + precursor drift in the `degradation_window_h` before a failure\nvalue  = gain * first-order-response(target) + offset + noise\n\n`gain` and `offset` make each tool of the type a little different\n(`tool_gain_std`, `tool_offset_std`, plus any `ToolSetting`);\n`time_constant_min` makes the value follow setpoint changes gradually.",
@@ -241,5 +250,5 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "x-wafertwin-schema-version": "0.39.0"
+  "x-wafertwin-schema-version": "0.40.0"
 }

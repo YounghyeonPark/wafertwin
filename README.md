@@ -864,7 +864,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   21 / 22 / 19 and availability -0.1-0.2 points; cycle time unchanged
   (12.37-12.44 h). At 40 % it changes little. On this fab, where the
   readings already foretell nearly every failure, the correction adds a
-  few catches at the price of false maintenances.
+  few catches at the price of false maintenances. Most of those come from
+  tools whose own offset or gain the controller cancels all the time:
+  `baseline_jobs` N takes the correction after N jobs from the start or a
+  PM or repair as the tool's baseline and alarms on the change from it.
+  Same study, baseline 10 jobs: false-alarm maintenances 21 / 22 / 19 ->
+  7 / 8 / 11 (4 / 6 / 10 without correction alarms), failures detected
+  still 68 / 79 / 81, failures left 0 / 2 / 0 (0 / 4 / 2 without),
+  availability as without; cycle time unchanged. A threshold of 10 % with
+  a 5-job baseline lengthens the median lead to 4.2-7.6 h but raises 24-32
+  false alarms.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

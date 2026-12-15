@@ -363,3 +363,57 @@ fn the_apc_alarm_rearms_at_a_pm() {
     assert!((1.0..2.0).contains(&days[0]) && (8.0..9.5).contains(&days[1]), "{days:?}");
     assert!(alarms.iter().all(|e| e.sensor_id.as_deref() == Some("x:apc")));
 }
+
+/// As [`controlled`], with the tool's setting adding `offset` to sensor x from the start.
+fn offset_tool(sensor: Value, events: &[SimEvent], offset: f64) -> Vec<SimEvent> {
+    let mut x = json!({"id": "x", "name": "x", "unit": "u", "level": {"IDLE": 100.0, "PROD": 100.0, "PM": 0.0},
+        "noise_std": 0.5, "high_limit": 110.0});
+    x.as_object_mut().unwrap().extend(sensor.as_object().unwrap().clone());
+    let eq: EquipmentType = from_value(json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0],
+        "degradation_window_h": 12.0, "sensors": [x]}))
+    .unwrap();
+    let sampling = {
+        let mut v = Sampling::default();
+        v.period_min = 5.0;
+        v
+    };
+    let ctx = Context {
+        settings: vec![from_value(json!({"tool_id": "E-01", "offsets": {"x": offset}})).unwrap()],
+        ..Context::default()
+    };
+    readings(events, &tools(&eq), &sampling, &ctx).unwrap().1
+}
+
+#[test]
+fn a_baseline_spares_a_tools_own_offset_and_still_sees_the_precursor() {
+    let events = jobs(true, true);
+    let failure = events.iter().find(|e| e.kind == EventKind::Failure).unwrap().t;
+    let apc_alarms = |a: Vec<SimEvent>| -> Vec<(f64, f64)> {
+        a.into_iter().filter(|e| e.sensor_id.as_deref() == Some("x:apc")).map(|e| (e.t, e.value.unwrap())).collect()
+    };
+    let sensor = |baseline: Option<u32>| {
+        let mut apc = json!({"weight": 0.5, "alarm_correction": 4.0});
+        if let Some(n) = baseline {
+            apc["baseline_jobs"] = json!(n);
+        }
+        json!({"drift_to_failure": 30.0, "apc": apc})
+    };
+    // an offset of 6 the controller cancels: without a baseline an alarm
+    // early in every cycle (the start, after the PM at day 7, after the
+    // repair), and the precursor finds the alarm already spent
+    let plain = apc_alarms(offset_tool(sensor(None), &events, 6.0));
+    let days: Vec<f64> = plain.iter().map(|a| (a.0 / 1440.0 * 10.0).round() / 10.0).collect();
+    assert_eq!(days, vec![0.2, 7.3, 10.3]);
+    assert!(plain.iter().all(|a| a.0 > failure || a.0 < failure - 12.0 * 60.0), "{plain:?}");
+    // with a baseline after 5 jobs only the precursor, 7 h ahead
+    let based = apc_alarms(offset_tool(sensor(Some(5)), &events, 6.0));
+    assert_eq!(based.len(), 1, "{based:?}");
+    assert_eq!(failure - based[0].0, 420.0);
+    assert!(based[0].1 >= 4.0, "the value is the change from the baseline");
+}
+
+#[test]
+fn a_baseline_needs_an_alarm_level() {
+    let apc: Result<wafertwin_core::Apc, _> = from_value(json!({"weight": 0.5, "baseline_jobs": 3}));
+    assert!(apc.unwrap_err().to_string().contains("alarm_correction"));
+}

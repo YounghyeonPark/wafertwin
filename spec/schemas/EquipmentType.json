@@ -13,6 +13,15 @@
             "null"
           ]
         },
+        "baseline_jobs": {
+          "description": "With alarm_correction: the correction after this many jobs from the start or a PM or repair is the tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own offset raises none",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "max_correction": {
           "description": "Largest correction either way (same unit); none: unlimited",
           "exclusiveMinimum": 0,
@@ -403,7 +412,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -549,5 +558,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.39.0"
+  "x-wafertwin-schema-version": "0.40.0"
 }

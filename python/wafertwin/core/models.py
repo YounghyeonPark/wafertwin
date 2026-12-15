@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.39.0"
+SCHEMA_VERSION = "0.40.0"
 
 
 class _Model(BaseModel):
@@ -264,6 +264,19 @@ class Apc(_Model):
         " correction): the controller's effort watched instead of the corrected readings; once until the next PM"
         " or repair",
     )
+    baseline_jobs: int | None = Field(
+        default=None,
+        ge=1,
+        description="With alarm_correction: the correction after this many jobs from the start or a PM or repair is the"
+        " tool's baseline, and the alarm watches the change from it (value = the change), so a tool's own"
+        " offset raises none",
+    )
+
+    @model_validator(mode="after")
+    def _baseline_needs_alarm(self) -> Apc:
+        if self.baseline_jobs is not None and self.alarm_correction is None:
+            raise ValueError("baseline_jobs needs alarm_correction")
+        return self
 
 
 class SensorSpec(_Model):

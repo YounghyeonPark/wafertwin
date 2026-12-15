@@ -448,6 +448,8 @@ where
             let (mut apc_c, mut apc_sum, mut apc_n) = (0.0, 0.0, 0usize);
             let (mut apc_job, mut apc_renewals): (Option<usize>, usize) = (None, 0);
             let mut apc_alarmed = false;
+            // jobs since the start or the last renewal, and the baseline correction
+            let (mut apc_jobs, mut apc_base): (u32, Option<f64>) = (0, None);
             let mut k = (sampling.start_min / step_min - 1e-9).ceil() as i64;
             loop {
                 let t = k as f64 * step_min;
@@ -470,6 +472,7 @@ where
                         // a PM or repair: the controller starts afresh, and the
                         // deviations of a job cut short by the failure are dropped
                         (apc_renewals, apc_c, apc_sum, apc_n, apc_alarmed) = (r, 0.0, 0.0, 0, false);
+                        (apc_jobs, apc_base) = (0, None);
                     }
                     if job != apc_job {
                         // a job ended: move the correction by its mean deviation
@@ -479,15 +482,26 @@ where
                             if let Some(m) = apc.max_correction {
                                 apc_c = apc_c.clamp(-m, m);
                             }
-                            // the controller's effort as a condition signal
-                            if let Some(limit) = apc.alarm_correction {
+                            // the controller's effort as a condition signal, or
+                            // its change from the tool's baseline
+                            apc_jobs += 1;
+                            let reference = match apc.baseline_jobs {
+                                None => Some(0.0),
+                                Some(n) if apc_base.is_none() && apc_jobs >= n => {
+                                    apc_base = Some(apc_c);
+                                    None // the baseline itself raises none
+                                }
+                                Some(_) => apc_base,
+                            };
+                            if let (Some(limit), Some(reference)) = (apc.alarm_correction, reference) {
+                                let change = apc_c - reference;
                                 // once until the next PM or repair: a correction
                                 // hovering at the limit would chatter
-                                if apc_c.abs() >= limit && !apc_alarmed {
+                                if change.abs() >= limit && !apc_alarmed {
                                     let mut e = SimEvent::new(t, EventKind::Alarm);
                                     e.tool_id = Some(tool_id.as_str().into());
                                     e.sensor_id = Some(format!("{}:apc", spec.id).into());
-                                    e.value = Some(py_round(apc_c, 6));
+                                    e.value = Some(py_round(change, 6));
                                     e.state = Some(state.into());
                                     alarms.push(e);
                                     apc_alarmed = true;

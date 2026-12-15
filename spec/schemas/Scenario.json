@@ -121,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.40.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -261,5 +261,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.39.0"
+  "x-wafertwin-schema-version": "0.40.0"
 }
