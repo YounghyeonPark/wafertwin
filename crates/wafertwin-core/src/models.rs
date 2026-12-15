@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.35.0";
+pub const SCHEMA_VERSION: &str = "0.36.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1195,6 +1195,38 @@ pub struct AmhsGraph {
     /// Number of vehicles.
     #[serde(default = "d_vehicles")]
     pub vehicles: u32,
+    /// Vehicle acceleration in m/s²: every trip starts from standstill and
+    /// ends in one (`None`: vehicles drive at full speed throughout).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_accel_m_s2: Option<f64>,
+    /// Vehicle deceleration in m/s² (`None`: the acceleration).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_decel_m_s2: Option<f64>,
+}
+
+impl AmhsGraph {
+    /// Minutes a trip of `travel_m` ([`AmhsEdge::travel_m`] summed) takes
+    /// over `travel_m` at full speed, for speeding up from standstill and
+    /// slowing down to one: a trapezoidal speed profile, a triangular one
+    /// when the trip is too short to reach full speed. 0 without
+    /// `vehicle_accel_m_s2`. Speed limits count as longer rail, so the ramps
+    /// are those of full speed.
+    pub fn ramp_min(&self, travel_m: f64) -> f64 {
+        let Some(a) = self.vehicle_accel_m_s2 else { return 0.0 };
+        if travel_m <= 0.0 {
+            return 0.0;
+        }
+        let b = self.vehicle_decel_m_s2.unwrap_or(a);
+        let v = self.vehicle_speed_m_s;
+        let ramps_m = v * v / (2.0 * a) + v * v / (2.0 * b);
+        let extra_s = if travel_m >= ramps_m {
+            v / (2.0 * a) + v / (2.0 * b)
+        } else {
+            let peak = (2.0 * travel_m * a * b / (a + b)).sqrt();
+            peak / a + peak / b - travel_m / v
+        };
+        extra_s / 60.0
+    }
 }
 
 impl Validate for AmhsGraph {
@@ -1202,6 +1234,16 @@ impl Validate for AmhsGraph {
         let mut c = Checker::new(path, issues);
         if self.edges.iter().any(|e| e.max_speed_m_s.is_some_and(|v| v <= 0.0 || v.is_nan())) {
             c.fail("edges", "max_speed_m_s must be positive".into());
+        }
+        for (name, x) in
+            [("vehicle_accel_m_s2", self.vehicle_accel_m_s2), ("vehicle_decel_m_s2", self.vehicle_decel_m_s2)]
+        {
+            if x.is_some_and(|x| x <= 0.0 || x.is_nan()) {
+                c.fail(name, "must be positive".into());
+            }
+        }
+        if self.vehicle_decel_m_s2.is_some() && self.vehicle_accel_m_s2.is_none() {
+            c.fail("vehicle_decel_m_s2", "needs vehicle_accel_m_s2".into());
         }
     }
 }

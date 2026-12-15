@@ -144,6 +144,11 @@ pub struct Options {
     /// Lots go to the bay of a free tool of a group standing in several bays
     /// ([`Scenario::send_to_free_tool`]).
     pub send_to_free_tool: bool,
+    /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
+    /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
+    pub vehicle_accel_m_s2: Option<f64>,
+    /// Vehicle deceleration in m/s², with `vehicle_accel_m_s2` (`None`: the acceleration).
+    pub vehicle_decel_m_s2: Option<f64>,
     /// A fixed transport time in minutes instead of the AMHS travel times
     /// ([`Scenario::transport_min`]).
     pub transport_min: Option<f64>,
@@ -195,6 +200,8 @@ impl Default for Options {
             reserve_ahead: false,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
+            vehicle_accel_m_s2: None,
+            vehicle_decel_m_s2: None,
             transport_min: None,
             transport_offset_min: 0.0,
         }
@@ -516,6 +523,11 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         }
         None => build_loop(&line, 3.0, opts.vehicles.unwrap_or(10)),
     };
+    if opts.vehicle_accel_m_s2.is_some() {
+        rails.vehicle_accel_m_s2 = opts.vehicle_accel_m_s2;
+        rails.vehicle_decel_m_s2 = opts.vehicle_decel_m_s2;
+        step("vehicle acceleration", wafertwin_core::Validate::validate(&rails))?;
+    }
     if opts.stocker {
         let x = line.bays.iter().map(|b| b.x_m + b.width_m / 2.0).fold(f64::INFINITY, f64::min) - 5.0;
         rails = step("stocker", add_stocker(&rails, "STOCKER", x))?;

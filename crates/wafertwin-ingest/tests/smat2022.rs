@@ -25,6 +25,7 @@ fn rails_ports_and_stockers_become_the_amhs_graph() {
     // 18 links, 8 split points, 2 x 2 bay port links
     assert_eq!(g.edges.len(), 32);
     assert_eq!((g.vehicles, g.vehicle_speed_m_s), (3, 4.0));
+    assert_eq!((g.vehicle_accel_m_s2, g.vehicle_decel_m_s2), (Some(2.0), Some(3.5)));
     // up the bay's rail to the port 8 m in; back out round the bay
     assert_eq!(shortest_path_m(g, "port-A1", "tool-ETC02"), 8.0);
     // up to the bay's end, round it, out, the whole interbay loop and in again

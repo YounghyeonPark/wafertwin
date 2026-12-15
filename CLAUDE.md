@@ -632,7 +632,17 @@ for the rest.
    `halt`. Python fifo/edd/winq give the built-ins' events exactly; ~1 us
    a decision (large fab 30 days 0.28 -> 0.47 s). Example
    `examples/minifab/dispatcher.py` (least slack, in CI).
-   Still open: intrabay vehicles, acceleration, overtaking / several lanes.
+   Acceleration done 2026-12-15, schema 0.36.0: `AmhsGraph.vehicle_accel_m_s2`
+   / `vehicle_decel_m_s2`, `AmhsGraph::ramp_min(travel_m)` (+0.0 when
+   unset, so bits hold) added in travel_time_min, empty_min, intrabay
+   in/out/own_in, park_at; blocking: `start_trip` schedules the first Hop
+   ramp later; add_intrabay carries the fields; SMAT reads ACCELERATION /
+   DECELERATION (2 / 3.5 m/s²); CLI `--vehicle-accel/--vehicle-decel`
+   (1e9 = off for SMAT). HVLM SMAT 500 veh 90 days: move 3.17 -> 3.23
+   min, 2,640 / 788.1 vs 2,628 / 792.8 h (noise). Test
+   `acceleration_costs_the_same_with_and_without_blocking` needs a light
+   load: at 8 min, float ties flip decisions between the two models.
+   Still open: intrabay vehicles, overtaking / several lanes.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split

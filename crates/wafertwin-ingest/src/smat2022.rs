@@ -15,7 +15,7 @@
 //! | `Bay` | the `INTRABAY` bays of the layout, each the box around its rail nodes and tools; an `INTERBAY` holds the main loop |
 //! | `Equipment` | placements (centre, the group's tool group); `STOCKER` rows become stockers, `COMMIT` the line's start |
 //! | `Port` | per tool its first `EQPPort` (node `tool-{name}`), per stocker its in-port (node `port-{name}`, kind stocker), the first `COMMIT` port (node `port-{name}`, the first stocker: lots start and ship there) |
-//! | `VehicleType`, `Vehicle` | `vehicle_speed_m_s` (first type), `vehicles` (rows) |
+//! | `VehicleType`, `Vehicle` | `vehicle_speed_m_s`, `vehicle_accel_m_s2`, `vehicle_decel_m_s2` (first type), `vehicles` (rows) |
 //!
 //! Each intrabay gets a node `port-{bay}` (as the simulator expects) on the
 //! first rail node entered from an interbay, joined to it both ways at zero
@@ -26,7 +26,7 @@
 //! reported in [`SmatLine::notes`]: zone control units, side-track and
 //! under-track buffers (`LSTB`, `RSTB`, `UTB`), the other ports of a tool, the
 //! `COMPLETE` ports, the length of curves (taken along their chord) and
-//! vehicle acceleration.
+//! the vehicles' minimum distance.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -327,6 +327,8 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     // vehicles
     let t = table(sheets, "VehicleType")?;
     let speed = t.rows.first().map(|r| t.need_num(r, "MAX_SPEED")).transpose()?.map_or(5.0, |s| s / MM);
+    let ramp = |col: &str| t.rows.first().and_then(|r| t.num(r, col)).filter(|&x| x > 0.0).map(|x| x / MM);
+    let (accel, decel) = (ramp("ACCELERATION"), ramp("DECELERATION"));
     let vehicles = table(sheets, "Vehicle")?.rows.len();
 
     if zcus > 0 {
@@ -338,7 +340,7 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
     if curves > 0 {
         notes.push(format!("{curves} curves are taken along their chord, at their speed limit"));
     }
-    notes.push("vehicle acceleration and minimum distance are not modelled".into());
+    notes.push("vehicle minimum distance is not modelled (rail blocking spacing stands for it)".into());
 
     let pid = "smat2022".to_string();
     Ok(SmatLine {
@@ -357,6 +359,8 @@ fn convert(sheets: &BTreeMap<String, Range<Data>>) -> Result<SmatLine, String> {
             v.nodes = nodes;
             v.edges = edges;
             v.vehicle_speed_m_s = speed;
+            v.vehicle_accel_m_s2 = accel;
+            v.vehicle_decel_m_s2 = decel.filter(|_| accel.is_some());
             v.vehicles = u32::try_from(vehicles).unwrap_or(u32::MAX);
             v
         },

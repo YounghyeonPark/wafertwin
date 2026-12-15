@@ -111,7 +111,14 @@ Not modelled, and listed with the layout issues:
 - the other ports of a tool
 - the length of curves (taken along their chord; their 1 m/s speed limit
   is modelled, as `AmhsEdge.max_speed_m_s`)
-- vehicle acceleration
+- the vehicles' minimum distance (`--rail-blocking` spacing stands for it)
+
+The vehicle type's acceleration and deceleration (2 and 3.5 m/s² at 5 m/s)
+are read: every trip starts and ends at a standstill and takes ~2 s
+longer. HVLM, 500 vehicles, 90 days: mean move 3.17 -> 3.23 min, 2,640
+lots / 788.1 h against 2,628 / 792.8 h (within the noise; without vehicles
+2,611 / 792.5 against 2,620 / 786.9).
+`--vehicle-accel A` (`--vehicle-decel D`) sets them on any graph.
 
 All four models over 90 days, FIFO. Each cell gives lots shipped / mean
 cycle time in hours:
@@ -565,6 +572,14 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `scene.json`'s `vehicles`). Vehicles do not block each other on the rail
   yet. Without a stocker, fetching a lot from the line's start takes no
   empty run (they jump there in the viewer).
+- Acceleration: `AmhsGraph.vehicle_accel_m_s2` and `vehicle_decel_m_s2`
+  (CLI `--vehicle-accel A --vehicle-decel D`, Python `run(vehicle_accel_m_s2=)`;
+  read from SMAT2022 workbooks) make every trip, loaded or empty, interbay
+  or intrabay, start and end at a standstill: a trapezoidal speed profile,
+  a triangular one when the trip is too short to reach full speed
+  (`AmhsGraph::ramp_min`). Speed limits count as longer rail, so the ramps
+  are those of full speed. With rail blocking the vehicle sets off later
+  by the ramps' minutes and then drives edge by edge at full speed.
 - Line stocker: `amhs.add_stocker(graph, name, x_m)` (CLI `--stocker`, which
   puts `STOCKER` in front of the first bay) adds a stocker port on the loop.
   Lots are released there and carried back there to ship, so every move,
@@ -871,8 +886,8 @@ the individual tool:
 | `sensors` / `wafertwin-sensors` | M3 | Sensor sets per equipment type, synthetic readings with failure precursors, recipes, ageing, sensor faults, alarms, RUL and fault labels, alarm statistics, common-cause faults, run-to-run control | Faults learned from real sensor data |
 | `capacity` / `wafertwin-capacity` | M4 | Static capacity model → tool counts | Product mix, setup losses |
 | `layout` / `wafertwin-layout` | M5 | `bay-grid` solver, `bay-rows` solver (rows of bays ordered by lot flow), `bay-spine` solver (rows facing each other across an AMHS aisle), `.usda` export | RL solvers, bay-length objectives |
-| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time | Intrabay vehicles, acceleration, several stockers |
-| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first, work in next queue), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, vehicle acceleration, several lanes |
+| `amhs` / `wafertwin-amhs` | M6 | Interbay OHT loop, line stocker, intrabay rails with tool load ports, networks from drawn rails, shortest-path travel time with speed limits and acceleration | Intrabay vehicles, several stockers |
+| `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first, work in next queue), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
 | `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |

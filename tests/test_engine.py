@@ -62,6 +62,16 @@ def test_amhs_matches_the_reference():
         assert amhs.travel_time_min(graph, src, dst) == want
 
 
+def test_vehicles_speed_up_and_slow_down_on_every_trip():
+    graph = AmhsGraph.model_validate(fixture("wafertwin-amhs")["graph"])
+    src, dst, want = next(t for t in fixture("wafertwin-amhs")["travel"] if t[0] != t[1])
+    # 3 m/s, 1 m/s² up and 1.5 m/s² down: 3 s + 2 s of ramps over 4.5 + 3 m (2.5 s at full speed)
+    ramps = graph.model_copy(update={"vehicle_accel_m_s2": 1.0, "vehicle_decel_m_s2": 1.5})
+    assert amhs.travel_time_min(ramps, src, dst) == pytest.approx(want + 2.5 / 60, abs=1e-12)
+    with pytest.raises(ValueError, match="needs vehicle_accel"):
+        AmhsGraph.model_validate({**graph.model_dump(), "vehicle_decel_m_s2": 1.0})
+
+
 def test_simulations_match_the_reference(fab):
     """The reference's event counts and kinds exactly; the bytes against the engine's golden hashes.
 

@@ -755,7 +755,10 @@ pub fn add_intrabay(
             });
         }
     }
-    rail_graph(&graph.id, &rails, &ports, graph.vehicle_speed_m_s, graph.vehicles)
+    let mut built = rail_graph(&graph.id, &rails, &ports, graph.vehicle_speed_m_s, graph.vehicles);
+    built.graph.vehicle_accel_m_s2 = graph.vehicle_accel_m_s2;
+    built.graph.vehicle_decel_m_s2 = graph.vehicle_decel_m_s2;
+    built
 }
 
 fn pos(graph: &AmhsGraph, id: &str) -> [f64; 2] {
@@ -857,11 +860,12 @@ pub fn shortest_path_edges(graph: &AmhsGraph, src: &str, dst: &str) -> Option<Ve
     None
 }
 
-/// Minutes to move a lot from one bay's port to another's, handling included.
+/// Minutes to move a lot from one bay's port to another's, handling included
+/// (and [`AmhsGraph::ramp_min`] with an acceleration).
 pub fn travel_time_min(graph: &AmhsGraph, src_bay: &str, dst_bay: &str, handling_min: f64) -> f64 {
     if src_bay == dst_bay {
         return handling_min;
     }
     let d = travel_path_m(graph, &format!("port-{src_bay}"), &format!("port-{dst_bay}"));
-    handling_min + d / graph.vehicle_speed_m_s / 60.0
+    handling_min + d / graph.vehicle_speed_m_s / 60.0 + graph.ramp_min(d)
 }

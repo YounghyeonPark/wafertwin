@@ -40,7 +40,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.35.0/Recipe.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.36.0/Recipe.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Process settings for one equipment type. Sensors not set here keep their `level['PROD']`.",
@@ -87,5 +87,5 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "x-wafertwin-schema-version": "0.35.0"
+  "x-wafertwin-schema-version": "0.36.0"
 }

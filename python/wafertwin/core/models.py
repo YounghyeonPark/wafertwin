@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.35.0"
+SCHEMA_VERSION = "0.36.0"
 
 
 class _Model(BaseModel):
@@ -506,6 +506,21 @@ class AmhsGraph(_Model):
     edges: list[AmhsEdge]
     vehicle_speed_m_s: float = 3.0
     vehicles: int = 10
+    vehicle_accel_m_s2: float | None = Field(
+        default=None,
+        gt=0,
+        description="Vehicle acceleration in m/s²: every trip starts from standstill and ends in one (None: "
+        "vehicles drive at full speed throughout)",
+    )
+    vehicle_decel_m_s2: float | None = Field(
+        default=None, gt=0, description="Vehicle deceleration in m/s² (None: the acceleration)"
+    )
+
+    @model_validator(mode="after")
+    def _decel_needs_accel(self) -> AmhsGraph:
+        if self.vehicle_decel_m_s2 is not None and self.vehicle_accel_m_s2 is None:
+            raise ValueError("vehicle_decel_m_s2 needs vehicle_accel_m_s2")
+        return self
 
 
 # ---------------------------------------------------------- scenario (M7)

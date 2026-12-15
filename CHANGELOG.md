@@ -137,6 +137,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.36.0: `AmhsGraph.vehicle_accel_m_s2` and `vehicle_decel_m_s2`
+  (deceleration defaults to the acceleration and needs one). Every AMHS
+  trip starts and ends at a standstill (`AmhsGraph::ramp_min`, trapezoidal
+  or triangular profile) in travel times, empty runs, intrabay times, the
+  stocker choice and, with rail blocking, as a later start. The SMAT2022
+  import reads `ACCELERATION` and `DECELERATION`; CLI `--vehicle-accel`,
+  `--vehicle-decel`; Python `run(vehicle_accel_m_s2=, vehicle_decel_m_s2=)`.
+  Unset: unchanged (goldens hold). HVLM on SMAT rails, 500 vehicles, 90
+  days: mean move 3.17 -> 3.23 min, CT within the noise.
 - Docs: monitoring calibrated under APC (mini fab, 60 days, seeds 0-2).
   Weight 0.05 cuts false-alarm maintenances 52 / 33 / 56 -> 7 / 6 / 10 and
   `predictive`'s cycle time by ~0.13 h; with a PM every 12 h

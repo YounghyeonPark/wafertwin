@@ -1274,7 +1274,7 @@ impl<'a> Sim<'a> {
                         .collect();
                     // stable: the first of equally near stockers first
                     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    near.into_iter().map(|(d, s)| (s, d / amhs.vehicle_speed_m_s / 60.0)).collect()
+                    near.into_iter().map(|(d, s)| (s, d / amhs.vehicle_speed_m_s / 60.0 + amhs.ramp_min(d))).collect()
                 })
                 .collect();
             sim.stocker_lots = vec![0; sim.bays.len()];
@@ -1330,14 +1330,17 @@ impl<'a> Sim<'a> {
                 if !outward.is_finite() {
                     return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                 }
-                sim.tools[t].intrabay = Some((HANDLING_MIN + inward / per_min, HANDLING_MIN + outward / per_min));
+                sim.tools[t].intrabay = Some((
+                    HANDLING_MIN + inward / per_min + amhs.ramp_min(inward),
+                    HANDLING_MIN + outward / per_min + amhs.ramp_min(outward),
+                ));
                 if sim.tools[t].bay.is_some() {
                     // delivered to its own bay first (deliver_to_tool_bay)
                     let own_in = travel_path_m(amhs, &own, port);
                     if !own_in.is_finite() {
                         return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                     }
-                    sim.tools[t].own_in = HANDLING_MIN + own_in / per_min;
+                    sim.tools[t].own_in = HANDLING_MIN + own_in / per_min + amhs.ramp_min(own_in);
                 }
             }
         }
@@ -1772,7 +1775,7 @@ impl<'a> Sim<'a> {
         match (self.input.scenario.transport_min, self.input.amhs, from, to) {
             (None, Some(amhs), Some(a), Some(b)) if a != b => *self.empty.entry((a, b)).or_insert_with(|| {
                 let d = travel_path_m(amhs, &format!("port-{}", self.bays[a]), &format!("port-{}", self.bays[b]));
-                d / amhs.vehicle_speed_m_s / 60.0
+                d / amhs.vehicle_speed_m_s / 60.0 + amhs.ramp_min(d)
             }),
             _ => 0.0,
         }
@@ -1831,8 +1834,19 @@ impl<'a> Sim<'a> {
             }
             _ => Vec::new(),
         };
+        // speeding up and slowing down: the vehicle sets off later
+        let ramp = match self.input.amhs {
+            Some(amhs) if amhs.vehicle_accel_m_s2.is_some() => {
+                amhs.ramp_min(path.iter().map(|&e| amhs.edges[e].travel_m(amhs.vehicle_speed_m_s)).sum())
+            }
+            _ => 0.0,
+        };
         self.vehicles[vehicle].trip = Some(Trip { path, next: 0, start_t: now, end });
-        self.hop(vehicle, now);
+        if ramp > 0.0 {
+            self.at(now + ramp, Action::Hop { vehicle });
+        } else {
+            self.hop(vehicle, now);
+        }
     }
 
     /// A vehicle at the end of its edge (or starting): enters the next edge if

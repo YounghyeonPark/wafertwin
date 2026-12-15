@@ -180,6 +180,8 @@ def run_options(
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
     send_to_free_tool: bool = False,
+    vehicle_accel_m_s2: float | None = None,
+    vehicle_decel_m_s2: float | None = None,
 ) -> RunOptions: ...
 def run(
     spec: str,
@@ -219,6 +221,8 @@ def run(
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
     send_to_free_tool: bool = False,
+    vehicle_accel_m_s2: float | None = None,
+    vehicle_decel_m_s2: float | None = None,
 ) -> list[str]: ...
 def tune(
     spec: str,
@@ -262,4 +266,6 @@ def tune(
     transport_offset_min: float = 0.0,
     deliver_to_tool_bay: bool = False,
     send_to_free_tool: bool = False,
+    vehicle_accel_m_s2: float | None = None,
+    vehicle_decel_m_s2: float | None = None,
 ) -> str: ...

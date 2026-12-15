@@ -26,6 +26,15 @@ fn simulate(vehicles: u32, spacing: Option<f64>, every: f64) -> Result<Vec<SimEv
 }
 
 fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> Result<Vec<SimEvent>, SimError> {
+    simulate_accel(vehicles, blocking, every, None)
+}
+
+fn simulate_accel(
+    vehicles: u32,
+    blocking: Option<RailBlocking>,
+    every: f64,
+    accel: Option<f64>,
+) -> Result<Vec<SimEvent>, SimError> {
     let products: Vec<ProductSpec> = vec![
         from_value(
             json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
@@ -70,7 +79,8 @@ fn simulate_with(vehicles: u32, blocking: Option<RailBlocking>, every: f64) -> R
         v.issues = vec![];
         v
     };
-    let rails = wafertwin_amhs::build_loop(&layout, 1.0, vehicles);
+    let mut rails = wafertwin_amhs::build_loop(&layout, 1.0, vehicles);
+    rails.vehicle_accel_m_s2 = accel;
     let scenario = {
         let mut v = Scenario::new("blocking");
         v.horizon_h = 72.0;
@@ -129,6 +139,35 @@ fn one_vehicle_per_edge_makes_vehicles_wait_for_each_other() {
         s.values().sum::<f64>() / s.len() as f64
     };
     assert!(mean_ct(&tight) > mean_ct(&free));
+}
+
+#[test]
+fn acceleration_costs_the_same_with_and_without_blocking() {
+    // a light load: at 8 min ties between events a float ulp apart flip
+    // decisions, so the two transport models part ways on single lots
+    const EVERY: f64 = 20.0;
+    let roomy = || {
+        let mut v = RailBlocking::default();
+        v.spacing_m = 0.01;
+        Some(v)
+    };
+    // 1 m/s, 0.5 m/s²: 1 s more for each trip (empty runs included)
+    let base = simulate_accel(3, None, EVERY, None).unwrap();
+    let plain = shipped(&base);
+    let free = simulate_accel(3, None, EVERY, Some(0.5)).unwrap();
+    let rail = simulate_accel(3, roomy(), EVERY, Some(0.5)).unwrap();
+    let (a, b) = (shipped(&free), shipped(&rail));
+    assert!(a.len() > 100);
+    assert_eq!(a.len(), b.len());
+    for (lot, t) in &a {
+        assert!((b[lot] - t).abs() < 1e-6, "{lot}: {t} vs {}", b[lot]);
+    }
+    // the three moves between bays and the empty runs before them: 6-8 s a lot
+    let late: Vec<f64> = a.iter().map(|(lot, t)| t - plain[lot]).collect();
+    assert!(late.iter().all(|&d| d > -1e-9), "never earlier");
+    let mean = late.iter().sum::<f64>() / late.len() as f64;
+    assert!((mean - 0.1).abs() < 1e-9, "{mean} min later on average");
+    assert!(late.iter().all(|&d| d < 8.5 / 60.0));
 }
 
 #[test]

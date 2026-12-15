@@ -21,7 +21,7 @@ use wafertwin_cli::{Control, Format, Options, Trial, Tuning, report, run_example
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet [--stream]] [--alarms-apart] [--scene-hours H] [--vehicles N] [--rail-blocking M]
-                   [--ports-on-line] [--stocker] [--intrabay]
+                   [--ports-on-line] [--stocker] [--intrabay] [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
@@ -79,6 +79,8 @@ the ones ahead: a rail edge holds one vehicle per M metres.
 --ports-on-line with --rail-blocking puts the ports on the main line: a vehicle
 loading or unloading stops on the rail and the ones behind it wait.
 --stocker adds a stocker before the first bay where lots start and ship.
+--vehicle-accel lets vehicles speed up at A m/s² and slow down at D (default A)
+from and to a standstill on every trip (an SMAT2022 workbook brings its own).
 --bay-buffer lets a bay hold K lots per tool (queued or on their way): the others wait
 in a buffer stocker, one in the middle of each AMHS lane, until a place frees.
 --stocker-lots caps a stocker at N lots (a full one passes lots to the next
@@ -370,6 +372,8 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--reserve-ahead" => opts.reserve_ahead = true,
             "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
             "--send-to-free-tool" => opts.send_to_free_tool = true,
+            "--vehicle-accel" => opts.vehicle_accel_m_s2 = Some(num(a, value(a)?)?),
+            "--vehicle-decel" => opts.vehicle_decel_m_s2 = Some(num(a, value(a)?)?),
             "--transport-min" => opts.transport_min = Some(num(a, value(a)?)?),
             "--transport-offset" => opts.transport_offset_min = num(a, value(a)?)?,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),
@@ -412,6 +416,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             s if spec.is_none() => spec = Some(PathBuf::from(s)),
             s => return Err(format!("unexpected argument {s:?}")),
         }
+    }
+    if opts.vehicle_decel_m_s2.is_some() && opts.vehicle_accel_m_s2.is_none() {
+        return Err("--vehicle-decel needs --vehicle-accel".into());
+    }
+    if [opts.vehicle_accel_m_s2, opts.vehicle_decel_m_s2].iter().flatten().any(|&x| x.is_nan() || x <= 0.0) {
+        return Err("--vehicle-accel and --vehicle-decel must be positive".into());
     }
     if opts.ports_on_line && opts.rail_blocking_m.is_none() {
         return Err("--ports-on-line needs --rail-blocking".into());
