@@ -630,7 +630,10 @@ for the rest.
    787.5 h (3). Capacity-aware batching tried 2026-12-16, not kept
    (README): planned load per group at full batches, threshold 0.9,
    spare -> lot-wait rule; large fab 139.2 vs 138.2 h, mini and HVLM
-   unchanged. Open: load measured in the run (availability, setups).
+   unchanged. Measured too (2026-12-16, not kept): load / (1 - lost
+   share), lost = DOWN/PM/SETUP/BLOCKED as a 24 h moving average from
+   `emit_tool_state`: large 139.0 h (look-ahead 138.2), mini 12.83 h.
+   Early partial batches lose at 70-90 % load; nothing qualifies below.
    Dispatcher `winq` done 2026-12-13 (no schema change; plugin API:
    `QueueEntry.next_work_min`, `Dispatcher::needs_next_work` default false):
    sim keeps `work[g]` (process min per lot of lots moving to / queued at g:

@@ -770,7 +770,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   138.2 h; at a 70 % threshold no group qualifies and it equals the
   look-ahead) and stayed within the seed spread on HVLM (seeds 0-2
   2,650 / 784.3 h vs 2,669 / 787.7). Planned load leaves out downtime
-  and setups, so the groups it calls spare are not.
+  and setups; dividing it by the share of tool time not lost (down, PM,
+  setup, blocked; measured in the run, moving average over 24 h) cut the
+  large fab's loss to 0.8 h (139.0 h) but did not remove it, mini fab
+  unchanged. Groups at 70 to 90 % load lose more by early partial batches
+  than their lots save in waiting, and below that none batch partly here.
 - The `winq` dispatcher (work in next queue) picks the lot whose next
   step's tool group has the least work waiting per tool: what its running
   jobs have left, plus the lots queued there or on their way. It keeps tools
