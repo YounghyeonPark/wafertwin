@@ -145,6 +145,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.38.0: `Apc.alarm_correction`, an alarm `{sensor}:apc` when the
+  run-to-run correction reaches it (once until the next PM or repair), so
+  condition monitoring can be calibrated from the controller's effort
+  (ADR 0002/0007: the simulator still knows no sensors).
+- Fix: APC no longer moves its correction by the deviations of a job a
+  failure cut short, and resets at a PM or repair before a job's update.
 - Schema 0.37.0: `Scenario.pre_dispatch` (needs `deliver_to_tool_bay`,
   not with `send_to_free_tool` or `bay_buffer`). At its move's start a lot
   for a group standing in several bays is bound to the tool ready for it

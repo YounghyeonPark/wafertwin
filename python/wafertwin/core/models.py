@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.37.0"
+SCHEMA_VERSION = "0.38.0"
 
 
 class _Model(BaseModel):
@@ -256,6 +256,13 @@ class Apc(_Model):
     weight: float = Field(gt=0, le=1, description="Weight of the last job's deviation (EWMA lambda)")
     max_correction: float | None = Field(
         default=None, gt=0, description="Largest correction either way (same unit); none: unlimited"
+    )
+    alarm_correction: float | None = Field(
+        default=None,
+        gt=0,
+        description="An alarm when the correction reaches this size either way (sensor id {sensor}:apc, value = the"
+        " correction): the controller's effort watched instead of the corrected readings; once until the next PM"
+        " or repair",
     )
 
 

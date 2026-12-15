@@ -449,12 +449,19 @@ for the rest.
    target) of its settled sound readings (clamped); value -= c in drift
    states; renewal resets c (tests `realism.rs` apc_*). Mini fab 60 days,
    all sensors: false alarms 49 -> 7/4/3 (w 0.05/0.1/0.3), detected 67 ->
-   68/67/10 of 68, leads shorter. Open: APC driven by the policy (the
-   sim's settings), calibrating monitoring under APC done 2026-12-15 (README; seeds 0-2,
+   68/67/10 of 68, leads shorter. Calibrating monitoring under APC done 2026-12-15 (README; seeds 0-2,
    w 0.05: false maintenances 52/33/56 -> 7/6/10, CT predictive
    12.57/12.47/12.52 -> 12.39/12.38/12.40 h; with PM 12 h predictive-pm
    = predictive within noise under APC, its gain was absorbing false
-   alarms; w 0.1 no better). Context done 2026-12-14
+   alarms; w 0.1 no better). APC correction alarms done 2026-12-15,
+   schema 0.38.0: `Apc.alarm_correction` (alarm `{sensor}:apc`, value = c,
+   once per renewal: re-arming below it chattered); fix: no update for a
+   job ended DOWN (an alarm at the failure counted false), renewal reset
+   before the job update. Mini fab w 0.1, 20 % of drift_to_failure,
+   seeds 0-2: detected 67/76/79 -> 68/79/81, false maintenances 4/6/10 ->
+   21/22/19, CT unchanged; tool offsets (CMP slurry_flow ~ -16) need the
+   threshold above them. Open: APC in the simulator's settings (would
+   need an ADR amending 0002). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.37.0";
+pub const SCHEMA_VERSION: &str = "0.38.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -681,15 +681,19 @@ pub struct Apc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub max_correction: Option<f64>,
+    /// An alarm when the correction reaches this size either way (sensor id {sensor}:apc, value = the correction): the controller's effort watched instead of the corrected readings; once until the next PM or repair
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub alarm_correction: Option<f64>,
 }
 
 impl Validate for Apc {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).gt("weight", self.weight, 0.0).le("weight", self.weight, 1.0).gt_opt(
-            "max_correction",
-            self.max_correction,
-            0.0,
-        );
+        Checker::new(path, issues)
+            .gt("weight", self.weight, 0.0)
+            .le("weight", self.weight, 1.0)
+            .gt_opt("max_correction", self.max_correction, 0.0)
+            .gt_opt("alarm_correction", self.alarm_correction, 0.0);
     }
 }
 

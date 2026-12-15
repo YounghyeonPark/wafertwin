@@ -742,6 +742,14 @@ def test_sensor_realism_and_alarm_stats(fab, run2, tmp_path):
             aged_false = n
         else:
             assert n < aged_false, (n, aged_false)
+    # watching the controller's correction: alarms of their own, once a PM or repair cycle
+    with pytest.raises(ValueError, match="alarm_correction"):
+        Apc(weight=0.2, alarm_correction=0)
+    watched = aged.model_copy(update={"apc": Apc(weight=0.2, alarm_correction=1.0)})
+    types = {t: (eq.model_copy(update={"sensors": [watched]}) if e.id == "ETCH" else e) for t, e in tools.items()}
+    _, found = sensors.write_csv(events, types, tmp_path / "watched.csv", period_min=10)
+    apc_alarms = [a for a in found if a.sensor_id == f"{watched.id}:apc"]
+    assert apc_alarms and all(abs(a.value) >= 1.0 for a in apc_alarms)
 
     # condition monitoring calibrated from the stats raises false alarms too
     etch = stats["ETCH"]

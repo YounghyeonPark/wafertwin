@@ -447,6 +447,7 @@ where
             // run-to-run control: the correction, the current job's deviations, renewals seen
             let (mut apc_c, mut apc_sum, mut apc_n) = (0.0, 0.0, 0usize);
             let (mut apc_job, mut apc_renewals): (Option<usize>, usize) = (None, 0);
+            let mut apc_alarmed = false;
             let mut k = (sampling.start_min / step_min - 1e-9).ceil() as i64;
             loop {
                 let t = k as f64 * step_min;
@@ -464,20 +465,36 @@ where
                 let j = seg_t.partition_point(|&x| x <= t);
                 let job = (state == "PROD" && j > 0 && segs[j - 1].t0 <= t && t < segs[j - 1].t1).then(|| j - 1);
                 if let Some(apc) = &spec.apc {
+                    let r = renewals.partition_point(|&x| x <= t);
+                    if r != apc_renewals {
+                        // a PM or repair: the controller starts afresh, and the
+                        // deviations of a job cut short by the failure are dropped
+                        (apc_renewals, apc_c, apc_sum, apc_n, apc_alarmed) = (r, 0.0, 0.0, 0, false);
+                    }
                     if job != apc_job {
                         // a job ended: move the correction by its mean deviation
-                        if apc_n > 0 {
+                        // (not for a job a failure cut short)
+                        if apc_n > 0 && state != "DOWN" {
                             apc_c += apc.weight * (apc_sum / apc_n as f64);
                             if let Some(m) = apc.max_correction {
                                 apc_c = apc_c.clamp(-m, m);
                             }
+                            // the controller's effort as a condition signal
+                            if let Some(limit) = apc.alarm_correction {
+                                // once until the next PM or repair: a correction
+                                // hovering at the limit would chatter
+                                if apc_c.abs() >= limit && !apc_alarmed {
+                                    let mut e = SimEvent::new(t, EventKind::Alarm);
+                                    e.tool_id = Some(tool_id.as_str().into());
+                                    e.sensor_id = Some(format!("{}:apc", spec.id).into());
+                                    e.value = Some(py_round(apc_c, 6));
+                                    e.state = Some(state.into());
+                                    alarms.push(e);
+                                    apc_alarmed = true;
+                                }
+                            }
                         }
                         (apc_sum, apc_n, apc_job) = (0.0, 0, job);
-                    }
-                    let r = renewals.partition_point(|&x| x <= t);
-                    if r != apc_renewals {
-                        // a PM or repair: the controller starts afresh
-                        (apc_renewals, apc_c, apc_sum, apc_n) = (r, 0.0, 0.0, 0);
                     }
                 }
                 if let Some(j) = job {

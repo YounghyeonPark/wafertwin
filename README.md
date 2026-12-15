@@ -839,6 +839,19 @@ Reliability and sensors are part of each equipment type in the fab spec:
   seed lets 4 failures through). With a 1 h PM every 12 h, `predictive-pm`
   beats `predictive` by 0.04-0.24 h without APC but not with it (13.44-13.49
   h either way): its gain was folding false-alarm maintenances into PMs.
+  `alarm_correction` watches the controller's effort instead of the
+  corrected readings: an alarm `{sensor}:apc` (value = the correction)
+  when the correction reaches it, once until the next PM or repair. Set it
+  above the correction a tool needs as a matter of course (its offset and
+  gain), or every cycle ends in a false alarm. Mini fab, weight 0.1,
+  threshold 20 % of each sensor's `drift_to_failure`, monitoring re-set
+  from the alarms, `predictive`, seeds 0-2: failures detected 67 / 76 / 79
+  -> 68 / 79 / 81, the shortest median lead 1.5-1.8 -> 1.8-2.3 h, failures
+  left 0 / 4 / 2 -> 0 / 1 / 0, but false-alarm maintenances 4 / 6 / 10 ->
+  21 / 22 / 19 and availability -0.1-0.2 points; cycle time unchanged
+  (12.37-12.44 h). At 40 % it changes little. On this fab, where the
+  readings already foretell nearly every failure, the correction adds a
+  few catches at the price of false maintenances.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

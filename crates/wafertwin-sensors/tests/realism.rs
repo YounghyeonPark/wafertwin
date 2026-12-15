@@ -330,3 +330,36 @@ fn apc_needs_a_weight_in_0_1() {
     let apc: Result<wafertwin_core::Apc, _> = from_value(json!({"weight": 1.5}));
     assert!(apc.unwrap_err().to_string().contains("weight"));
 }
+
+#[test]
+fn the_apc_correction_warns_of_a_failure_earlier_than_the_corrected_readings() {
+    let events = jobs(false, true);
+    let failure = events.iter().find(|e| e.kind == EventKind::Failure).unwrap().t;
+    let (_, limits) = controlled(json!({"drift_to_failure": 30.0, "apc": {"weight": 0.5}}), &events);
+    let (_, both) =
+        controlled(json!({"drift_to_failure": 30.0, "apc": {"weight": 0.5, "alarm_correction": 4.0}}), &events);
+    let apc: Vec<&SimEvent> = both.iter().filter(|e| e.sensor_id.as_deref() == Some("x:apc")).collect();
+    // one alarm, at a job's end (the correction moves then), carrying the correction
+    assert_eq!(apc.len(), 1);
+    assert!(apc[0].value.unwrap() >= 4.0);
+    // the controller's effort shows the ramp before the corrected readings cross 110:
+    // 420 against 320 min ahead of the failure
+    let first_limit = limits.iter().find(|e| e.t < failure).unwrap().t;
+    assert_eq!(failure - apc[0].t, 420.0);
+    assert_eq!(failure - first_limit, 320.0);
+    // the limit alarms stay as they were
+    let limit_only: Vec<f64> = both.iter().filter(|e| e.sensor_id.as_deref() == Some("x")).map(|e| e.t).collect();
+    assert_eq!(limit_only, limits.iter().map(|e| e.t).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_apc_alarm_rearms_at_a_pm() {
+    // ageing 3 a day: the correction reaches 4 after ~1.5 days, before and after the PM
+    let events = jobs(true, false);
+    let (_, alarms) =
+        controlled(json!({"aging_per_day": 3.0, "apc": {"weight": 0.5, "alarm_correction": 4.0}}), &events);
+    let days: Vec<f64> = alarms.iter().map(|e| e.t / 1440.0).collect();
+    assert_eq!(days.len(), 2, "{days:?}");
+    assert!((1.0..2.0).contains(&days[0]) && (8.0..9.5).contains(&days[1]), "{days:?}");
+    assert!(alarms.iter().all(|e| e.sensor_id.as_deref() == Some("x:apc")));
+}

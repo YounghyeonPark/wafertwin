@@ -4,6 +4,15 @@
       "additionalProperties": false,
       "description": "Run-to-run control (APC) of the process a sensor measures: an EWMA\ncontroller. After each job (a stretch of `PROD`) the tool's correction\nmoves by `weight` x the job's mean deviation of the settled, sound\nreadings from their targets; readings in the drift states show the\ncorrected process. A PM or a repair resets the correction.",
       "properties": {
+        "alarm_correction": {
+          "description": "An alarm when the correction reaches this size either way (sensor id {sensor}:apc, value = the correction): the controller's effort watched instead of the corrected readings; once until the next PM or repair",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_correction": {
           "description": "Largest correction either way (same unit); none: unlimited",
           "exclusiveMinimum": 0,
@@ -394,7 +403,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.37.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.38.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -540,5 +549,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.37.0"
+  "x-wafertwin-schema-version": "0.38.0"
 }
