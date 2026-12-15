@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.43.0";
+pub const SCHEMA_VERSION: &str = "0.44.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1179,12 +1179,16 @@ pub struct AmhsEdge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0))]
     pub max_speed_m_s: Option<f64>,
+    /// One-way lanes side by side on this segment under rail blocking (None: the scenario's `RailBlocking.lanes`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub lanes: Option<u32>,
 }
 
 impl AmhsEdge {
     /// A segment without a speed limit.
     pub fn new(src: impl Into<String>, dst: impl Into<String>, length_m: f64) -> Self {
-        Self { src: src.into(), dst: dst.into(), length_m, max_speed_m_s: None }
+        Self { src: src.into(), dst: dst.into(), length_m, max_speed_m_s: None, lanes: None }
     }
 
     /// Its length at `vehicle_speed_m_s`: a slower limit counts the segment
@@ -1253,6 +1257,9 @@ impl Validate for AmhsGraph {
         let mut c = Checker::new(path, issues);
         if self.edges.iter().any(|e| e.max_speed_m_s.is_some_and(|v| v <= 0.0 || v.is_nan())) {
             c.fail("edges", "max_speed_m_s must be positive".into());
+        }
+        if self.edges.iter().any(|e| e.lanes == Some(0)) {
+            c.fail("edges", "lanes must be at least 1".into());
         }
         for (name, x) in
             [("vehicle_accel_m_s2", self.vehicle_accel_m_s2), ("vehicle_decel_m_s2", self.vehicle_decel_m_s2)]

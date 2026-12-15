@@ -644,15 +644,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   its edge is held, so the others overtake it. HVLM, same runs, ports on
   the line, shipped / CT h (blocked min a ride):
 
-  | vehicles a bay | one lane | two lanes | free |
-  | --- | --- | --- | --- |
-  | 4 | 2,348 / 846.6 (0.25) | 2,568 / 805.5 (0.01) | 2,547 / 802.6 |
-  | 6 | 2,547 / 810.1 (0.35) | 2,590 / 794.5 (0.02) | 2,610 / 797.6 |
-  | 8 | 2,568 / 807.0 (0.41) | 2,624 / 798.8 (0.02) | 2,591 / 803.7 |
+  | vehicles a bay | one lane | two at the ports | two lanes | free |
+  | --- | --- | --- | --- | --- |
+  | 4 | 2,348 / 846.6 (0.25) | 2,514 / 814.2 (0.12) | 2,568 / 805.5 (0.01) | 2,547 / 802.6 |
+  | 6 | 2,547 / 810.1 (0.35) | 2,566 / 803.2 (0.22) | 2,590 / 794.5 (0.02) | 2,610 / 797.6 |
+  | 8 | 2,568 / 807.0 (0.41) | 2,591 / 801.4 (0.28) | 2,624 / 798.8 (0.02) | 2,591 / 803.7 |
 
-  A passing lane wins back the whole loss of loading on the rail: 4
+  Two lanes everywhere win back the whole loss of loading on the rail: 4
   vehicles a bay do as well as without blocking (the wait for a vehicle
-  falls from 1.0 to 0.3 min).
+  falls from 1.0 to 0.3 min). `AmhsEdge.lanes` sets one edge's lanes
+  (None: `RailBlocking.lanes`); `wafertwin_amhs::widen_at_ports(graph,
+  n)` (CLI `--port-lanes N`) gives N lanes to the edges where vehicles
+  stop to load: the edges into each load port, or into a spur's junction
+  when the port ends a spur. On HVLM that is 1,043 of 4,588 edges (2.8 of
+  11.2 km). There ("two at the ports" above) it halves the blocked time
+  and wins back 75 % of the lost lots at 4 vehicles a bay, ~40 % at 6
+  and 8: vehicles still queue behind each other between the ports.
   `RailBlocking.single_track` (CLI `--single-track` with
   `--rail-blocking`, `--intrabay-single-track` with
   `--intrabay-blocking`) makes a two-way rail one track: a vehicle

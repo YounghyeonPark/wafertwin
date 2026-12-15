@@ -12,9 +12,11 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
 from wafertwin.core import (
+    AmhsEdge,
     AmhsGraph,
     Apc,
     BayBuffer,
@@ -893,6 +895,14 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2, tmp_path):
     two_lanes = run(3, RailBlocking(spacing_m=20, ports_on_line=True, lanes=2))
     assert analytics.compute(two_lanes).intrabay.mean_blocked_min <= kb.intrabay.mean_blocked_min
     assert "lanes" not in RailBlocking().model_dump(exclude_defaults=True)
+    # lanes on single edges: where vehicles load, the rest keep the scenario's
+    wide = ib_rails.model_copy(deep=True)
+    for e in wide.edges:
+        if e.dst.startswith("tool-"):
+            e.lanes = 2
+    assert sum(e.lanes == 2 for e in AmhsGraph.model_validate(wide.model_dump()).edges) > 0
+    with pytest.raises(ValidationError):
+        AmhsEdge(src="a", dst="b", length_m=1.0, lanes=0)
 
 
 def test_rail_blocking(fab, run2):

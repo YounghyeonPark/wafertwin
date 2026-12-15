@@ -160,6 +160,9 @@ pub struct Options {
     pub lanes: u32,
     /// The same on the intrabay rails.
     pub intrabay_lanes: u32,
+    /// Lanes on the edges where vehicles load at a port
+    /// ([`wafertwin_amhs::widen_at_ports`]; `None`: as every edge).
+    pub port_lanes: Option<u32>,
     /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
     /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
     pub vehicle_accel_m_s2: Option<f64>,
@@ -224,6 +227,7 @@ impl Default for Options {
             intrabay_single_track: false,
             lanes: 1,
             intrabay_lanes: 1,
+            port_lanes: None,
             vehicle_accel_m_s2: None,
             vehicle_decel_m_s2: None,
             transport_min: None,
@@ -576,6 +580,9 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         let with = add_intrabay(&rails, &line, &groups, &fab.equipment);
         amhs_issues = with.issues.into_iter().map(|i| format!("amhs: {i}")).collect();
         rails = with.graph;
+    }
+    if let Some(n) = opts.port_lanes {
+        rails = wafertwin_amhs::widen_at_ports(&rails, n);
     }
     Ok(Setup { registry, fab, scenario, groups, line, rails, amhs_issues })
 }

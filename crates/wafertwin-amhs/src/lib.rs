@@ -785,6 +785,35 @@ impl Ord for Item<'_> {
     }
 }
 
+/// The graph with `lanes` one-way lanes on the edges where vehicles stop
+/// to load at a port under rail blocking with ports on the line: the edges
+/// into each port, or, when the port ends a spur (every edge out of it goes
+/// back where the edges in come from), the edges into the spur's junction
+/// from elsewhere. Other edges keep theirs.
+pub fn widen_at_ports(graph: &AmhsGraph, lanes: u32) -> AmhsGraph {
+    let mut out = graph.clone();
+    let ports = graph.nodes.iter().filter(|n| n.kind == NodeKind::Port);
+    let mut wide: HashSet<(&str, &str)> = HashSet::new();
+    for p in ports {
+        let id = p.id.as_str();
+        let mut next = graph.edges.iter().filter(|e| e.src == id).map(|e| e.dst.as_str());
+        let spur =
+            next.next().filter(|&f| next.all(|d| d == f) && graph.edges.iter().all(|e| e.dst != id || e.src == f));
+        match spur {
+            Some(junction) => wide.extend(
+                graph.edges.iter().filter(|e| e.dst == junction && e.src != id).map(|e| (e.src.as_str(), junction)),
+            ),
+            None => wide.extend(graph.edges.iter().filter(|e| e.dst == id).map(|e| (e.src.as_str(), id))),
+        }
+    }
+    for e in &mut out.edges {
+        if wide.contains(&(e.src.as_str(), e.dst.as_str())) {
+            e.lanes = Some(lanes);
+        }
+    }
+    out
+}
+
 /// Dijkstra on the directed rail graph; infinity if unreachable.
 ///
 /// Same algorithm and tie-breaking as the Python reference, so the distance is

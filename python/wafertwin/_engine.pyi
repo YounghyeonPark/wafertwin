@@ -188,6 +188,7 @@ def run_options(
     intrabay_single_track: bool = False,
     lanes: int = 1,
     intrabay_lanes: int = 1,
+    port_lanes: int | None = None,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> RunOptions: ...
@@ -237,6 +238,7 @@ def run(
     intrabay_single_track: bool = False,
     lanes: int = 1,
     intrabay_lanes: int = 1,
+    port_lanes: int | None = None,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> list[str]: ...
@@ -290,6 +292,7 @@ def tune(
     intrabay_single_track: bool = False,
     lanes: int = 1,
     intrabay_lanes: int = 1,
+    port_lanes: int | None = None,
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
 ) -> str: ...

@@ -169,6 +169,19 @@ fn simulate_bay_result(
     on_loop: bool,
     random: bool,
 ) -> Result<Vec<SimEvent>, SimError> {
+    simulate_bay_lanes(vehicles, every, blocking, tools, on_loop, random, None)
+}
+
+/// As `simulate_bay_result`, with `port_lanes` lanes where vehicles load.
+fn simulate_bay_lanes(
+    vehicles: u32,
+    every: f64,
+    blocking: Option<RailBlocking>,
+    tools: u32,
+    on_loop: bool,
+    random: bool,
+    port_lanes: Option<u32>,
+) -> Result<Vec<SimEvent>, SimError> {
     let (_, routes, mut groups, mut layout) = setup();
     for (i, g) in ["A", "B"].iter().enumerate() {
         groups[i] = from_value(json!({"id": g, "equipment_type": g, "count": tools})).unwrap();
@@ -218,6 +231,10 @@ fn simulate_bay_result(
         } else {
             wafertwin_amhs::add_intrabay(&base, &layout, &groups, &BTreeMap::new()).graph
         }
+    };
+    let rails = match port_lanes {
+        Some(n) => wafertwin_amhs::widen_at_ports(&rails, n),
+        None => rails,
     };
     let input = {
         let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
@@ -392,4 +409,18 @@ fn a_second_intrabay_lane_overtakes_a_loading_vehicle() {
     let (a, b) = (blocked_min(&one), blocked_min(&two));
     assert!(b < a / 2.0, "one lane {a} min, two {b} min");
     assert!(ships(&two).len() >= ships(&one).len());
+}
+
+#[test]
+fn passing_lanes_at_the_ports_do_what_lanes_everywhere_do() {
+    // on the loop vehicles stop only at the load ports: two lanes there
+    // give the same rides as two lanes on every edge
+    let mut two = blocking(1.0, true);
+    two.as_mut().unwrap().lanes = 2;
+    let everywhere = simulate_bay_result(4, 3.0, two, 4, true, false).unwrap();
+    let at_ports = simulate_bay_lanes(4, 3.0, blocking(1.0, true), 4, true, false, Some(2)).unwrap();
+    let one = simulate_bay_result(4, 3.0, blocking(1.0, true), 4, true, false).unwrap();
+    let (a, b, c) = (blocked_min(&everywhere), blocked_min(&at_ports), blocked_min(&one));
+    assert!(b < c / 2.0, "at the ports {b} min, one lane {c} min");
+    assert!(b <= a + 1.0, "at the ports {b} min, everywhere {a} min");
 }

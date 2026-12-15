@@ -916,7 +916,7 @@ struct RunOptions(wafertwin_cli::Options);
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     intrabay_blocking_m=None, intrabay_ports_on_line=false,
-                    single_track=false, intrabay_single_track=false, lanes=1, intrabay_lanes=1,
+                    single_track=false, intrabay_single_track=false, lanes=1, intrabay_lanes=1, port_lanes=None,
                     vehicle_accel_m_s2=None, vehicle_decel_m_s2=None))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
@@ -962,6 +962,7 @@ fn run_options(
     intrabay_single_track: bool,
     lanes: u32,
     intrabay_lanes: u32,
+    port_lanes: Option<u32>,
     vehicle_accel_m_s2: Option<f64>,
     vehicle_decel_m_s2: Option<f64>,
 ) -> PyResult<RunOptions> {
@@ -1012,6 +1013,7 @@ fn run_options(
         v.intrabay_single_track = intrabay_single_track;
         v.lanes = lanes;
         v.intrabay_lanes = intrabay_lanes;
+        v.port_lanes = port_lanes;
         v.vehicle_accel_m_s2 = vehicle_accel_m_s2;
         v.vehicle_decel_m_s2 = vehicle_decel_m_s2;
         v

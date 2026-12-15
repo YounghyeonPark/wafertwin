@@ -169,6 +169,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.44.0: `AmhsEdge.lanes` (None: the scenario's
+  `RailBlocking.lanes`) and `wafertwin_amhs::widen_at_ports(graph, n)`,
+  CLI `--port-lanes N`, Python `run(port_lanes=)`: lanes only where
+  vehicles stop to load. HVLM, 4 vehicles a bay, ports on the intrabay
+  rail: 2,514 lots shipped (one lane 2,348, two everywhere 2,568) with a
+  second lane on a quarter of the rail.
+
 - Schema 0.43.0: `RailBlocking.lanes` (default 1). Every edge has that
   many one-way lanes: room for that many times the vehicles, and a
   vehicle loading on the line is overtaken while a lane is free. CLI

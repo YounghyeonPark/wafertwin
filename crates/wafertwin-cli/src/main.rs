@@ -22,7 +22,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet [--stream]] [--alarms-apart] [--scene-hours H] [--vehicles N] [--rail-blocking M]
                    [--ports-on-line] [--stocker] [--single-track] [--intrabay [--intrabay-vehicles N [--intrabay-blocking M
-                   [--intrabay-ports-on-line] [--intrabay-single-track] [--intrabay-lanes N]]]] [--lanes N]
+                   [--intrabay-ports-on-line] [--intrabay-single-track] [--intrabay-lanes N]]]] [--lanes N] [--port-lanes N]
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
@@ -108,7 +108,8 @@ rails as --rail-blocking does on the main line (M metres a vehicle);
 two-way edges only when no oncoming vehicle holds it. --lanes N (with
 --rail-blocking) and --intrabay-lanes N (with --intrabay-blocking) give every
 edge N one-way lanes: N times the vehicles, and a vehicle loading on the line
-is overtaken while a lane is free.
+is overtaken while a lane is free. --port-lanes N (with either) gives only
+the edges where vehicles load at a port N lanes.
 
        wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]
 
@@ -385,6 +386,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--intrabay-ports-on-line" => opts.intrabay_ports_on_line = true,
             "--single-track" => opts.single_track = true,
             "--intrabay-single-track" => opts.intrabay_single_track = true,
+            "--port-lanes" => {
+                opts.port_lanes = Some(value(a)?.parse().map_err(|e| format!("--port-lanes: {e}"))?);
+            }
             "--lanes" => opts.lanes = value(a)?.parse().map_err(|e| format!("--lanes: {e}"))?,
             "--intrabay-lanes" => {
                 opts.intrabay_lanes = value(a)?.parse().map_err(|e| format!("--intrabay-lanes: {e}"))?;
@@ -461,6 +465,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
     }
     if opts.lanes == 0 || opts.intrabay_lanes == 0 {
         return Err("--lanes and --intrabay-lanes must be at least 1".into());
+    }
+    if opts.port_lanes == Some(0) {
+        return Err("--port-lanes must be at least 1".into());
+    }
+    if opts.port_lanes.is_some() && opts.rail_blocking_m.is_none() && opts.intrabay_blocking_m.is_none() {
+        return Err("--port-lanes needs --rail-blocking or --intrabay-blocking".into());
     }
     if opts.lanes > 1 && opts.rail_blocking_m.is_none() {
         return Err("--lanes needs --rail-blocking".into());

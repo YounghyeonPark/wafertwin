@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.43.0"
+SCHEMA_VERSION = "0.44.0"
 
 
 class _Model(BaseModel):
@@ -517,6 +517,12 @@ class AmhsEdge(_Model):
         default=None,
         gt=0,
         description="Speed limit on this segment (e.g. a curve); vehicles run at the slower of it and their own speed",
+    )
+    lanes: int | None = Field(
+        default=None,
+        ge=1,
+        description="One-way lanes side by side on this segment under rail blocking (None: the scenario's "
+        "`RailBlocking.lanes`)",
     )
 
 

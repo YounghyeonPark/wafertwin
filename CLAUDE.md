@@ -721,7 +721,15 @@ for the rest.
    500 veh 90 days, ports on the intrabay line, 4/6/8 a bay: 2 lanes
    2,568 / 805.5, 2,590 / 794.5, 2,624 / 798.8 h vs 1 lane 2,348 / 846.6,
    2,547 / 810.1, 2,568 / 807.0 (= free); tests `blocking.rs`,
-   `intrabay.rs` lanes. Still open: lanes per edge (all edges now).
+   `intrabay.rs` lanes. Lanes per edge done 2026-12-15, schema 0.44.0:
+   `AmhsEdge.lanes` (Option; `RailState.lanes`/cap per edge),
+   `wafertwin_amhs::widen_at_ports` (edges into Port nodes, or into a
+   spur end's junction from elsewhere, as `RailState::hold_edge`), CLI
+   `--port-lanes N` (after intrabay; needs a blocking), py `port_lanes`.
+   HVLM: 1,043 of 4,588 edges; 4/6/8 a bay 2,514 / 814.2, 2,566 /
+   803.2, 2,591 / 801.4 h, blocked 0.12/0.22/0.28 min (tests
+   `crates/wafertwin-amhs/tests/lanes.rs`, `intrabay.rs`
+   passing_lanes_*).
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split
