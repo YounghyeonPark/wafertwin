@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.8.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **sensors:** alarms from the APC correction (schema 0.38.0) ([227eacf](https://github.com/YounghyeonPark/wafertwin/commit/227eacfe1eda7af7f813c79ca81c3cea625b5b51))
+* **sim:** vehicles of each bay's own on its intrabay rail (schema 0.39.0) ([c92cc7c](https://github.com/YounghyeonPark/wafertwin/commit/c92cc7c9c7ce928a71f6a3b4607b50a15aef7d1e))
+
 ## [0.7.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
