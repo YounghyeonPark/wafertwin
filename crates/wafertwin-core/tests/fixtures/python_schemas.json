@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/Route.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/Route.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -913,8 +913,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -957,8 +957,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "Layout": {
   "$defs": {
@@ -1087,8 +1087,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/Layout.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/Layout.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1243,8 +1243,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "Scenario": {
   "$defs": {
@@ -1306,7 +1306,7 @@
    },
    "RailBlocking": {
     "additionalProperties": false,
-    "description": "Rail blocking: a rail edge of length ``L`` holds at most ``max(1, floor(L /\nspacing_m))`` vehicles at a time; a vehicle that cannot enter the next edge\nwaits at the end of its own, blocking the ones behind it.",
+    "description": "Rail blocking: a rail edge of length ``L`` holds at most ``max(1, floor(L /\nspacing_m))`` vehicles at a time on each of its ``lanes``; a vehicle that cannot enter the next edge\nwaits at the end of its own, blocking the ones behind it.",
     "properties": {
      "spacing_m": {
       "default": 2.0,
@@ -1326,6 +1326,13 @@
       "description": "An edge and its reverse are one track: a vehicle enters a run of two-way edges only when no oncoming vehicle holds any of them, and holds each for its direction until it leaves it.",
       "title": "Single Track",
       "type": "boolean"
+     },
+     "lanes": {
+      "default": 1,
+      "description": "Lanes side by side on every edge, all one way: an edge holds this many times the vehicles, and a vehicle loading on the line stops the ones behind it only while every lane of its edge is held (the others overtake it).",
+      "minimum": 1,
+      "title": "Lanes",
+      "type": "integer"
      }
     },
     "title": "RailBlocking",
@@ -1552,8 +1559,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1705,8 +1712,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -1973,8 +1980,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2087,8 +2094,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "Recipe": {
   "$defs": {
@@ -2186,8 +2193,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.43.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2238,7 +2245,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.42.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.42.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.43.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.43.0"
  }
 }

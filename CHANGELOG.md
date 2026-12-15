@@ -169,6 +169,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.43.0: `RailBlocking.lanes` (default 1). Every edge has that
+  many one-way lanes: room for that many times the vehicles, and a
+  vehicle loading on the line is overtaken while a lane is free. CLI
+  `--lanes N`, `--intrabay-lanes N`; Python `run(lanes=,
+  intrabay_lanes=)`. HVLM, ports on the intrabay rail, 4 vehicles a bay:
+  2,348 -> 2,568 lots shipped, CT 846.6 -> 805.5 h, as without blocking.
+
 - Schema 0.42.0: `RailBlocking.single_track` (default false). A two-way
   rail is one track: a vehicle reserves the run of two-way edges ahead
   for its direction and waits while an oncoming one holds it, on the

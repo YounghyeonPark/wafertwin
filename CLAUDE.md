@@ -714,7 +714,14 @@ for the rest.
    have no two-way edges; large generated fab 30 days, 60 line vehicles,
    2/3/4 a bay: one track <= 0.01 min blocked, + ports on the line
    0.06/0.15/0.25 vs lanes 0.05/0.11/0.15, CT within ~1 h (tests
-   `intrabay.rs` single track). Still open: overtaking / several lanes.
+   `intrabay.rs` single track). Lanes done 2026-12-15, schema 0.43.0:
+   `RailBlocking.lanes` (CLI `--lanes`, `--intrabay-lanes`; py `lanes`,
+   `intrabay_lanes`): `RailState.lanes`, cap x lanes, a held edge stops
+   followers only while `held >= lanes` (hop/unhold, ib too). HVLM SMAT
+   500 veh 90 days, ports on the intrabay line, 4/6/8 a bay: 2 lanes
+   2,568 / 805.5, 2,590 / 794.5, 2,624 / 798.8 h vs 1 lane 2,348 / 846.6,
+   2,547 / 810.1, 2,568 / 807.0 (= free); tests `blocking.rs`,
+   `intrabay.rs` lanes. Still open: lanes per edge (all edges now).
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.42.0";
+pub const SCHEMA_VERSION: &str = "0.43.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1474,7 +1474,7 @@ fn is_spacing(v: &f64) -> bool {
 }
 
 /// Rail blocking: a rail edge of length `L` holds at most `max(1, floor(L /
-/// spacing_m))` vehicles at a time; a vehicle that cannot enter the next edge
+/// spacing_m))` vehicles at a time on each of its `lanes`; a vehicle that cannot enter the next edge
 /// waits at the end of its own, blocking the ones behind it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1496,17 +1496,24 @@ pub struct RailBlocking {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub single_track: bool,
+    /// Lanes side by side on every edge, all one way: an edge holds this
+    /// many times the vehicles, and a vehicle loading on the line stops the
+    /// ones behind it only while every lane of its edge is held (the others
+    /// overtake it).
+    #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
+    #[schemars(range(min = 1), extend("default" = 1))]
+    pub lanes: u32,
 }
 
 impl Default for RailBlocking {
     fn default() -> Self {
-        Self { spacing_m: d_spacing(), ports_on_line: false, single_track: false }
+        Self { spacing_m: d_spacing(), ports_on_line: false, single_track: false, lanes: 1 }
     }
 }
 
 impl Validate for RailBlocking {
     fn check(&self, path: &str, issues: &mut Vec<Issue>) {
-        Checker::new(path, issues).gt("spacing_m", self.spacing_m, 0.0);
+        Checker::new(path, issues).gt("spacing_m", self.spacing_m, 0.0).ge("lanes", f64::from(self.lanes), 1.0);
     }
 }
 

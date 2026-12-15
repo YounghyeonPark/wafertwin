@@ -637,6 +637,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   does: 4 a bay lose 8 % of the output (the wait for a vehicle grows from
   0.3 to 1.0 min), and 6 to 8 are needed to come within 3 %, where more
   vehicles wait more behind each other but less for a free one.
+  `RailBlocking.lanes` (CLI `--lanes N` with `--rail-blocking`,
+  `--intrabay-lanes N` with `--intrabay-blocking`; default 1) gives every
+  edge N one-way lanes: it holds N times the vehicles, and a vehicle
+  loading on the line stops the ones behind it only while every lane of
+  its edge is held, so the others overtake it. HVLM, same runs, ports on
+  the line, shipped / CT h (blocked min a ride):
+
+  | vehicles a bay | one lane | two lanes | free |
+  | --- | --- | --- | --- |
+  | 4 | 2,348 / 846.6 (0.25) | 2,568 / 805.5 (0.01) | 2,547 / 802.6 |
+  | 6 | 2,547 / 810.1 (0.35) | 2,590 / 794.5 (0.02) | 2,610 / 797.6 |
+  | 8 | 2,568 / 807.0 (0.41) | 2,624 / 798.8 (0.02) | 2,591 / 803.7 |
+
+  A passing lane wins back the whole loss of loading on the rail: 4
+  vehicles a bay do as well as without blocking (the wait for a vehicle
+  falls from 1.0 to 0.3 min).
   `RailBlocking.single_track` (CLI `--single-track` with
   `--rail-blocking`, `--intrabay-single-track` with
   `--intrabay-blocking`) makes a two-way rail one track: a vehicle

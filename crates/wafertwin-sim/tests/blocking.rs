@@ -214,6 +214,30 @@ fn a_vehicle_loading_on_the_line_holds_up_the_ones_behind() {
 }
 
 #[test]
+fn a_second_lane_overtakes_a_vehicle_loading_on_the_line() {
+    let lanes = |n| {
+        let mut v = on_line(0.01);
+        v.as_mut().unwrap().lanes = n;
+        blocked(&simulate_with(3, v, 8.0).unwrap())
+    };
+    let (one, two) = (lanes(1), lanes(2));
+    assert!(one.iter().sum::<f64>() > 0.0);
+    // two vehicles never load on one edge at once here: nobody waits
+    assert_eq!(two.iter().sum::<f64>(), 0.0);
+}
+
+#[test]
+fn lanes_multiply_an_edges_room() {
+    // spacing 150 m: one vehicle an edge, two with two lanes
+    let mut v = RailBlocking::default();
+    v.spacing_m = 150.0;
+    let one = blocked(&simulate_with(3, Some(v.clone()), 8.0).unwrap()).iter().sum::<f64>();
+    v.lanes = 2;
+    let two = blocked(&simulate_with(3, Some(v), 8.0).unwrap()).iter().sum::<f64>();
+    assert!(two < one, "two lanes {two} min, one {one} min");
+}
+
+#[test]
 fn rail_blocking_needs_vehicle_contention() {
     let products: Vec<ProductSpec> = vec![];
     let routes = BTreeMap::new();

@@ -773,6 +773,9 @@ struct RailState {
     twin: Vec<Option<usize>>,
     lock: Vec<u32>,
     lock_waiters: Vec<usize>,
+    /// Lanes per edge (`RailBlocking::lanes`): a held edge stops the
+    /// vehicles behind only while all of them are held.
+    lanes: u32,
 }
 
 impl RailState {
@@ -798,7 +801,12 @@ impl RailState {
             spur_end,
             port: amhs.nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect(),
             minutes: amhs.edges.iter().map(|e| e.travel_m(amhs.vehicle_speed_m_s) / per_min).collect(),
-            cap: amhs.edges.iter().map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1)).collect(),
+            cap: amhs
+                .edges
+                .iter()
+                .map(|e| ((e.length_m / blocking.spacing_m).floor() as usize).max(1) * blocking.lanes.max(1) as usize)
+                .collect(),
+            lanes: blocking.lanes.max(1),
             occ: vec![0; amhs.edges.len()],
             waiting: vec![VecDeque::new(); amhs.edges.len()],
             paths: HashMap::new(),
@@ -2079,7 +2087,7 @@ impl<'a> Sim<'a> {
     fn hop(&mut self, vehicle: usize, now: f64) {
         if let Some(edge) = self.vehicles[vehicle].on {
             let rail = self.rail.as_mut().expect("rail blocking");
-            if rail.held[edge] > 0 {
+            if rail.held[edge] >= rail.lanes {
                 // a vehicle loads on the line ahead: wait behind it
                 rail.stopped[edge].push_back(vehicle);
                 self.vehicles[vehicle].stopped_since = Some(now);
@@ -2170,7 +2178,7 @@ impl<'a> Sim<'a> {
         rail.held[edge] -= 1;
         loop {
             let rail = self.rail.as_mut().expect("rail blocking");
-            if rail.held[edge] > 0 {
+            if rail.held[edge] >= rail.lanes {
                 break;
             }
             let Some(w) = rail.stopped[edge].pop_front() else { break };
@@ -2794,7 +2802,7 @@ impl<'a> Sim<'a> {
         let flat = self.ib[bay][v].flat;
         if let Some(edge) = self.ib[bay][v].on {
             let rail = self.ib_rail.as_mut().expect("intrabay blocking");
-            if rail.held[edge] > 0 {
+            if rail.held[edge] >= rail.lanes {
                 // a vehicle loads on the rail ahead: wait behind it
                 rail.stopped[edge].push_back(flat);
                 self.ib[bay][v].stopped_since = Some(now);
@@ -2879,7 +2887,7 @@ impl<'a> Sim<'a> {
         self.ib_rail.as_mut().expect("intrabay blocking").held[edge] -= 1;
         loop {
             let rail = self.ib_rail.as_mut().expect("intrabay blocking");
-            if rail.held[edge] > 0 {
+            if rail.held[edge] >= rail.lanes {
                 break;
             }
             let Some(w) = rail.stopped[edge].pop_front() else { break };

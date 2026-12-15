@@ -378,3 +378,18 @@ fn oncoming_vehicles_wait_for_the_single_track_to_clear() {
     assert!(b > a + 1.0, "two lanes {a} min, one track {b} min");
     assert_eq!(ships(&one_track).len(), ships(&two_lanes).len());
 }
+
+#[test]
+fn a_second_intrabay_lane_overtakes_a_loading_vehicle() {
+    // load ports on a one-way loop: with two lanes the vehicles behind a
+    // loading one pass it
+    let run = |lanes| {
+        let mut b = blocking(1.0, true);
+        b.as_mut().unwrap().lanes = lanes;
+        simulate_bay_result(4, 3.0, b, 4, true, false).unwrap()
+    };
+    let (one, two) = (run(1), run(2));
+    let (a, b) = (blocked_min(&one), blocked_min(&two));
+    assert!(b < a / 2.0, "one lane {a} min, two {b} min");
+    assert!(ships(&two).len() >= ships(&one).len());
+}

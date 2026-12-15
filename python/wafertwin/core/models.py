@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.42.0"
+SCHEMA_VERSION = "0.43.0"
 
 
 class _Model(BaseModel):
@@ -548,7 +548,7 @@ class AmhsGraph(_Model):
 
 class RailBlocking(_Model):
     """Rail blocking: a rail edge of length ``L`` holds at most ``max(1, floor(L /
-    spacing_m))`` vehicles at a time; a vehicle that cannot enter the next edge
+    spacing_m))`` vehicles at a time on each of its ``lanes``; a vehicle that cannot enter the next edge
     waits at the end of its own, blocking the ones behind it."""
 
     spacing_m: float = Field(
@@ -564,6 +564,13 @@ class RailBlocking(_Model):
         default=False,
         description="An edge and its reverse are one track: a vehicle enters a run of two-way edges only when no "
         "oncoming vehicle holds any of them, and holds each for its direction until it leaves it.",
+    )
+    lanes: int = Field(
+        default=1,
+        ge=1,
+        description="Lanes side by side on every edge, all one way: an edge holds this many times the vehicles, "
+        "and a vehicle loading on the line stops the ones behind it only while every lane of its edge is held "
+        "(the others overtake it).",
     )
 
 

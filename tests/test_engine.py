@@ -889,6 +889,10 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2, tmp_path):
     assert len([e for e in one_track if e.kind == "intrabay_arrive"]) > 0
     assert analytics.compute(one_track).intrabay.mean_blocked_min >= kb.intrabay.mean_blocked_min
     assert "single_track" not in RailBlocking().model_dump(exclude_defaults=True)
+    # a second lane: vehicles overtake one loading on the rail
+    two_lanes = run(3, RailBlocking(spacing_m=20, ports_on_line=True, lanes=2))
+    assert analytics.compute(two_lanes).intrabay.mean_blocked_min <= kb.intrabay.mean_blocked_min
+    assert "lanes" not in RailBlocking().model_dump(exclude_defaults=True)
 
 
 def test_rail_blocking(fab, run2):
