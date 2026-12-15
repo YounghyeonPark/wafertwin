@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.12.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.11.1...v0.12.0) (2026-12-15)
+
+
+### Features
+
+* **sim:** look-ahead batching over several steps (schema 0.45.0) ([55da238](https://github.com/YounghyeonPark/wafertwin/commit/55da2380c10a835f4d743d1c74c1c59d66e0ef59))
+* **sim:** weigh the lots' waiting in look-ahead batching (schema 0.46.0) ([39618bb](https://github.com/YounghyeonPark/wafertwin/commit/39618bbccfb79a482b634a2aebc8c7cb46808c0b))
+
 ## [0.11.1](https://github.com/YounghyeonPark/wafertwin/compare/v0.11.0...v0.11.1) (2026-12-15)
 
 
