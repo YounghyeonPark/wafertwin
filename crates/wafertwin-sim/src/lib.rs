@@ -566,6 +566,31 @@ fn waiting_pays(etas: &[f64], now: f64, waiting: usize, batch_size: usize, proce
         .any(|(k, &eta)| (eta.max(now) - now + process_min) / ((waiting + k + 1) as f64) < now_rate)
 }
 
+/// As [`waiting_pays`], weighing the lots' waiting too: waiting for the
+/// k-th due lot costs its tool minutes plus `weight` x the minutes the
+/// waiting lots and the k - 1 earlier arrivals wait for it, per lot.
+fn waiting_pays_weighted(
+    etas: &[f64],
+    now: f64,
+    waiting: usize,
+    batch_size: usize,
+    process_min: f64,
+    weight: f64,
+) -> bool {
+    let mut etas: Vec<f64> = etas.iter().map(|&t| t.max(now)).collect();
+    etas.sort_by(f64::total_cmp);
+    let now_rate = process_min / waiting.max(1) as f64;
+    let mut arrived = 0.0;
+    for (k, &eta) in etas.iter().take(batch_size.saturating_sub(waiting)).enumerate() {
+        let waited = waiting as f64 * (eta - now) + (k as f64 * eta - arrived);
+        arrived += eta;
+        if (eta - now + process_min + weight * waited) / ((waiting + k + 1) as f64) < now_rate {
+            return true;
+        }
+    }
+    false
+}
+
 /// Start control of a critical queue time (`QueueTimeLimit::max_lots`).
 struct Gate {
     start: usize,
@@ -1010,6 +1035,8 @@ struct Sim<'a> {
     /// their minutes to it (`ahead_releases`, sorted by release time).
     ahead_steps: usize,
     ahead_releases: Vec<Vec<(f64, f64)>>,
+    /// `Scenario::batch_wait_weight`.
+    wait_weight: f64,
     /// Rail blocking: edges and their occupancy.
     rail: Option<RailState>,
     /// Minutes each lot's vehicle was blocked on its way (rail blocking).
@@ -1267,6 +1294,7 @@ impl<'a> Sim<'a> {
             release_min: Vec::new(),
             ahead_steps: input.scenario.look_ahead_steps.max(1) as usize,
             ahead_releases: Vec::new(),
+            wait_weight: input.scenario.batch_wait_weight,
             rail: None,
             blocked: HashMap::new(),
             halt: None,
@@ -3084,7 +3112,11 @@ impl<'a> Sim<'a> {
                     let travel = self.release_min[gi];
                     etas.extend(rel[*k..].iter().map(|&t| t + travel).take_while(|&t| t <= deadline));
                 }
-                !waiting_pays(&etas, now, waiting, batch_size, process_time)
+                if self.wait_weight > 0.0 {
+                    !waiting_pays_weighted(&etas, now, waiting, batch_size, process_time, self.wait_weight)
+                } else {
+                    !waiting_pays(&etas, now, waiting, batch_size, process_time)
+                }
             };
             if !super_hot && waiting < batch_size && oldest_wait < max_wait && !start_now {
                 // Wait for a fuller batch, but not longer than max_batch_wait_min.

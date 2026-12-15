@@ -133,7 +133,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.45.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -142,6 +142,13 @@
       "$ref": "#/$defs/BatchPolicy",
       "default": "max_wait",
       "description": "When a batch tool starts a batch that is not full: 'max_wait' (when the oldest lot has waited max_batch_wait_min) or 'look_ahead' (also at once unless waiting for the lots due before then takes fewer tool minutes per lot)"
+    },
+    "batch_wait_weight": {
+      "default": 0.0,
+      "description": "Look-ahead batching also weighs the lots' waiting: tool minutes per lot-minute waited, added to the tool minutes per lot of waiting for the due lots (the waiting lots and the earlier arrivals wait until the last one comes); 0 weighs tool time only",
+      "format": "double",
+      "minimum": 0,
+      "type": "number"
     },
     "bay_buffer": {
       "anyOf": [
@@ -291,5 +298,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.45.0"
+  "x-wafertwin-schema-version": "0.46.0"
 }

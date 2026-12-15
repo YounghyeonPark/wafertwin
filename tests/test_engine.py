@@ -949,6 +949,12 @@ def test_look_ahead_batching(fab, run2):
     assert analytics.compute(events, tg).lots_shipped > 0
     with pytest.raises(ValueError, match="look_ahead_steps needs"):
         Scenario(id="t", look_ahead_steps=2)
+    # weighing the lots' waiting: batches start no later on average
+    scenario = Scenario(id="t", horizon_h=24 * 14, batch_policy="look_ahead", batch_wait_weight=1.0)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    assert analytics.compute(events, tg).lots_shipped > 0
+    with pytest.raises(ValueError, match="batch_wait_weight needs"):
+        Scenario(id="t", batch_wait_weight=1.0)
 
 
 def test_bay_buffer(fab, run2):

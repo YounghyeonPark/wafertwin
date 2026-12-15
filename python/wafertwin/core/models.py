@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.45.0"
+SCHEMA_VERSION = "0.46.0"
 
 
 class _Model(BaseModel):
@@ -700,6 +700,13 @@ class Scenario(_Model):
         " way to the batching step or in process just before it); a lot further back is due at its arrival plus each"
         " step's queue, process and move minutes in between",
     )
+    batch_wait_weight: float = Field(
+        default=0.0,
+        ge=0,
+        description="Look-ahead batching also weighs the lots' waiting: tool minutes per lot-minute waited, added to"
+        " the tool minutes per lot of waiting for the due lots (the waiting lots and the earlier arrivals wait until"
+        " the last one comes); 0 weighs tool time only",
+    )
     release_control: ReleaseControl | None = Field(
         default=None,
         description="Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while"
@@ -759,6 +766,8 @@ class Scenario(_Model):
             raise ValueError("intrabay_vehicles does not work with deliver_to_tool_bay")
         if self.intrabay_blocking is not None and self.intrabay_vehicles == 0:
             raise ValueError("intrabay_blocking needs intrabay_vehicles")
+        if self.batch_wait_weight > 0 and self.batch_policy != "look_ahead":
+            raise ValueError("batch_wait_weight needs batch_policy look_ahead")
         if self.look_ahead_steps > 1 and self.batch_policy != "look_ahead":
             raise ValueError("look_ahead_steps needs batch_policy look_ahead")
         if self.pre_dispatch and not self.deliver_to_tool_bay:

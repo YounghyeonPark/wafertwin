@@ -25,7 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--intrabay-ports-on-line] [--intrabay-single-track] [--intrabay-lanes N]]]] [--lanes N] [--port-lanes N]
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
-                   [--batch-policy max_wait|look_ahead [--look-ahead-steps N]] [--dispatch RULE] [--conwip N]
+                   [--batch-policy max_wait|look_ahead [--look-ahead-steps N] [--batch-wait-weight W]] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
                    [--deliver-to-tool-bay [--send-to-free-tool | --pre-dispatch]]
                    [--transport-min M [--transport-offset O]]
@@ -71,6 +71,8 @@ ls, cqt, winq; default: the spec's, else fifo).
 for the lots due before the maximum wait takes fewer tool minutes per lot;
 --look-ahead-steps N also counts lots up to N steps back on their route
 (default 1: on their way or in process at the step before).
+--batch-wait-weight W adds W tool minutes per lot-minute the lots wait for
+the due ones (default 0: tool time only).
 --layout-rows R gives them R rows of bays instead of as few as fit; best tries
 every row count whose bays fit the cleanroom and keeps the shortest flow distance.
 --format parquet writes events.parquet and sensors*.parquet instead of
@@ -429,6 +431,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
                     other => return Err(format!("--batch-policy: max_wait or look_ahead, not {other}")),
                 }
             }
+            "--batch-wait-weight" => opts.batch_wait_weight = num(a, value(a)?)?,
             "--look-ahead-steps" => {
                 opts.look_ahead_steps = value(a)?.parse().map_err(|e| format!("--look-ahead-steps: {e}"))?;
             }
@@ -470,6 +473,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
     }
     if opts.lanes == 0 || opts.intrabay_lanes == 0 {
         return Err("--lanes and --intrabay-lanes must be at least 1".into());
+    }
+    if opts.batch_wait_weight.is_nan() || opts.batch_wait_weight < 0.0 {
+        return Err("--batch-wait-weight must be at least 0".into());
+    }
+    if opts.batch_wait_weight > 0.0 && opts.batch_policy != wafertwin_core::BatchPolicy::LookAhead {
+        return Err("--batch-wait-weight needs --batch-policy look_ahead".into());
     }
     if opts.look_ahead_steps == 0 {
         return Err("--look-ahead-steps must be at least 1".into());

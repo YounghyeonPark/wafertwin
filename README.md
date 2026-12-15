@@ -746,6 +746,21 @@ Reliability and sensors are part of each equipment type in the fab spec:
   2,671 / 785.5 at 3 (seed spread +/- 25 lots, 4 h); 5 steps 2,675 / 789.9
   (seed 0). Their batch steps are fed by queues whose waits the forecast
   guesses, so the lots it adds are rarely in time.
+  `Scenario.batch_wait_weight` W (CLI `--batch-wait-weight W`, with the
+  look-ahead; default 0) weighs the lots' waiting as well: waiting for the
+  k-th due lot pays when `(wait + process time + W x lot-minutes waited) /
+  lots` is below `process time / lots now`, where the waiting lots and the
+  k - 1 earlier arrivals wait until it comes. A rule weighing only the wait
+  (start whenever another tool is free) was tried first and dropped: two
+  furnaces at 75 % ran half-empty batches and queued 85 min against 66
+  with `max_wait`. With the weight a batch starts sooner when the wait is
+  long against the gain (test: B pairs at W 0 and 1, runs single lots at
+  2). On the fabs here: mini fab 12.83 h at W 0 to 3; large fab 138.2 /
+  138.0 / 137.8 / 137.6 / 137.5 h at W 0 / 0.1 / 0.3 / 1 / 3; HVLM seeds
+  0-2 2,669 / 787.7 h at 0, 2,675 / 782.3 at 0.1 (seeds 1 and 2 unchanged,
+  seed 0 diverges: 775.4), 2,653 / 787.5 at 3. No robust gain: where the
+  batch tools are the bottleneck, starting sooner costs the capacity it
+  would save in waiting.
 - The `winq` dispatcher (work in next queue) picks the lot whose next
   step's tool group has the least work waiting per tool: what its running
   jobs have left, plus the lots queued there or on their way. It keeps tools

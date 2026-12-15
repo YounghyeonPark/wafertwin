@@ -104,6 +104,8 @@ pub struct Options {
     pub batch_policy: BatchPolicy,
     /// Steps look-ahead batching looks back ([`Scenario::look_ahead_steps`]).
     pub look_ahead_steps: u32,
+    /// Weight of the lots' waiting in look-ahead batching ([`Scenario::batch_wait_weight`]).
+    pub batch_wait_weight: f64,
     /// Dispatching rule for every tool group (`None`: each group's own).
     pub dispatch_rule: Option<String>,
     /// CONWIP release control: at most this many lots in the line.
@@ -206,6 +208,7 @@ impl Default for Options {
             layout_rows: None,
             batch_policy: BatchPolicy::MaxWait,
             look_ahead_steps: 1,
+            batch_wait_weight: 0.0,
             dispatch_rule: None,
             conwip: None,
             bottleneck_h: None,
@@ -476,6 +479,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         });
         v_.batch_policy = opts.batch_policy;
         v_.look_ahead_steps = opts.look_ahead_steps;
+        v_.batch_wait_weight = opts.batch_wait_weight;
         v_.release_control = (opts.conwip.is_some() || opts.bottleneck_h.is_some()).then(|| {
             let mut v = ReleaseControl::default();
             v.wip_lots = opts.conwip;

@@ -618,7 +618,17 @@ for the rest.
    old code: goldens hold); `ahead_releases` (t, minutes) per group;
    forecasts < now dropped. Test X/A/B: 1.33 -> 2 lots a job. No gain on
    mini (12.83 h), large (138.1 h), HVLM seeds 0-2 (787.7 / 786.3 /
-   785.5 h at 1/2/3). Open: a batch rule that weighs lot waiting time.
+   785.5 h at 1/2/3). Wait weight done 2026-12-15, schema 0.46.0:
+   `Scenario.batch_wait_weight` (CLI `--batch-wait-weight`, py
+   `batch_wait_weight`; > 0 needs look_ahead): `waiting_pays_weighted`
+   ((wait + P + W x lot-min waited) / lots < P / n; W 0 runs the old
+   `waiting_pays`). A pure lot-wait rule (start when another tool is
+   free, else compare waits until the next free tool) lost capacity at
+   moderate load (2 furnaces 75 %: queue 85 vs 66 min max_wait) and was
+   dropped before commit. Mini 12.83 h at all W; large 138.2 -> 137.5 h
+   at W 3; HVLM seeds 0-2: 787.7 (W 0), 782.3 (0.1, one seed diverging),
+   787.5 h (3). Open: batching that sees capacity (bottleneck batch
+   groups).
    Dispatcher `winq` done 2026-12-13 (no schema change; plugin API:
    `QueueEntry.next_work_min`, `Dispatcher::needs_next_work` default false):
    sim keeps `work[g]` (process min per lot of lots moving to / queued at g:

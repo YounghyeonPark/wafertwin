@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.45.0";
+pub const SCHEMA_VERSION: &str = "0.46.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1329,6 +1329,10 @@ pub struct Scenario {
     #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
     #[schemars(range(min = 1), extend("default" = 1))]
     pub look_ahead_steps: u32,
+    /// Look-ahead batching also weighs the lots' waiting: tool minutes per lot-minute waited, added to the tool minutes per lot of waiting for the due lots (the waiting lots and the earlier arrivals wait until the last one comes); 0 weighs tool time only
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0), extend("default" = 0.0))]
+    pub batch_wait_weight: f64,
     /// Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while the work waiting for the bottleneck exceeds bottleneck_h hours a tool
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_control: Option<ReleaseControl>,
@@ -1546,6 +1550,7 @@ impl Scenario {
             bay_buffer: None,
             batch_policy: BatchPolicy::MaxWait,
             look_ahead_steps: 1,
+            batch_wait_weight: 0.0,
             release_control: None,
             reserve_ahead: false,
             deliver_to_tool_bay: false,
@@ -1592,6 +1597,11 @@ impl Validate for Scenario {
         if let Some(r) = &self.release_control {
             r.check(&format!("{path}.release_control"), issues);
         }
+        if self.batch_wait_weight > 0.0 && self.batch_policy != BatchPolicy::LookAhead {
+            Checker::new(path, issues)
+                .fail("batch_wait_weight", "batch_wait_weight needs batch_policy look_ahead".into());
+        }
+        Checker::new(path, issues).ge("batch_wait_weight", self.batch_wait_weight, 0.0);
         if self.look_ahead_steps == 0 {
             Checker::new(path, issues).fail("look_ahead_steps", "must be at least 1".into());
         }

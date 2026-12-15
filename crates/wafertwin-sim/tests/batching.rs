@@ -26,6 +26,18 @@ fn simulate_ahead(
     policy: BatchPolicy,
     look_ahead_steps: u32,
 ) -> Vec<SimEvent> {
+    simulate_scenario(steps, every, max_wait, policy, look_ahead_steps, 0.0)
+}
+
+/// As `simulate_ahead`, with a weight of the lots' waiting.
+fn simulate_scenario(
+    steps: &[(&str, u32, u32, f64)],
+    every: f64,
+    max_wait: f64,
+    policy: BatchPolicy,
+    look_ahead_steps: u32,
+    wait_weight: f64,
+) -> Vec<SimEvent> {
     let products: Vec<ProductSpec> = vec![
         from_value(
             json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
@@ -88,6 +100,7 @@ fn simulate_ahead(
         v.max_batch_wait_min = max_wait;
         v.batch_policy = policy;
         v.look_ahead_steps = look_ahead_steps;
+        v.batch_wait_weight = wait_weight;
         v
     };
     let mut registry = Registry::new();
@@ -206,4 +219,37 @@ fn look_ahead_steps_need_the_look_ahead_policy() {
     s.look_ahead_steps = 2;
     let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
     assert!(err.contains("look_ahead_steps needs batch_policy look_ahead"), "{err}");
+}
+
+/// Look-ahead over two steps (releases count at the second) with a wait weight.
+fn simulate_weighted(steps: &[(&str, u32, u32, f64)], every: f64, weight: f64) -> Vec<SimEvent> {
+    simulate_scenario(steps, every, 60.0, BatchPolicy::LookAhead, 2, weight)
+}
+
+#[test]
+fn weighing_the_wait_starts_a_batch_sooner() {
+    // B: 3 tools, batches of 2 for 120 min, a lot every 50 min: the
+    // look-ahead (two steps: the next release counts) pairs each lot with
+    // the next ((50 + 120) / 2 < 120); at
+    // weight 1 the 50 min waited still pays ((170 + 50) / 2 = 110), at 2 it
+    // does not (135): each lot starts at once
+    let steps = [("A", 2, 1, 25.0), ("B", 3, 2, 120.0)];
+    let (w0, w1, w2) = (
+        simulate_weighted(&steps, 50.0, 0.0),
+        simulate_weighted(&steps, 50.0, 1.0),
+        simulate_weighted(&steps, 50.0, 2.0),
+    );
+    assert_eq!(w0, simulate_ahead(&steps, 50.0, 60.0, BatchPolicy::LookAhead, 2));
+    assert!(mean(&jobs(&w0, "B")) > 1.9, "{:?}", jobs(&w0, "B"));
+    assert!(mean(&jobs(&w1, "B")) > 1.9, "{:?}", jobs(&w1, "B"));
+    assert!(jobs(&w2, "B").iter().all(|&n| n == 1), "{:?}", jobs(&w2, "B"));
+    assert!(mean_queue(&w2) < mean_queue(&w0), "{} vs {}", mean_queue(&w2), mean_queue(&w0));
+}
+
+#[test]
+fn a_wait_weight_needs_the_look_ahead() {
+    let mut s = Scenario::new("s");
+    s.batch_wait_weight = 1.0;
+    let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("batch_wait_weight needs batch_policy look_ahead"), "{err}");
 }

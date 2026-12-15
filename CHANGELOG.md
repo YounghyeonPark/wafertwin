@@ -184,6 +184,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.46.0: `Scenario.batch_wait_weight` (default 0; needs
+  `batch_policy` look_ahead): look-ahead batching adds W tool minutes per
+  lot-minute the lots wait for the due ones. CLI `--batch-wait-weight W`,
+  Python `run(batch_wait_weight=)`. Large fab CT -0.5 % at W 3; HVLM
+  within the seed spread.
+
 - Schema 0.45.0: `Scenario.look_ahead_steps` (default 1; needs
   `batch_policy` look_ahead). Look-ahead batching counts lots up to that
   many steps back, due at their forecast arrival (queue, process and move
