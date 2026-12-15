@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.10.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* **sim:** two-way rails as one track (schema 0.42.0) ([6fe203c](https://github.com/YounghyeonPark/wafertwin/commit/6fe203cba603918db8b3e2635ad474b94337c614))
+* **viewer:** bay vehicles on the intrabay rails ([2c76a5e](https://github.com/YounghyeonPark/wafertwin/commit/2c76a5e77412eb6b76b10d8e991692228769e6de))
+
 ## [0.9.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
