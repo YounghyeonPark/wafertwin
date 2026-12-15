@@ -33,6 +33,10 @@
     <span class="sw" style="background:#2a6fdb"></span>Vehicle loaded
     <span class="sw" style="background:#b8c7e0"></span>empty
   </span>
+  <span id="ib-legend" hidden>
+    <span class="sw" style="background:#0f9d8a"></span>Bay vehicle loaded
+    <span class="sw" style="background:#a8ddd5"></span>empty
+  </span>
 </div>
 <div id="hud">
   <button id="play" type="button">Pause</button>
@@ -107,8 +111,10 @@ const byTool = {};
 for (const [t, id, s] of data.states) (byTool[id] ||= []).push([t, s]);
 if (data.states.some(s => s[2] === 'LOAD')) document.getElementById('load-legend').hidden = false;
 const vehicles = Object.entries(data.vehicles || {});  // [id, [[t0, t1, x0, y0, x1, y1, loaded], ...]]
+const ibVehicles = Object.entries(data.intrabay_vehicles || {});  // [id, [[t0, t1, loaded, [[x, y], ...]], ...]]
 const tMax = Math.max(...data.states.map(s => s[0]), ...data.moves.map(m => m[1]),
-                      ...vehicles.map(([, runs]) => runs.length ? runs[runs.length - 1][1] : 0), 1);
+                      ...vehicles.map(([, runs]) => runs.length ? runs[runs.length - 1][1] : 0),
+                      ...ibVehicles.map(([, runs]) => runs.length ? runs[runs.length - 1][1] : 0), 1);
 const slider = document.getElementById('t');
 slider.max = tMax;
 
@@ -141,6 +147,42 @@ function placeVehicle(mesh, runs, t) {
   mesh.visible = true;
 }
 
+// bay vehicles (scene.intrabay_vehicles): smaller boxes along the intrabay rail
+const ibGeo = new THREE.BoxGeometry(0.8, 0.4, 0.5);
+const ibMesh = ibVehicles.map(() => {
+  const m = new THREE.Mesh(ibGeo, new THREE.MeshStandardMaterial({ color: 0xa8ddd5 }));
+  m.visible = false; scene.add(m); return m;
+});
+if (ibVehicles.length) document.getElementById('ib-legend').hidden = false;
+function along(line, f) {
+  // the point a share f of the way along a polyline [[x, y], ...]
+  if (line.length < 2) return line[0] || [0, 0];
+  let total = 0;
+  for (let i = 1; i < line.length; i++) total += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+  let left = f * total;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], [bx, by] = line[i];
+    const l = Math.hypot(bx - ax, by - ay);
+    if (left <= l || i === line.length - 1) {
+      const g = l > 0 ? Math.min(left / l, 1) : 1;
+      return [ax + (bx - ax) * g, ay + (by - ay) * g];
+    }
+    left -= l;
+  }
+  return line[line.length - 1];
+}
+function placeIb(mesh, runs, t) {
+  let lo = 0, hi = runs.length - 1, k = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (runs[mid][0] <= t) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (k < 0) { mesh.visible = false; return; }
+  const [t0, t1, loaded, line] = runs[k];
+  const f = t >= t1 ? 1 : (t1 > t0 ? (t - t0) / (t1 - t0) : 1);
+  const [x, y] = along(line, f);
+  mesh.position.set(x, 3.8, y);
+  mesh.material.color.setHex(loaded && t < t1 ? 0x0f9d8a : 0xa8ddd5);
+  mesh.visible = true;
+}
+
 function show(t) {
   for (const [id, list] of Object.entries(byTool)) {
     const m = toolMesh[id];
@@ -155,11 +197,18 @@ function show(t) {
   }
   lotPool.count = n; lotPool.instanceMatrix.needsUpdate = true;
   vehicles.forEach(([, runs], i) => placeVehicle(vehicleMesh[i], runs, t));
+  ibVehicles.forEach(([, runs], i) => placeIb(ibMesh[i], runs, t));
   document.getElementById('clock').textContent = `${(t / 60).toFixed(1)} h`;
 }
 
 let playing = true, simT = 0, last = performance.now();
 document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; };
+if (params.has('t')) {
+  // ?t=H: start paused at hour H
+  simT = Math.min(Math.max(+params.get('t') * 60 || 0, 0), tMax);
+  playing = false; document.getElementById('play').textContent = 'Play';
+  slider.value = simT; show(simT);
+}
 slider.oninput = () => { simT = +slider.value; show(simT); };
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 

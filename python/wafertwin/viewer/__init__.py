@@ -1,6 +1,6 @@
 """wafertwin-viewer (M8, Python side): export a scene for the web viewer.
 
-Writes ``scene.json`` (bays, tools, rails, tool-state and lot-move timelines)
+Writes ``scene.json`` (bays, tools, rails, tool-state, lot-move and vehicle timelines)
 that ``apps/viewer/index.html`` plays back in 3D. Runs on the engine (crate
 ``wafertwin-viewer``).
 """

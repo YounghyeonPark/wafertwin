@@ -695,6 +695,14 @@ for the rest.
    2,568 (0.25-0.41 min) vs free 2,547 / 2,610 / 2,591 (tests
    `intrabay.rs`, incl. ports on a one-way loop as in SMAT; small scenes
    never hit the wake bug).
+   Viewer bay vehicles done 2026-12-15 (no schema change):
+   `Scene.intrabay_vehicles` (`IbRun` = (t0, t1, loaded, points)) from
+   `intrabay_move` (+ `intrabay_arrive` sets the loaded run's end);
+   direction from the lot's last TrackIn/TrackOut, inward start = port of
+   the lot's last MoveEnd bay; times = travel_path_m / speed + ramp
+   (viewer depends on wafertwin-amhs); index.html draws them along the
+   polyline, `?t=H` starts paused (checked in headless Chrome, mini fab
+   2 a bay; test `crates/wafertwin-viewer/tests/vehicles.rs`).
    Still open: overtaking / several lanes, head-on on two-way rails.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;

@@ -1,7 +1,7 @@
 //! wafertwin-viewer (M8): export a scene for the web viewer.
 //!
 //! Writes `scene.json` (bays, tools, rails, tool-state, lot-move and, with
-//! vehicle contention, vehicle-run timelines)
+//! vehicle contention or intrabay vehicles, vehicle-run timelines)
 //! that `apps/viewer/index.html` plays back in 3D.
 //!
 //! Port of the Python reference `wafertwin.viewer`; `scene.json` is identical
@@ -12,8 +12,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use wafertwin_amhs::{shortest_path_edges, travel_path_m};
 use wafertwin_core::plugins::{ExportContext, ViewerBackend};
-use wafertwin_core::{Bay, CoreError, EventKind, Layout, NodeKind, Registry, SimEvent};
+use wafertwin_core::{AmhsGraph, Bay, CoreError, EventKind, Layout, NodeKind, Registry, SimEvent};
 use wafertwin_numeric::py_json::{self, Style};
 use wafertwin_numeric::py_round;
 
@@ -57,6 +58,107 @@ pub struct Scene<'a> {
     /// Stockers of the AMHS graph `[name, x, y]` (their port); absent without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stockers: Vec<(&'a str, f64, f64)>,
+    /// Per intrabay vehicle (`Scenario::intrabay_vehicles`), its runs
+    /// `[t0, t1, loaded, [[x, y], ...]]` along the rail (loaded 1, empty 0);
+    /// between runs it stands where the last one ended. Absent without them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub intrabay_vehicles: BTreeMap<&'a str, Vec<IbRun>>,
+}
+
+/// An intrabay vehicle's run: start and end minute, loaded (1) or empty (0),
+/// and the rail nodes it passes `[x, y]`.
+pub type IbRun = (f64, f64, f64, Vec<[f64; 2]>);
+
+/// Minutes of a ride along the rail and the rail nodes it passes.
+type Leg = (f64, Vec<[f64; 2]>);
+
+/// Intrabay vehicles' runs from `intrabay_move` events. A ride starts at the
+/// event: the vehicle drives empty from where it stands to the ride's start
+/// and then carries the lot, as long as the simulator takes for the rail
+/// distance (speed limits and acceleration included), handling at the end.
+/// A ride is inward (from the bay the lot was moved to, to the tool's load
+/// port) after the lot's track-in, outward (to the port of the tool's bay)
+/// after its track-out. With intrabay blocking the loaded run ends at the
+/// ride's `intrabay_arrive`.
+fn intrabay_runs<'a>(events: &'a [SimEvent], amhs: &AmhsGraph) -> BTreeMap<&'a str, Vec<IbRun>> {
+    let mut runs: BTreeMap<&str, Vec<IbRun>> = BTreeMap::new();
+    if !events.iter().any(|e| e.kind == EventKind::IntrabayMove) {
+        return runs;
+    }
+    let pts: HashMap<&str, [f64; 2]> = amhs.nodes.iter().map(|n| (n.id.as_str(), [n.x_m, n.y_m])).collect();
+    let port: HashMap<&str, &str> = amhs
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Port)
+        .filter_map(|n| Some((n.tool_id.as_deref()?, n.id.as_str())))
+        .collect();
+    let per_min = amhs.vehicle_speed_m_s * 60.0;
+    let mut legs: HashMap<(String, String), Leg> = HashMap::new();
+    let mut leg = |from: &str, to: &str| -> Leg {
+        legs.entry((from.to_owned(), to.to_owned()))
+            .or_insert_with(|| {
+                let d = travel_path_m(amhs, from, to);
+                let minutes = if d.is_finite() && from != to { d / per_min + amhs.ramp_min(d) } else { 0.0 };
+                let mut line: Vec<[f64; 2]> = pts.get(from).copied().into_iter().collect();
+                for k in shortest_path_edges(amhs, from, to).unwrap_or_default() {
+                    line.extend(pts.get(amhs.edges[k].dst.as_str()).copied());
+                }
+                (minutes, line)
+            })
+            .clone()
+    };
+    // per lot: the bay it was last moved to and whether it is in at a tool;
+    // per vehicle: the rail node it stands at
+    let mut lot_bay: HashMap<&str, &str> = HashMap::new();
+    let mut lot_in: HashMap<&str, bool> = HashMap::new();
+    let mut at: HashMap<&str, String> = HashMap::new();
+    for e in events {
+        let lot = e.lot_id.as_deref();
+        match e.kind {
+            EventKind::MoveEnd => {
+                if let (Some(l), Some(b)) = (lot, e.location.as_deref()) {
+                    lot_bay.insert(l, b);
+                }
+            }
+            EventKind::TrackIn | EventKind::TrackOut => {
+                if let Some(l) = lot {
+                    lot_in.insert(l, e.kind == EventKind::TrackIn);
+                }
+            }
+            EventKind::IntrabayMove => {
+                let (Some(v), Some(l), Some(tool), Some(bay)) =
+                    (e.vehicle_id.as_deref(), lot, e.tool_id.as_deref(), e.location.as_deref())
+                else {
+                    continue;
+                };
+                let Some(&tool_port) = port.get(tool) else { continue };
+                let own = format!("port-{bay}");
+                let (src, dst) = if lot_in.get(l).copied().unwrap_or(true) {
+                    (lot_bay.get(l).map_or_else(|| own.clone(), |b| format!("port-{b}")), tool_port.to_owned())
+                } else {
+                    (tool_port.to_owned(), own.clone())
+                };
+                let from = at.get(v).cloned().unwrap_or(own);
+                let list = runs.entry(v).or_default();
+                let (empty, line) = leg(&from, &src);
+                let t1 = e.t + empty;
+                if empty > 0.0 {
+                    list.push((py_round(e.t, 2), py_round(t1, 2), 0.0, line));
+                }
+                let (loaded, line) = leg(&src, &dst);
+                list.push((py_round(t1, 2), py_round(t1 + loaded, 2), 1.0, line));
+                at.insert(v, dst);
+            }
+            EventKind::IntrabayArrive => {
+                // blocked on the way: the loaded run ends at the arrival
+                if let Some(run) = e.vehicle_id.as_deref().and_then(|v| runs.get_mut(v)).and_then(|r| r.last_mut()) {
+                    run.1 = py_round(e.t, 2).max(run.0);
+                }
+            }
+            _ => {}
+        }
+    }
+    runs
 }
 
 /// A vehicle's loaded run under way: (vehicle, start, pickup bay center if known).
@@ -154,7 +256,8 @@ pub fn scene<'a>(layout: &'a Layout, events: &'a [SimEvent], ctx: &ExportContext
             })
             .collect()
     });
-    Scene { bays: &layout.bays, tools, rails, states, moves, vehicles, stockers }
+    let intrabay_vehicles = ctx.amhs.map_or_else(BTreeMap::new, |amhs| intrabay_runs(events, amhs));
+    Scene { bays: &layout.bays, tools, rails, states, moves, vehicles, stockers, intrabay_vehicles }
 }
 
 /// `scene.json` text, as Python's `json.dumps(scene, separators=(",", ":"))` writes it.

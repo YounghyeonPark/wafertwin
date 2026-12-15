@@ -11,6 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+wafertwin-amhs.workspace = true
 wafertwin-core.workspace = true
 wafertwin-numeric.workspace = true
 serde.workspace = true

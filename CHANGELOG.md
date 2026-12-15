@@ -161,6 +161,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Viewer: scene.json `intrabay_vehicles` (only with them): each bay
+  vehicle's runs `[t0, t1, loaded, [[x, y], ...]]` along the rail, drawn
+  as small teal boxes; `?t=H` opens the viewer paused at hour H. No schema
+  change; the scene parity cases hold (the key is absent without bay
+  vehicles). wafertwin-viewer now depends on wafertwin-amhs.
 - Schema 0.41.0: `Scenario.intrabay_blocking` (a `RailBlocking`, needs
   `intrabay_vehicles`) and event kind `intrabay_arrive` (value = minutes
   blocked), `Intrabay.mean_blocked_min`. Each bay's own vehicles block

@@ -43,6 +43,8 @@ python -m http.server                     # then open:
 # http://localhost:8000/apps/viewer/?scene=../../examples/minifab/out/scene.json
 ```
 
+Add `&t=H` to open the viewer paused at hour H.
+
 `examples/minifab/out/fab.usda` opens in usdview, NVIDIA Omniverse or Blender.
 
 ## A realistic fab: SMT2020
@@ -634,7 +636,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Spacing alone costs nothing (as on the main line); loading on the rail
   does: 4 a bay lose 8 % of the output (the wait for a vehicle grows from
   0.3 to 1.0 min), and 6 to 8 are needed to come within 3 %, where more
-  vehicles wait more behind each other but less for a free one.
+  vehicles wait more behind each other but less for a free one. The
+  viewer draws the bay vehicles along the intrabay rail, teal when loaded
+  (scene.json `intrabay_vehicles`: per vehicle `[t0, t1, loaded, [[x,
+  y], ...]]` along the rail nodes; times as the simulator's for the rail
+  distance, the loaded run ending at `intrabay_arrive` with blocking).
   `amhs.rail_graph(rails, ports)` builds a
   network from drawn rails: points within 5 cm join, a rail ending on another
   splits it, each port gets a spur to the nearest rail; ports cut off from
@@ -956,7 +962,7 @@ the individual tool:
 | `sim` / `wafertwin-sim` | M7 | Heap-based DES, batching, dispatchers (FIFO, LIFO, SPT, EDD, critical ratio, least setup, critical queue time first, work in next queue), lot priorities and super hot lots, setups and setup campaigns, LTL dedication, rework, critical queue times with start control, random process/PM/release times, breakdowns (preempt-resume), PM, condition-based maintenance policies, AMHS vehicle contention, bay buffers with stockers, sampling | Product-specific setup matrices, several lanes |
 | `analytics` / `wafertwin-analytics` | M9 | Cycle time, throughput, utilization, availability, failures, MTTR, alarms, queue time | Dashboards, scenario comparison |
 | `connect` / `wafertwin-connect` | M10 | Replay a log as live data | MES, SECS/GEM, OPC UA adapters |
-| `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles | Omniverse backend |
+| `viewer` / `wafertwin-viewer` | M8 | Scene export for `apps/viewer` (Three.js): tool states, lots in transit, AMHS vehicles, bay vehicles on the intrabay rails | Omniverse backend |
 
 ## Extending
 

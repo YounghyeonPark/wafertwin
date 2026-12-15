@@ -1081,6 +1081,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "wafertwin-amhs",
  "wafertwin-core",
  "wafertwin-numeric",
  "wafertwin-sim",

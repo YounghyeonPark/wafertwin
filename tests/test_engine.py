@@ -853,7 +853,7 @@ def test_rail_graph_from_drawn_rails():
     assert issues == ["port tool-T is not connected both ways to port-A"]
 
 
-def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2):
+def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2, tmp_path):
     groups, line, rails, _ = run2
     with pytest.raises(ValueError, match="intrabay_vehicles"):
         Scenario(id="t", intrabay_vehicles=1, deliver_to_tool_bay=True)
@@ -879,6 +879,11 @@ def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2):
     assert arrive and all(e.value >= 0 for e in arrive)
     kb = analytics.compute(blocked)
     assert kb.intrabay.mean_blocked_min is not None and kb.intrabay.mean_blocked_min >= 0
+    # the viewer draws each bay vehicle's runs along the rail
+    path = WebViewer().export(line, blocked, tmp_path, fab.equipment, ib_rails)
+    runs = json.loads(path.read_text())["intrabay_vehicles"]
+    assert set(runs) == {e.vehicle_id for e in blocked if e.kind == "intrabay_move"}
+    assert all(t0 <= t1 and loaded in (0, 1) and len(pts) >= 2 for r in runs.values() for t0, t1, loaded, pts in r)
 
 
 def test_rail_blocking(fab, run2):
