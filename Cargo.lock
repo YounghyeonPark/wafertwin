@@ -885,7 +885,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "wafertwin-amhs"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-analytics"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-capacity"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -940,7 +940,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-connect"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "schemars",
  "serde",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-equipment"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "wafertwin-core",
@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-ingest"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "calamine",
  "serde",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-layout"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-numeric"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "libm",
  "serde",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-parquet"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "parquet",
  "tempfile",
@@ -1018,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-process"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "wafertwin-core",
@@ -1027,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-py"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "pyo3",
  "serde",
@@ -1047,7 +1047,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-sensors"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-sim"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "wafertwin-viewer"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
