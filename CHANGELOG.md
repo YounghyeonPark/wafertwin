@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.7.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.6.0...v0.7.0) (2026-12-15)
+
+
+### Features
+
+* **amhs:** vehicle acceleration and deceleration (schema 0.36.0) ([2264af5](https://github.com/YounghyeonPark/wafertwin/commit/2264af55a41f446d9ecf76ce737cbef7fdb55494))
+* **sim:** pre-dispatch, a lot bound to a tool at its move's start (schema 0.37.0) ([912bc7f](https://github.com/YounghyeonPark/wafertwin/commit/912bc7ff4e4fa005df91dc0efa70b28efc606871))
+
 ## [0.6.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.5.0...v0.6.0) (2026-12-14)
 
 
