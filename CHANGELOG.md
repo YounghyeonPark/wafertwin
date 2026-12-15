@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.11.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.10.0...v0.11.0) (2026-12-15)
+
+
+### Features
+
+* **amhs:** lanes per rail edge and passing lanes at the ports (schema 0.44.0) ([542c9ee](https://github.com/YounghyeonPark/wafertwin/commit/542c9eee2cf9637a2f3166afd7e7598a655cd1da))
+* **sim:** rail lanes let vehicles overtake a loading one (schema 0.43.0) ([eec732f](https://github.com/YounghyeonPark/wafertwin/commit/eec732f1e64ccbd47c7c611b8c1b18df28ce71eb))
+
 ## [0.10.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
