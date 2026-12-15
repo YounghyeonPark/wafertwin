@@ -1005,6 +1005,11 @@ struct Sim<'a> {
     releases: Vec<Vec<f64>>,
     released: Vec<usize>,
     release_min: Vec<f64>,
+    /// `Scenario::look_ahead_steps`; above 1 lots further back are due
+    /// (forecasts, dropped once past) and releases are kept per group with
+    /// their minutes to it (`ahead_releases`, sorted by release time).
+    ahead_steps: usize,
+    ahead_releases: Vec<Vec<(f64, f64)>>,
     /// Rail blocking: edges and their occupancy.
     rail: Option<RailState>,
     /// Minutes each lot's vehicle was blocked on its way (rail blocking).
@@ -1260,6 +1265,8 @@ impl<'a> Sim<'a> {
             releases: Vec::new(),
             released: Vec::new(),
             release_min: Vec::new(),
+            ahead_steps: input.scenario.look_ahead_steps.max(1) as usize,
+            ahead_releases: Vec::new(),
             rail: None,
             blocked: HashMap::new(),
             halt: None,
@@ -1519,6 +1526,7 @@ impl<'a> Sim<'a> {
             sim.releases = vec![Vec::new(); sim.groups.len()];
             sim.released = vec![0; sim.groups.len()];
             sim.release_min = vec![0.0; sim.groups.len()];
+            sim.ahead_releases = vec![Vec::new(); sim.groups.len()];
         }
 
         // Intrabay rails: lots ride from the bay's port to a tool's load port
@@ -1640,10 +1648,22 @@ impl<'a> Sim<'a> {
             let (mut n, mut t) = (0u64, 0.0);
             let mut rng = (prod.release_dist == ReleaseDist::Exponential).then(|| tool_rng(seed, &prod.id, "release"));
             let first = sim.step_groups[sim.product_route[pi]].first().copied();
+            // more steps: the first batching group within them and the minutes to it
+            let ahead = match (sim.look_ahead && sim.ahead_steps > 1, first) {
+                (true, Some(g)) => {
+                    let to_first = sim.move_min(sim.stocker, sim.groups[g].bay);
+                    sim.ahead(sim.product_route[pi], 0).map(|(b, m)| (b, to_first + m))
+                }
+                _ => None,
+            };
             while t < horizon {
                 sim.at(t, Action::Release { product: pi, n });
                 if let (true, Some(g)) = (sim.look_ahead, first) {
-                    sim.releases[g].push(t);
+                    match ahead {
+                        Some((b, m)) => sim.ahead_releases[b].push((t, m)),
+                        None if sim.ahead_steps > 1 => {}
+                        None => sim.releases[g].push(t),
+                    }
                 }
                 n += 1;
                 t = match rng.as_mut() {
@@ -1655,6 +1675,7 @@ impl<'a> Sim<'a> {
         if sim.look_ahead {
             for g in 0..sim.groups.len() {
                 sim.releases[g].sort_by(f64::total_cmp);
+                sim.ahead_releases[g].sort_by(|a, b| a.0.total_cmp(&b.0));
                 let bay = sim.groups[g].bay;
                 sim.release_min[g] = sim.move_min(sim.stocker, bay);
             }
@@ -2525,6 +2546,30 @@ impl<'a> Sim<'a> {
         (running + self.work[g].max(0.0)) / tools.len().max(1) as f64
     }
 
+    /// Look-ahead batching over several steps: the first batching group
+    /// among the route's steps from `step` on (at most `ahead_steps`) and
+    /// the minutes from arriving at `step`'s group to arriving there: each
+    /// step before it its queue (lots queued x minutes a lot / tools), its
+    /// process and the move on.
+    fn ahead(&mut self, route: usize, step: usize) -> Option<(usize, f64)> {
+        let groups = self.step_groups[route].clone();
+        let mut minutes = 0.0;
+        for j in step..(step + self.ahead_steps).min(groups.len()) {
+            let g = groups[j];
+            if self.batching[g] {
+                return Some((g, minutes));
+            }
+            let s = &self.routes[route].steps[j];
+            let per_lot = s.process_time_min / f64::from(s.batch_size_lots.max(1));
+            let queued = self.groups[g].queue.len() as f64;
+            minutes += s.process_time_min + queued * per_lot / self.members[g].len().max(1) as f64;
+            if let Some(&next) = groups.get(j + 1) {
+                minutes += self.move_min(Some(self.groups[g].bay), self.groups[next].bay);
+            }
+        }
+        None
+    }
+
     /// Look-ahead batching: `lot` is due at `group` (if it batches) at `eta`,
     /// and no longer at the one it was due at.
     fn expect(&mut self, lot: usize, group: Option<usize>, eta: f64) {
@@ -2678,7 +2723,16 @@ impl<'a> Sim<'a> {
             // due at its group, unless it goes to a stocker first
             let due = if self.lots[lot].park.is_some() { None } else { group };
             let eta = now + self.move_min(self.lots[lot].bay, dst);
-            self.expect(lot, due, eta);
+            if self.ahead_steps > 1 && due.is_some() {
+                // or at a batching group a few steps on
+                let (route, step) = (self.lots[lot].route, self.lots[lot].step);
+                match self.ahead(route, step) {
+                    Some((g, m)) => self.expect(lot, Some(g), eta + m),
+                    None => self.expect(lot, None, eta),
+                }
+            } else {
+                self.expect(lot, due, eta);
+            }
         }
         if self.lots[lot].rank.0 {
             self.reserve(lot, group, now);
@@ -3008,13 +3062,28 @@ impl<'a> Sim<'a> {
             let deadline = now + max_wait - oldest_wait;
             let start_now = self.look_ahead && waiting < batch_size && {
                 // due: lots on their way or in process, and lots still to be released
-                let mut etas: Vec<f64> = self.due[gi].values().copied().filter(|&t| t <= deadline).collect();
-                let (rel, k) = (&self.releases[gi], &mut self.released[gi]);
-                while *k < rel.len() && rel[*k] < now {
-                    *k += 1;
+                let mut etas: Vec<f64> = if self.ahead_steps > 1 {
+                    // forecasts already past are stale: the lot is held up somewhere
+                    self.due[gi].values().copied().filter(|&t| t <= deadline && t >= now).collect()
+                } else {
+                    self.due[gi].values().copied().filter(|&t| t <= deadline).collect()
+                };
+                if self.ahead_steps > 1 {
+                    let (rel, k) = (&self.ahead_releases[gi], &mut self.released[gi]);
+                    while *k < rel.len() && rel[*k].0 < now {
+                        *k += 1;
+                    }
+                    // a lot is due no earlier than its release
+                    let soon = rel[*k..].iter().take_while(|r| r.0 <= deadline);
+                    etas.extend(soon.map(|&(t, m)| t + m).filter(|&t| t <= deadline));
+                } else {
+                    let (rel, k) = (&self.releases[gi], &mut self.released[gi]);
+                    while *k < rel.len() && rel[*k] < now {
+                        *k += 1;
+                    }
+                    let travel = self.release_min[gi];
+                    etas.extend(rel[*k..].iter().map(|&t| t + travel).take_while(|&t| t <= deadline));
                 }
-                let travel = self.release_min[gi];
-                etas.extend(rel[*k..].iter().map(|&t| t + travel).take_while(|&t| t <= deadline));
                 !waiting_pays(&etas, now, waiting, batch_size, process_time)
             };
             if !super_hot && waiting < batch_size && oldest_wait < max_wait && !start_now {
@@ -3204,9 +3273,17 @@ impl<'a> Sim<'a> {
                 // due at their next step's group when the job ends and they have moved
                 for &lot in &batch {
                     let l = &self.lots[lot];
-                    let Some(&next) = self.step_groups[l.route].get(l.step + 1) else { continue };
+                    let (route, step) = (l.route, l.step);
+                    let Some(&next) = self.step_groups[route].get(step + 1) else { continue };
                     let eta = end + self.move_min(Some(self.groups[gi].bay), self.groups[next].bay);
-                    self.expect(lot, Some(next), eta);
+                    if self.ahead_steps > 1 {
+                        match self.ahead(route, step + 1) {
+                            Some((g, m)) => self.expect(lot, Some(g), eta + m),
+                            None => self.expect(lot, None, eta),
+                        }
+                    } else {
+                        self.expect(lot, Some(next), eta);
+                    }
                 }
             }
             let taken = batch.len();

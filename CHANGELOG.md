@@ -184,6 +184,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.45.0: `Scenario.look_ahead_steps` (default 1; needs
+  `batch_policy` look_ahead). Look-ahead batching counts lots up to that
+  many steps back, due at their forecast arrival (queue, process and move
+  minutes of the steps between). CLI `--look-ahead-steps N`, Python
+  `run(look_ahead_steps=)`. No measurable gain on the mini, large and
+  HVLM fabs (HVLM seeds 0-2: CT 787.7 h at 1 step, 785.5 h at 3).
+
 - Fix: `widen_at_ports` also widens at bay ports (`port-{bay}`, junctions
   on SMAT2022 rails) and stockers, where outward intrabay rides unload;
   the bay entries were left one lane. HVLM, 4 vehicles a bay, seeds 0-2:

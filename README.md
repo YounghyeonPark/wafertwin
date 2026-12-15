@@ -731,8 +731,21 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   On the large synthetic fab (30 days, spine, 60 vehicles) the gain is
   small: 139.8 -> 139.4 h at 85 % planned utilization, 154.7 -> 154.5 h at
-  95 %. Its batches fill quickly anyway. The look-ahead sees one step back,
-  so a lot still waiting upstream counts only once its job has started.
+  95 %. Its batches fill quickly anyway. `Scenario.look_ahead_steps` N
+  (CLI `--look-ahead-steps N`, with the look-ahead; default 1) also counts
+  lots up to N steps back on their route: due at their arrival at the step
+  they head for plus, for each step before the batching one, its queue
+  (lots queued x minutes a lot / tools), its process time and the move on;
+  a forecast already past is dropped (the lot is held up), and releases
+  count where their first batching step within N lies. It pays where a
+  batch step follows short single-lot steps (test: X 30 min, A 5 min, B
+  batches of 2 for 120 min: 1.33 -> 2 lots a job). On the fabs here it
+  changes nothing measurable: mini fab 60 days 12.83 h at 1, 2 and 3
+  steps; large fab 30 days 138.2 / 138.1 / 138.1 h (max wait 138.0);
+  HVLM 90 days, seeds 0-2, 2,669 / 787.7 h at 1 step, 2,668 / 786.3 at 2,
+  2,671 / 785.5 at 3 (seed spread +/- 25 lots, 4 h); 5 steps 2,675 / 789.9
+  (seed 0). Their batch steps are fed by queues whose waits the forecast
+  guesses, so the lots it adds are rarely in time.
 - The `winq` dispatcher (work in next queue) picks the lot whose next
   step's tool group has the least work waiting per tool: what its running
   jobs have left, plus the lots queued there or on their way. It keeps tools

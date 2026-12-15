@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.44.0";
+pub const SCHEMA_VERSION: &str = "0.45.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1325,6 +1325,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "is_max_wait")]
     #[schemars(extend("default" = "max_wait"))]
     pub batch_policy: BatchPolicy,
+    /// Look-ahead batching counts the lots due within this many steps of their route (1: lots on their way to the batching step or in process just before it); a lot further back is due at its arrival plus each step's queue, process and move minutes in between
+    #[serde(default = "d_one_u32", skip_serializing_if = "is_one_u32")]
+    #[schemars(range(min = 1), extend("default" = 1))]
+    pub look_ahead_steps: u32,
     /// Release control: planned releases wait while the line holds wip_lots lots (CONWIP) or while the work waiting for the bottleneck exceeds bottleneck_h hours a tool
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_control: Option<ReleaseControl>,
@@ -1541,6 +1545,7 @@ impl Scenario {
             rail_blocking: None,
             bay_buffer: None,
             batch_policy: BatchPolicy::MaxWait,
+            look_ahead_steps: 1,
             release_control: None,
             reserve_ahead: false,
             deliver_to_tool_bay: false,
@@ -1586,6 +1591,13 @@ impl Validate for Scenario {
         }
         if let Some(r) = &self.release_control {
             r.check(&format!("{path}.release_control"), issues);
+        }
+        if self.look_ahead_steps == 0 {
+            Checker::new(path, issues).fail("look_ahead_steps", "must be at least 1".into());
+        }
+        if self.look_ahead_steps > 1 && self.batch_policy != BatchPolicy::LookAhead {
+            Checker::new(path, issues)
+                .fail("look_ahead_steps", "look_ahead_steps needs batch_policy look_ahead".into());
         }
         if self.send_to_free_tool && !self.deliver_to_tool_bay {
             Checker::new(path, issues).fail("send_to_free_tool", "send_to_free_tool needs deliver_to_tool_bay".into());

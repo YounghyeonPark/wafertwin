@@ -102,6 +102,8 @@ pub struct Options {
     pub layout_rows: Option<String>,
     /// Batch policy (`max_wait` or `look_ahead`).
     pub batch_policy: BatchPolicy,
+    /// Steps look-ahead batching looks back ([`Scenario::look_ahead_steps`]).
+    pub look_ahead_steps: u32,
     /// Dispatching rule for every tool group (`None`: each group's own).
     pub dispatch_rule: Option<String>,
     /// CONWIP release control: at most this many lots in the line.
@@ -203,6 +205,7 @@ impl Default for Options {
             solver: BayGridSolver::NAME.into(),
             layout_rows: None,
             batch_policy: BatchPolicy::MaxWait,
+            look_ahead_steps: 1,
             dispatch_rule: None,
             conwip: None,
             bottleneck_h: None,
@@ -472,6 +475,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             v
         });
         v_.batch_policy = opts.batch_policy;
+        v_.look_ahead_steps = opts.look_ahead_steps;
         v_.release_control = (opts.conwip.is_some() || opts.bottleneck_h.is_some()).then(|| {
             let mut v = ReleaseControl::default();
             v.wip_lots = opts.conwip;

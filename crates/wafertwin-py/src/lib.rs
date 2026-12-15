@@ -912,7 +912,7 @@ struct RunOptions(wafertwin_cli::Options);
                     stocker=false, intrabay=false, rail_blocking_m=None, ports_on_line=false,
                     solver="bay-grid", bay_buffer=None, stocker_lots=0, stocker_handling_min=0.0,
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
-                    batch_policy="max_wait", dispatch_rule=None, conwip=None,
+                    batch_policy="max_wait", look_ahead_steps=1, dispatch_rule=None, conwip=None,
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     intrabay_blocking_m=None, intrabay_ports_on_line=false,
@@ -941,6 +941,7 @@ fn run_options(
     hold_at_origin: bool,
     layout_rows: Option<String>,
     batch_policy: &str,
+    look_ahead_steps: u32,
     dispatch_rule: Option<String>,
     conwip: Option<u32>,
     bottleneck_h: Option<f64>,
@@ -992,6 +993,7 @@ fn run_options(
         v.layout_rows = layout_rows;
         v.batch_policy = serde_json::from_value(serde_json::Value::String(batch_policy.into()))
             .map_err(|e| err("batch_policy", e))?;
+        v.look_ahead_steps = look_ahead_steps;
         v.dispatch_rule = dispatch_rule;
         v.conwip = conwip;
         v.bottleneck_h = bottleneck_h;

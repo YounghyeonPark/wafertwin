@@ -133,7 +133,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.44.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.45.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -191,6 +191,13 @@
       "description": "Vehicles of each bay's own on its intrabay rail: a lot rides one from the bay's port to its tool's load port at track-in and back at track-out, waiting for a free one (0: the lots ride without vehicles; needs intrabay rails; not with deliver_to_tool_bay)",
       "format": "uint32",
       "minimum": 0,
+      "type": "integer"
+    },
+    "look_ahead_steps": {
+      "default": 1,
+      "description": "Look-ahead batching counts the lots due within this many steps of their route (1: lots on their way to the batching step or in process just before it); a lot further back is due at its arrival plus each step's queue, process and move minutes in between",
+      "format": "uint32",
+      "minimum": 1,
       "type": "integer"
     },
     "maintenance_policy": {
@@ -284,5 +291,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.44.0"
+  "x-wafertwin-schema-version": "0.45.0"
 }

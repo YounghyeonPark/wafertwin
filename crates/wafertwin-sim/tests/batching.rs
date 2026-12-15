@@ -15,6 +15,17 @@ const MONTH_MIN: f64 = 30.0 * 24.0 * 60.0;
 /// A line of steps `(group, tools, batch size, minutes)`; one lot every
 /// `every` minutes; fixed 1-minute moves; 5 days.
 fn simulate(steps: &[(&str, u32, u32, f64)], every: f64, max_wait: f64, policy: BatchPolicy) -> Vec<SimEvent> {
+    simulate_ahead(steps, every, max_wait, policy, 1)
+}
+
+/// As `simulate`, looking `look_ahead_steps` steps back for lots due.
+fn simulate_ahead(
+    steps: &[(&str, u32, u32, f64)],
+    every: f64,
+    max_wait: f64,
+    policy: BatchPolicy,
+    look_ahead_steps: u32,
+) -> Vec<SimEvent> {
     let products: Vec<ProductSpec> = vec![
         from_value(
             json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
@@ -76,6 +87,7 @@ fn simulate(steps: &[(&str, u32, u32, f64)], every: f64, max_wait: f64, policy: 
         v.transport_min = Some(1.0);
         v.max_batch_wait_min = max_wait;
         v.batch_policy = policy;
+        v.look_ahead_steps = look_ahead_steps;
         v
     };
     let mut registry = Registry::new();
@@ -157,4 +169,41 @@ fn a_batch_waits_for_lots_in_process_at_the_step_before() {
     // time per lot ((10 + 5) / 2 > 5): B starts each lot at once
     let quick = simulate(&[("A", 2, 1, 25.0), ("B", 3, 2, 5.0)], 10.0, 60.0, BatchPolicy::LookAhead);
     assert!(jobs(&quick, "B").iter().all(|&n| n == 1), "{:?}", jobs(&quick, "B"));
+}
+
+#[test]
+fn a_batch_waits_for_lots_two_steps_back_when_it_looks_that_far() {
+    // a lot every 30 min through X (30 min) and A (5 min) to B (batches of 2
+    // for 120 min): when a lot reaches B its partner is in process at X, two
+    // steps back, due ~30 min later; (30 + 120) / 2 < 120 pays
+    let steps = [("X", 1, 1, 30.0), ("A", 1, 1, 5.0), ("B", 3, 2, 120.0)];
+    let one = simulate(&steps, 30.0, 60.0, BatchPolicy::LookAhead);
+    let two = simulate_ahead(&steps, 30.0, 60.0, BatchPolicy::LookAhead, 2);
+    // one step: nothing due at B in sight, a lot runs alone unless the
+    // three tools are busy (1.33 lots a job)
+    assert!(mean(&jobs(&one, "B")) < 1.4, "{:?}", jobs(&one, "B"));
+    assert!(mean(&jobs(&two, "B")) > 1.9, "{:?}", jobs(&two, "B"));
+    // the same lots through, B busy half as long
+    let shipped = |ev: &[SimEvent]| ev.iter().filter(|e| e.kind == EventKind::LotShip).count();
+    assert!(shipped(&two) + 2 >= shipped(&one), "{} vs {}", shipped(&two), shipped(&one));
+}
+
+#[test]
+fn one_step_ahead_is_the_look_ahead_as_before() {
+    let steps = [("A", 2, 1, 25.0), ("B", 3, 2, 120.0)];
+    let a = simulate(&steps, 10.0, 60.0, BatchPolicy::LookAhead);
+    let b = simulate_ahead(&steps, 10.0, 60.0, BatchPolicy::LookAhead, 1);
+    assert_eq!(a, b);
+    // further than the route is long: the same decisions as two steps
+    let c = simulate_ahead(&steps, 10.0, 60.0, BatchPolicy::LookAhead, 2);
+    let d = simulate_ahead(&steps, 10.0, 60.0, BatchPolicy::LookAhead, 9);
+    assert_eq!(c, d);
+}
+
+#[test]
+fn look_ahead_steps_need_the_look_ahead_policy() {
+    let mut s = Scenario::new("s");
+    s.look_ahead_steps = 2;
+    let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("look_ahead_steps needs batch_policy look_ahead"), "{err}");
 }

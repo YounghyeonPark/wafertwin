@@ -25,7 +25,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--intrabay-ports-on-line] [--intrabay-single-track] [--intrabay-lanes N]]]] [--lanes N] [--port-lanes N]
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
-                   [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
+                   [--batch-policy max_wait|look_ahead [--look-ahead-steps N]] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
                    [--deliver-to-tool-bay [--send-to-free-tool | --pre-dispatch]]
                    [--transport-min M [--transport-offset O]]
@@ -68,7 +68,9 @@ time; --transport-offset O draws each move uniformly within M +/- O (SMT2020:
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
 ls, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
-for the lots due before the maximum wait takes fewer tool minutes per lot.
+for the lots due before the maximum wait takes fewer tool minutes per lot;
+--look-ahead-steps N also counts lots up to N steps back on their route
+(default 1: on their way or in process at the step before).
 --layout-rows R gives them R rows of bays instead of as few as fit; best tries
 every row count whose bays fit the cleanroom and keeps the shortest flow distance.
 --format parquet writes events.parquet and sensors*.parquet instead of
@@ -427,6 +429,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
                     other => return Err(format!("--batch-policy: max_wait or look_ahead, not {other}")),
                 }
             }
+            "--look-ahead-steps" => {
+                opts.look_ahead_steps = value(a)?.parse().map_err(|e| format!("--look-ahead-steps: {e}"))?;
+            }
             "--rail-blocking" => opts.rail_blocking_m = Some(num(a, value(a)?)?),
             "--scene-hours" => opts.scene_hours = Some(num(a, value(a)?)?),
             "--vehicles" => opts.vehicles = Some(value(a)?.parse().map_err(|e| format!("--vehicles: {e}"))?),
@@ -465,6 +470,12 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
     }
     if opts.lanes == 0 || opts.intrabay_lanes == 0 {
         return Err("--lanes and --intrabay-lanes must be at least 1".into());
+    }
+    if opts.look_ahead_steps == 0 {
+        return Err("--look-ahead-steps must be at least 1".into());
+    }
+    if opts.look_ahead_steps > 1 && opts.batch_policy != wafertwin_core::BatchPolicy::LookAhead {
+        return Err("--look-ahead-steps needs --batch-policy look_ahead".into());
     }
     if opts.port_lanes == Some(0) {
         return Err("--port-lanes must be at least 1".into());

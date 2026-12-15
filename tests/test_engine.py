@@ -943,6 +943,12 @@ def test_look_ahead_batching(fab, run2):
     assert ct["look_ahead"] < ct["max_wait"]  # WET stops waiting for partners that come too late
     with pytest.raises(ValueError):
         Scenario(id="t", batch_policy="fill")
+    # looking further back: a valid run, and only with the look-ahead
+    scenario = Scenario(id="t", horizon_h=24 * 14, batch_policy="look_ahead", look_ahead_steps=3)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment)
+    assert analytics.compute(events, tg).lots_shipped > 0
+    with pytest.raises(ValueError, match="look_ahead_steps needs"):
+        Scenario(id="t", look_ahead_steps=2)
 
 
 def test_bay_buffer(fab, run2):

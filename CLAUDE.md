@@ -609,8 +609,16 @@ for the rest.
    13.97 h, half-full 240-min furnace runs) and did not see releases
    (FURNACE is the first step). Mini fab 60 days: 13.37 -> 12.83 h (WET
    queue 24 -> 0 min); large fab ~0.3 h (tests
-   `crates/wafertwin-sim/tests/batching.rs`). Open: seeing further back
-   than one step, a batch rule that weighs lot waiting time.
+   `crates/wafertwin-sim/tests/batching.rs`). Several steps done
+   2026-12-15, schema 0.45.0: `Scenario.look_ahead_steps` (CLI
+   `--look-ahead-steps`, py `look_ahead_steps`; > 1 needs look_ahead):
+   `Sim::ahead(route, step)` = first batching group within the steps
+   and minutes (queue x per-lot / tools + process + move each step
+   before); used in `transport` and at job start only when > 1 (else the
+   old code: goldens hold); `ahead_releases` (t, minutes) per group;
+   forecasts < now dropped. Test X/A/B: 1.33 -> 2 lots a job. No gain on
+   mini (12.83 h), large (138.1 h), HVLM seeds 0-2 (787.7 / 786.3 /
+   785.5 h at 1/2/3). Open: a batch rule that weighs lot waiting time.
    Dispatcher `winq` done 2026-12-13 (no schema change; plugin API:
    `QueueEntry.next_work_min`, `Dispatcher::needs_next_work` default false):
    sim keeps `work[g]` (process min per lot of lots moving to / queued at g:

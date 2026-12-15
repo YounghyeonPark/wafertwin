@@ -101,7 +101,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.44.0/Layout.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.45.0/Layout.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Bays and tool placements of one site.",
@@ -145,5 +145,5 @@
   ],
   "title": "Layout",
   "type": "object",
-  "x-wafertwin-schema-version": "0.44.0"
+  "x-wafertwin-schema-version": "0.45.0"
 }
