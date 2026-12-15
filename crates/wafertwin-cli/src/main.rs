@@ -21,7 +21,7 @@ use wafertwin_cli::{Control, Format, Options, Trial, Tuning, report, run_example
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
                    [--format text|parquet [--stream]] [--alarms-apart] [--scene-hours H] [--vehicles N] [--rail-blocking M]
-                   [--ports-on-line] [--stocker] [--intrabay] [--vehicle-accel A [--vehicle-decel D]]
+                   [--ports-on-line] [--stocker] [--intrabay [--intrabay-vehicles N]] [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead] [--dispatch RULE] [--conwip N]
                    [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
@@ -96,7 +96,9 @@ takes no job (BLOCKED) until one leaves.
 --smat takes the bays, tool placements, stockers and OHT rails (intrabay
 included) from a SMAT2022 workbook of the same model as SPEC.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
-ride from the bay's port to the tool and back.
+ride from the bay's port to the tool and back. --intrabay-vehicles N (with it
+or --smat) gives each bay N vehicles of its own for those rides; lots wait for
+a free one.
 
        wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]
 
@@ -365,6 +367,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--no-failures" => opts.failures = false,
             "--stocker" => opts.stocker = true,
             "--intrabay" => opts.intrabay = true,
+            "--intrabay-vehicles" => {
+                opts.intrabay_vehicles = value(a)?.parse().map_err(|e| format!("--intrabay-vehicles: {e}"))?;
+            }
             "--ports-on-line" => opts.ports_on_line = true,
             "--bay-buffer" => opts.bay_buffer = Some(value(a)?.parse().map_err(|e| format!("--bay-buffer: {e}"))?),
             "--stocker-lots" => opts.stocker_lots = value(a)?.parse().map_err(|e| format!("--stocker-lots: {e}"))?,
@@ -420,6 +425,9 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             s if spec.is_none() => spec = Some(PathBuf::from(s)),
             s => return Err(format!("unexpected argument {s:?}")),
         }
+    }
+    if opts.intrabay_vehicles > 0 && !opts.intrabay && opts.smat.is_none() {
+        return Err("--intrabay-vehicles needs --intrabay or --smat".into());
     }
     if opts.vehicle_decel_m_s2.is_some() && opts.vehicle_accel_m_s2.is_none() {
         return Err("--vehicle-decel needs --vehicle-accel".into());

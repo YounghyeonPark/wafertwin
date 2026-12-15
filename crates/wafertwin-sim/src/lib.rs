@@ -449,6 +449,14 @@ enum Action {
     Delivered {
         lot: usize,
     },
+    /// A bay's own vehicle has taken a lot to (`inward`) or from a tool's load port.
+    IntrabayDone {
+        bay: usize,
+        vehicle: usize,
+        lot: usize,
+        tool: usize,
+        inward: bool,
+    },
     SetupDone {
         tool: usize,
         epoch: u64,
@@ -652,6 +660,25 @@ struct Tool<'a> {
     /// Lots bound to it (`Scenario::pre_dispatch`) and their process minutes.
     bound: Vec<usize>,
     bound_min: f64,
+    /// Its load port's node on the intrabay rail.
+    port_node: Option<Name>,
+}
+
+/// A bay's own vehicle on its intrabay rail (`Scenario::intrabay_vehicles`).
+struct IbVehicle {
+    id: Name,
+    /// Rail node it stands at or is heading to.
+    at: Name,
+    busy: bool,
+}
+
+/// A lot's ride between its bay's port and a tool's load port, waiting for
+/// an intrabay vehicle since `since`.
+struct IbLeg {
+    lot: usize,
+    tool: usize,
+    inward: bool,
+    since: f64,
 }
 
 /// An AMHS vehicle (`Scenario::vehicle_contention`).
@@ -802,6 +829,12 @@ struct Sim<'a> {
     to_free_tool: bool,
     /// Lots are bound to a tool at their move's start (`Scenario::pre_dispatch`).
     pre_dispatch: bool,
+    /// Each bay's own vehicles (`Scenario::intrabay_vehicles`; empty: none).
+    ib: Vec<Vec<IbVehicle>>,
+    /// Per bay the legs waiting for one of them, first come first served.
+    ib_queue: Vec<VecDeque<IbLeg>>,
+    /// Minutes an intrabay vehicle drives empty between two rail nodes.
+    ib_empty: HashMap<(Name, Name), f64>,
     wip_cap: Option<usize>,
     in_line: usize,
     orders: VecDeque<(usize, u64, f64)>,
@@ -1055,6 +1088,9 @@ impl<'a> Sim<'a> {
             to_tool_bay: input.scenario.deliver_to_tool_bay,
             to_free_tool: input.scenario.send_to_free_tool,
             pre_dispatch: input.scenario.pre_dispatch,
+            ib: Vec::new(),
+            ib_queue: Vec::new(),
+            ib_empty: HashMap::new(),
             wip_cap: input.scenario.release_control.as_ref().and_then(|r| r.wip_lots).map(|n| n.max(1) as usize),
             in_line: 0,
             orders: VecDeque::new(),
@@ -1159,6 +1195,7 @@ impl<'a> Sim<'a> {
                     aimed: 0,
                     bound: Vec::new(),
                     bound_min: 0.0,
+                    port_node: None,
                 });
             }
             let dispatcher = registry.dispatchers.get(&tg.dispatch_rule)?;
@@ -1351,6 +1388,7 @@ impl<'a> Sim<'a> {
                 if !outward.is_finite() {
                     return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                 }
+                sim.tools[t].port_node = Some(port.into());
                 sim.tools[t].intrabay = Some((
                     HANDLING_MIN + inward / per_min + amhs.ramp_min(inward),
                     HANDLING_MIN + outward / per_min + amhs.ramp_min(outward),
@@ -1362,6 +1400,28 @@ impl<'a> Sim<'a> {
                         return Err(SimError::NoIntrabayPath { bay: own, port: port.to_owned() });
                     }
                     sim.tools[t].own_in = HANDLING_MIN + own_in / per_min + amhs.ramp_min(own_in);
+                }
+            }
+        }
+
+        // Intrabay vehicles: so many in each bay with tools on its intrabay rail
+        if input.scenario.intrabay_vehicles > 0 {
+            sim.ib = (0..sim.bays.len()).map(|_| Vec::new()).collect();
+            sim.ib_queue = (0..sim.bays.len()).map(|_| VecDeque::new()).collect();
+            for t in 0..sim.tools.len() {
+                if sim.tools[t].intrabay.is_none() {
+                    continue;
+                }
+                let bay = sim.tool_bay(t);
+                if sim.ib[bay].is_empty() {
+                    let at: Name = format!("port-{}", sim.bays[bay]).into();
+                    sim.ib[bay] = (0..input.scenario.intrabay_vehicles)
+                        .map(|k| IbVehicle {
+                            id: format!("IB-{}-{:02}", sim.bays[bay], k + 1).into(),
+                            at: at.clone(),
+                            busy: false,
+                        })
+                        .collect();
                 }
             }
         }
@@ -2336,13 +2396,19 @@ impl<'a> Sim<'a> {
         e.value = self.blocked.remove(&lot);
         self.events.push(e);
         let own_in = self.in_min(tool);
+        self.at_tool(tool, now, own_in);
+    }
+
+    /// One of a waiting job's lots got there; with the last, the job is
+    /// timed: processing starts after the setup and `in_min` from now.
+    fn at_tool(&mut self, tool: usize, now: f64, in_min: f64) {
         let tl = &mut self.tools[tool];
         let job = tl.job.as_mut().expect("a delivery is for a job");
         job.waiting -= 1;
         if job.waiting > 0 {
             return;
         }
-        job.prod_at = (job.start + job.setup_min).max(now + own_in).max(job.paused_until);
+        job.prod_at = (job.start + job.setup_min).max(now + in_min).max(job.paused_until);
         job.end = job.prod_at + job.process_min;
         let (prod_at, end, epoch) = (job.prod_at, job.end, tl.epoch);
         let down = tl.down || tl.in_pm;
@@ -2355,6 +2421,14 @@ impl<'a> Sim<'a> {
     }
 
     fn transport(&mut self, lot: usize, now: f64) {
+        // with intrabay vehicles, first from the tool's load port to the bay's port
+        if !self.ib.is_empty()
+            && let Some(t) = self.lots[lot].from_tool
+            && self.tools[t].intrabay.is_some()
+        {
+            self.request_leg(lot, t, false, now);
+            return;
+        }
         let (group, _) = self.destination(lot);
         if let (Some(cap), Some(g)) = (self.buffer.as_ref(), group) {
             // a full bay: to the nearest stocker instead (not super hot lots)
@@ -2447,6 +2521,75 @@ impl<'a> Sim<'a> {
         self.events.push(e);
         let arrive = self.arrival(lot, group);
         self.at(now + dt, arrive);
+    }
+
+    /// Asks for an intrabay vehicle of the tool's bay for the lot's ride to
+    /// (`inward`) or from the tool's load port.
+    fn request_leg(&mut self, lot: usize, tool: usize, inward: bool, now: f64) {
+        let bay = self.tool_bay(tool);
+        self.ib_queue[bay].push_back(IbLeg { lot, tool, inward, since: now });
+        self.dispatch_ib(bay, now);
+    }
+
+    /// Rail nodes a ride starts and ends at: the group's bay port and the
+    /// tool's load port inward, the load port and its bay's port outward.
+    fn leg_ends(&self, leg: &IbLeg) -> (Name, Name) {
+        let tl = &self.tools[leg.tool];
+        let port = tl.port_node.clone().expect("a tool with intrabay times has a load port");
+        if leg.inward {
+            (format!("port-{}", self.bays[self.groups[tl.group].bay]).into(), port)
+        } else {
+            (port, format!("port-{}", self.bays[self.tool_bay(leg.tool)]).into())
+        }
+    }
+
+    /// Minutes an intrabay vehicle drives empty from `from` to `to`.
+    fn ib_empty_min(&mut self, from: &Name, to: &Name) -> f64 {
+        if from == to {
+            return 0.0;
+        }
+        let amhs = self.input.amhs.expect("intrabay rails have a graph");
+        *self.ib_empty.entry((from.clone(), to.clone())).or_insert_with(|| {
+            let d = travel_path_m(amhs, from, to);
+            if d.is_finite() { d / amhs.vehicle_speed_m_s / 60.0 + amhs.ramp_min(d) } else { f64::INFINITY }
+        })
+    }
+
+    /// Sends the bay's free intrabay vehicles to its waiting rides, first
+    /// come first served, each the free vehicle nearest to the ride's start.
+    fn dispatch_ib(&mut self, bay: usize, now: f64) {
+        while let Some(leg) = self.ib_queue[bay].front() {
+            let (src, dst) = self.leg_ends(leg);
+            let mut best: Option<(usize, f64)> = None;
+            for v in 0..self.ib[bay].len() {
+                if self.ib[bay][v].busy {
+                    continue;
+                }
+                let at = self.ib[bay][v].at.clone();
+                let m = self.ib_empty_min(&at, &src);
+                if best.is_none_or(|(_, b)| m < b) {
+                    best = Some((v, m));
+                }
+            }
+            let Some((v, empty)) = best else { return };
+            let leg = self.ib_queue[bay].pop_front().expect("checked");
+            let (inward, outward) = self.tools[leg.tool].intrabay.expect("a ride is on an intrabay rail");
+            let loaded = if leg.inward { inward } else { outward };
+            let veh = &mut self.ib[bay][v];
+            veh.busy = true;
+            veh.at = dst;
+            let vehicle_id = veh.id.clone();
+            let mut e = event(now, EventKind::IntrabayMove);
+            e.lot_id = Some(self.lots[leg.lot].id.clone());
+            e.tool_id = Some(self.tools[leg.tool].id.clone());
+            e.vehicle_id = Some(vehicle_id);
+            e.location = Some(self.bays[bay].clone());
+            e.value = Some(now - leg.since);
+            self.events.push(e);
+            let done = Action::IntrabayDone { bay, vehicle: v, lot: leg.lot, tool: leg.tool, inward: leg.inward };
+            let empty = if empty.is_finite() { empty } else { 0.0 };
+            self.at(now + empty + loaded, done);
+        }
     }
 
     fn try_start(&mut self, gi: usize, now: f64) {
@@ -2636,8 +2779,10 @@ impl<'a> Sim<'a> {
                 Vec::new()
             };
             let to_bay = !rides.is_empty();
+            // intrabay vehicles carry the lots to the load port
+            let ib_in = !self.ib.is_empty() && !to_bay && self.tools[tool].intrabay.is_some();
             let deliver_min = match self.tools[tool].intrabay {
-                _ if to_bay => f64::INFINITY,
+                _ if to_bay || ib_in => f64::INFINITY,
                 _ if self.to_free_tool || self.pre_dispatch => self.in_min(tool),
                 inward => inward.map_or(0.0, |(inward, _)| inward),
             };
@@ -2697,12 +2842,12 @@ impl<'a> Sim<'a> {
                 }
             }
             let taken = batch.len();
-            if to_bay {
+            if to_bay || ib_in {
                 for &lot in &rides {
                     self.lots[lot].to_tool = Some(tool);
                 }
-                let waiting = rides.len();
-                let lots = rides;
+                let lots = if to_bay { rides } else { batch.clone() };
+                let waiting = lots.len();
                 self.tools[tool].job = Some(Job {
                     batch,
                     end,
@@ -2719,7 +2864,11 @@ impl<'a> Sim<'a> {
                     self.unpark(bay, now);
                 }
                 for lot in lots {
-                    self.deliver(lot, now);
+                    if to_bay {
+                        self.deliver(lot, now);
+                    } else {
+                        self.request_leg(lot, tool, true, now);
+                    }
                 }
                 continue;
             }
@@ -3172,6 +3321,16 @@ impl<'a> Sim<'a> {
                     }
                 }
                 Action::Delivered { lot } => self.delivered(lot, now),
+                Action::IntrabayDone { bay, vehicle, lot, tool, inward } => {
+                    self.ib[bay][vehicle].busy = false;
+                    if inward {
+                        self.at_tool(tool, now, 0.0);
+                    } else {
+                        self.lots[lot].from_tool = None;
+                        self.transport(lot, now);
+                    }
+                    self.dispatch_ib(bay, now);
+                }
                 Action::SetupDone { tool, epoch } => {
                     if epoch == self.tools[tool].epoch {
                         self.emit_tool_state(now, tool, "PROD");

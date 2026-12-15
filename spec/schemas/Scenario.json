@@ -121,7 +121,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.38.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.39.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -162,6 +162,13 @@
     "id": {
       "description": "Scenario id.",
       "type": "string"
+    },
+    "intrabay_vehicles": {
+      "default": 0,
+      "description": "Vehicles of each bay's own on its intrabay rail: a lot rides one from the bay's port to its tool's load port at track-in and back at track-out, waiting for a free one (0: the lots ride without vehicles; needs intrabay rails; not with deliver_to_tool_bay)",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
     },
     "maintenance_policy": {
       "description": "Maintenance policy plugin that answers condition alarms (e.g. 'predictive'); none = alarms are only recorded",
@@ -254,5 +261,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.38.0"
+  "x-wafertwin-schema-version": "0.39.0"
 }

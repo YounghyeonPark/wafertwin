@@ -215,3 +215,4 @@
 {"t":1322.5,"kind":"move_start","lot_id":"P1-L00004","location":"bay-ETCH","value":2.5,"vehicle_id":"V003","source":"sim"}
 {"t":1330.0,"kind":"store","lot_id":"P1-L00005","step_id":"S3","location":"BUFFER-0","source":"sim"}
 {"t":1372.5,"kind":"retrieve","lot_id":"P1-L00005","step_id":"S3","location":"BUFFER-0","value":42.5,"source":"sim"}
+{"t":1380.0,"kind":"intrabay_move","lot_id":"P1-L00005","tool_id":"LITHO-01","location":"bay-LITHO","value":1.5,"vehicle_id":"IB-bay-LITHO-01","source":"sim"}

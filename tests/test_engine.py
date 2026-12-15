@@ -851,6 +851,25 @@ def test_rail_graph_from_drawn_rails():
     assert issues == ["port tool-T is not connected both ways to port-A"]
 
 
+def test_intrabay_vehicles_carry_lots_to_the_load_ports(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValueError, match="intrabay_vehicles"):
+        Scenario(id="t", intrabay_vehicles=1, deliver_to_tool_bay=True)
+    ib_rails, _ = amhs.add_intrabay(rails, line, groups, fab.equipment)
+
+    def run(n):
+        s = Scenario(id="t", horizon_h=48, failures=False, intrabay_vehicles=n)
+        return sim.run(fab.products, fab.routes, groups, line, s, ib_rails, fab.equipment, fab.recipes)
+
+    one, three = run(1), run(3)
+    rides = [e for e in one if e.kind == "intrabay_move"]
+    assert rides and all(e.vehicle_id.startswith("IB-") and e.value >= 0 for e in rides)
+    k1, k3 = analytics.compute(one), analytics.compute(three)
+    assert k1.intrabay.moves == len(rides)
+    assert k3.intrabay.mean_wait_min <= k1.intrabay.mean_wait_min
+    assert analytics.compute(run(0)).intrabay is None
+
+
 def test_rail_blocking(fab, run2):
     groups, line, _, _ = run2
     rails = amhs.build_loop(line, vehicles=4)

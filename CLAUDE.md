@@ -660,7 +660,19 @@ for the rest.
    min, 2,640 / 788.1 vs 2,628 / 792.8 h (noise). Test
    `acceleration_costs_the_same_with_and_without_blocking` needs a light
    load: at 8 min, float ties flip decisions between the two models.
-   Still open: intrabay vehicles, overtaking / several lanes.
+   Intrabay vehicles done 2026-12-15, schema 0.39.0:
+   `Scenario.intrabay_vehicles` (per bay with intrabay tools; not with
+   deliver_to_tool_bay; CLI `--intrabay-vehicles N` needs --intrabay or
+   --smat); sim `ib` (IbVehicle at a rail node), `ib_queue` FIFO per
+   `tool_bay`, `ib_empty` cache (travel_path_m + ramp), `request_leg` /
+   `dispatch_ib` / `Action::IntrabayDone`; inward: try_start `ib_in` makes
+   a waiting job (as deliver_to_tool_bay; `at_tool(tool, now, in_min)`
+   shared with `delivered`); outward: `transport` first asks for a ride
+   while `from_tool` has intrabay, then clears it. No ride out when the
+   lot ships from its last step without a stocker (as before). Event
+   `intrabay_move`, `Kpis.intrabay`. HVLM SMAT 500 veh 90 days: 1/2/4/6/8
+   a bay 382 / 1,232 / 2,547 / 2,610 / 2,591 shipped vs 2,640 without.
+   Still open: overtaking / several lanes, blocking on intrabay rails.
    Synthetic fabs done 2026-12-12: `wafertwin generate`
    (`wafertwin_ingest::synthetic::generate`, Python `ingest.synthetic_fab`;
    ingest now depends on capacity and numeric): nine families, groups split

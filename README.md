@@ -600,7 +600,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
   starts when its lots have ridden from the bay's port to the tool (handling
   plus rail time; tool state `LOAD`, light blue in the viewer), and a lot's
   next move starts with the way back. On the mini fab (14 days) cycle time
-  grows from 13.17 to 13.53 h. `amhs.rail_graph(rails, ports)` builds a
+  grows from 13.17 to 13.53 h. With `Scenario.intrabay_vehicles` N (CLI
+  `--intrabay-vehicles N`, with `--intrabay` or `--smat`; not with
+  `deliver_to_tool_bay`) each bay has N vehicles of its own for those
+  rides: a job's lots ask for one at track-in and the job starts when the
+  last is at the load port; a lot asks for one at track-out before its
+  next move. First come first served, the free vehicle nearest to the
+  ride's start (empty runs over the rail). `intrabay_move` events (value =
+  minutes waited) and `kpis.json` `intrabay` (rides, vehicles, mean and
+  longest wait). Mini fab 14 days: 1 a bay CT 13.53 -> 13.78 h (wait 0.38
+  min), 2 a bay 13.56 h. HVLM on the SMAT rails, 500 vehicles, 90 days, 39
+  bays of ~37 tools: 1 a bay jams (382 lots shipped, wait 9.5 min), 2
+  a bay 1,232 lots, 4 a bay 2,547 / 802.6 h (wait 0.3 min), 6 and 8 a bay
+  2,610 / 797.6 and 2,591 / 803.7 h against 2,640 / 788.1 h riding
+  without vehicles. `amhs.rail_graph(rails, ports)` builds a
   network from drawn rails: points within 5 cm join, a rail ending on another
   splits it, each port gets a spur to the nearest rail; ports cut off from
   the others are reported.

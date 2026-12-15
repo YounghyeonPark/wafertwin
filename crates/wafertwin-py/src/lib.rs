@@ -914,7 +914,7 @@ struct RunOptions(wafertwin_cli::Options);
                     stocker_cranes=1, hold_at_origin=false, layout_rows=None,
                     batch_policy="max_wait", dispatch_rule=None, conwip=None,
                     bottleneck_h=None, bottleneck=None, stream=false, port_lots=0, smat=None,
-                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false,
+                    alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     vehicle_accel_m_s2=None, vehicle_decel_m_s2=None))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
@@ -953,6 +953,7 @@ fn run_options(
     deliver_to_tool_bay: bool,
     send_to_free_tool: bool,
     pre_dispatch: bool,
+    intrabay_vehicles: u32,
     vehicle_accel_m_s2: Option<f64>,
     vehicle_decel_m_s2: Option<f64>,
 ) -> PyResult<RunOptions> {
@@ -996,6 +997,7 @@ fn run_options(
         v.deliver_to_tool_bay = deliver_to_tool_bay;
         v.send_to_free_tool = send_to_free_tool;
         v.pre_dispatch = pre_dispatch;
+        v.intrabay_vehicles = intrabay_vehicles;
         v.vehicle_accel_m_s2 = vehicle_accel_m_s2;
         v.vehicle_decel_m_s2 = vehicle_decel_m_s2;
         v

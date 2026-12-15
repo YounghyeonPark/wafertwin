@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.38.0";
+pub const SCHEMA_VERSION: &str = "0.39.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -213,6 +213,8 @@ string_enum! {
         Store = "store",
         /// A stored lot leaves its stocker for its bay; `value` = minutes it was stored.
         Retrieve = "retrieve",
+        /// A bay's own vehicle takes a lot between the bay's port and a tool's load port (`Scenario::intrabay_vehicles`); `location` = the bay, `value` = minutes the lot waited for it.
+        IntrabayMove = "intrabay_move",
     }
 }
 
@@ -1322,6 +1324,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub pre_dispatch: bool,
+    /// Vehicles of each bay's own on its intrabay rail: a lot rides one from the bay's port to its tool's load port at track-in and back at track-out, waiting for a free one (0: the lots ride without vehicles; needs intrabay rails; not with deliver_to_tool_bay)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[schemars(extend("default" = 0))]
+    pub intrabay_vehicles: u32,
 }
 
 /// Release control: the products' planned releases are orders; an order
@@ -1504,6 +1510,7 @@ impl Scenario {
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,
+            intrabay_vehicles: 0,
         }
     }
 }
@@ -1542,6 +1549,10 @@ impl Validate for Scenario {
         if self.send_to_free_tool && self.bay_buffer.is_some() {
             Checker::new(path, issues)
                 .fail("send_to_free_tool", "send_to_free_tool does not work with bay_buffer".into());
+        }
+        if self.intrabay_vehicles > 0 && self.deliver_to_tool_bay {
+            Checker::new(path, issues)
+                .fail("intrabay_vehicles", "intrabay_vehicles does not work with deliver_to_tool_bay".into());
         }
         if self.pre_dispatch && !self.deliver_to_tool_bay {
             Checker::new(path, issues).fail("pre_dispatch", "pre_dispatch needs deliver_to_tool_bay".into());

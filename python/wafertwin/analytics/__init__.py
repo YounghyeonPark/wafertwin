@@ -81,6 +81,15 @@ class Storage(BaseModel):
     stored_end: int
 
 
+class Intrabay(BaseModel):
+    """Each bay's own vehicles on its intrabay rail: how long lots wait for one."""
+
+    moves: int
+    vehicles: int
+    mean_wait_min: float
+    max_wait_min: float
+
+
 class ReleaseHold(BaseModel):
     """Release control: how long planned releases waited to go in."""
 
@@ -127,6 +136,8 @@ class Kpis(BaseModel):
     delivery: Delivery | None = None
     storage: Storage | None = None
     """Lots stored because their bay was full; only with bay buffers."""
+    intrabay: Intrabay | None = None
+    """Bays' own intrabay vehicles; only with them."""
     release_hold: ReleaseHold | None = None
     """Orders held back by release control; only with it."""
 
@@ -148,6 +159,8 @@ class Kpis(BaseModel):
             exclude["transport"] = True
         if self.storage is None:
             exclude["storage"] = True
+        if self.intrabay is None:
+            exclude["intrabay"] = True
         if self.release_hold is None:
             exclude["release_hold"] = True
         if self.delivery is None:

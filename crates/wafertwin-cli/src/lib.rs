@@ -146,6 +146,8 @@ pub struct Options {
     pub send_to_free_tool: bool,
     /// Lots are bound to a tool at their move's start ([`Scenario::pre_dispatch`]).
     pub pre_dispatch: bool,
+    /// Vehicles of each bay's own on its intrabay rail ([`Scenario::intrabay_vehicles`]; 0: none).
+    pub intrabay_vehicles: u32,
     /// Vehicle acceleration in m/s² ([`AmhsGraph::vehicle_accel_m_s2`]);
     /// `None` keeps the graph's (an SMAT2022 workbook's, else none).
     pub vehicle_accel_m_s2: Option<f64>,
@@ -203,6 +205,7 @@ impl Default for Options {
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,
+            intrabay_vehicles: 0,
             vehicle_accel_m_s2: None,
             vehicle_decel_m_s2: None,
             transport_min: None,
@@ -456,6 +459,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
         v_.send_to_free_tool = opts.send_to_free_tool;
         v_.pre_dispatch = opts.pre_dispatch;
+        v_.intrabay_vehicles = opts.intrabay_vehicles;
         v_.transport_min = opts.transport_min;
         v_.transport_offset_min = opts.transport_offset_min;
         v_
@@ -797,6 +801,15 @@ pub fn report(s: &Summary) -> Vec<String> {
         if let Some(b) = t.mean_blocked_min {
             lines.push(format!("rail blocking: mean {} min a move waiting for vehicles ahead", py_repr(b)));
         }
+    }
+    if let Some(ib) = &k.intrabay {
+        lines.push(format!(
+            "intrabay vehicles {}: {} rides, mean wait {} min (max {})",
+            ib.vehicles,
+            thousands(ib.moves),
+            py_repr(ib.mean_wait_min),
+            py_repr(ib.max_wait_min)
+        ));
     }
     lines.push(format!(
         "sensor readings {} (+ {} in the 6 h trace), alarms {}",

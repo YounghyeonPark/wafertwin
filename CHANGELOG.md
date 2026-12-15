@@ -145,6 +145,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.39.0: `Scenario.intrabay_vehicles` (per bay; not with
+  `deliver_to_tool_bay`), event kind `intrabay_move` (value = minutes
+  waited), `Kpis.intrabay`. Each bay's own vehicles carry lots between the
+  bay's port and the tools' load ports, first come first served, the
+  nearest free one. CLI `--intrabay-vehicles N`, Python
+  `run(intrabay_vehicles=)`. The events fixture `events_sample.jsonl`
+  gets an `intrabay_move` line (it covers every kind). HVLM, 39 bays of
+  ~37 tools: 1 or 2 vehicles a bay jam the line, 4 or more match riding
+  without vehicles.
 - Schema 0.38.0: `Apc.alarm_correction`, an alarm `{sensor}:apc` when the
   run-to-run correction reaches it (once until the next PM or repair), so
   condition monitoring can be calibrated from the controller's effort

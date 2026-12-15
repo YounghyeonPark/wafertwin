@@ -134,3 +134,95 @@ fn a_load_port_off_the_rails_is_an_error() {
     let err = simulate(&g).unwrap_err();
     assert!(matches!(err, SimError::NoIntrabayPath { .. }), "{err}");
 }
+
+/// With intrabay rails and `vehicles` of each bay's own, a lot every `every` min.
+fn simulate_ib(vehicles: u32, every: f64) -> Vec<SimEvent> {
+    let (_, routes, groups, layout) = setup();
+    let products = vec![
+        from_value(
+            json!({"id": "P", "name": "P", "route_id": "R", "wafer_starts_per_month": 25.0 * MONTH_MIN / every}),
+        )
+        .unwrap(),
+    ];
+    let scenario = {
+        let mut v = Scenario::new("intrabay");
+        v.horizon_h = 48.0;
+        v.failures = false;
+        v.intrabay_vehicles = vehicles;
+        v
+    };
+    let mut registry = Registry::new();
+    wafertwin_sim::register(&mut registry);
+    let (equipment, recipes) = (BTreeMap::new(), BTreeMap::new());
+    let rails = rails(true);
+    let input = {
+        let mut v = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+        v.amhs = Some(&rails);
+        v.recipes = &recipes;
+        v
+    };
+    run(input, &registry).unwrap()
+}
+
+fn ships(events: &[SimEvent]) -> Vec<(String, f64)> {
+    let mut v: Vec<(String, f64)> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::LotShip)
+        .map(|e| (e.lot_id.as_deref().unwrap().to_string(), e.t))
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+#[test]
+fn a_free_intrabay_vehicle_takes_as_long_as_riding_without_one() {
+    // one lot at a time per bay: the vehicle waits nowhere. A lot ships from
+    // B's load port (no stocker, so no ride out), and B's vehicle drives
+    // empty from there to the bay's port (~3.2 m at 1 m/s) for the next one
+    let riding = simulate(&rails(true)).unwrap();
+    let events = simulate_ib(1, 30.0);
+    let (a, b) = (ships(&riding), ships(&events));
+    assert!(a.len() > 80);
+    assert_eq!(a.len(), b.len());
+    assert_eq!(a[0].1, b[0].1, "the first lot finds both vehicles at their ports");
+    let back = wafertwin_amhs::travel_path_m(&rails(true), "tool-B-01", "port-B") / 60.0;
+    assert!((back - 3.2 / 60.0).abs() < 0.01 / 60.0, "{back}");
+    for ((lot, t), (_, u)) in a.iter().zip(&b).skip(1) {
+        assert!((u - t - back).abs() < 1e-9, "{lot}: {t} vs {u}");
+    }
+    // a ride in at both steps and a ride out at A, none waiting
+    let rides: Vec<&SimEvent> = events.iter().filter(|e| e.kind == EventKind::IntrabayMove).collect();
+    let tracked = events.iter().filter(|e| e.kind == EventKind::TrackIn).count();
+    let out_of_a =
+        events.iter().filter(|e| e.kind == EventKind::TrackOut && e.tool_id.as_deref() == Some("A-01")).count();
+    assert!(rides.len() + 1 >= tracked + out_of_a && rides.len() <= tracked + out_of_a, "{} rides", rides.len());
+    assert!(rides.iter().all(|e| e.value == Some(0.0)));
+    assert!(rides.iter().all(|e| e.vehicle_id.as_deref().is_some_and(|v| v.starts_with("IB-"))));
+}
+
+#[test]
+fn a_busy_bay_waits_for_its_vehicle() {
+    // a lot every 12 min on 10-min steps: rides in and out overlap
+    let one = simulate_ib(1, 12.0);
+    let three = simulate_ib(3, 12.0);
+    let waited = |ev: &[SimEvent]| -> f64 {
+        ev.iter().filter(|e| e.kind == EventKind::IntrabayMove).map(|e| e.value.unwrap()).sum()
+    };
+    assert!(waited(&one) > 0.0);
+    assert!(waited(&three) < waited(&one));
+    // the mean ship time: the same lots are released
+    let mean_ct = |ev: &[SimEvent]| {
+        let s = ships(ev);
+        s.iter().map(|x| x.1).sum::<f64>() / s.len() as f64
+    };
+    assert!(mean_ct(&one) > mean_ct(&three));
+}
+
+#[test]
+fn intrabay_vehicles_do_not_go_with_delivery_to_the_tool_bay() {
+    let mut s = Scenario::new("s");
+    s.intrabay_vehicles = 2;
+    s.deliver_to_tool_bay = true;
+    let err = from_value::<Scenario>(serde_json::to_value(&s).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("intrabay_vehicles"), "{err}");
+}

@@ -109,6 +109,9 @@ pub struct Kpis {
     /// Lots stored because their bay was full; only with bay buffers (`store` events).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<Storage>,
+    /// Bays' own intrabay vehicles; only with them (`intrabay_move` events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intrabay: Option<Intrabay>,
     /// Orders held back by release control; only with it (`lot_release`
     /// events with a value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +151,21 @@ pub struct Storage {
     pub max_stored_lots: usize,
     /// Lots still stored at the end.
     pub stored_end: usize,
+}
+
+/// Each bay's own vehicles on its intrabay rail: how long lots wait for one
+/// (`intrabay_move` events, one a ride).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Intrabay {
+    /// Rides between a bay's port and a tool's load port.
+    pub moves: usize,
+    /// Vehicles that took a lot.
+    pub vehicles: usize,
+    /// Mean minutes a lot waited for one (2 decimals).
+    pub mean_wait_min: f64,
+    /// Longest such wait (2 decimals).
+    pub max_wait_min: f64,
 }
 
 /// AMHS vehicles with vehicle contention: how long lots wait for one and how
@@ -358,6 +376,9 @@ pub struct Kpi {
     blocked_t: Vec<f64>,
     vehicles: HashSet<Name>,
     any_request: bool,
+    // intrabay vehicles
+    ib_waits: Vec<f64>,
+    ib_vehicles: HashSet<Name>,
     // bay buffers
     stores: usize,
     stored: usize,
@@ -402,6 +423,8 @@ impl Kpi {
             blocked_t: Vec::new(),
             vehicles: HashSet::new(),
             any_request: false,
+            ib_waits: Vec::new(),
+            ib_vehicles: HashSet::new(),
             stores: 0,
             stored: 0,
             max_stored: 0,
@@ -470,6 +493,12 @@ impl Kpi {
             EventKind::Retrieve => {
                 self.stored = self.stored.saturating_sub(1);
                 self.stays.extend(e.value);
+            }
+            EventKind::IntrabayMove => {
+                self.ib_waits.push(e.value.unwrap_or(0.0));
+                if let Some(v) = &e.vehicle_id {
+                    self.ib_vehicles.insert(v.clone());
+                }
             }
             EventKind::MoveStart => {
                 if let Some(v) = &e.vehicle_id {
@@ -612,6 +641,12 @@ impl Kpi {
             max_stored_lots: self.max_stored,
             stored_end: self.stored,
         });
+        let intrabay = (!self.ib_waits.is_empty()).then(|| Intrabay {
+            moves: self.ib_waits.len(),
+            vehicles: self.ib_vehicles.len(),
+            mean_wait_min: py_round(mean(&self.ib_waits), 2),
+            max_wait_min: py_round(self.ib_waits.iter().copied().fold(0.0, f64::max), 2),
+        });
         let held_for = &self.held_for;
         let release_hold = (!self.holds.is_empty()).then(|| ReleaseHold {
             released: self.holds.len(),
@@ -634,6 +669,7 @@ impl Kpi {
             horizon_min: horizon,
             transport,
             storage,
+            intrabay,
             release_hold,
             lots_released: release.len(),
             lots_shipped: ship.items.len(),

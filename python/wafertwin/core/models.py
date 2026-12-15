@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.38.0"
+SCHEMA_VERSION = "0.39.0"
 
 
 class _Model(BaseModel):
@@ -690,6 +690,13 @@ class Scenario(_Model):
         " to it) and goes to that tool's bay; only that tool runs it, unless the tool fails or goes into a PM"
         " first (needs deliver_to_tool_bay; not with send_to_free_tool or bay_buffer)",
     )
+    intrabay_vehicles: int = Field(
+        default=0,
+        ge=0,
+        description="Vehicles of each bay's own on its intrabay rail: a lot rides one from the bay's port to its tool's"
+        " load port at track-in and back at track-out, waiting for a free one (0: the lots ride without"
+        " vehicles; needs intrabay rails; not with deliver_to_tool_bay)",
+    )
 
     @model_validator(mode="after")
     def _transport_offset(self) -> Scenario:
@@ -704,6 +711,8 @@ class Scenario(_Model):
             raise ValueError("send_to_free_tool needs deliver_to_tool_bay")
         if self.send_to_free_tool and self.bay_buffer is not None:
             raise ValueError("send_to_free_tool does not work with bay_buffer")
+        if self.intrabay_vehicles > 0 and self.deliver_to_tool_bay:
+            raise ValueError("intrabay_vehicles does not work with deliver_to_tool_bay")
         if self.pre_dispatch and not self.deliver_to_tool_bay:
             raise ValueError("pre_dispatch needs deliver_to_tool_bay")
         if self.pre_dispatch and (self.send_to_free_tool or self.bay_buffer is not None):
@@ -733,6 +742,7 @@ EventKind = Literal[
     "predictive_maintenance",
     "store",
     "retrieve",
+    "intrabay_move",
 ]
 
 
