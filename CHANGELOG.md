@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.13.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.12.0...v0.13.0) (2026-12-16)
+
+
+### Features
+
+* **sim:** PM plans due on process drift (schema 0.48.0) ([bf215a9](https://github.com/YounghyeonPark/wafertwin/commit/bf215a9fa1a79dbc3d8d79d904d1aa12f6edd7c2))
+* **sim:** process drift and run-to-run control (schema 0.47.0, ADR 0009) ([d5567e0](https://github.com/YounghyeonPark/wafertwin/commit/d5567e054abb4087c2493440bb877c3892311f05))
+
 ## [0.12.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.11.1...v0.12.0) (2026-12-15)
 
 
