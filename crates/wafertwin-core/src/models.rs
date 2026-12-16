@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.47.0";
+pub const SCHEMA_VERSION: &str = "0.48.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -923,6 +923,12 @@ impl ProcessDrift {
     pub fn added(&self, days: f64) -> f64 {
         self.rework_per_day * days.max(0.0) * (1.0 - self.apc)
     }
+
+    /// Days after a renewal until it adds `p` (infinite when APC cancels it all).
+    pub fn days_to(&self, p: f64) -> f64 {
+        let rate = self.rework_per_day * (1.0 - self.apc);
+        if rate > 0.0 { p / rate } else { f64::INFINITY }
+    }
 }
 
 impl Validate for ProcessDrift {
@@ -987,6 +993,11 @@ impl Validate for EquipmentType {
         if let Some(d) = &self.drift {
             d.check(&format!("{path}.drift"), issues);
         }
+        for (i, m) in self.pm.iter().enumerate() {
+            if m.at_drift.is_some() && self.drift.is_none() {
+                Checker::new(path, issues).fail(&format!("pm[{i}].at_drift"), "needs the type's drift".into());
+            }
+        }
         if let Some(m) = &self.monitoring {
             m.check(&format!("{path}.monitoring"), issues);
         }
@@ -1046,8 +1057,9 @@ impl EquipmentType {
     }
 }
 
-/// A preventive maintenance plan: every `every_h` calendar hours (time based)
-/// or every `every_wafers` wafers processed (counter based), the tool stops
+/// A preventive maintenance plan: every `every_h` calendar hours (time based),
+/// every `every_wafers` wafers processed (counter based) or when the tool's
+/// process drift reaches `at_drift` (drift based, ADR 0009), the tool stops
 /// for `duration_h`. A PM that falls due while the tool is busy or down
 /// starts when it would turn idle.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1064,6 +1076,12 @@ pub struct Maintenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1))]
     pub every_wafers: Option<u32>,
+    /// Rework probability the tool's process drift adds at which the PM is
+    /// due (drift based; needs the equipment type's `drift`). Any renewal
+    /// (repair, PM, predictive maintenance) restarts the drift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0, "exclusiveMaximum" = 1))]
+    pub at_drift: Option<f64>,
     /// Hours the tool is down for the PM (the mean when duration_offset_h is set)
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub duration_h: f64,
@@ -1082,14 +1100,21 @@ impl Validate for Maintenance {
         let mut c = Checker::new(path, issues);
         c.gt_opt("every_h", self.every_h, 0.0)
             .gt_opt("every_wafers", self.every_wafers.map(f64::from), 0.0)
+            .gt_opt("at_drift", self.at_drift, 0.0)
             .gt("duration_h", self.duration_h, 0.0)
             .ge("duration_offset_h", self.duration_offset_h, 0.0)
             .ge_opt("first_h", self.first_h, 0.0);
         if self.duration_offset_h > 0.0 {
             c.lt("duration_offset_h", self.duration_offset_h, self.duration_h);
         }
-        if self.every_h.is_some() == self.every_wafers.is_some() {
-            c.fail("every_h", "give exactly one of every_h and every_wafers".into());
+        if self.at_drift.is_some_and(|d| d >= 1.0 || d.is_nan()) {
+            c.fail("at_drift", "must be below 1".into());
+        }
+        let triggers = usize::from(self.every_h.is_some())
+            + usize::from(self.every_wafers.is_some())
+            + usize::from(self.at_drift.is_some());
+        if triggers != 1 {
+            c.fail("every_h", "give exactly one of every_h, every_wafers and at_drift".into());
         }
         if let Some(every) = self.every_h.filter(|&e| self.duration_h + self.duration_offset_h >= e) {
             // the longest PM must end before the next one is due

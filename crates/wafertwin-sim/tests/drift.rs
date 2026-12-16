@@ -130,3 +130,58 @@ fn drift_must_stay_a_probability() {
         assert!(from_value::<EquipmentType>(e).is_err(), "{bad}");
     }
 }
+
+/// Times the tool of G1 went into a PM.
+fn pms(events: &[SimEvent]) -> Vec<f64> {
+    events
+        .iter()
+        .filter(|e| e.kind == EventKind::ToolState && e.state.as_deref() == Some("PM"))
+        .filter(|e| e.tool_id.as_deref().is_some_and(|t| t.starts_with("G1")))
+        .map(|e| e.t)
+        .collect()
+}
+
+#[test]
+fn a_drift_based_pm_keeps_the_drift_below_its_threshold() {
+    let pm = json!({"name": "clean", "at_drift": 0.04, "duration_h": 1.0});
+    let events = simulate(Some(json!({"drift": {"rework_per_day": 0.02}, "pm": [pm]})), 0.0, 0);
+    // due every 2 days after the last PM ends: 9 in 20 days
+    let t = pms(&events);
+    assert_eq!(t.len(), 9, "{t:?}");
+    assert!(t.windows(2).all(|w| (w[1] - w[0] - 49.0 * 60.0).abs() < 15.0), "{t:?}");
+    let p: Vec<f64> = reworks(&events).iter().map(|e| e.value.unwrap()).collect();
+    assert!(!p.is_empty() && p.iter().all(|&p| p < 0.041), "{p:?}");
+}
+
+#[test]
+fn any_renewal_restarts_the_drift_based_pm() {
+    // a daily PM renews the process before the drift reaches 0.04 (2 days)
+    let plans = json!([
+        {"name": "daily", "every_h": 24.0, "duration_h": 1.0},
+        {"name": "clean", "at_drift": 0.04, "duration_h": 1.0}
+    ]);
+    let events = simulate(Some(json!({"drift": {"rework_per_day": 0.02}, "pm": plans})), 0.0, 0);
+    let t = pms(&events);
+    assert_eq!(t.len(), 20, "{t:?}");
+    assert!(t.iter().all(|t| t % 1440.0 < 15.0), "only daily PMs: {t:?}");
+    // with APC cancelling the drift it never falls due
+    let pm = json!([{"name": "clean", "at_drift": 0.04, "duration_h": 1.0}]);
+    let events = simulate(Some(json!({"drift": {"rework_per_day": 0.02, "apc": 1.0}, "pm": pm})), 0.0, 0);
+    assert!(pms(&events).is_empty());
+}
+
+#[test]
+fn a_drift_based_pm_needs_drift_and_one_trigger() {
+    let eq = |e: Value| {
+        let mut base = json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0]});
+        base.as_object_mut().unwrap().extend(e.as_object().unwrap().clone());
+        from_value::<EquipmentType>(base)
+    };
+    let pm = json!({"name": "c", "at_drift": 0.1, "duration_h": 1.0});
+    assert!(eq(json!({"pm": [pm]})).is_err());
+    assert!(eq(json!({"pm": [pm], "drift": {"rework_per_day": 0.1}})).is_ok());
+    let both = json!({"name": "c", "at_drift": 0.1, "every_h": 10.0, "duration_h": 1.0});
+    assert!(eq(json!({"pm": [both], "drift": {"rework_per_day": 0.1}})).is_err());
+    let high = json!({"name": "c", "at_drift": 1.0, "duration_h": 1.0});
+    assert!(eq(json!({"pm": [high], "drift": {"rework_per_day": 0.1}})).is_err());
+}

@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.47.0"
+SCHEMA_VERSION = "0.48.0"
 
 
 class _Model(BaseModel):
@@ -338,13 +338,21 @@ class ToolSetting(_Model):
 
 class Maintenance(_Model):
     """A preventive maintenance plan: every ``every_h`` calendar hours (time
-    based) or every ``every_wafers`` wafers processed (counter based), the tool
-    stops for ``duration_h``. A PM that falls due while the tool is busy or
+    based), every ``every_wafers`` wafers processed (counter based) or when
+    the tool's process drift reaches ``at_drift`` (drift based, ADR 0009), the
+    tool stops for ``duration_h``. A PM that falls due while the tool is busy or
     down starts when it would turn idle."""
 
     name: str
     every_h: float | None = Field(default=None, gt=0, description="Calendar hours between PMs (time based)")
     every_wafers: int | None = Field(default=None, ge=1, description="Wafers processed between PMs (counter based)")
+    at_drift: float | None = Field(
+        default=None,
+        gt=0,
+        lt=1,
+        description="Rework probability the tool's process drift adds at which the PM is due (drift based; needs the"
+        " equipment type's `drift`). Any renewal (repair, PM, predictive maintenance) restarts the drift.",
+    )
     duration_h: float = Field(
         gt=0, description="Hours the tool is down for the PM (the mean when duration_offset_h is set)"
     )
@@ -355,8 +363,8 @@ class Maintenance(_Model):
 
     @model_validator(mode="after")
     def _one_interval(self) -> Maintenance:
-        if (self.every_h is None) == (self.every_wafers is None):
-            raise ValueError("give exactly one of every_h and every_wafers")
+        if sum(x is not None for x in (self.every_h, self.every_wafers, self.at_drift)) != 1:
+            raise ValueError("give exactly one of every_h, every_wafers and at_drift")
         if 0 < self.duration_h <= self.duration_offset_h:
             raise ValueError(f"duration_offset_h must be < {self.duration_h}, got {self.duration_offset_h}")
         longest = self.duration_h + self.duration_offset_h
@@ -462,6 +470,8 @@ class EquipmentType(_Model):
                     raise ValueError(
                         f"faults with common cause {s.fault.common!r} need the same per_week and duration_h"
                     )
+        if self.drift is None and any(m.at_drift is not None for m in self.pm):
+            raise ValueError("a pm plan's at_drift needs the type's drift")
         return self
 
 

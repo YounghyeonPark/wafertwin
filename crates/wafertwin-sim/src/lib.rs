@@ -444,6 +444,12 @@ enum Action {
     PmEnd {
         tool: usize,
     },
+    /// A drift-based PM plan falls due, unless the tool was renewed since.
+    DriftDue {
+        tool: usize,
+        plan: usize,
+        renewal: u32,
+    },
     /// A lot tracked in at a tool in another bay got to that bay
     /// (`Scenario::deliver_to_tool_bay`).
     Delivered {
@@ -677,6 +683,8 @@ struct Tool<'a> {
     /// When it was last renewed (repair, PM or predictive maintenance end):
     /// process drift counts from here (ADR 0009).
     renewed_at: f64,
+    /// Renewals so far: a drift-based PM scheduled before the last one is void.
+    renewals: u32,
     /// The policy asked to be asked again about an alarm (`MaintenanceAction::Defer`).
     deferred: bool,
     /// When each time-based PM plan is next due (infinite for counter-based plans).
@@ -1383,6 +1391,7 @@ impl<'a> Sim<'a> {
                     maint_with_pm: false,
                     renew_at_pm_end: false,
                     renewed_at: 0.0,
+                    renewals: 0,
                     deferred: false,
                     pm_next: vec![f64::INFINITY; pm.len()],
                     monitor_rng: None,
@@ -1487,6 +1496,7 @@ impl<'a> Sim<'a> {
                         sim.at(t, Action::PmDue { tool, plan });
                     }
                 }
+                sim.schedule_drift_pm(tool, 0.0);
             }
         }
 
@@ -3543,6 +3553,43 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// A PM falls due: it starts at once on a free or blocked tool.
+    fn pm_now(&mut self, tool: usize, plan: usize, now: f64) {
+        self.pm_due(tool, plan);
+        let g = &mut self.groups[self.tools[tool].group];
+        if let Some(pos) = g.free.iter().position(|&t| t == tool) {
+            g.free.remove(pos);
+            self.start_pm(tool, now);
+        } else if self.unblock(tool) {
+            self.start_pm(tool, now);
+        }
+    }
+
+    /// The tool's process is renewed (ADR 0009): its drift restarts, due
+    /// drift-based PMs are done with, and the next ones are scheduled.
+    fn renew(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        tl.renewed_at = now;
+        tl.renewals += 1;
+        let pm = tl.pm;
+        tl.pm_due.retain(|&plan| pm[plan].at_drift.is_none());
+        self.schedule_drift_pm(tool, now);
+    }
+
+    /// Schedules the tool's drift-based PMs from a renewal at `now`.
+    fn schedule_drift_pm(&mut self, tool: usize, now: f64) {
+        let tl = &self.tools[tool];
+        let Some(drift) = tl.eq.and_then(|e| e.drift.as_ref()) else { return };
+        let renewal = tl.renewals;
+        let due: Vec<(usize, f64)> = (tl.pm.iter().enumerate())
+            .filter_map(|(plan, m)| Some((plan, now + drift.days_to(m.at_drift?) * 1440.0)))
+            .filter(|(_, t)| t.is_finite())
+            .collect();
+        for (plan, t) in due {
+            self.at(t, Action::DriftDue { tool, plan, renewal });
+        }
+    }
+
     fn pm_due(&mut self, tool: usize, plan: usize) {
         let tl = &mut self.tools[tool];
         if !tl.pm_due.contains(&plan) {
@@ -3705,7 +3752,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::Repair { tool } => {
                     self.tools[tool].down = false;
-                    self.tools[tool].renewed_at = now;
+                    self.renew(tool, now);
                     let mut e = event(now, EventKind::Repair);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
@@ -3803,7 +3850,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::MaintEnd { tool } => {
                     self.tools[tool].in_pm = false;
-                    self.tools[tool].renewed_at = now;
+                    self.renew(tool, now);
                     if let Some(job) = &self.tools[tool].job {
                         // a job paused by the maintenance resumes
                         let state = if job.waiting > 0 {
@@ -3824,13 +3871,11 @@ impl<'a> Sim<'a> {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
                     self.tools[tool].pm_next[plan] = now + every * 60.0;
                     self.at(now + every * 60.0, Action::PmDue { tool, plan });
-                    self.pm_due(tool, plan);
-                    let g = &mut self.groups[self.tools[tool].group];
-                    if let Some(pos) = g.free.iter().position(|&t| t == tool) {
-                        g.free.remove(pos);
-                        self.start_pm(tool, now);
-                    } else if self.unblock(tool) {
-                        self.start_pm(tool, now);
+                    self.pm_now(tool, plan, now);
+                }
+                Action::DriftDue { tool, plan, renewal } => {
+                    if renewal == self.tools[tool].renewals {
+                        self.pm_now(tool, plan, now);
                     }
                 }
                 Action::Delivered { lot } => self.delivered(lot, now),
@@ -3854,7 +3899,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::PmEnd { tool } => {
                     self.tools[tool].in_pm = false;
-                    self.tools[tool].renewed_at = now;
+                    self.renew(tool, now);
                     if std::mem::take(&mut self.tools[tool].fail_after_pm) {
                         let life = self.tools[tool].life;
                         self.at(now, Action::Fail { tool, life });

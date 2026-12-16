@@ -373,9 +373,9 @@ def test_process_drift_and_apc_rework(fab, run2):
     looped = type(route).model_validate({**route.model_dump(), "steps": [x.model_dump() for x in steps]})
     routes = {**fab.routes, route.id: looped}
 
-    def reworks(apc):
+    def reworks(apc, pm=()):
         drift = ProcessDrift(rework_per_day=0.2, apc=apc)
-        eq = {k: e.model_copy(update={"drift": drift}) for k, e in fab.equipment.items()}
+        eq = {k: e.model_copy(update={"drift": drift, "pm": list(pm)}) for k, e in fab.equipment.items()}
         scenario = Scenario(id="t", horizon_h=24 * 5, failures=False)
         events = sim.run(fab.products, routes, groups, line, scenario, rails, eq)
         return [e for e in events if e.kind == "rework"]
@@ -383,6 +383,14 @@ def test_process_drift_and_apc_rework(fab, run2):
     free, half, full = reworks(0.0), reworks(0.5), reworks(1.0)
     assert len(free) > len(half) > 0 and not full
     assert all(0 < e.value <= 0.5 for e in free)
+    # a PM when the drift reaches 5 %: every ~6 h of process time
+    clean = Maintenance(name="clean", at_drift=0.05, duration_h=0.5)
+    cleaned = reworks(0.0, [clean])
+    assert 0 < len(cleaned) < len(half) and all(e.value < 0.06 for e in cleaned)
+    with pytest.raises(ValidationError, match="needs the type's drift"):
+        EquipmentType.model_validate({**fab.equipment["ETCH"].model_dump(), "pm": [clean.model_dump()]})
+    with pytest.raises(ValidationError, match="exactly one"):
+        Maintenance(name="c", at_drift=0.05, every_h=10.0, duration_h=0.5)
     plain = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=24 * 5, failures=False), rails)
     assert not [e for e in plain if e.kind == "rework"]
 

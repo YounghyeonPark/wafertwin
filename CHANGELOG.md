@@ -192,6 +192,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.48.0: `Maintenance.at_drift`, a PM plan due when the tool's
+  process drift (ADR 0009) adds that rework probability; one of
+  `every_h`, `every_wafers` and `at_drift`, the last needing the type's
+  `drift`. Any renewal restarts it. Capacity counts it as a PM every
+  drift interval plus its duration. Mini fab, 1 % a day: as good as the
+  best fixed interval (CT 14.11 vs 14.13 h); with APC 0.5 slightly better
+  with fewer PMs (13.98 h, 51 PMs vs 14.02 h, 72).
+
 - Schema 0.47.0, ADR 0009: `EquipmentType.drift` (`ProcessDrift`:
   `rework_per_day`, `max_rework` default 0.5, `apc` 0..1). From a tool's
   last repair, PM or predictive maintenance its process drifts: rework

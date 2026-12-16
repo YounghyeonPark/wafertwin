@@ -479,7 +479,16 @@ for the rest.
    PM 2 h every 168/72/24 h 13.91/13.96/14.52 h (no drift 13.70/13.90/
    14.49); shipped 1,586 throughout. Fixture helper for
    `python_schemas.json`: pydantic `model_json_schema()` + `$id` +
-   `x-wafertwin-schema-version`, json indent 1, ASCII. Context done 2026-12-14
+   `x-wafertwin-schema-version`, json indent 1, ASCII. Drift-based PM
+   done 2026-12-16, schema 0.48.0: `Maintenance.at_drift` (exactly one of
+   every_h / every_wafers / at_drift; needs `drift`); sim `renew()` (Repair,
+   MaintEnd, PmEnd: renewed_at, `Tool.renewals` += 1, drops due drift
+   plans, `schedule_drift_pm` -> `Action::DriftDue {renewal}` at
+   `ProcessDrift::days_to`); `pm_now` shared with PmDue; capacity
+   `pm_uptime` every = days_to x 24 + duration. Mini fab 5 seeds, 2 h PM:
+   no PM 14.78 h; every 120/168/240 h 14.13/14.15/14.17; at 0.03/0.05/
+   0.07/0.10 14.13/14.11/14.17/14.25 (PMs 136/71/41/19); APC 0.5: weekly
+   14.02 (72 PMs), at 0.03 13.98 (51), better on every seed. Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

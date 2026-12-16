@@ -1021,6 +1021,26 @@ Reliability and sensors are part of each equipment type in the fab spec:
   {"id": "ETCH", "drift": {"rework_per_day": 0.01, "apc": 0.5}}
   ```
 
+  A PM plan can fall due on drift: `{"name": "clean", "at_drift": 0.05,
+  "duration_h": 2}` starts a PM when the tool's drift adds 5 % (with APC,
+  later), counted from its last repair, PM or predictive maintenance, so
+  a repair postpones it. Same study, 5 seeds, 2 h PMs:
+
+  | case | reworks | PMs | CT h |
+  | --- | --- | --- | --- |
+  | no PM | 298 | 0 | 14.78 |
+  | every 120 / 168 / 240 h | 75 / 95 / 121 | 103 / 72 / 49 | 14.13 / 14.15 / 14.17 |
+  | at drift 0.03 / 0.05 / 0.07 / 0.10 | 74 / 104 / 127 / 156 | 136 / 71 / 41 / 19 | 14.13 / 14.11 / 14.17 / 14.25 |
+  | APC 0.5, no PM | 151 | 0 | 14.20 |
+  | APC 0.5, every 168 h | 61 | 72 | 14.02 |
+  | APC 0.5, at drift 0.03 / 0.05 | 71 / 93 | 51 / 19 | 13.98 / 14.04 |
+
+  Without APC the drift trigger is as good as the best interval, no
+  better: the cycle time is flat between 3 and 7 % of drift (or 5 and 10
+  days). With APC 0.5, at 0.03 beats the weekly PM on every seed (by
+  0.01-0.06 h) with 51 PMs instead of 72, because it follows the slower
+  drift and skips PMs a repair made needless.
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}

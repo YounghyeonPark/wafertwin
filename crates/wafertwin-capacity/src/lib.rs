@@ -28,9 +28,14 @@ pub enum CapacityError {
     },
 }
 
-/// Share of calendar time left by time-based PM plans (1.0 without any).
+/// Share of calendar time left by time-based and drift-based PM plans (1.0
+/// without any; a drift-based plan as if no failure or other PM renewed the
+/// tool before it).
 pub fn pm_uptime(eq: &EquipmentType) -> f64 {
-    let lost: f64 = eq.pm.iter().filter_map(|m| m.every_h.map(|every| m.duration_h / every)).sum();
+    let every_h = |m: &wafertwin_core::Maintenance| {
+        m.every_h.or_else(|| Some(eq.drift.as_ref()?.days_to(m.at_drift?) * 24.0 + m.duration_h))
+    };
+    let lost: f64 = eq.pm.iter().filter_map(|m| every_h(m).map(|every| m.duration_h / every)).sum();
     (1.0 - lost).max(f64::MIN_POSITIVE)
 }
 

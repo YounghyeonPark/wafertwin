@@ -45,6 +45,12 @@ its effect (lead time, recall). The same works here.
   controller, as `ConditionMonitoring` stands for a detector. Calibrating
   it from the sensor model (how much of a sensor's ageing the APC weight
   removes) or from a real controller's record is left to the user.
+- A PM plan may fall due on drift instead of time or wafers
+  (`Maintenance.at_drift`, schema 0.48.0): when the drift a tool adds
+  reaches that rework probability. Drift is a known function of time
+  since the last renewal, so the plan is scheduled at each renewal and
+  voided by the next; a renewal also drops such a plan that is due but not
+  yet started. Like any PM it waits for the tool to turn idle.
 
 ## Consequences
 
