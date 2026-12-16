@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.49.0";
+pub const SCHEMA_VERSION: &str = "0.50.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1099,6 +1099,20 @@ pub struct Maintenance {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub as_good_as_new: bool,
+    /// Imperfect maintenance (Kijima type I): the PM takes this share off the
+    /// tool's virtual age, and the next failure is drawn given the age left
+    /// (1 = as good as new; not with as_good_as_new)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1))]
+    pub restoration: Option<f64>,
+}
+
+impl Maintenance {
+    /// The share of the tool's age the PM takes off: `restoration`, 1 when
+    /// as good as new, else 0.
+    pub fn restored_share(&self) -> f64 {
+        self.restoration.unwrap_or(if self.as_good_as_new { 1.0 } else { 0.0 })
+    }
 }
 
 impl Validate for Maintenance {
@@ -1107,11 +1121,18 @@ impl Validate for Maintenance {
         c.gt_opt("every_h", self.every_h, 0.0)
             .gt_opt("every_wafers", self.every_wafers.map(f64::from), 0.0)
             .gt_opt("at_drift", self.at_drift, 0.0)
+            .gt_opt("restoration", self.restoration, 0.0)
             .gt("duration_h", self.duration_h, 0.0)
             .ge("duration_offset_h", self.duration_offset_h, 0.0)
             .ge_opt("first_h", self.first_h, 0.0);
         if self.duration_offset_h > 0.0 {
             c.lt("duration_offset_h", self.duration_offset_h, self.duration_h);
+        }
+        if self.restoration.is_some_and(|r| r > 1.0) {
+            c.fail("restoration", "must be at most 1".into());
+        }
+        if self.as_good_as_new && self.restoration.is_some() {
+            c.fail("restoration", "give restoration or as_good_as_new, not both".into());
         }
         if self.at_drift.is_some_and(|d| d >= 1.0 || d.is_nan()) {
             c.fail("at_drift", "must be below 1".into());

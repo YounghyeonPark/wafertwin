@@ -92,6 +92,24 @@ pub fn sample_ttf_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
     })
 }
 
+/// Time to the next failure in hours of a tool whose virtual age is `age_h`
+/// (imperfect maintenance, Kijima type I): drawn from the failure
+/// distribution conditioned on surviving to that age. At age 0, and for
+/// exponential failures (no memory), it is [`sample_ttf_h`]. `None` without
+/// an MTBF.
+pub fn sample_residual_ttf_h(eq: &EquipmentType, rng: &mut PyRandom, age_h: f64) -> Option<f64> {
+    if age_h <= 0.0 || eq.failure_dist == FailureDist::Exponential {
+        return sample_ttf_h(eq, rng);
+    }
+    let mtbf = eq.mtbf_h?;
+    let k = eq.weibull_shape;
+    let scale = mtbf / gamma(1.0 + 1.0 / k);
+    // inverse of S(age + t) / S(age) = u, the uniform drawn as weibullvariate does
+    let u = 1.0 - rng.random();
+    let total = scale * math::pow(math::pow(age_h / scale, k) - math::ln(u), 1.0 / k);
+    Some((total - age_h).max(0.0))
+}
+
 /// Repair time in hours, with mean `mttr_h`. `None` without an MTTR.
 pub fn sample_ttr_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
     let mttr = eq.mttr_h?;

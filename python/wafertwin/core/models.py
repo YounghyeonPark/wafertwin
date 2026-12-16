@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.49.0"
+SCHEMA_VERSION = "0.50.0"
 
 
 class _Model(BaseModel):
@@ -365,9 +365,18 @@ class Maintenance(_Model):
         description="The PM leaves the tool as good as new: the failure due is cancelled and a new time to failure is"
         " drawn at the PM's end (only Weibull failures with a shape above 1 fail less for it)",
     )
+    restoration: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="Imperfect maintenance (Kijima type I): the PM takes this share off the tool's virtual age, and the"
+        " next failure is drawn given the age left (1 = as good as new; not with as_good_as_new)",
+    )
 
     @model_validator(mode="after")
     def _one_interval(self) -> Maintenance:
+        if self.as_good_as_new and self.restoration is not None:
+            raise ValueError("give restoration or as_good_as_new, not both")
         if sum(x is not None for x in (self.every_h, self.every_wafers, self.at_drift)) != 1:
             raise ValueError("give exactly one of every_h, every_wafers and at_drift")
         if 0 < self.duration_h <= self.duration_offset_h:

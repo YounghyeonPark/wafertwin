@@ -1093,6 +1093,24 @@ Reliability and sensors are part of each equipment type in the fab spec:
   it has fewer PMs and fewer failures than the weekly plan (a failure
   renews the tool and postpones the next PM), and both drift cases beat
   it on every seed.
+- Real PMs restore part of a tool's condition: `"restoration": r` takes
+  that share off the tool's virtual age (Kijima type I; 1 = as good as
+  new), and the next failure is drawn from the failure distribution given
+  the age left. Mini fab as above, failures / CT h:
+
+  | restoration \ PM every | 168 h | 96 h | 72 h | 48 h | 24 h |
+  | --- | --- | --- | --- | --- | --- |
+  | 0.25 | 42.2 / 13.79 | 38.2 / 13.80 | 39.0 / 13.76 | 31.8 / 13.79 | 24.6 / 13.92 |
+  | 0.5 | 39.8 / 13.74 | 33.0 / 13.71 | 28.8 / 13.73 | 20.4 / 13.80 | 13.6 / 13.85 |
+  | 0.75 | 35.6 / 13.69 | 24.4 / 13.67 | 19.2 / 13.63 | 14.0 / 13.75 | 8.8 / 13.83 |
+  | 1 | 29.4 / 13.64 | 17.6 / 13.65 | 13.0 / 13.63 | 10.4 / 13.74 | 6.0 / 13.82 |
+
+  Without PMs: 45.4 / 13.69. A PM that restores half the age or less
+  still prevents failures but never pays for its own downtime here; from
+  0.75 on, the 72 h optimum appears. On HVLM (as above, restoration 0.5)
+  the drift trigger's lead shrinks into the seed spread: weekly 782.0 h
+  (888 failures, 1,453 PMs), at drift 0.07 778.8 h (978, 791), at 0.05
+  780.3 h (881, 1,250), mixed per seed.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

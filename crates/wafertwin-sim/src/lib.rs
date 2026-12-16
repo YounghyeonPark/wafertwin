@@ -214,7 +214,7 @@ use wafertwin_core::{
     AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, Name, NodeKind,
     ProductSpec, RailBlocking, Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
-use wafertwin_equipment::{PyRandom, can_fail, sample_ttf_h, sample_ttr_h, tool_rng};
+use wafertwin_equipment::{PyRandom, can_fail, sample_residual_ttf_h, sample_ttf_h, sample_ttr_h, tool_rng};
 use wafertwin_numeric::py_sum;
 
 /// Location of a lot before its first move.
@@ -680,6 +680,10 @@ struct Tool<'a> {
     maint_with_pm: bool,
     /// The running PM includes a maintenance: a new failure is drawn at its end.
     renew_at_pm_end: bool,
+    /// The failure clock: virtual age in hours at `born_at` (minutes), the
+    /// last renewal (imperfect maintenance, `Maintenance::restoration`).
+    age0_h: f64,
+    born_at: f64,
     /// When it was last renewed (repair, PM or predictive maintenance end):
     /// process drift counts from here (ADR 0009).
     renewed_at: f64,
@@ -1390,6 +1394,8 @@ impl<'a> Sim<'a> {
                     maint_due: false,
                     maint_with_pm: false,
                     renew_at_pm_end: false,
+                    age0_h: 0.0,
+                    born_at: 0.0,
                     renewed_at: 0.0,
                     renewals: 0,
                     deferred: false,
@@ -1743,6 +1749,17 @@ impl<'a> Sim<'a> {
     fn sample_ttf_min(&mut self, tool: usize) -> f64 {
         let tl = &mut self.tools[tool];
         sample_ttf_h(tl.eq.expect("only tools that can fail are scheduled"), &mut tl.rng).expect("MTBF known") * 60.0
+    }
+
+    /// Restarts the tool's failure clock at `now` from virtual age `age_h`
+    /// and schedules its next failure.
+    fn reborn(&mut self, tool: usize, now: f64, age_h: f64) {
+        let tl = &mut self.tools[tool];
+        tl.age0_h = age_h;
+        tl.born_at = now;
+        let eq = tl.eq.expect("only tools that can fail are scheduled");
+        let t = now + sample_residual_ttf_h(eq, &mut tl.rng, age_h).expect("MTBF known") * 60.0;
+        self.schedule_failure(tool, now, t);
     }
 
     /// Schedules the tool's next failure at `t` and, if its condition
@@ -3623,10 +3640,15 @@ impl<'a> Sim<'a> {
             hours = hours.max(self.monitoring(tool).maintenance_h);
         }
         let tl = &mut self.tools[tool];
-        if tl.pm[plan].as_good_as_new && !tl.renew_at_pm_end && self.input.scenario.failures && can_fail(tl.eq) {
+        let share = tl.pm[plan].restored_share();
+        if tl.renew_at_pm_end {
+            tl.age0_h = 0.0;
+        } else if share > 0.0 && self.input.scenario.failures && can_fail(tl.eq) {
             // the failure due is cancelled; a new life starts at the PM's end
+            // from the age the PM leaves
             tl.life += 1;
             tl.renew_at_pm_end = true;
+            tl.age0_h = (1.0 - share) * (tl.age0_h + (now - tl.born_at) / 60.0);
         }
         let end = now + hours * 60.0;
         self.emit_tool_state(now, tool, "PM");
@@ -3774,8 +3796,7 @@ impl<'a> Sim<'a> {
                     } else {
                         self.release_tool(tool, now);
                     }
-                    let t = now + self.sample_ttf_min(tool);
-                    self.schedule_failure(tool, now, t);
+                    self.reborn(tool, now, 0.0);
                 }
                 Action::Alarm { tool, life } => {
                     if life == self.tools[tool].life {
@@ -3870,8 +3891,7 @@ impl<'a> Sim<'a> {
                     } else {
                         self.release_tool(tool, now);
                     }
-                    let t = now + self.sample_ttf_min(tool);
-                    self.schedule_failure(tool, now, t);
+                    self.reborn(tool, now, 0.0);
                 }
                 Action::PmDue { tool, plan } => {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
@@ -3913,8 +3933,8 @@ impl<'a> Sim<'a> {
                         self.release_tool(tool, now);
                     }
                     if std::mem::take(&mut self.tools[tool].renew_at_pm_end) {
-                        let t = now + self.sample_ttf_min(tool);
-                        self.schedule_failure(tool, now, t);
+                        let age = self.tools[tool].age0_h;
+                        self.reborn(tool, now, age);
                     }
                 }
             }

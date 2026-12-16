@@ -207,6 +207,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.50.0: `Maintenance.restoration` (0 < r <= 1, not with
+  `as_good_as_new`): imperfect maintenance, Kijima type I. The PM takes
+  that share off the tool's virtual age; the next failure is drawn from
+  the failure distribution given the age left
+  (`wafertwin_equipment::sample_residual_ttf_h`). Restoration 1 gives the
+  same events as `as_good_as_new`. Mini fab: below 0.5 no PM interval
+  beats no PM; from 0.75 the 72 h optimum holds.
+
 - Schema 0.49.0: `Maintenance.as_good_as_new` (default false): the PM
   cancels the failure due and a new time to failure is drawn at its end,
   so Weibull wear-out failures become rarer. Mini fab, Weibull types,

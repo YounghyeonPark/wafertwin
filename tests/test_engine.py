@@ -400,14 +400,16 @@ def test_a_renewing_pm_prevents_wear_out_failures(fab, run2):
     wearing = [k for k, e in fab.equipment.items() if e.failure_dist == "weibull" and e.weibull_shape > 1]
     assert wearing
 
-    def failures(agn):
-        pm = [Maintenance(name="pm", every_h=24.0, duration_h=1.0, as_good_as_new=agn)]
+    def failures(agn, restoration=None):
+        pm = [Maintenance(name="pm", every_h=24.0, duration_h=1.0, as_good_as_new=agn, restoration=restoration)]
         eq = {k: e.model_copy(update={"pm": pm}) if k in wearing else e for k, e in fab.equipment.items()}
         events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 30), rails, eq)
         tools = {p.tool_id for p in line.placements if p.tool_group in wearing}
         return sum(1 for e in events if e.kind == "failure" and e.tool_id in tools)
 
-    assert failures(True) < failures(False)
+    assert failures(True) < failures(False, 0.5) < failures(False)
+    with pytest.raises(ValidationError, match="not both"):
+        Maintenance(name="pm", every_h=24.0, duration_h=1.0, as_good_as_new=True, restoration=0.5)
 
 
 def test_queue_time_start_control(fab, run2):

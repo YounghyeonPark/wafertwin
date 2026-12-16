@@ -505,7 +505,16 @@ for the rest.
    Weibull 2 + drift: weekly 787.1 h (renewing 783.6, failures 1,132 ->
    639), at_drift 0.07 / 0.05 renewing 777.3 / 777.4 h (PMs 862 / 1,362,
    failures 755 / 584), better on every seed. SMT2020 litho failures are
-   exponential. Context done 2026-12-14
+   exponential. Imperfect PM done 2026-12-16, schema 0.50.0:
+   `Maintenance.restoration` (Kijima I; `restored_share()`; not with
+   as_good_as_new); `Tool.age0_h`/`born_at` (failure clock), `reborn(tool,
+   now, age)` at Repair/MaintEnd (age 0) and PmEnd (age left);
+   `sample_residual_ttf_h` (age 0 or exponential = `sample_ttf_h`, else
+   conditional Weibull via 1 - random(), as weibullvariate). Tests
+   `renewal.rs`, `crates/wafertwin-equipment/tests/residual.rs`. Mini fab
+   5 seeds: r <= 0.5 never beats no PM (13.69 h); r 0.75/1 best 13.63 h
+   at 72 h. HVLM litho Weibull 2, r 0.5: weekly 782.0, drift 0.07 778.8,
+   0.05 780.3 h: noise. Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

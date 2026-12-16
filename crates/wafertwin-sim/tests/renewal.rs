@@ -71,3 +71,27 @@ fn without_the_flag_the_pm_leaves_failures_as_they_were() {
     let explicit = json!({"pm": [{"name": "pm", "every_h": 24.0, "duration_h": 1.0, "as_good_as_new": false}]});
     assert_eq!(simulate(plain, 1), simulate(explicit, 1));
 }
+
+#[test]
+fn restoration_one_is_as_good_as_new_and_a_half_falls_between() {
+    let pm = |extra: Value| {
+        let mut p = json!({"name": "pm", "every_h": 24.0, "duration_h": 1.0});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({"failure_dist": "weibull", "weibull_shape": 3.0, "pm": [p]})
+    };
+    let new = pm(json!({"as_good_as_new": true}));
+    assert_eq!(simulate(pm(json!({"restoration": 1.0})), 2), simulate(new.clone(), 2));
+    let (full, half, none) = (failures(new), failures(pm(json!({"restoration": 0.5}))), failures(pm(json!({}))));
+    assert!(full < half && half < none, "{full} < {half} < {none}");
+}
+
+#[test]
+fn restoration_is_a_share() {
+    let pm =
+        |p: Value| from_value::<EquipmentType>(json!({"id": "T", "name": "T", "footprint_m": [1.0, 1.0], "pm": [p]}));
+    assert!(pm(json!({"name": "p", "every_h": 9.0, "duration_h": 1.0, "restoration": 0.3})).is_ok());
+    assert!(pm(json!({"name": "p", "every_h": 9.0, "duration_h": 1.0, "restoration": 1.5})).is_err());
+    assert!(pm(json!({"name": "p", "every_h": 9.0, "duration_h": 1.0, "restoration": 0.0})).is_err());
+    let both = json!({"name": "p", "every_h": 9.0, "duration_h": 1.0, "restoration": 0.5, "as_good_as_new": true});
+    assert!(pm(both).is_err());
+}
