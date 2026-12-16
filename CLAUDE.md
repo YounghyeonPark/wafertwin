@@ -488,7 +488,14 @@ for the rest.
    `pm_uptime` every = days_to x 24 + duration. Mini fab 5 seeds, 2 h PM:
    no PM 14.78 h; every 120/168/240 h 14.13/14.15/14.17; at 0.03/0.05/
    0.07/0.10 14.13/14.11/14.17/14.25 (PMs 136/71/41/19); APC 0.5: weekly
-   14.02 (72 PMs), at 0.03 13.98 (51), better on every seed. Context done 2026-12-14
+   14.02 (72 PMs), at 0.03 13.98 (51), better on every seed. HVLM 90
+   days, seeds 0-2 (README; 14 litho loops; drift 1 %/day on
+   Litho_FE_*/Litho_BE_*, Python sim ~45-70 s a run): reworks 207 -> 667
+   with CT unchanged (786.7 / 784.6 h, spread +/- 4); weekly PM replaced
+   by at_drift 0.07: litho PMs 1,451 -> 833, 2,710 shipped / 778.9 h on
+   every seed (PM time saved; failures renew too). SMT2020 HVLM workbook
+   re-downloaded from the SMAT2022 repo (raw.githubusercontent.com
+   kwoo-lee/SMAT2022 `General Data/dataset 1`) into the scratchpad. Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

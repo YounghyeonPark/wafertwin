@@ -1041,6 +1041,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   0.01-0.06 h) with 51 PMs instead of 72, because it follows the slower
   drift and skips PMs a repair made needless.
 
+  On SMT2020 HVLM (90 days, seeds 0-2) the 14 rework loops are all
+  lithography (exposure, metrology, registration; 0.5-1.8 % each, back two
+  steps). Drift of 1 % a day on the exposure tools (`Litho_FE_*`,
+  `Litho_BE_*`, which already fail about weekly and have a weekly 6.65 h
+  PM):
+
+  | case | reworks | litho PMs | shipped | CT h |
+  | --- | --- | --- | --- | --- |
+  | no drift | 207 | 1,451 | 2,658 | 786.7 |
+  | drift | 667 | 1,452 | 2,671 | 784.6 |
+  | APC 0.5 / 0.9 | 446 / 258 | 1,452 | 2,664 / 2,663 | 788.1 / 786.9 |
+  | + 1 h calibration at drift 0.01 / 0.02 | 313 / 393 | 7,536 / 4,118 | 2,690 / 2,679 | 789.5 / 785.0 |
+  | weekly PM at drift 0.05 / 0.07 instead | 640 / 785 | 1,235 / 833 | 2,682 / 2,710 | 783.3 / 778.9 |
+  | APC 0.5, weekly PM at drift 0.035 | 497 | 832 | 2,683 | 780.1 |
+
+  Tripling the reworks moves neither output nor cycle time beyond the seed
+  spread (+/- 4 h): a rework repeats two cheap steps, and HVLM's cycle
+  time is made in its saturated planar groups. What does show is the PM
+  trigger: the weekly PM on drift at 0.07 (7 days after the last renewal)
+  runs 833 instead of 1,451 PMs, because the weekly failures renew the
+  tools too, and gives +52 lots and -7.8 h on every seed. That gain is
+  the PM time saved; it holds only if the weekly PM serves the drift
+  alone (in the model, PMs do not change the failure times).
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}
