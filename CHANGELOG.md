@@ -4,6 +4,13 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.15.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.14.0...v0.15.0) (2026-12-16)
+
+
+### Features
+
+* **sim:** imperfect maintenance by virtual age (schema 0.50.0) ([65c7d36](https://github.com/YounghyeonPark/wafertwin/commit/65c7d3689148037f27e4d79c4d308f9dd0a8d3fd))
+
 ## [0.14.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.13.0...v0.14.0) (2026-12-16)
 
 
