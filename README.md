@@ -1063,7 +1063,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   runs 833 instead of 1,451 PMs, because the weekly failures renew the
   tools too, and gives +52 lots and -7.8 h on every seed. That gain is
   the PM time saved; it holds only if the weekly PM serves the drift
-  alone (in the model, PMs do not change the failure times).
+  alone (by default PMs do not change the failure times).
+
+- A PM plan with `"as_good_as_new": true` renews the tool's failure age
+  too: the failure due is cancelled and a new time to failure is drawn at
+  the PM's end. Only wear-out failures (Weibull, shape above 1) become
+  rarer for it; exponential ones have no age. Mini fab, 60 days, 5 seeds,
+  a 1 h PM on its Weibull types (FURNACE shape 2, ETCH 1.8, CMP 2.5):
+
+  | PM every | none | 168 h | 96 h | 72 h | 48 h | 24 h | 12 h |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | failures | 45.4 | 29.4 | 17.6 | 13.0 | 10.4 | 6.0 | 2.4 |
+  | CT h | 13.69 | 13.64 | 13.65 | 13.63 | 13.74 | 13.82 | 14.21 |
+
+  (without renewal the failures stay at 45.4 and every PM only costs:
+  13.73 / 13.87 / 14.06 h at 168 / 48 / 24 h). The classic age-replacement
+  trade-off; the optimum, near 72 h, gains little on this fab with room to
+  spare. On HVLM with the litho exposure tools' failures made Weibull
+  (shape 2, same MTBF) and drift 1 % a day, seeds 0-2:
+
+  | case | litho failures | litho PMs | shipped | CT h |
+  | --- | --- | --- | --- | --- |
+  | weekly PM, not renewing | 1,132 | 1,453 | 2,666 | 787.1 |
+  | weekly PM, renewing | 639 | 1,453 | 2,676 | 783.6 |
+  | PM at drift 0.07, renewing | 755 | 862 | 2,685 | 777.3 |
+  | PM at drift 0.05, renewing | 584 | 1,362 | 2,708 | 777.4 |
+
+  The drift trigger keeps its lead when PMs also prevent failures: at 0.05
+  it has fewer PMs and fewer failures than the weekly plan (a failure
+  renews the tool and postpones the next PM), and both drift cases beat
+  it on every seed.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

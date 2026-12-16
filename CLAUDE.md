@@ -495,7 +495,17 @@ for the rest.
    by at_drift 0.07: litho PMs 1,451 -> 833, 2,710 shipped / 778.9 h on
    every seed (PM time saved; failures renew too). SMT2020 HVLM workbook
    re-downloaded from the SMAT2022 repo (raw.githubusercontent.com
-   kwoo-lee/SMAT2022 `General Data/dataset 1`) into the scratchpad. Context done 2026-12-14
+   kwoo-lee/SMAT2022 `General Data/dataset 1`) into the scratchpad.
+   Renewing PM done 2026-12-16, schema 0.49.0: `Maintenance.as_good_as_new`
+   (start_pm: life += 1 voids the pending Fail/Alarm, `renew_at_pm_end`
+   draws a TTF at PmEnd; only with failures and can_fail; tests
+   `crates/wafertwin-sim/tests/renewal.rs`). Mini fab 5 seeds, Weibull
+   types, 1 h PM: failures 45.4 -> 29.4/17.6/13.0/10.4/6.0/2.4 at
+   168/96/72/48/24/12 h, CT best 13.63 at 72 h (none 13.69). HVLM litho
+   Weibull 2 + drift: weekly 787.1 h (renewing 783.6, failures 1,132 ->
+   639), at_drift 0.07 / 0.05 renewing 777.3 / 777.4 h (PMs 862 / 1,362,
+   failures 755 / 584), better on every seed. SMT2020 litho failures are
+   exponential. Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

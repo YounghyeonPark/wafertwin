@@ -200,6 +200,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.49.0: `Maintenance.as_good_as_new` (default false): the PM
+  cancels the failure due and a new time to failure is drawn at its end,
+  so Weibull wear-out failures become rarer. Mini fab, Weibull types,
+  1 h PM every 72 h: failures 45 -> 13. HVLM (litho Weibull shape 2,
+  drift): the drift-triggered PM still beats the weekly one (777.3 vs
+  783.6 h).
+
 - Schema 0.48.0: `Maintenance.at_drift`, a PM plan due when the tool's
   process drift (ADR 0009) adds that rework probability; one of
   `every_h`, `every_wafers` and `at_drift`, the last needing the type's

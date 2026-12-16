@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.48.0"
+SCHEMA_VERSION = "0.49.0"
 
 
 class _Model(BaseModel):
@@ -360,6 +360,11 @@ class Maintenance(_Model):
         default=0.0, ge=0, description="Random PM durations: uniform within duration_h +/- this"
     )
     first_h: float | None = Field(default=None, ge=0, description="Hours to the first time-based PM; default every_h")
+    as_good_as_new: bool = Field(
+        default=False,
+        description="The PM leaves the tool as good as new: the failure due is cancelled and a new time to failure is"
+        " drawn at the PM's end (only Weibull failures with a shape above 1 fail less for it)",
+    )
 
     @model_validator(mode="after")
     def _one_interval(self) -> Maintenance:

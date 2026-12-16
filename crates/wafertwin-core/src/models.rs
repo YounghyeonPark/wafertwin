@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.48.0";
+pub const SCHEMA_VERSION: &str = "0.49.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1093,6 +1093,12 @@ pub struct Maintenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0))]
     pub first_h: Option<f64>,
+    /// The PM leaves the tool as good as new: the failure due is cancelled
+    /// and a new time to failure is drawn at the PM's end (only Weibull
+    /// failures with a shape above 1 fail less for it)
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[schemars(extend("default" = false))]
+    pub as_good_as_new: bool,
 }
 
 impl Validate for Maintenance {

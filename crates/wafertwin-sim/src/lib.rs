@@ -3622,6 +3622,12 @@ impl<'a> Sim<'a> {
             self.events.push(e);
             hours = hours.max(self.monitoring(tool).maintenance_h);
         }
+        let tl = &mut self.tools[tool];
+        if tl.pm[plan].as_good_as_new && !tl.renew_at_pm_end && self.input.scenario.failures && can_fail(tl.eq) {
+            // the failure due is cancelled; a new life starts at the PM's end
+            tl.life += 1;
+            tl.renew_at_pm_end = true;
+        }
         let end = now + hours * 60.0;
         self.emit_tool_state(now, tool, "PM");
         self.at(end, Action::PmEnd { tool });

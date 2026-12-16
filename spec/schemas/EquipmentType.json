@@ -101,6 +101,11 @@
       "additionalProperties": false,
       "description": "A preventive maintenance plan: every `every_h` calendar hours (time based),\nevery `every_wafers` wafers processed (counter based) or when the tool's\nprocess drift reaches `at_drift` (drift based, ADR 0009), the tool stops\nfor `duration_h`. A PM that falls due while the tool is busy or down\nstarts when it would turn idle.",
       "properties": {
+        "as_good_as_new": {
+          "default": false,
+          "description": "The PM leaves the tool as good as new: the failure due is cancelled\nand a new time to failure is drawn at the PM's end (only Weibull\nfailures with a shape above 1 fail less for it)",
+          "type": "boolean"
+        },
         "at_drift": {
           "description": "Rework probability the tool's process drift adds at which the PM is\ndue (drift based; needs the equipment type's `drift`). Any renewal\n(repair, PM, predictive maintenance) restarts the drift.",
           "exclusiveMaximum": 1,
@@ -454,7 +459,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.48.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.49.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -611,5 +616,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.48.0"
+  "x-wafertwin-schema-version": "0.49.0"
 }
