@@ -529,6 +529,9 @@ struct Lot {
     gates: Vec<usize>,
     /// Tool of the last run of each step a later step is dedicated to: (step, tool).
     ran_on: Vec<(usize, usize)>,
+    /// Process drift (ADR 0009): the tool with drift of the last run of each
+    /// step: (step, tool).
+    drifted_on: Vec<(usize, usize)>,
     /// The stocker (bay index) it is on its way to because its bay is full.
     park: Option<usize>,
     /// Its bay place is already counted (retrieved from a stocker).
@@ -671,6 +674,9 @@ struct Tool<'a> {
     maint_with_pm: bool,
     /// The running PM includes a maintenance: a new failure is drawn at its end.
     renew_at_pm_end: bool,
+    /// When it was last renewed (repair, PM or predictive maintenance end):
+    /// process drift counts from here (ADR 0009).
+    renewed_at: f64,
     /// The policy asked to be asked again about an alarm (`MaintenanceAction::Defer`).
     deferred: bool,
     /// When each time-based PM plan is next due (infinite for counter-based plans).
@@ -1189,6 +1195,8 @@ impl<'a> Sim<'a> {
         }
 
         let index_of = |r: &Route, id: &str| r.steps.iter().position(|s| s.id == id);
+        // process drift (ADR 0009) reworks in loops without a base probability too
+        let any_drift = input.equipment.values().any(|e| e.drift.is_some());
         let rework_to = routes
             .iter()
             .map(|r| {
@@ -1197,7 +1205,8 @@ impl<'a> Sim<'a> {
                     .enumerate()
                     .map(|(k, s)| {
                         let to = index_of(r, s.rework_to.as_deref()?).filter(|&j| j <= k)?;
-                        (s.rework_probability > 0.0).then_some((to, s.rework_probability))
+                        // with process drift a loop without a base probability reworks too
+                        (s.rework_probability > 0.0 || any_drift).then_some((to, s.rework_probability))
                     })
                     .collect()
             })
@@ -1373,6 +1382,7 @@ impl<'a> Sim<'a> {
                     maint_due: false,
                     maint_with_pm: false,
                     renew_at_pm_end: false,
+                    renewed_at: 0.0,
                     deferred: false,
                     pm_next: vec![f64::INFINITY; pm.len()],
                     monitor_rng: None,
@@ -1921,7 +1931,7 @@ impl<'a> Sim<'a> {
         let id: Name = format!("{}-L{n:05}", prod.id).into();
         let due_t = now + prod.due_flow_factor * self.remaining[route][0];
         let (wafers, rank) = (prod.lot_size, (prod.super_hot, prod.priority));
-        let (windows, gates, ran_on) = (Vec::new(), Vec::new(), Vec::new());
+        let (windows, gates, ran_on, drifted_on) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let bay = self.stocker;
         self.lots.push(Lot {
             id,
@@ -1937,6 +1947,7 @@ impl<'a> Sim<'a> {
             windows,
             gates,
             ran_on,
+            drifted_on,
             park: None,
             placed: false,
             held: false,
@@ -3281,6 +3292,11 @@ impl<'a> Sim<'a> {
                     l.ran_on.retain(|r| r.0 != l.step);
                     l.ran_on.push((l.step, tool));
                 }
+                if self.tools[tool].eq.is_some_and(|e| e.drift.is_some()) {
+                    // its process drifts: a rework step later in the loop counts it
+                    l.drifted_on.retain(|r| r.0 != l.step);
+                    l.drifted_on.push((l.step, tool));
+                }
                 self.emit_lot(now, EventKind::TrackIn, lot, Some(tool), true);
                 if self.reserve_ahead && self.lots[lot].rank.0 {
                     let l = &self.lots[lot];
@@ -3404,12 +3420,30 @@ impl<'a> Sim<'a> {
     /// step, opening the step's critical queue time.
     fn finish_step(&mut self, lot: usize, tool: usize, now: f64) {
         let (route, step) = (self.lots[lot].route, self.lots[lot].step);
-        if let Some((to, p)) = self.rework_to[route][step] {
-            if self.rework.random() < p {
+        if let Some((to, base)) = self.rework_to[route][step] {
+            // process drift: the largest of the loop's tools, this one included
+            let drift = self.lots[lot]
+                .drifted_on
+                .iter()
+                .filter(|r| (to..=step).contains(&r.0))
+                .filter_map(|r| {
+                    let d = self.tools[r.1].eq.and_then(|e| e.drift.as_ref())?;
+                    Some((d.added((now - self.tools[r.1].renewed_at) / 1440.0), d.max_rework))
+                })
+                .fold(None, |m: Option<(f64, f64)>, (a, cap)| match m {
+                    Some((b, c)) if b >= a => Some((b, c)),
+                    _ => Some((a, cap)),
+                });
+            let p = match drift {
+                Some((added, cap)) => (base + added).min(base.max(cap)),
+                None => base,
+            };
+            if p > 0.0 && self.rework.random() < p {
                 let mut e = event(now, EventKind::Rework);
                 e.lot_id = Some(self.lots[lot].id.clone());
                 e.tool_id = Some(self.tools[tool].id.clone());
                 e.step_id = Some(self.step_id(lot));
+                e.value = drift.map(|_| p);
                 self.events.push(e);
                 self.leave_gates(lot, now, |g| g.start >= to);
                 let l = &mut self.lots[lot];
@@ -3671,6 +3705,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::Repair { tool } => {
                     self.tools[tool].down = false;
+                    self.tools[tool].renewed_at = now;
                     let mut e = event(now, EventKind::Repair);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
@@ -3768,6 +3803,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::MaintEnd { tool } => {
                     self.tools[tool].in_pm = false;
+                    self.tools[tool].renewed_at = now;
                     if let Some(job) = &self.tools[tool].job {
                         // a job paused by the maintenance resumes
                         let state = if job.waiting > 0 {
@@ -3818,6 +3854,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::PmEnd { tool } => {
                     self.tools[tool].in_pm = false;
+                    self.tools[tool].renewed_at = now;
                     if std::mem::take(&mut self.tools[tool].fail_after_pm) {
                         let life = self.tools[tool].life;
                         self.at(now, Action::Fail { tool, life });

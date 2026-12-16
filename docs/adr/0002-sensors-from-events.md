@@ -1,6 +1,7 @@
 # 0002. Sensor data is synthesised from the event stream
 
-- Status: accepted; amended by 0007 (condition-based maintenance)
+- Status: accepted; amended by 0007 (condition-based maintenance) and 0009
+  (process drift and run-to-run control)
 - Date: 2026-12-08
 
 ## Context

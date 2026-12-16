@@ -1,6 +1,7 @@
 # 0003. Recipes and per-tool settings shape sensor values
 
-- Status: accepted
+- Status: accepted; amended by 0009 (APC acts on rework in the simulator,
+  not on settings)
 - Date: 2026-12-08
 
 ## Context

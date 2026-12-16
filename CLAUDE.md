@@ -465,8 +465,21 @@ for the rest.
    `apc_base`, reset at renewal; the update that sets it raises none;
    value = change). Mini fab w 0.1, 20 %, base 10, seeds 0-2: false
    maintenances 21/22/19 -> 7/8/11, detected 68/79/81, failures left
-   0/2/0; 10 % + base 5: leads 4.2-7.6 h, 24-32 false. Open: APC in the
-   simulator's settings (would need an ADR amending 0002). Context done 2026-12-14
+   0/2/0; 10 % + base 5: leads 4.2-7.6 h, 24-32 false. Process drift
+   and APC in the sim done 2026-12-16, schema 0.47.0, ADR 0009 (amends
+   0002/0003): `EquipmentType.drift` (`ProcessDrift` rework_per_day,
+   max_rework 0.5, apc); `Tool.renewed_at` (Repair, MaintEnd, PmEnd),
+   `Lot.drifted_on` (step, tool) at track-in on drifting tools; at a
+   `rework_to` step p = min(base + max added over the loop's tools,
+   max(base, cap)); with any drift a loop without probability is kept
+   (`any_drift`); event value = p. Not a sensor's `apc`, no settings
+   written (tests `crates/wafertwin-sim/tests/drift.rs`). Mini fab 60
+   days, METRO 2 % -> S06, 1 %/day on LITHO/ETCH/CVD/CMP, seeds 0-2:
+   reworks 35 -> 281, CT 13.58 -> 14.46 h; APC 0.5/0.9 13.95/13.65 h;
+   PM 2 h every 168/72/24 h 13.91/13.96/14.52 h (no drift 13.70/13.90/
+   14.49); shipped 1,586 throughout. Fixture helper for
+   `python_schemas.json`: pydantic `model_json_schema()` + `$id` +
+   `x-wafertwin-schema-version`, json indent 1, ASCII. Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

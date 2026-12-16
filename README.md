@@ -989,6 +989,37 @@ Reliability and sensors are part of each equipment type in the fab spec:
   availability as without; cycle time unchanged. A threshold of 10 % with
   a 5-job baseline lengthens the median lead to 4.2-7.6 h but raises 24-32
   false alarms.
+- Process drift and APC in the simulator (ADR 0009): an equipment type's
+  `drift` (`rework_per_day`, `max_rework` default 0.5, `apc` 0..1) adds
+  `rework_per_day` x days since the tool's last renewal (end of a repair,
+  PM or predictive maintenance) x (1 - `apc`) to the rework probability of
+  every rework loop it runs in (a step with `rework_to`; the largest drift
+  among the loop's tools counts, capped at `max_rework`). A loop with
+  `rework_to` but no `rework_probability` reworks through drift alone; the
+  `rework` event's value is the probability drawn with. The simulator
+  still knows no sensors: `apc` is the share of the drift the run-to-run
+  controller cancels, not a sensor's `apc`. Mini fab, 60 days, seeds 0-2,
+  METRO reworking 2 % back to the second LITHO step, drift 1 % a day on
+  LITHO, ETCH, CVD and CMP:
+
+  | case | reworks | CT h |
+  | --- | --- | --- |
+  | no drift | 35 | 13.58 |
+  | drift, no APC | 281 | 14.46 |
+  | APC 0.5 | 147 | 13.95 |
+  | APC 0.9 | 58 | 13.65 |
+  | PM 2 h every 168 h | 92 | 13.91 (no drift 13.70) |
+  | PM every 72 h | 58 | 13.96 (13.90) |
+  | PM every 24 h | 42 | 14.52 (14.49) |
+
+  Output is the same in all (1,586 lots; the line has room for the extra
+  passes). Without APC a weekly PM is the best of these intervals: a
+  daily one renews the process but costs more tool time than the reworks
+  it saves. APC 0.9 leaves 0.07 h of the drift's 0.88 h.
+
+  ```json
+  {"id": "ETCH", "drift": {"rework_per_day": 0.01, "apc": 0.5}}
+  ```
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/Route.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/Route.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -482,6 +482,39 @@
      "duration_h"
     ],
     "title": "Maintenance",
+    "type": "object"
+   },
+   "ProcessDrift": {
+    "additionalProperties": false,
+    "description": "Process drift of an equipment type (ADR 0009): from a tool's last\nrenewal (end of a repair, PM or predictive maintenance) its process adds\n``rework_per_day`` to the rework probability of the route's rework loops\nit runs in, less the share ``apc`` that run-to-run control cancels, up to\n``max_rework`` in all.",
+    "properties": {
+     "rework_per_day": {
+      "description": "Rework probability added per day since the tool's last renewal",
+      "exclusiveMinimum": 0,
+      "title": "Rework Per Day",
+      "type": "number"
+     },
+     "max_rework": {
+      "default": 0.5,
+      "description": "Cap on a step's rework probability with drift (at least its own)",
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Max Rework",
+      "type": "number"
+     },
+     "apc": {
+      "default": 0.0,
+      "description": "Share of the drift run-to-run control (APC) cancels",
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Apc",
+      "type": "number"
+     }
+    },
+    "required": [
+     "rework_per_day"
+    ],
+    "title": "ProcessDrift",
     "type": "object"
    },
    "SensorFault": {
@@ -904,6 +937,18 @@
     ],
     "default": null,
     "description": "Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
+   },
+   "drift": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/ProcessDrift"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less what run-to-run control cancels"
    }
   },
   "required": [
@@ -913,8 +958,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -957,8 +1002,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "Layout": {
   "$defs": {
@@ -1087,8 +1132,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/Layout.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/Layout.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1257,8 +1302,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "Scenario": {
   "$defs": {
@@ -1587,8 +1632,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1740,8 +1785,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -2008,8 +2053,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2122,8 +2167,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "Recipe": {
   "$defs": {
@@ -2221,8 +2266,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.47.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2273,7 +2318,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.46.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.47.0"
  }
 }

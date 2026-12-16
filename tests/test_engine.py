@@ -25,6 +25,7 @@ from wafertwin.core import (
     EventLog,
     Layout,
     Maintenance,
+    ProcessDrift,
     QueueTimeLimit,
     RailBlocking,
     ReleaseControl,
@@ -357,6 +358,33 @@ def test_rework_and_critical_queue_times(fab, run2):
     assert '"reworks"' in kpis.model_dump_json()
     plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=48), rails))
     assert plain.reworks is None and "reworks" not in plain.model_dump_json()
+
+
+def test_process_drift_and_apc_rework(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValidationError):
+        ProcessDrift(rework_per_day=0.1, max_rework=1.0)
+    with pytest.raises(ValidationError):
+        ProcessDrift(rework_per_day=0.1, apc=1.5)
+    route = fab.routes[fab.products[0].route_id]
+    s = route.steps
+    # step 3 checks steps 1 to 3 and sends the lot back only through drift
+    steps = [*s[:3], s[3].model_copy(update={"rework_to": s[1].id}), *s[4:]]
+    looped = type(route).model_validate({**route.model_dump(), "steps": [x.model_dump() for x in steps]})
+    routes = {**fab.routes, route.id: looped}
+
+    def reworks(apc):
+        drift = ProcessDrift(rework_per_day=0.2, apc=apc)
+        eq = {k: e.model_copy(update={"drift": drift}) for k, e in fab.equipment.items()}
+        scenario = Scenario(id="t", horizon_h=24 * 5, failures=False)
+        events = sim.run(fab.products, routes, groups, line, scenario, rails, eq)
+        return [e for e in events if e.kind == "rework"]
+
+    free, half, full = reworks(0.0), reworks(0.5), reworks(1.0)
+    assert len(free) > len(half) > 0 and not full
+    assert all(0 < e.value <= 0.5 for e in free)
+    plain = sim.run(fab.products, routes, groups, line, Scenario(id="t", horizon_h=24 * 5, failures=False), rails)
+    assert not [e for e in plain if e.kind == "rework"]
 
 
 def test_queue_time_start_control(fab, run2):

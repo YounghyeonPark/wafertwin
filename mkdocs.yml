@@ -13,3 +13,4 @@ nav:
       - 0006 Name and distribution: adr/0006-name-and-distribution.md
       - 0007 Condition-based maintenance: adr/0007-condition-based-maintenance.md
       - 0008 A Rust API that can grow: adr/0008-non-exhaustive-rust-api.md
+      - 0009 Process drift and APC: adr/0009-process-drift-and-apc.md

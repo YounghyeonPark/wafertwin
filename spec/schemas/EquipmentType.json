@@ -152,6 +152,38 @@
       ],
       "type": "object"
     },
+    "ProcessDrift": {
+      "additionalProperties": false,
+      "description": "Process drift of an equipment type (ADR 0009): from a tool's last\nrenewal (end of a repair, PM or predictive maintenance) its process\nadds `rework_per_day` to the rework probability of the route's rework\nloops it runs in, less the share `apc` that run-to-run control cancels,\nup to `max_rework` in all.",
+      "properties": {
+        "apc": {
+          "default": 0.0,
+          "description": "Share of the drift run-to-run control (APC) cancels",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "max_rework": {
+          "default": 0.5,
+          "description": "Cap on a step's rework probability with drift (at least its own)",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "rework_per_day": {
+          "description": "Rework probability added per day since the tool's last renewal",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rework_per_day"
+      ],
+      "type": "object"
+    },
     "RepairDist": {
       "description": "Distribution of time to repair.",
       "oneOf": [
@@ -412,7 +444,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.46.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.47.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -430,6 +462,17 @@
       "format": "double",
       "minimum": 0,
       "type": "number"
+    },
+    "drift": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProcessDrift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less what run-to-run control cancels"
     },
     "failure_dist": {
       "$ref": "#/$defs/FailureDist",
@@ -558,5 +601,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.46.0"
+  "x-wafertwin-schema-version": "0.47.0"
 }

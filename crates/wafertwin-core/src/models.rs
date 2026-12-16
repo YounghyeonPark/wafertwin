@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.46.0";
+pub const SCHEMA_VERSION: &str = "0.47.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -878,6 +878,64 @@ pub struct EquipmentType {
     /// Condition monitoring: alarms ahead of failures that a maintenance policy may act on
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monitoring: Option<ConditionMonitoring>,
+    /// Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less what run-to-run control cancels
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<ProcessDrift>,
+}
+
+/// Process drift of an equipment type (ADR 0009): from a tool's last
+/// renewal (end of a repair, PM or predictive maintenance) its process
+/// adds `rework_per_day` to the rework probability of the route's rework
+/// loops it runs in, less the share `apc` that run-to-run control cancels,
+/// up to `max_rework` in all.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct ProcessDrift {
+    /// Rework probability added per day since the tool's last renewal
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub rework_per_day: f64,
+    /// Cap on a step's rework probability with drift (at least its own)
+    #[serde(default = "d_max_rework", skip_serializing_if = "is_max_rework")]
+    #[schemars(extend("exclusiveMinimum" = 0, "exclusiveMaximum" = 1, "default" = 0.5))]
+    pub max_rework: f64,
+    /// Share of the drift run-to-run control (APC) cancels
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0.0))]
+    pub apc: f64,
+}
+
+fn d_max_rework() -> f64 {
+    0.5
+}
+
+fn is_max_rework(x: &f64) -> bool {
+    *x == 0.5
+}
+
+impl ProcessDrift {
+    /// Drift of `rework_per_day` with the default cap and no APC.
+    pub fn new(rework_per_day: f64) -> Self {
+        Self { rework_per_day, max_rework: d_max_rework(), apc: 0.0 }
+    }
+
+    /// The rework probability it adds `days` after a renewal (before the cap).
+    pub fn added(&self, days: f64) -> f64 {
+        self.rework_per_day * days.max(0.0) * (1.0 - self.apc)
+    }
+}
+
+impl Validate for ProcessDrift {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        let mut c = Checker::new(path, issues);
+        c.gt("rework_per_day", self.rework_per_day, 0.0)
+            .gt("max_rework", self.max_rework, 0.0)
+            .ge("apc", self.apc, 0.0)
+            .le("apc", self.apc, 1.0);
+        if self.max_rework >= 1.0 || self.max_rework.is_nan() {
+            c.fail("max_rework", "must be below 1".into());
+        }
+    }
 }
 
 /// Condition monitoring of an equipment type (ADR 0007): a detector that
@@ -926,6 +984,9 @@ impl Validate for EquipmentType {
             .each("sensors", &self.sensors)
             .each("pm", &self.pm)
             .each("setup_changes", &self.setup_changes);
+        if let Some(d) = &self.drift {
+            d.check(&format!("{path}.drift"), issues);
+        }
         if let Some(m) = &self.monitoring {
             m.check(&format!("{path}.monitoring"), issues);
         }

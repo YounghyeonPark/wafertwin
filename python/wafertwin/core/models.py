@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.46.0"
+SCHEMA_VERSION = "0.47.0"
 
 
 class _Model(BaseModel):
@@ -405,6 +405,20 @@ class ConditionMonitoring(_Model):
     )
 
 
+class ProcessDrift(_Model):
+    """Process drift of an equipment type (ADR 0009): from a tool's last
+    renewal (end of a repair, PM or predictive maintenance) its process adds
+    ``rework_per_day`` to the rework probability of the route's rework loops
+    it runs in, less the share ``apc`` that run-to-run control cancels, up to
+    ``max_rework`` in all."""
+
+    rework_per_day: float = Field(gt=0, description="Rework probability added per day since the tool's last renewal")
+    max_rework: float = Field(
+        default=0.5, gt=0, lt=1, description="Cap on a step's rework probability with drift (at least its own)"
+    )
+    apc: float = Field(default=0.0, ge=0, le=1, description="Share of the drift run-to-run control (APC) cancels")
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -431,6 +445,11 @@ class EquipmentType(_Model):
     aas_id: str | None = Field(default=None, description="Asset Administration Shell id")
     monitoring: ConditionMonitoring | None = Field(
         default=None, description="Condition monitoring: alarms ahead of failures that a maintenance policy may act on"
+    )
+    drift: ProcessDrift | None = Field(
+        default=None,
+        description="Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less"
+        " what run-to-run control cancels",
     )
 
     @model_validator(mode="after")

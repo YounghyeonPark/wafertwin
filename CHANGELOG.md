@@ -192,6 +192,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.47.0, ADR 0009: `EquipmentType.drift` (`ProcessDrift`:
+  `rework_per_day`, `max_rework` default 0.5, `apc` 0..1). From a tool's
+  last repair, PM or predictive maintenance its process drifts: rework
+  loops it runs in rework with base + rate x days x (1 - apc), capped. A
+  loop may name `rework_to` without a probability (drift alone); the
+  `rework` event carries the probability for drifting tools. Off by
+  default; the goldens hold. Mini fab, 1 % a day: CT 13.58 -> 14.46 h,
+  APC 0.9 13.65 h, a weekly PM 13.91 h.
+
 - Schema 0.46.0: `Scenario.batch_wait_weight` (default 0; needs
   `batch_policy` look_ahead): look-ahead batching adds W tool minutes per
   lot-minute the lots wait for the due ones. CLI `--batch-wait-weight W`,
