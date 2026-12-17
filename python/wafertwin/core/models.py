@@ -6,11 +6,12 @@ backwards compatible and bump ``SCHEMA_VERSION`` (semver) when they are not.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.50.0"
+SCHEMA_VERSION = "0.51.0"
 
 
 class _Model(BaseModel):
@@ -439,6 +440,23 @@ class ProcessDrift(_Model):
         default=0.5, gt=0, lt=1, description="Cap on a step's rework probability with drift (at least its own)"
     )
     apc: float = Field(default=0.0, ge=0, le=1, description="Share of the drift run-to-run control (APC) cancels")
+    sensor: str | None = Field(
+        default=None,
+        description="The sensor of the type (own or from its template) that shows this drift: it ages rework_per_day"
+        " x sensor_change a day, in place of its own aging_per_day",
+    )
+    sensor_change: float | None = Field(
+        default=None,
+        description="With sensor: the sensor's change per unit of rework probability the drift adds (signed, not 0)",
+    )
+
+    @model_validator(mode="after")
+    def _sensor_link(self) -> ProcessDrift:
+        if (self.sensor is None) != (self.sensor_change is None):
+            raise ValueError("sensor and sensor_change go together")
+        if self.sensor_change is not None and (self.sensor_change == 0 or not math.isfinite(self.sensor_change)):
+            raise ValueError("sensor_change must be a finite number other than 0")
+        return self
 
 
 class EquipmentType(_Model):
@@ -486,6 +504,9 @@ class EquipmentType(_Model):
                     )
         if self.drift is None and any(m.at_drift is not None for m in self.pm):
             raise ValueError("a pm plan's at_drift needs the type's drift")
+        linked = self.drift.sensor if self.drift is not None else None
+        if any(s.id == linked and s.aging_per_day != 0 for s in self.sensors):
+            raise ValueError(f"sensor {linked!r} ages with the drift: leave its aging_per_day 0")
         return self
 
 

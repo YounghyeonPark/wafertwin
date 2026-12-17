@@ -1113,6 +1113,48 @@ Reliability and sensors are part of each equipment type in the fab spec:
   both better than weekly on every seed. (Before the two fixes below this
   read 782.0 / 778.8 / 780.3 h, mixed per seed: back-to-back PMs, three
   plans on each litho tool, renewed the tool fully.)
+- The drift can drive a sensor: `drift.sensor` names one of the type's
+  sensors (its own or its template's) and `drift.sensor_change` the
+  sensor's change per unit of rework probability, so the sensor ages
+  `rework_per_day` x `sensor_change` a day from the same renewals (in place
+  of its own `aging_per_day`, which must stay 0). When that sensor has
+  `apc`, `sensors.drift_apc_shares(events, tools)` (Rust
+  `wafertwin_sensors::drift_apc_shares`) gives the `drift.apc` that matches
+  it: the EWMA run on the sensor's ageing alone, job by job (a job's mean
+  ageing less the correction, the correction moved by `weight` x that,
+  reset at renewals, no update after a job a failure cut short), and
+  share = 1 - corrected / uncorrected ageing over processing time. On
+  hand-made jobs it matches the corrected readings within 0.01.
+
+  ```python
+  first = sensors.sensors_for(eq)[0]
+  eq = eq.model_copy(update={
+      "drift": ProcessDrift(rework_per_day=0.01, sensor=first.id, sensor_change=1.0),
+      "sensors": [first.model_copy(update={"apc": Apc(weight=0.1)})]})
+  equipment = {**fab.equipment, eq.id: eq}
+  events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, equipment)
+  shares = sensors.drift_apc_shares(events, sensors.tool_equipment(line, groups, equipment))
+  ```
+
+  The share depends on the jobs (more, shorter jobs: higher), so run once
+  with `apc` 0 and again with the shares; a second round moves them by
+  0.03 at most. Mini fab, 60 days, seeds 0-2, the drift study above (1 %
+  a day on LITHO, ETCH, CVD, CMP, each linked to its first sensor):
+
+  | APC weight | apc LITHO / ETCH / CVD / CMP | reworks | CT h |
+  | --- | --- | --- | --- |
+  | none | 0 | 281 | 14.46 |
+  | 0.05 | 0.91 / 0.77 / 0.84 / 0.74 | 69 | 13.70 |
+  | 0.1 | 0.95 / 0.87 / 0.91 / 0.85 | 53 | 13.64 |
+  | 0.3 | 0.98 / 0.96 / 0.97 / 0.95 | 39 | 13.60 |
+
+  (No drift: 35 reworks, 13.58 h.) An EWMA controller follows a linear
+  drift with a constant lag (weight 0.05: 20 jobs' worth), so even a
+  light controller removes most of a slow drift; the earlier guesses of
+  0.5 and 0.9 were pessimistic for this fab. The simulator still scales
+  the drift linearly by (1 - `apc`): the mean added rework matches, its
+  growth after a renewal does not (the real residual levels off), so an
+  `at_drift` PM with a calibrated `apc` comes later than it should.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

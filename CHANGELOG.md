@@ -226,6 +226,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.51.0: `ProcessDrift.sensor` and `sensor_change` link the
+  drift to one of the type's sensors, which then ages `rework_per_day` x
+  `sensor_change` a day (its own `aging_per_day` must stay 0).
+  `wafertwin_sensors::drift_apc_shares` / `sensors.drift_apc_shares`
+  turns that sensor's APC into the drift's `apc` share (mini fab, weight
+  0.05 to 0.3: 0.74 to 0.98).
+
 - `wafertwin_analytics::fit_failures` / `analytics.fit_failures`: Weibull
   shape, scale and PM restoration (Kijima type I) fitted per tool group by
   maximum likelihood from an event stream, with profile-likelihood 95 %

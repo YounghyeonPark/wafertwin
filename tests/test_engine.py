@@ -431,6 +431,30 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         analytics.fit_failures(events, {next(iter(group_of)): "X"})
 
 
+def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):
+    groups, line, rails, _ = run2
+    with pytest.raises(ValidationError, match="sensor_change"):
+        ProcessDrift(rework_per_day=0.01, sensor="stage_temp")
+    litho = fab.equipment["LITHO"]
+    stage = next(s for s in sensors.sensors_for(litho) if s.id == "stage_temp")
+    with pytest.raises(ValidationError, match="aging_per_day"):
+        litho.model_validate({**litho.model_dump(), "sensors": [{**stage.model_dump(), "aging_per_day": 0.1}],
+            "drift": {"rework_per_day": 0.01, "sensor": "stage_temp", "sensor_change": 2.0}})  # fmt: skip
+    drift = ProcessDrift(rework_per_day=0.01, sensor="stage_temp", sensor_change=2.0)
+    controlled = stage.model_copy(update={"apc": Apc(weight=0.1)})
+    eq = {**fab.equipment, "LITHO": litho.model_copy(update={"drift": drift, "sensors": [controlled]})}
+    linked = next(s for s in sensors.sensors_for(eq["LITHO"]) if s.id == "stage_temp")
+    assert linked.aging_per_day == pytest.approx(0.02)
+    events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 20), rails, eq)
+    tools = sensors.tool_equipment(line, groups, eq)
+    (share,) = sensors.drift_apc_shares(events, tools)
+    assert (share.equipment_type, share.sensor) == ("LITHO", "stage_temp")
+    assert share.jobs > 100 and 0.5 < share.share < 1.0, share
+    missing = {t: e.model_copy(update={"drift": drift.model_copy(update={"sensor": "nope"})}) for t, e in tools.items()}
+    with pytest.raises(ValueError, match="nope"):
+        sensors.drift_apc_shares(events, missing)
+
+
 def test_queue_time_start_control(fab, run2):
     groups, line, rails, _ = run2
     route = fab.routes[fab.products[0].route_id]

@@ -202,6 +202,21 @@
           "exclusiveMinimum": 0,
           "format": "double",
           "type": "number"
+        },
+        "sensor": {
+          "description": "The sensor of the type (own or from its template) that shows this drift: it ages rework_per_day x sensor_change a day, in place of its own aging_per_day",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sensor_change": {
+          "description": "With sensor: the sensor's change per unit of rework probability the drift adds (signed, not 0)",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -469,7 +484,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.50.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.51.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -626,5 +641,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.50.0"
+  "x-wafertwin-schema-version": "0.51.0"
 }

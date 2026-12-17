@@ -535,6 +535,19 @@ for the rest.
    seeds 0-2, litho r 0.5: pooled r 0.52/0.54/0.50, k 2.05/2.03/1.92;
    r 1: k 2.14/2.20/1.96 (bound leans high); exponential groups: shape
    1 inside 90 % (non-restoring PMs keep the sim's clock running).
+   Sensor link done 2026-12-17, schema 0.51.0: `ProcessDrift.sensor` +
+   `sensor_change` (together, change != 0; the linked sensor's own
+   aging_per_day must be 0, checked in EquipmentType validation and
+   `sensors_for`, `SensorError::DriftSensor`): `sensors_for` sets its
+   aging = rework_per_day x change; `drift_apc_shares(index, tools)` ->
+   `ApcShare` (EWMA on the ageing alone per segment, at the segment's
+   middle; reset at renewals; no update when the state after is DOWN;
+   share = 1 - corrected / raw, duration-weighted); py
+   `sensors.drift_apc_shares` (tests `crates/wafertwin-sensors/tests/drift_link.rs`:
+   within 0.01 of the corrected readings). Mini fab drift study, seeds
+   0-2, weight 0.05/0.1/0.3: apc 0.74-0.98, reworks 281 -> 69/53/39, CT
+   14.46 -> 13.70/13.64/13.60 h (no drift 13.58); one recalibration
+   round moves shares <= 0.03.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

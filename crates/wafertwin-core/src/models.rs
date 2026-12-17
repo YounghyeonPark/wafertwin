@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.50.0";
+pub const SCHEMA_VERSION: &str = "0.51.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -903,6 +903,12 @@ pub struct ProcessDrift {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0.0))]
     pub apc: f64,
+    /// The sensor of the type (own or from its template) that shows this drift: it ages rework_per_day x sensor_change a day, in place of its own aging_per_day
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor: Option<String>,
+    /// With sensor: the sensor's change per unit of rework probability the drift adds (signed, not 0)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_change: Option<f64>,
 }
 
 fn d_max_rework() -> f64 {
@@ -916,7 +922,7 @@ fn is_max_rework(x: &f64) -> bool {
 impl ProcessDrift {
     /// Drift of `rework_per_day` with the default cap and no APC.
     pub fn new(rework_per_day: f64) -> Self {
-        Self { rework_per_day, max_rework: d_max_rework(), apc: 0.0 }
+        Self { rework_per_day, max_rework: d_max_rework(), apc: 0.0, sensor: None, sensor_change: None }
     }
 
     /// The rework probability it adds `days` after a renewal (before the cap).
@@ -929,6 +935,17 @@ impl ProcessDrift {
         let rate = self.rework_per_day * (1.0 - self.apc);
         if rate > 0.0 { p / rate } else { f64::INFINITY }
     }
+
+    /// The linked sensor's ageing per day (`rework_per_day x sensor_change`), if one is named.
+    pub fn sensor_aging_per_day(&self) -> Option<f64> {
+        self.sensor.as_ref().and(self.sensor_change).map(|c| self.rework_per_day * c)
+    }
+
+    /// Links the sensor `id`, which then ages `change` per unit of rework probability added.
+    pub fn with_sensor(mut self, id: &str, change: f64) -> Self {
+        (self.sensor, self.sensor_change) = (Some(id.into()), Some(change));
+        self
+    }
 }
 
 impl Validate for ProcessDrift {
@@ -940,6 +957,14 @@ impl Validate for ProcessDrift {
             .le("apc", self.apc, 1.0);
         if self.max_rework >= 1.0 || self.max_rework.is_nan() {
             c.fail("max_rework", "must be below 1".into());
+        }
+        if self.sensor.is_some() != self.sensor_change.is_some() {
+            c.fail("sensor_change", "sensor and sensor_change go together".into());
+        }
+        if let Some(x) = self.sensor_change {
+            if x == 0.0 || !x.is_finite() {
+                c.fail("sensor_change", "must be a finite number other than 0".into());
+            }
         }
     }
 }
@@ -992,6 +1017,12 @@ impl Validate for EquipmentType {
             .each("setup_changes", &self.setup_changes);
         if let Some(d) = &self.drift {
             d.check(&format!("{path}.drift"), issues);
+            if let Some(id) = d.sensor.as_deref() {
+                if self.sensors.iter().any(|s| s.id == id && s.aging_per_day != 0.0) {
+                    Checker::new(path, issues)
+                        .fail("drift.sensor", format!("sensor {id:?} ages with the drift: leave its aging_per_day 0"));
+                }
+            }
         }
         for (i, m) in self.pm.iter().enumerate() {
             if m.at_drift.is_some() && self.drift.is_none() {

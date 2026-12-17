@@ -839,6 +839,18 @@ fn alarm_stats(events_: &Bound<'_, PyAny>, alarms_: &Bound<'_, PyAny>, tools_: &
     Ok(to_json(&wafertwin_sensors::alarm_stats(&events, &alarms, &tools)))
 }
 
+/// The share of a linked drift sensor's ageing its APC cancels, per equipment type (JSON array of `ApcShare`).
+#[pyfunction]
+fn drift_apc_shares(py: Python<'_>, events_: &Bound<'_, PyAny>, tools_: &str) -> PyResult<String> {
+    let events = events_of(events_)?;
+    let owned = tools(tools_)?;
+    py.detach(|| {
+        let tools: BTreeMap<String, &EquipmentType> = owned.iter().map(|(k, v)| (k.clone(), v)).collect();
+        let index = wafertwin_sensors::SensorIndex::of(&events, &tools);
+        Ok(to_json(&wafertwin_sensors::drift_apc_shares(&index, &tools).map_err(|e| err("sensors", e))?))
+    })
+}
+
 /// KPIs of an event stream (JSONL); `tool_group_of` is a JSON object tool id -> group.
 /// `due_allowance_min` (JSON object product -> minutes, from [`due_allowances`])
 /// adds the delivery KPIs. Returns `kpis.json` text.
@@ -1172,6 +1184,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;

@@ -87,6 +87,16 @@ pub enum SensorError {
         /// The unknown template name.
         template: String,
     },
+    /// An equipment type's drift names a sensor it does not have, or one with an ageing of its own.
+    #[error("{equipment}: drift sensor {sensor:?} {reason}")]
+    DriftSensor {
+        /// Equipment type id.
+        equipment: String,
+        /// The sensor the drift names.
+        sensor: String,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
     /// The sampling period is not positive.
     #[error("period_min must be positive, got {0}")]
     Period(f64),
@@ -274,7 +284,95 @@ pub fn sensors_for(eq: Option<&EquipmentType>) -> Result<Vec<SensorSpec>, Sensor
             None => merged.push(s.clone()),
         }
     }
+    // a sensor linked to the process drift ages with it
+    if let Some((id, aging)) = eq.drift.as_ref().and_then(|d| Some((d.sensor.as_deref()?, d.sensor_aging_per_day()?))) {
+        let err = |reason| SensorError::DriftSensor { equipment: eq.id.clone(), sensor: id.into(), reason };
+        let s = merged.iter_mut().find(|m| m.id == id).ok_or_else(|| err("is not among its sensors"))?;
+        if s.aging_per_day != 0.0 {
+            return Err(err("has an aging_per_day of its own"));
+        }
+        s.aging_per_day = aging;
+    }
     Ok(merged)
+}
+
+/// How much of a linked drift sensor's ageing (`ProcessDrift::sensor`) the
+/// sensor's run-to-run control cancels, per equipment type: the value to
+/// give `ProcessDrift::apc` so that the simulator's mean added rework
+/// matches the corrected readings.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ApcShare {
+    /// Equipment type id.
+    pub equipment_type: String,
+    /// The linked sensor.
+    pub sensor: String,
+    /// Tools of the type.
+    pub tools: usize,
+    /// Processing stretches weighed (jobs, split by failures).
+    pub jobs: usize,
+    /// 1 - mean corrected ageing / mean ageing over processing time (3
+    /// decimals); none without processing after a renewal.
+    pub share: Option<f64>,
+}
+
+/// [`ApcShare`] of each equipment type (by id) whose drift names a sensor
+/// with `apc`. The ageing is linear and the controller an EWMA, so the
+/// ageing's part of the correction runs on its own: per job its mean
+/// ageing (at the job's middle, from the last renewal) less the correction,
+/// then the correction moves by `weight` x that (clamped to
+/// `max_correction`), unless the job ended in a failure; a renewal resets
+/// it, as in [`for_each_reading_indexed`]. Noise, offsets, precursors and
+/// the settling of readings are left out.
+pub fn drift_apc_shares(
+    index: &SensorIndex,
+    tools: &BTreeMap<String, &EquipmentType>,
+) -> Result<Vec<ApcShare>, SensorError> {
+    assert!(index.done, "SensorIndex::finish first");
+    let mut by_type: BTreeMap<&str, (String, usize, usize, f64, f64)> = BTreeMap::new();
+    for (tool_id, eq) in tools {
+        let Some(id) = eq.drift.as_ref().and_then(|d| d.sensor.as_deref()) else { continue };
+        let specs = sensors_for(Some(eq))?;
+        let Some(spec) = specs.iter().find(|s| s.id == id) else { continue };
+        let Some(apc) = &spec.apc else { continue };
+        let entry = by_type.entry(eq.id.as_str()).or_insert_with(|| (id.to_owned(), 0, 0, 0.0, 0.0));
+        entry.1 += 1;
+        let tl: &[(f64, Name)] = index.changes.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
+        let mut renewals: Vec<f64> =
+            tl.windows(2).filter(|w| &*w[0].1 == "PM" && &*w[1].1 != "PM").map(|w| w[1].0).collect();
+        renewals.extend(index.repairs.get(tool_id.as_str()).map_or(&[][..], Vec::as_slice));
+        renewals.sort_by(f64::total_cmp);
+        let (mut c, mut seen) = (0.0, 0usize);
+        for seg in index.segments.get(tool_id.as_str()).map_or(&[][..], Vec::as_slice) {
+            let r = renewals.partition_point(|&x| x <= seg.t0);
+            if r != seen {
+                (seen, c) = (r, 0.0);
+            }
+            let since = if r > 0 { renewals[r - 1] } else { 0.0 };
+            let aging = spec.aging_per_day * ((seg.t0 + seg.t1) / 2.0 - since) / 1440.0;
+            let d = seg.t1 - seg.t0;
+            entry.2 += 1;
+            entry.3 += d * aging;
+            entry.4 += d * (aging - c);
+            let after = tl.partition_point(|x| x.0 <= seg.t1);
+            if after == 0 || &*tl[after - 1].1 != "DOWN" {
+                c += apc.weight * (aging - c);
+                if let Some(m) = apc.max_correction {
+                    c = c.clamp(-m, m);
+                }
+            }
+        }
+    }
+    Ok(by_type
+        .into_iter()
+        .map(|(id, (sensor, tools, jobs, raw, left))| ApcShare {
+            equipment_type: id.to_owned(),
+            sensor,
+            tools,
+            jobs,
+            share: (raw != 0.0).then(|| py_round(1.0 - left / raw, 3)),
+        })
+        .collect())
 }
 
 /// The equipment type of every placed tool whose group's type is known.

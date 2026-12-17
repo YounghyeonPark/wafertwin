@@ -59,7 +59,9 @@ its effect (lead time, recall). The same works here.
   interval cuts drift, APC cuts it without the downtime.
 - The sensor model and the simulator hold two views of the same drift
   (`aging_per_day` per sensor, `rework_per_day` per equipment type) that
-  need not agree; no link is enforced.
+  need not agree; no link is enforced. (Since schema 0.51.0 a drift may
+  name a sensor that then ages with it, and `drift_apc_shares` derives
+  `apc` from that sensor's controller; the link stays optional.)
 - Settings remain data (ADR 0003): APC does not write `ToolSetting`
   changes.
 - Without `drift` nothing changes: the rework stream draws only where it

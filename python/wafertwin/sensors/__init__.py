@@ -217,6 +217,28 @@ def alarm_stats(
     return [AlarmStats.model_validate(a) for a in json.loads(out)]
 
 
+class ApcShare(BaseModel):
+    """How much of a linked drift sensor's ageing its run-to-run control cancels."""
+
+    equipment_type: str
+    sensor: str
+    tools: int
+    jobs: int
+    """Processing stretches weighed (jobs, split by failures)."""
+    share: float | None
+    """The value for ``ProcessDrift.apc``; none without processing after a renewal."""
+
+
+def drift_apc_shares(events: Iterable[SimEvent], tools: dict[str, EquipmentType]) -> list[ApcShare]:
+    """Per equipment type whose ``drift`` names a sensor with ``apc``: the
+    share of that sensor's ageing the controller cancels over the jobs in
+    ``events``, i.e. the ``ProcessDrift.apc`` that gives the simulator the
+    same mean added rework (sorted by id). ``ValueError`` when a drift
+    names a sensor the type lacks."""
+    out = _call(engine.get().drift_apc_shares, {"events_": engine.events_js(events), "tools_": engine.js_map(tools)})
+    return [ApcShare.model_validate(a) for a in json.loads(out)]
+
+
 # ------------------------------------------------------------------ engine
 
 
@@ -243,6 +265,8 @@ __all__ = [
     "TEMPLATES",
     "AlarmStats",
     "alarm_stats",
+    "ApcShare",
+    "drift_apc_shares",
     "Context",
     "check",
     "iter_readings",
