@@ -95,3 +95,41 @@ fn restoration_is_a_share() {
     let both = json!({"name": "p", "every_h": 9.0, "duration_h": 1.0, "restoration": 0.5, "as_good_as_new": true});
     assert!(pm(both).is_err());
 }
+
+#[test]
+fn a_restoring_pm_after_a_repair_starts_from_the_repaired_tool() {
+    // PMs due every 6 h, repairs of 2 h: many PMs start as a repair ends
+    // (or while the tool is down); the failure clock restarts once, at the
+    // PM's end, so no failure shows during a PM
+    for (r, agn) in [(json!(1.0), false), (json!(0.5), false), (Value::Null, true)] {
+        let mut pm = json!({"name": "pm", "every_h": 6.0, "duration_h": 1.0});
+        if agn {
+            pm["as_good_as_new"] = json!(true);
+        } else {
+            pm["restoration"] = r.clone();
+        }
+        let eq = json!({"failure_dist": "weibull", "weibull_shape": 2.0, "mtbf_h": 20.0, "pm": [pm]});
+        let (mut failures, mut pm_after_repair) = (0, 0);
+        for seed in 0..3 {
+            let events = simulate(eq.clone(), seed);
+            let mut in_pm = false;
+            let mut last_repair = f64::NAN;
+            for e in &events {
+                match e.kind {
+                    EventKind::ToolState => {
+                        let pm = e.state.as_deref() == Some("PM");
+                        pm_after_repair += usize::from(pm && !in_pm && e.t == last_repair);
+                        in_pm = pm;
+                    }
+                    EventKind::Failure => {
+                        assert!(!in_pm, "r {r} seed {seed}: failure during a PM at {}", e.t);
+                        failures += 1;
+                    }
+                    EventKind::Repair => last_repair = e.t,
+                    _ => {}
+                }
+            }
+        }
+        assert!(failures > 30 && pm_after_repair > 5, "r {r}: {failures} {pm_after_repair}");
+    }
+}

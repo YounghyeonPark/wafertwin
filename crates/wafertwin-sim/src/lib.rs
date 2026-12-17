@@ -1762,6 +1762,25 @@ impl<'a> Sim<'a> {
         self.schedule_failure(tool, now, t);
     }
 
+    /// A repair or maintenance renews the tool: its age is 0 from `now`, so
+    /// a PM starting at once takes its share off that, not the age before.
+    fn restart_clock(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        tl.age0_h = 0.0;
+        tl.born_at = now;
+    }
+
+    /// Draws the next failure from age 0, unless a PM that restores the tool
+    /// runs (it started at once, or while the tool was down): its end does.
+    fn reborn_unless_pm(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        if tl.in_pm && tl.renew_at_pm_end {
+            tl.age0_h = 0.0;
+        } else {
+            self.reborn(tool, now, 0.0);
+        }
+    }
+
     /// Schedules the tool's next failure at `t` and, if its condition
     /// monitoring detects it, the alarm ahead of it.
     fn schedule_failure(&mut self, tool: usize, now: f64, t: f64) {
@@ -3781,6 +3800,7 @@ impl<'a> Sim<'a> {
                 Action::Repair { tool } => {
                     self.tools[tool].down = false;
                     self.renew(tool, now);
+                    self.restart_clock(tool, now);
                     let mut e = event(now, EventKind::Repair);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     self.events.push(e);
@@ -3796,7 +3816,7 @@ impl<'a> Sim<'a> {
                     } else {
                         self.release_tool(tool, now);
                     }
-                    self.reborn(tool, now, 0.0);
+                    self.reborn_unless_pm(tool, now);
                 }
                 Action::Alarm { tool, life } => {
                     if life == self.tools[tool].life {
@@ -3878,6 +3898,7 @@ impl<'a> Sim<'a> {
                 Action::MaintEnd { tool } => {
                     self.tools[tool].in_pm = false;
                     self.renew(tool, now);
+                    self.restart_clock(tool, now);
                     if let Some(job) = &self.tools[tool].job {
                         // a job paused by the maintenance resumes
                         let state = if job.waiting > 0 {
@@ -3891,7 +3912,7 @@ impl<'a> Sim<'a> {
                     } else {
                         self.release_tool(tool, now);
                     }
-                    self.reborn(tool, now, 0.0);
+                    self.reborn_unless_pm(tool, now);
                 }
                 Action::PmDue { tool, plan } => {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
@@ -3926,15 +3947,17 @@ impl<'a> Sim<'a> {
                 Action::PmEnd { tool } => {
                     self.tools[tool].in_pm = false;
                     self.renew(tool, now);
+                    // the clock restarts before a PM due next can start and
+                    // take its share off the age this one left
+                    if std::mem::take(&mut self.tools[tool].renew_at_pm_end) {
+                        let age = self.tools[tool].age0_h;
+                        self.reborn(tool, now, age);
+                    }
                     if std::mem::take(&mut self.tools[tool].fail_after_pm) {
                         let life = self.tools[tool].life;
                         self.at(now, Action::Fail { tool, life });
                     } else {
                         self.release_tool(tool, now);
-                    }
-                    if std::mem::take(&mut self.tools[tool].renew_at_pm_end) {
-                        let age = self.tools[tool].age0_h;
-                        self.reborn(tool, now, age);
                     }
                 }
             }
