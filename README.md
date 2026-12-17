@@ -1128,9 +1128,12 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   ```python
   first = sensors.sensors_for(eq)[0]
-  eq = eq.model_copy(update={
-      "drift": ProcessDrift(rework_per_day=0.01, sensor=first.id, sensor_change=1.0),
-      "sensors": [first.model_copy(update={"apc": Apc(weight=0.1)})]})
+  eq = eq.model_copy(
+      update={
+          "drift": ProcessDrift(rework_per_day=0.01, sensor=first.id, sensor_change=1.0),
+          "sensors": [first.model_copy(update={"apc": Apc(weight=0.1)})],
+      }
+  )
   equipment = {**fab.equipment, eq.id: eq}
   events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, equipment)
   shares = sensors.drift_apc_shares(events, sensors.tool_equipment(line, groups, equipment))
