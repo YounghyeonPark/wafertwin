@@ -1205,6 +1205,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   weight 0.02, two of three at 0.1). The share model credits the drift
   trigger with ~3 h more than the lag model, inside the seed spread
   (+/- 5 h).
+
+  Drift-aware tool choice, tried 2026-12-18 and not kept: of several free
+  tools of a drifting group, start the job on the one renewed last. Mini
+  fab (5 seeds, drift study above): reworks 298 -> 283 and CT 14.78 ->
+  14.71 h without APC or PM, nothing with a weekly PM (95 / 94, 14.15 /
+  14.14 h) or an APC lag of 1 day (51 / 52, 13.87 / 13.85 h). HVLM
+  (seeds 0-2, drift 1 % a day on the exposure tools, SMT2020's PMs):
+  reworks 667 -> 676, CT 784.6 -> 789.8 h, worse on every seed. A busy
+  group seldom has two tools free, and PMs and repairs keep its tools'
+  drift alike; the choice only moves work between tools.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

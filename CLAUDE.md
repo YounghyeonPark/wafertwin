@@ -560,6 +560,9 @@ for the rest.
    / 788.8 h, at_drift 0.05 (never due: weekly PM dropped) 780.8 / 781.7,
    triggers below the level more PMs, no gain; share model 777.9 / 777.5.
    The drift-PM gain on HVLM is the weekly PM's tool time, not drift.
+   Drift-aware tool choice (free tool renewed last) tried 2026-12-18, not
+   kept (README): mini 298 -> 283 reworks without PM/APC, none with;
+   HVLM 784.6 -> 789.8 h.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
