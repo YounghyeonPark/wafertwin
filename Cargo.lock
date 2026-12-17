@@ -951,6 +951,7 @@ dependencies = [
 name = "wafertwin-core"
 version = "0.16.0"
 dependencies = [
+ "libm",
  "schemars",
  "serde",
  "serde_json",

@@ -314,6 +314,10 @@ pub struct ApcShare {
     /// 1 - mean corrected ageing / mean ageing over processing time (3
     /// decimals); none without processing after a renewal.
     pub share: Option<f64>,
+    /// The `ProcessDrift::apc_lag_days` with the same mean corrected ageing
+    /// over the same jobs (3 decimals): the controller as a lag, so the
+    /// drift levels off after a renewal as the corrected readings do.
+    pub lag_days: Option<f64>,
 }
 
 /// [`ApcShare`] of each equipment type (by id) whose drift names a sensor
@@ -323,19 +327,21 @@ pub struct ApcShare {
 /// then the correction moves by `weight` x that (clamped to
 /// `max_correction`), unless the job ended in a failure; a renewal resets
 /// it, as in [`for_each_reading_indexed`]. Noise, offsets, precursors and
-/// the settling of readings are left out.
+/// the settling of readings are left out. The lag L solves sum d x L x (1 -
+/// exp(-t / L)) = (1 - share) x sum d x t over the jobs (d its minutes, t
+/// its days since the renewal), by bisection on ln L.
 pub fn drift_apc_shares(
     index: &SensorIndex,
     tools: &BTreeMap<String, &EquipmentType>,
 ) -> Result<Vec<ApcShare>, SensorError> {
     assert!(index.done, "SensorIndex::finish first");
-    let mut by_type: BTreeMap<&str, (String, usize, usize, f64, f64)> = BTreeMap::new();
+    let mut by_type: BTreeMap<&str, Tally> = BTreeMap::new();
     for (tool_id, eq) in tools {
         let Some(id) = eq.drift.as_ref().and_then(|d| d.sensor.as_deref()) else { continue };
         let specs = sensors_for(Some(eq))?;
         let Some(spec) = specs.iter().find(|s| s.id == id) else { continue };
         let Some(apc) = &spec.apc else { continue };
-        let entry = by_type.entry(eq.id.as_str()).or_insert_with(|| (id.to_owned(), 0, 0, 0.0, 0.0));
+        let entry = by_type.entry(eq.id.as_str()).or_insert_with(|| (id.to_owned(), 0, 0, 0.0, 0.0, Vec::new()));
         entry.1 += 1;
         let tl: &[(f64, Name)] = index.changes.get(tool_id.as_str()).map_or(&[], Vec::as_slice);
         let mut renewals: Vec<f64> =
@@ -349,8 +355,10 @@ pub fn drift_apc_shares(
                 (seen, c) = (r, 0.0);
             }
             let since = if r > 0 { renewals[r - 1] } else { 0.0 };
-            let aging = spec.aging_per_day * ((seg.t0 + seg.t1) / 2.0 - since) / 1440.0;
+            let days = ((seg.t0 + seg.t1) / 2.0 - since) / 1440.0;
+            let aging = spec.aging_per_day * days;
             let d = seg.t1 - seg.t0;
+            entry.5.push((d, days));
             entry.2 += 1;
             entry.3 += d * aging;
             entry.4 += d * (aging - c);
@@ -365,12 +373,13 @@ pub fn drift_apc_shares(
     }
     Ok(by_type
         .into_iter()
-        .map(|(id, (sensor, tools, jobs, raw, left))| ApcShare {
+        .map(|(id, (sensor, tools, jobs, raw, left, stretches))| ApcShare {
             equipment_type: id.to_owned(),
             sensor,
             tools,
             jobs,
             share: (raw != 0.0).then(|| py_round(1.0 - left / raw, 3)),
+            lag_days: (raw != 0.0).then(|| lag_of(&stretches, left / raw)).flatten(),
         })
         .collect())
 }
@@ -824,6 +833,29 @@ pub fn alarm_stats(
             }
         })
         .collect()
+}
+
+/// Per type: sensor, tools, jobs, ageing, ageing left, (minutes, days since renewal) per job.
+type Tally = (String, usize, usize, f64, f64, Vec<(f64, f64)>);
+
+/// The lag L with sum d x L x (1 - exp(-t / L)) = `left` x sum d x t over
+/// the (d, t) `stretches` (`left`: the share of the ageing left, in (0, 1)).
+fn lag_of(stretches: &[(f64, f64)], left: f64) -> Option<f64> {
+    if !(left > 0.0 && left < 1.0) {
+        return None;
+    }
+    let target = left * stretches.iter().map(|&(d, t)| d * t).sum::<f64>();
+    let held = |lag: f64| stretches.iter().map(|&(d, t)| d * lag * (1.0 - math::exp(-t / lag))).sum::<f64>();
+    let (mut lo, mut hi) = (math::ln(1e-6), math::ln(1e6));
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        if held(math::exp(mid)) < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some(py_round(math::exp(0.5 * (lo + hi)), 3))
 }
 
 /// (start, end) of a sensor's faults up to `horizon`: exponential gaps of

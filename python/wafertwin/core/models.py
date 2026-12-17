@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.51.0"
+SCHEMA_VERSION = "0.52.0"
 
 
 class _Model(BaseModel):
@@ -433,13 +433,21 @@ class ProcessDrift(_Model):
     renewal (end of a repair, PM or predictive maintenance) its process adds
     ``rework_per_day`` to the rework probability of the route's rework loops
     it runs in, less the share ``apc`` that run-to-run control cancels, up to
-    ``max_rework`` in all."""
+    ``max_rework`` in all. With ``apc_lag_days`` L instead, run-to-run control
+    holds the drift at a lag: it adds ``rework_per_day`` x L x (1 - exp(-days
+    / L)), levelling off at ``rework_per_day`` x L."""
 
     rework_per_day: float = Field(gt=0, description="Rework probability added per day since the tool's last renewal")
     max_rework: float = Field(
         default=0.5, gt=0, lt=1, description="Cap on a step's rework probability with drift (at least its own)"
     )
     apc: float = Field(default=0.0, ge=0, le=1, description="Share of the drift run-to-run control (APC) cancels")
+    apc_lag_days: float | None = Field(
+        default=None,
+        gt=0,
+        description="Run-to-run control as a lag instead of a share (not with apc): the drift added levels off at"
+        " rework_per_day x apc_lag_days, approached as 1 - exp(-days / apc_lag_days)",
+    )
     sensor: str | None = Field(
         default=None,
         description="The sensor of the type (own or from its template) that shows this drift: it ages rework_per_day"
@@ -452,6 +460,8 @@ class ProcessDrift(_Model):
 
     @model_validator(mode="after")
     def _sensor_link(self) -> ProcessDrift:
+        if self.apc_lag_days is not None and self.apc != 0:
+            raise ValueError("give apc or apc_lag_days, not both")
         if (self.sensor is None) != (self.sensor_change is None):
             raise ValueError("sensor and sensor_change go together")
         if self.sensor_change is not None and (self.sensor_change == 0 or not math.isfinite(self.sensor_change)):

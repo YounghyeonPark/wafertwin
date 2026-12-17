@@ -547,7 +547,14 @@ for the rest.
    within 0.01 of the corrected readings). Mini fab drift study, seeds
    0-2, weight 0.05/0.1/0.3: apc 0.74-0.98, reworks 281 -> 69/53/39, CT
    14.46 -> 13.70/13.64/13.60 h (no drift 13.58); one recalibration
-   round moves shares <= 0.03.
+   round moves shares <= 0.03. APC lag done 2026-12-17, schema 0.52.0:
+   `ProcessDrift.apc_lag_days` (not with apc; core now uses `libm` for
+   exp/log in `added` / `days_to`; no lag: same formula, goldens hold),
+   `ApcShare.lag_days` (`lag_of`: bisection on ln L so sum d L (1 -
+   e^{-t/L}) = (1 - share) sum d t; ~ job gap / weight). Mini fab, seeds
+   0-2, w 0.05/0.1/0.3: reworks share 69/53/39 vs lag 59/46/37, CT
+   13.70/13.64/13.60 vs 13.66/13.61/13.59; at_drift above the level never
+   due (tests `drift.rs` apc_as_a_lag_*, `drift_link.rs`).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

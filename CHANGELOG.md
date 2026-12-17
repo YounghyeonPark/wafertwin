@@ -226,6 +226,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.52.0: `ProcessDrift.apc_lag_days` (not with `apc`): run-to-run
+  control as a lag, the drift adds `rework_per_day` x L x (1 - exp(-days /
+  L)) and levels off at `rework_per_day` x L; `at_drift` PMs above that
+  level never fall due. `ApcShare.lag_days` calibrates it from a linked
+  sensor's APC (mini fab, weight 0.05: 0.7-1.4 days; fewer reworks than
+  the share with the same mean, 59 vs 69).
+
 - Schema 0.51.0: `ProcessDrift.sensor` and `sensor_change` link the
   drift to one of the type's sensors, which then ages `rework_per_day` x
   `sensor_change` a day (its own `aging_per_day` must stay 0).

@@ -185,3 +185,43 @@ fn a_drift_based_pm_needs_drift_and_one_trigger() {
     let high = json!({"name": "c", "at_drift": 1.0, "duration_h": 1.0});
     assert!(eq(json!({"pm": [high], "drift": {"rework_per_day": 0.1}})).is_err());
 }
+
+#[test]
+fn apc_as_a_lag_levels_the_drift_off() {
+    // 2 % a day held at a 2-day lag: never above 4 %, close to it late on
+    let drift = json!({"drift": {"rework_per_day": 0.02, "apc_lag_days": 2.0}});
+    let events = simulate(Some(drift), 0.0, 0);
+    let p: Vec<(f64, f64)> = reworks(&events).iter().map(|e| (e.t / 1440.0, e.value.unwrap())).collect();
+    assert!(p.iter().all(|&(_, p)| p <= 0.04), "{p:?}");
+    let (t, last) = *p.last().unwrap();
+    let want = 0.04 * (1.0 - (-t / 2.0f64).exp());
+    assert!((last - want).abs() < 1e-6 && last > 0.039, "{last} vs {want}");
+    // fewer reworks than the uncontrolled drift (20 % a day x 20 days)
+    let free = reworks(&simulate(Some(json!({"drift": {"rework_per_day": 0.02}})), 0.0, 0)).len();
+    assert!(p.len() * 3 < free, "{} vs {free}", p.len());
+}
+
+#[test]
+fn a_drift_based_pm_falls_due_on_the_lagged_drift() {
+    let with = |at: f64| {
+        let pm = json!({"name": "clean", "at_drift": at, "duration_h": 1.0});
+        simulate(Some(json!({"drift": {"rework_per_day": 0.02, "apc_lag_days": 2.0}, "pm": [pm]})), 0.0, 0)
+    };
+    // the drift levels off at 0.04: a PM at 0.05 never falls due
+    assert!(pms(&with(0.05)).is_empty());
+    // 0.03 is reached -2 ln(1 - 0.75) = 2.77 days after each renewal
+    let t = pms(&with(0.03));
+    let gap = 2.0 * 4f64.ln() * 1440.0 + 60.0;
+    assert!(t.len() >= 6 && t.windows(2).all(|w| (w[1] - w[0] - gap).abs() < 15.0), "{t:?}");
+}
+
+#[test]
+fn apc_is_a_share_or_a_lag() {
+    for bad in [
+        json!({"rework_per_day": 0.1, "apc": 0.5, "apc_lag_days": 2.0}),
+        json!({"rework_per_day": 0.1, "apc_lag_days": 0.0}),
+    ] {
+        let e = json!({"id": "E", "name": "E", "footprint_m": [1.0, 1.0], "drift": bad});
+        assert!(from_value::<EquipmentType>(e).is_err(), "{bad}");
+    }
+}

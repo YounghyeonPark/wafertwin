@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.51.0";
+pub const SCHEMA_VERSION: &str = "0.52.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -887,7 +887,9 @@ pub struct EquipmentType {
 /// renewal (end of a repair, PM or predictive maintenance) its process
 /// adds `rework_per_day` to the rework probability of the route's rework
 /// loops it runs in, less the share `apc` that run-to-run control cancels,
-/// up to `max_rework` in all.
+/// up to `max_rework` in all. With `apc_lag_days` L instead, run-to-run
+/// control holds the drift at a lag: it adds `rework_per_day` x L x (1 -
+/// exp(-days / L)), levelling off at `rework_per_day` x L.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -903,6 +905,10 @@ pub struct ProcessDrift {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0.0))]
     pub apc: f64,
+    /// Run-to-run control as a lag instead of a share (not with apc): the drift added levels off at rework_per_day x apc_lag_days, approached as 1 - exp(-days / apc_lag_days)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub apc_lag_days: Option<f64>,
     /// The sensor of the type (own or from its template) that shows this drift: it ages rework_per_day x sensor_change a day, in place of its own aging_per_day
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<String>,
@@ -922,16 +928,31 @@ fn is_max_rework(x: &f64) -> bool {
 impl ProcessDrift {
     /// Drift of `rework_per_day` with the default cap and no APC.
     pub fn new(rework_per_day: f64) -> Self {
-        Self { rework_per_day, max_rework: d_max_rework(), apc: 0.0, sensor: None, sensor_change: None }
+        Self {
+            rework_per_day,
+            max_rework: d_max_rework(),
+            apc: 0.0,
+            apc_lag_days: None,
+            sensor: None,
+            sensor_change: None,
+        }
     }
 
     /// The rework probability it adds `days` after a renewal (before the cap).
     pub fn added(&self, days: f64) -> f64 {
-        self.rework_per_day * days.max(0.0) * (1.0 - self.apc)
+        match self.apc_lag_days {
+            Some(lag) => self.rework_per_day * lag * (1.0 - libm::exp(-days.max(0.0) / lag)),
+            None => self.rework_per_day * days.max(0.0) * (1.0 - self.apc),
+        }
     }
 
-    /// Days after a renewal until it adds `p` (infinite when APC cancels it all).
+    /// Days after a renewal until it adds `p` (infinite when APC cancels it
+    /// all, or holds it below `p`).
     pub fn days_to(&self, p: f64) -> f64 {
+        if let Some(lag) = self.apc_lag_days {
+            let level = self.rework_per_day * lag;
+            return if p < level { -lag * libm::log(1.0 - p / level) } else { f64::INFINITY };
+        }
         let rate = self.rework_per_day * (1.0 - self.apc);
         if rate > 0.0 { p / rate } else { f64::INFINITY }
     }
@@ -957,6 +978,10 @@ impl Validate for ProcessDrift {
             .le("apc", self.apc, 1.0);
         if self.max_rework >= 1.0 || self.max_rework.is_nan() {
             c.fail("max_rework", "must be below 1".into());
+        }
+        c.gt_opt("apc_lag_days", self.apc_lag_days, 0.0);
+        if self.apc_lag_days.is_some() && self.apc != 0.0 {
+            c.fail("apc_lag_days", "give apc or apc_lag_days, not both".into());
         }
         if self.sensor.is_some() != self.sensor_change.is_some() {
             c.fail("sensor_change", "sensor and sensor_change go together".into());

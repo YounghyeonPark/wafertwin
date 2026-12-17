@@ -1154,10 +1154,31 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (No drift: 35 reworks, 13.58 h.) An EWMA controller follows a linear
   drift with a constant lag (weight 0.05: 20 jobs' worth), so even a
   light controller removes most of a slow drift; the earlier guesses of
-  0.5 and 0.9 were pessimistic for this fab. The simulator still scales
-  the drift linearly by (1 - `apc`): the mean added rework matches, its
-  growth after a renewal does not (the real residual levels off), so an
-  `at_drift` PM with a calibrated `apc` comes later than it should.
+  0.5 and 0.9 were pessimistic for this fab. A share scales the drift
+  linearly by (1 - `apc`): the mean added rework matches, its growth after
+  a renewal does not, because the corrected process levels off.
+  `drift.apc_lag_days` (L, not with `apc`) models that: the drift adds
+  `rework_per_day` x L x (1 - exp(-days / L)), levelling off at
+  `rework_per_day` x L, and an `at_drift` PM above that level never falls
+  due. `drift_apc_shares` also returns `lag_days`, the L with the same mean
+  corrected ageing over the same jobs; it comes out near the job gap /
+  weight (test: 2 h jobs, within 20 %). Same study, the shares and lags
+  from one recalibrated run per seed:
+
+  | APC weight | lag days LITHO / ETCH / CVD / CMP | reworks share / lag | CT h share / lag |
+  | --- | --- | --- | --- |
+  | 0.05 | 0.72 / 1.08 / 1.42 / 1.44 | 69 / 59 | 13.70 / 13.66 |
+  | 0.1 | 0.36 / 0.54 / 0.72 / 0.73 | 53 / 46 | 13.64 / 13.61 |
+  | 0.3 | 0.12 / 0.18 / 0.24 / 0.24 | 39 / 37 | 13.60 / 13.59 |
+
+  The lag gives fewer reworks at the same mean: a loop reworks with the
+  largest drift among its tools, and the share lets a tool long without a
+  renewal (no PM here) keep growing. With weight 0.05 a PM at drift 0.01
+  runs 66 times with the share and 164 with the lag (CT 13.67 vs 13.75 h:
+  the levels of ETCH, CVD and CMP sit just above 0.01, so the PM falls due
+  late in every renewal); at 0.02 the share still runs 19, the lag none,
+  as no level reaches it. With APC, set `at_drift` from the lag's level,
+  not from the uncontrolled rate.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

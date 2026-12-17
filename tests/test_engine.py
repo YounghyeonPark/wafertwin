@@ -449,7 +449,13 @@ def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):
     tools = sensors.tool_equipment(line, groups, eq)
     (share,) = sensors.drift_apc_shares(events, tools)
     assert (share.equipment_type, share.sensor) == ("LITHO", "stage_temp")
-    assert share.jobs > 100 and 0.5 < share.share < 1.0, share
+    assert share.jobs > 100 and 0.5 < share.share < 1.0 and share.lag_days > 0, share
+    with pytest.raises(ValidationError, match="apc_lag_days"):
+        ProcessDrift(rework_per_day=0.01, apc=0.5, apc_lag_days=share.lag_days)
+    lagged = drift.model_copy(update={"apc_lag_days": share.lag_days})
+    eq["LITHO"] = eq["LITHO"].model_copy(update={"drift": lagged})
+    again = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 20), rails, eq)
+    assert sum(e.kind == "rework" for e in again) <= sum(e.kind == "rework" for e in events)
     missing = {t: e.model_copy(update={"drift": drift.model_copy(update={"sensor": "nope"})}) for t, e in tools.items()}
     with pytest.raises(ValueError, match="nope"):
         sensors.drift_apc_shares(events, missing)

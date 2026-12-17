@@ -137,6 +137,11 @@ fn the_apc_share_matches_the_corrected_readings() {
         assert_eq!(s.jobs, 167);
         let (share, seen) = (s.share.unwrap(), measured(apc.clone(), &events));
         assert!((share - seen).abs() < 0.01, "{apc}: {share} vs {seen}");
+        // an EWMA trails a ramp by one job gap / weight: here 2 h / w
+        if apc.get("max_correction").is_none() {
+            let (lag, want) = (s.lag_days.unwrap(), 2.0 / 24.0 / apc["weight"].as_f64().unwrap());
+            assert!((lag / want - 1.0).abs() < 0.2, "{apc}: lag {lag} vs {want}");
+        }
     }
     // weight 1: each job is corrected by the last one's ageing, 2 h behind
     let eq = equipment(

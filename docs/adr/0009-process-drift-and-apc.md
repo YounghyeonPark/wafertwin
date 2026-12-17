@@ -61,7 +61,10 @@ its effect (lead time, recall). The same works here.
   (`aging_per_day` per sensor, `rework_per_day` per equipment type) that
   need not agree; no link is enforced. (Since schema 0.51.0 a drift may
   name a sensor that then ages with it, and `drift_apc_shares` derives
-  `apc` from that sensor's controller; the link stays optional.)
+  `apc` from that sensor's controller; the link stays optional. Since
+  0.52.0 `apc_lag_days` describes the controller as a lag instead of a
+  share, so the drift levels off after a renewal as a controlled process
+  does.)
 - Settings remain data (ADR 0003): APC does not write `ToolSetting`
   changes.
 - Without `drift` nothing changes: the rework stream draws only where it

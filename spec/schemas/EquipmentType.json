@@ -179,7 +179,7 @@
     },
     "ProcessDrift": {
       "additionalProperties": false,
-      "description": "Process drift of an equipment type (ADR 0009): from a tool's last\nrenewal (end of a repair, PM or predictive maintenance) its process\nadds `rework_per_day` to the rework probability of the route's rework\nloops it runs in, less the share `apc` that run-to-run control cancels,\nup to `max_rework` in all.",
+      "description": "Process drift of an equipment type (ADR 0009): from a tool's last\nrenewal (end of a repair, PM or predictive maintenance) its process\nadds `rework_per_day` to the rework probability of the route's rework\nloops it runs in, less the share `apc` that run-to-run control cancels,\nup to `max_rework` in all. With `apc_lag_days` L instead, run-to-run\ncontrol holds the drift at a lag: it adds `rework_per_day` x L x (1 -\nexp(-days / L)), levelling off at `rework_per_day` x L.",
       "properties": {
         "apc": {
           "default": 0.0,
@@ -188,6 +188,15 @@
           "maximum": 1,
           "minimum": 0,
           "type": "number"
+        },
+        "apc_lag_days": {
+          "description": "Run-to-run control as a lag instead of a share (not with apc): the drift added levels off at rework_per_day x apc_lag_days, approached as 1 - exp(-days / apc_lag_days)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "max_rework": {
           "default": 0.5,
@@ -484,7 +493,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.51.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.52.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -641,5 +650,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.51.0"
+  "x-wafertwin-schema-version": "0.52.0"
 }
