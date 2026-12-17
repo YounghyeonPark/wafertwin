@@ -4,6 +4,18 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.16.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.15.0...v0.16.0) (2026-12-17)
+
+
+### Features
+
+* **analytics:** fit failure models and PM restoration from events ([f9009d5](https://github.com/YounghyeonPark/wafertwin/commit/f9009d5d38037ebed184362ce2a464ed71776802))
+
+
+### Bug Fixes
+
+* **sim:** restart the failure clock before a following PM starts ([b68b03a](https://github.com/YounghyeonPark/wafertwin/commit/b68b03a7353993d282bcbe55c49e486ad2267eda))
+
 ## [0.15.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.14.0...v0.15.0) (2026-12-16)
 
 
