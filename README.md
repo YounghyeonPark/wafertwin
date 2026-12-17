@@ -1179,6 +1179,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   late in every renewal); at 0.02 the share still runs 19, the lag none,
   as no level reaches it. With APC, set `at_drift` from the lag's level,
   not from the uncontrolled rate.
+
+  HVLM again (90 days, seeds 0-2; litho exposure Weibull 2, PMs restoring
+  0.5, drift 1 % a day linked to a sensor `overlay` with APC, calibrated
+  per seed from a run without `apc`): weight 0.1 gives a share of 0.73-0.80
+  and a lag of 0.56-0.78 days (level 0.006-0.008), weight 0.02 a share of
+  0.33-0.42 and a lag of 2.8-3.8 days (level 0.03-0.04).
+
+  | case (weekly PM on the exposure tools, or `at_drift` instead) | weight 0.1: reworks / PMs / CT h | weight 0.02 |
+  | --- | --- | --- |
+  | no APC, weekly | 676 / 1,452 / 786.4 | same |
+  | share, weekly | 312 / 1,453 / 784.9 | 498 / 1,452 / 784.9 |
+  | share, at 0.05 | 408 / 302 / 777.9 | 610 / 654 / 777.5 |
+  | lag, weekly | 313 / 1,453 / 782.1 | 498 / 1,453 / 788.8 |
+  | lag, at 0.05 (above the level: never due) | 325 / 302 / 780.8 | 586 / 302 / 781.7 |
+  | lag, at 0.95 x level | 291 / 3,412 / 784.2 | 576 / 481 / 783.1 |
+  | lag, at 0.99 x level | 308 / 2,176 / 780.6 | 582 / 319 / 781.4 |
+
+  (PMs: all PMs of the exposure tools, 302 = the other plans alone.) With
+  a calibrated lag the drift trigger is no lever: under APC the drift
+  levels off within days, so a trigger below the level runs more PMs than
+  the weekly plan and one above it never runs. What the earlier drift-PM
+  result gained was the weekly PM's tool time: dropping it costs ~190 more
+  failures and gains 2-7 h of cycle time (by the lag model, every seed at
+  weight 0.02, two of three at 0.1). The share model credits the drift
+  trigger with ~3 h more than the lag model, inside the seed spread
+  (+/- 5 h).
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

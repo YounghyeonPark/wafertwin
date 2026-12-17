@@ -554,7 +554,12 @@ for the rest.
    e^{-t/L}) = (1 - share) sum d t; ~ job gap / weight). Mini fab, seeds
    0-2, w 0.05/0.1/0.3: reworks share 69/53/39 vs lag 59/46/37, CT
    13.70/13.64/13.60 vs 13.66/13.61/13.59; at_drift above the level never
-   due (tests `drift.rs` apc_as_a_lag_*, `drift_link.rs`).
+   due (tests `drift.rs` apc_as_a_lag_*, `drift_link.rs`). HVLM recheck
+   2026-12-17 (README; litho Weibull 2, r 0.5, sensor `overlay` linked,
+   APC w 0.1 / 0.02 calibrated per seed: lag ~0.7 / ~3.4 d): weekly 782.1
+   / 788.8 h, at_drift 0.05 (never due: weekly PM dropped) 780.8 / 781.7,
+   triggers below the level more PMs, no gain; share model 777.9 / 777.5.
+   The drift-PM gain on HVLM is the weekly PM's tool time, not drift.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
