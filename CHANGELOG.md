@@ -4,6 +4,13 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.18.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.17.0...v0.18.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** search PM intervals by simulation (tune-pm) ([c3dd1f7](https://github.com/YounghyeonPark/wafertwin/commit/c3dd1f75c3e50a6ede7b0e65637bfba726c512df))
+
 ## [0.17.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.16.0...v0.17.0) (2026-12-17)
 
 
