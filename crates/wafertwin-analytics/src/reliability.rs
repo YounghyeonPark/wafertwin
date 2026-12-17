@@ -1,0 +1,343 @@
+//! Failure models fitted to an event stream: Weibull time to failure with
+//! imperfect PM by virtual age (Kijima type I), as the simulator draws them.
+//!
+//! Each tool's history is cut into stretches of its failure clock: from the
+//! tool's first event, a repair or the end of a maintenance to a failure
+//! (observed) or to the start of a maintenance or the end of the stream
+//! (censored). A repair and a maintenance after a condition alarm
+//! (`predictive_maintenance`) leave the tool as good as new (age 0); any
+//! other PM leaves `1 - r` of the age it found, `r` = restoration. The
+//! clock stands still during a PM. Shape `k`, scale and `r` are fitted by
+//! maximum likelihood; the scale is profiled out in closed form, `k` and `r`
+//! are searched. The 95 % intervals are profile-likelihood ones.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+use wafertwin_core::{EventKind, Name, SimEvent};
+use wafertwin_numeric::math::{exp, ln, pow};
+use wafertwin_numeric::py_round;
+
+use crate::AnalyticsError;
+
+/// Half the 95 % quantile of chi-square with one degree of freedom.
+const CHI2_HALF: f64 = 1.920_729_410_347_062;
+/// The shapes searched.
+const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
+/// Grid steps over restoration 0..=1 before the refinement.
+const R_GRID: usize = 50;
+
+/// A failure model fitted to the tools of one key (tool group or type).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct FailureFit {
+    /// The tools' key (tool group, or what `key_of` maps them to).
+    pub key: String,
+    /// Tools with events.
+    pub tools: usize,
+    /// Failures observed.
+    pub failures: usize,
+    /// PMs ended (each restores `restoration` of the age).
+    pub pms: usize,
+    /// Maintenances after condition alarms (each renews the tool).
+    pub maintenances: usize,
+    /// Hours on the failure clock, summed over the tools.
+    pub exposure_h: f64,
+    /// Weibull shape (1: random failures, > 1: wear-out); with 2 or more failures.
+    pub shape: Option<f64>,
+    /// Weibull scale in hours.
+    pub scale_h: Option<f64>,
+    /// Share of the age a PM takes away; only when PMs were seen.
+    pub restoration: Option<f64>,
+    /// 95 % profile-likelihood interval of the shape.
+    pub shape_ci95: Option<[f64; 2]>,
+    /// 95 % profile-likelihood interval of the restoration.
+    pub restoration_ci95: Option<[f64; 2]>,
+    /// Log-likelihood at the fit (densities per hour).
+    pub log_likelihood: Option<f64>,
+}
+
+/// A stretch of a tool's failure clock.
+#[derive(Debug, Clone, Copy)]
+struct Stretch {
+    hours: f64,
+    failed: bool,
+    /// The PMs (back to back) it starts after; 0: it starts from age 0.
+    restored: u32,
+}
+
+enum Clock {
+    Running {
+        since: f64,
+        restored: u32,
+    },
+    /// In `pms` PMs back to back since `since`, the stretch before them
+    /// `hours` long.
+    Pm {
+        since: f64,
+        hours: f64,
+        restored: u32,
+        pms: u32,
+        renewing: bool,
+    },
+    Down,
+}
+
+#[derive(Default)]
+struct Key {
+    tools: usize,
+    pms: usize,
+    maintenances: usize,
+    stretches: Vec<Vec<Stretch>>,
+}
+
+/// Fits a failure model per key: `key_of` maps tool id -> key (e.g. its
+/// tool group or equipment type); when `None` or empty, a tool's key is its
+/// id up to the last `-`. Keys in name order; tools without failures,
+/// PMs or maintenances still count in `tools` and `exposure_h`.
+pub fn fit_failures(
+    events: &[SimEvent],
+    key_of: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<FailureFit>, AnalyticsError> {
+    let map = key_of.filter(|m| !m.is_empty());
+    let horizon = events.iter().map(|e| e.t).reduce(f64::max).unwrap_or(0.0);
+    let mut order: Vec<Name> = Vec::new();
+    let mut tools: HashMap<Name, (Clock, Vec<Stretch>, bool, usize, usize)> = HashMap::new();
+    for e in events {
+        let Some(id) = &e.tool_id else { continue };
+        let entry = tools.entry(id.clone()).or_insert_with(|| {
+            order.push(id.clone());
+            (Clock::Running { since: e.t, restored: 0 }, Vec::new(), false, 0, 0)
+        });
+        let (clock, stretches, renewing_next, pms, maintenances) = entry;
+        match e.kind {
+            EventKind::Failure => match *clock {
+                Clock::Running { since, restored } => {
+                    stretches.push(Stretch { hours: (e.t - since) / 60.0, failed: true, restored });
+                    *clock = Clock::Down;
+                }
+                // a failure due during a PM that does not restore shows at
+                // its end; its clock ran through the PM
+                Clock::Pm { since, hours, restored, .. } => {
+                    let hours = hours + (e.t - since) / 60.0;
+                    stretches.push(Stretch { hours, failed: true, restored });
+                    *clock = Clock::Down;
+                }
+                Clock::Down => {}
+            },
+            EventKind::Repair => {
+                if matches!(clock, Clock::Down) {
+                    *clock = Clock::Running { since: e.t, restored: 0 };
+                }
+            }
+            EventKind::PredictiveMaintenance => *renewing_next = true,
+            EventKind::ToolState => {
+                let pm = e.state.as_deref() == Some("PM");
+                match *clock {
+                    Clock::Running { since, restored } if pm => {
+                        let renewing = std::mem::take(renewing_next);
+                        *clock = Clock::Pm { since: e.t, hours: (e.t - since) / 60.0, restored, pms: 1, renewing };
+                    }
+                    // the next PM due starts as one ends
+                    Clock::Pm { ref mut pms, ref mut renewing, .. } if pm => {
+                        *pms += 1;
+                        *renewing |= std::mem::take(renewing_next);
+                    }
+                    Clock::Pm { hours, restored, pms: n, renewing, .. } if e.state.as_deref() != Some("DOWN") => {
+                        stretches.push(Stretch { hours, failed: false, restored });
+                        if renewing {
+                            *maintenances += 1;
+                            *pms += n as usize - 1;
+                        } else {
+                            *pms += n as usize;
+                        }
+                        *clock = Clock::Running { since: e.t, restored: if renewing { 0 } else { n } };
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut keys: BTreeMap<String, Key> = BTreeMap::new();
+    for id in order {
+        let (clock, mut stretches, _, pms, maintenances) = tools.remove(&id).expect("listed");
+        match clock {
+            Clock::Running { since, restored } => {
+                stretches.push(Stretch { hours: (horizon - since) / 60.0, failed: false, restored });
+            }
+            Clock::Pm { hours, restored, .. } => stretches.push(Stretch { hours, failed: false, restored }),
+            Clock::Down => {}
+        }
+        let tid: &str = &id;
+        let key = match map {
+            Some(m) => m.get(tid).cloned().ok_or_else(|| AnalyticsError::UnknownTool(tid.into()))?,
+            None => tid.rsplit_once('-').map_or(tid, |(g, _)| g).to_string(),
+        };
+        let k = keys.entry(key).or_default();
+        k.tools += 1;
+        k.pms += pms;
+        k.maintenances += maintenances;
+        k.stretches.push(stretches);
+    }
+    Ok(keys.into_iter().map(|(key, k)| fit(key, &k)).collect())
+}
+
+/// The data of one key, for the likelihood.
+struct Data<'a> {
+    tools: &'a [Vec<Stretch>],
+    failures: f64,
+}
+
+impl Data<'_> {
+    /// Log-likelihood at shape `k` and restoration `r`, the scale profiled
+    /// out: F ln k - F ln(A / F) + (k - 1) L - F, with A the summed
+    /// cumulative hazards (x^k - v^k) and L the summed ln ages at failure.
+    fn ll(&self, k: f64, r: f64) -> f64 {
+        let (a, l) = self.sums(k, r);
+        let f = self.failures;
+        f * ln(k) - f * ln(a / f) + (k - 1.0) * l - f
+    }
+
+    fn sums(&self, k: f64, r: f64) -> (f64, f64) {
+        let (mut a, mut l) = (0.0, 0.0);
+        for tool in self.tools {
+            let mut end = 0.0;
+            for s in tool {
+                let v = match s.restored {
+                    0 => 0.0,
+                    1 => (1.0 - r) * end,
+                    n => pow(1.0 - r, f64::from(n)) * end,
+                };
+                let x = v + s.hours;
+                a += pow(x, k) - pow(v, k);
+                if s.failed {
+                    l += ln(x);
+                }
+                end = x;
+            }
+        }
+        (a, l)
+    }
+
+    /// The best shape at restoration `r` and its log-likelihood.
+    fn best_k(&self, r: f64) -> (f64, f64) {
+        let (lo, hi) = (ln(SHAPE_RANGE.0), ln(SHAPE_RANGE.1));
+        let x = golden(lo, hi, 60, |x| self.ll(exp(x), r));
+        let k = exp(x);
+        (k, self.ll(k, r))
+    }
+
+    /// The best restoration at shape `k` (grid, then golden section).
+    fn best_r(&self, k: f64) -> f64 {
+        let i = argmax((0..=R_GRID).map(|i| self.ll(k, i as f64 / R_GRID as f64)));
+        let step = 1.0 / R_GRID as f64;
+        let (lo, hi) = ((i as f64 * step - step).max(0.0), (i as f64 * step + step).min(1.0));
+        golden(lo, hi, 40, |r| self.ll(k, r))
+    }
+}
+
+fn fit(key: String, k: &Key) -> FailureFit {
+    let failures = k.stretches.iter().flatten().filter(|s| s.failed).count();
+    let exposure_h = k.stretches.iter().flatten().map(|s| s.hours).sum::<f64>();
+    let mut out = FailureFit {
+        key,
+        tools: k.tools,
+        failures,
+        pms: k.pms,
+        maintenances: k.maintenances,
+        exposure_h: py_round(exposure_h, 1),
+        shape: None,
+        scale_h: None,
+        restoration: None,
+        shape_ci95: None,
+        restoration_ci95: None,
+        log_likelihood: None,
+    };
+    if failures < 2 {
+        return out;
+    }
+    let d = Data { tools: &k.stretches, failures: failures as f64 };
+    let with_r = k.stretches.iter().flatten().any(|s| s.restored > 0);
+    // profile over r: grid, then golden section around the best grid point
+    let (shape, r, best) = if with_r {
+        let grid: Vec<(f64, f64)> = (0..=R_GRID).map(|i| d.best_k(i as f64 / R_GRID as f64)).collect();
+        let i = argmax(grid.iter().map(|g| g.1));
+        let step = 1.0 / R_GRID as f64;
+        let (lo, hi) = ((i as f64 * step - step).max(0.0), (i as f64 * step + step).min(1.0));
+        let r = golden(lo, hi, 40, |r| d.best_k(r).1);
+        let (k, ll) = d.best_k(r);
+        if ll >= grid[i].1 { (k, r, ll) } else { (grid[i].0, i as f64 * step, grid[i].1) }
+    } else {
+        let (k, ll) = d.best_k(0.0);
+        (k, 0.0, ll)
+    };
+    let (a, _) = d.sums(shape, r);
+    let scale = pow(a / d.failures, 1.0 / shape);
+    let cut = best - CHI2_HALF;
+    // shape interval: the profile over r at each shape (r fixed without PMs)
+    let prof_k = |k: f64| if with_r { d.ll(k, d.best_r(k)) } else { d.ll(k, 0.0) };
+    let lk = ln(shape);
+    let k_lo = exp(bound(lk, ln(SHAPE_RANGE.0), |x| prof_k(exp(x)) >= cut));
+    let k_hi = exp(bound(lk, ln(SHAPE_RANGE.1), |x| prof_k(exp(x)) >= cut));
+    out.shape = Some(py_round(shape, 3));
+    out.scale_h = Some(py_round(scale, 2));
+    out.shape_ci95 = Some([py_round(k_lo, 3), py_round(k_hi, 3)]);
+    out.log_likelihood = Some(py_round(best, 3));
+    if with_r {
+        let inside = |r: f64| d.best_k(r).1 >= cut;
+        out.restoration = Some(py_round(r, 3));
+        out.restoration_ci95 = Some([py_round(bound(r, 0.0, inside), 3), py_round(bound(r, 1.0, inside), 3)]);
+    }
+    out
+}
+
+/// Index of the largest value (the first of equals; NaN never wins).
+fn argmax(values: impl Iterator<Item = f64>) -> usize {
+    let mut best = (0, f64::NEG_INFINITY);
+    for (i, v) in values.enumerate() {
+        if v > best.1 {
+            best = (i, v);
+        }
+    }
+    best.0
+}
+
+/// Golden-section search for the maximum of a unimodal `f` on `[lo, hi]`.
+fn golden(mut lo: f64, mut hi: f64, iterations: usize, f: impl Fn(f64) -> f64) -> f64 {
+    const G: f64 = 0.618_033_988_749_894_8;
+    let (mut a, mut b) = (hi - G * (hi - lo), lo + G * (hi - lo));
+    let (mut fa, mut fb) = (f(a), f(b));
+    for _ in 0..iterations {
+        if fa < fb {
+            lo = a;
+            (a, fa) = (b, fb);
+            b = lo + G * (hi - lo);
+            fb = f(b);
+        } else {
+            hi = b;
+            (b, fb) = (a, fa);
+            a = hi - G * (hi - lo);
+            fa = f(a);
+        }
+    }
+    if fa >= fb { a } else { b }
+}
+
+/// The interval's end between `from` (inside) and `limit`: `limit` when it
+/// is inside, else where `inside` turns false, by bisection.
+fn bound(from: f64, limit: f64, inside: impl Fn(f64) -> bool) -> f64 {
+    if inside(limit) {
+        return limit;
+    }
+    let (mut a, mut b) = (from, limit);
+    for _ in 0..50 {
+        let m = 0.5 * (a + b);
+        if inside(m) {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    0.5 * (a + b)
+}

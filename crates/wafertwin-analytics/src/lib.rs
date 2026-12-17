@@ -30,6 +30,9 @@ use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
+mod reliability;
+pub use reliability::{FailureFit, fit_failures};
+
 /// KPIs of one tool group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]

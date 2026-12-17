@@ -57,7 +57,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `bay-spine` solver (rows facing an AMHS aisle), `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
 | wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007), bay buffers with stockers |
-| wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates |
+| wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates; failure models (`fit_failures`: Weibull + PM restoration by maximum likelihood) |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
 
@@ -514,7 +514,28 @@ for the rest.
    `renewal.rs`, `crates/wafertwin-equipment/tests/residual.rs`. Mini fab
    5 seeds: r <= 0.5 never beats no PM (13.69 h); r 0.75/1 best 13.63 h
    at 72 h. HVLM litho Weibull 2, r 0.5: weekly 782.0, drift 0.07 778.8,
-   0.05 780.3 h: noise. Bash: never `python -` (hangs; memory). Context done 2026-12-14
+   0.05 780.3 h: noise; after the fixes of 2026-12-17 786.4 / 781.1 /
+   778.2 h, drift better on every seed. Failure model fit done 2026-12-17 (no schema
+   change): `wafertwin_analytics::fit_failures(events, key_of)` ->
+   `FailureFit` (reliability.rs; stretches per tool: first event /
+   Repair -> age 0, `predictive_maintenance` before a PM -> age 0 at its
+   end, PM -> (1 - r)^n with n back-to-back PMs; clock stops in PMs; a
+   failure shown during a PM counts the PM time; censored at PM start and
+   the last event; scale profiled out, shape by golden section on ln k in
+   0.05-20, r on a 50-step grid + golden; CIs by bisection at chi2/2
+   1.92); py `analytics.fit_failures`, `_engine.fit_failures`. Tests
+   `crates/wafertwin-analytics/tests/reliability.rs` (fits within the
+   intervals; 24 tools 6 seeds: r 0.501, k 3.01). Fixed with it in the
+   sim: PmEnd reborns before `release_tool` (back-to-back PMs restored
+   from age 0), Repair/MaintEnd `restart_clock` (age 0, born_at now)
+   before handing on and `reborn_unless_pm` after (a restoring PM started
+   at the repair draws at its end; a failure got through during it);
+   goldens hold (test `renewal.rs`
+   `a_restoring_pm_after_a_repair_starts_from_the_repaired_tool`). HVLM
+   seeds 0-2, litho r 0.5: pooled r 0.52/0.54/0.50, k 2.05/2.03/1.92;
+   r 1: k 2.14/2.20/1.96 (bound leans high); exponential groups: shape
+   1 inside 90 % (non-restoring PMs keep the sim's clock running).
+   Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
    `MaintenanceAction` non_exhaustive + `WithPm` (`Tool.maint_with_pm`;

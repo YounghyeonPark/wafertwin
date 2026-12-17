@@ -412,6 +412,25 @@ def test_a_renewing_pm_prevents_wear_out_failures(fab, run2):
         Maintenance(name="pm", every_h=24.0, duration_h=1.0, as_good_as_new=True, restoration=0.5)
 
 
+def test_failure_models_are_fitted_from_events(fab, run2):
+    groups, line, rails, _ = run2
+    wearing = [k for k, e in fab.equipment.items() if e.failure_dist == "weibull" and e.weibull_shape > 1]
+    pm = [Maintenance(name="pm", every_h=48.0, duration_h=1.0, restoration=0.5)]
+    eq = {k: e.model_copy(update={"pm": pm}) if k in wearing else e for k, e in fab.equipment.items()}
+    events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 120), rails, eq)
+    group_of = {p.tool_id: p.tool_group for p in line.placements}
+    fits = {f.key: f for f in analytics.fit_failures(events, group_of)}
+    assert sorted(fits) == sorted({g.id for g in groups})
+    for k in wearing:
+        f = fits[k]
+        assert f.pms > 0 and f.failures >= 2, f
+        lo, hi = f.restoration_ci95
+        assert 0.0 <= lo <= f.restoration <= hi <= 1.0, f
+        assert f.shape_ci95[0] <= f.shape <= f.shape_ci95[1], f
+    with pytest.raises(KeyError):
+        analytics.fit_failures(events, {next(iter(group_of)): "X"})
+
+
 def test_queue_time_start_control(fab, run2):
     groups, line, rails, _ = run2
     route = fab.routes[fab.products[0].route_id]

@@ -1100,17 +1100,52 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   | restoration \ PM every | 168 h | 96 h | 72 h | 48 h | 24 h |
   | --- | --- | --- | --- | --- | --- |
-  | 0.25 | 42.2 / 13.79 | 38.2 / 13.80 | 39.0 / 13.76 | 31.8 / 13.79 | 24.6 / 13.92 |
-  | 0.5 | 39.8 / 13.74 | 33.0 / 13.71 | 28.8 / 13.73 | 20.4 / 13.80 | 13.6 / 13.85 |
-  | 0.75 | 35.6 / 13.69 | 24.4 / 13.67 | 19.2 / 13.63 | 14.0 / 13.75 | 8.8 / 13.83 |
-  | 1 | 29.4 / 13.64 | 17.6 / 13.65 | 13.0 / 13.63 | 10.4 / 13.74 | 6.0 / 13.82 |
+  | 0.25 | 42.6 / 13.79 | 38.0 / 13.80 | 38.2 / 13.75 | 32.4 / 13.79 | 24.2 / 13.91 |
+  | 0.5 | 39.8 / 13.74 | 33.4 / 13.71 | 28.4 / 13.72 | 20.2 / 13.80 | 13.4 / 13.85 |
+  | 0.75 | 35.2 / 13.69 | 25.0 / 13.67 | 19.4 / 13.63 | 14.2 / 13.75 | 9.2 / 13.83 |
+  | 1 | 29.6 / 13.64 | 17.4 / 13.65 | 13.0 / 13.63 | 10.6 / 13.74 | 6.0 / 13.82 |
 
   Without PMs: 45.4 / 13.69. A PM that restores half the age or less
   still prevents failures but never pays for its own downtime here; from
   0.75 on, the 72 h optimum appears. On HVLM (as above, restoration 0.5)
-  the drift trigger's lead shrinks into the seed spread: weekly 782.0 h
-  (888 failures, 1,453 PMs), at drift 0.07 778.8 h (978, 791), at 0.05
-  780.3 h (881, 1,250), mixed per seed.
+  the drift trigger keeps its lead: weekly 786.4 h (891 failures, 1,452
+  PMs), at drift 0.07 781.1 h (981, 790), at 0.05 778.2 h (881, 1,249),
+  both better than weekly on every seed. (Before the two fixes below this
+  read 782.0 / 778.8 / 780.3 h, mixed per seed: back-to-back PMs, three
+  plans on each litho tool, renewed the tool fully.)
+- The failure model can be read back from events, the simulator's or a
+  fab's log: `analytics.fit_failures(events, key_of)` (Rust
+  `wafertwin_analytics::fit_failures`) fits, per tool group or whatever
+  `key_of` maps the tools to, the Weibull shape and scale and the PM
+  restoration by maximum likelihood, with profile-likelihood 95 %
+  intervals. A tool's failure clock runs from a repair (age 0), a
+  maintenance after a condition alarm (age 0) or a PM (1 - r of the age it
+  found) to a failure or the next maintenance; it stands still during
+  PMs, back-to-back PMs restore twice.
+
+  ```python
+  fits = analytics.fit_failures(events, {p.tool_id: p.tool_group for p in line.placements})
+  [(f.key, f.shape, f.shape_ci95, f.restoration, f.restoration_ci95) for f in fits]
+  ```
+
+  It gives back what the simulator drew. One type, shape 3, PM every
+  48 h, 6 tools, 360 days: restoration 0.5 comes back as 0.47 (0.37 to
+  0.62); 24 tools, 6 seeds, mean 0.501 and shape 3.01. On HVLM (90 days,
+  litho Weibull 2, all their PMs restoring 0.5, seeds 0-2) the 7 litho
+  groups pooled give restoration 0.52 / 0.54 / 0.50 and shape 2.05 /
+  2.03 / 1.92; with restoration 1, 1.0 / 0.97 / 1.0 and shape 2.14 / 2.20
+  / 1.96 (an estimate at the bound leans a few percent high). Groups with
+  few failures give wide intervals: FURNACE on the mini fab (3-24
+  failures a year) leaves the restoration anywhere in 0 to 1. Random
+  (exponential) failures leave it open too, as they should: a PM changes
+  nothing. Their shape interval holds 1 in 90 % of the HVLM groups with
+  30 failures or more, a little short of 95 % because the clock of a PM
+  that does not restore keeps running in the simulator.
+
+  Fitting showed two simulator bugs, fixed: a PM due as another ended
+  reset the age to 0 instead of restoring its share again, and a PM
+  starting at a repair took its share off the age before the failure and
+  let a failure through during it.
 
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,

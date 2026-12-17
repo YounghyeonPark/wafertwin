@@ -1,0 +1,133 @@
+//! Failure models fitted to event streams (`fit_failures`): the simulator's
+//! Weibull shape, scale and PM restoration come back within their intervals.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+use wafertwin_analytics::{FailureFit, fit_failures};
+use wafertwin_core::{EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
+use wafertwin_sim::{SimInput, run};
+
+/// `tools` tools of type T (`eq` merged in) running a 30 min step, 360 days.
+fn simulate(eq: Value, tools: u32, seed: u64) -> Vec<SimEvent> {
+    let wsm = 25.0 * 720.0 * f64::from(tools) * 0.8;
+    let products: Vec<ProductSpec> =
+        vec![from_value(json!({"id": "P", "name": "P", "route_id": "A", "wafer_starts_per_month": wsm})).unwrap()];
+    let route: Route = from_value(json!({"id": "A", "steps": [
+        {"id": "A-1", "name": "process", "tool_group": "T", "process_time_min": 30.0}
+    ]}))
+    .unwrap();
+    let routes = BTreeMap::from([("A".to_string(), route)]);
+    let mut e = json!({"id": "T", "name": "T", "footprint_m": [2.0, 3.0], "mtbf_h": 100.0, "mttr_h": 2.0});
+    e.as_object_mut().unwrap().extend(eq.as_object().unwrap().clone());
+    let equipment = BTreeMap::from([("T".to_string(), from_value::<EquipmentType>(e).unwrap())]);
+    let groups = vec![from_value(json!({"id": "T", "equipment_type": "T", "count": tools})).unwrap()];
+    let layout = {
+        let mut v = Layout::default();
+        v.id = "l".into();
+        v.site_id = "s".into();
+        v
+    };
+    let scenario = {
+        let mut v = Scenario::new("fit");
+        v.horizon_h = 24.0 * 360.0;
+        v.seed = seed;
+        v.transport_min = Some(1.0);
+        v
+    };
+    let mut registry = Registry::new();
+    wafertwin_sim::dispatch::register(&mut registry);
+    let input = SimInput::new(&products, &routes, &groups, &layout, &scenario, &equipment);
+    run(input, &registry).unwrap()
+}
+
+fn fit(eq: Value) -> FailureFit {
+    let fits = fit_failures(&simulate(eq, 6, 1), None).unwrap();
+    assert_eq!(fits.len(), 1);
+    fits.into_iter().next().unwrap()
+}
+
+fn within(x: f64, ci: [f64; 2]) -> bool {
+    ci[0] <= x && x <= ci[1]
+}
+
+/// Weibull scale of mean 100 h at shape `k`.
+fn scale(k: f64) -> f64 {
+    100.0 / wafertwin_numeric::gamma(1.0 + 1.0 / k)
+}
+
+#[test]
+fn without_pms_the_weibull_comes_back() {
+    let f = fit(json!({"failure_dist": "weibull", "weibull_shape": 3.0}));
+    assert_eq!((f.tools, f.pms, f.restoration), (6, 0, None));
+    assert!(f.failures > 400, "{f:?}");
+    let (k, ci) = (f.shape.unwrap(), f.shape_ci95.unwrap());
+    assert!(within(3.0, ci) && (k - 3.0).abs() < 0.3, "{f:?}");
+    assert!((f.scale_h.unwrap() / scale(3.0) - 1.0).abs() < 0.05, "{f:?}");
+}
+
+#[test]
+fn random_failures_have_shape_one_and_leave_restoration_open() {
+    let f = fit(json!({"pm": [{"name": "pm", "every_h": 48.0, "duration_h": 1.0, "restoration": 0.5}]}));
+    assert!(f.pms > 500, "{f:?}");
+    assert!(within(1.0, f.shape_ci95.unwrap()), "{f:?}");
+    // with no memory a PM changes nothing: about any restoration fits
+    let ci = f.restoration_ci95.unwrap();
+    assert!(ci[1] - ci[0] > 0.5, "{f:?}");
+}
+
+#[test]
+fn a_half_restoring_pm_comes_back_as_a_half() {
+    let pm = |r: f64| {
+        json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+               "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 1.0, "restoration": r}]})
+    };
+    for r in [0.5, 1.0] {
+        let f = fit(pm(r));
+        let (est, ci) = (f.restoration.unwrap(), f.restoration_ci95.unwrap());
+        assert!(within(r, ci) && (est - r).abs() < 0.2, "r {r}: {f:?}");
+        assert!(within(3.0, f.shape_ci95.unwrap()), "r {r}: {f:?}");
+    }
+}
+
+#[test]
+fn a_hand_made_history_gives_the_closed_form() {
+    // one tool: failures at ages 10 h and 30 h (repair 1 h between), then 9 h to the end
+    let ev = |t: f64, kind: EventKind| SimEvent::new(t * 60.0, kind).with(|e| e.tool_id = Some("T-01".into()));
+    let events = [
+        ev(0.0, EventKind::ToolState),
+        ev(10.0, EventKind::Failure),
+        ev(11.0, EventKind::Repair),
+        ev(41.0, EventKind::Failure),
+        ev(42.0, EventKind::Repair),
+        ev(51.0, EventKind::ToolState),
+    ];
+    let f = &fit_failures(&events, None).unwrap()[0];
+    assert_eq!((f.key.as_str(), f.failures, f.exposure_h, f.restoration), ("T", 2, 49.0, None));
+    // at the fitted shape the scale is (sum x^k / failures)^(1/k)
+    let k = f.shape.unwrap();
+    let a = 10f64.powf(k) + 30f64.powf(k) + 9f64.powf(k);
+    assert!((f.scale_h.unwrap() - (a / 2.0).powf(1.0 / k)).abs() < 0.01, "{f:?}");
+}
+
+#[test]
+fn tools_map_to_keys() {
+    let ev = |t: f64, tool: &str| SimEvent::new(t, EventKind::Failure).with(|e| e.tool_id = Some(tool.into()));
+    let events = [ev(5.0, "A-1"), ev(6.0, "B-1")];
+    let map = BTreeMap::from([("A-1".to_string(), "X".to_string()), ("B-1".to_string(), "X".to_string())]);
+    let fits = fit_failures(&events, Some(&map)).unwrap();
+    assert_eq!((fits.len(), fits[0].key.as_str(), fits[0].tools, fits[0].failures), (1, "X", 2, 2));
+    let partial = BTreeMap::from([("A-1".to_string(), "X".to_string())]);
+    assert!(fit_failures(&events, Some(&partial)).is_err());
+}
+
+#[test]
+fn back_to_back_pms_each_restore_their_share() {
+    // two plans due together: the second starts as the first ends and takes
+    // its share off the age the first left
+    let pm = |name: &str| json!({"name": name, "every_h": 48.0, "duration_h": 1.0, "restoration": 0.5});
+    let f = fit(json!({"failure_dist": "weibull", "weibull_shape": 3.0, "pm": [pm("a"), pm("b")]}));
+    let (est, ci) = (f.restoration.unwrap(), f.restoration_ci95.unwrap());
+    assert!(f.pms > 700 && within(0.5, ci) && (est - 0.5).abs() < 0.15, "{f:?}");
+    assert!(within(3.0, f.shape_ci95.unwrap()), "{f:?}");
+}

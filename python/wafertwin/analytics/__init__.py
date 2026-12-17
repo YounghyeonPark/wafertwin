@@ -195,4 +195,42 @@ def compute(
     return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, due, error=KeyError))
 
 
-__all__ = ["Delivery", "GroupKpi", "Kpis", "ProductDelivery", "Transport", "compute"]
+class FailureFit(BaseModel):
+    """A failure model fitted to the tools of one key: Weibull time to failure
+    with imperfect PM by virtual age (Kijima type I), by maximum likelihood.
+
+    A repair and a maintenance after a condition alarm leave the tool as good
+    as new; any other PM leaves ``1 - restoration`` of the age it found; the
+    clock stands still during a PM. Intervals are profile-likelihood 95 % ones."""
+
+    key: str
+    tools: int
+    failures: int
+    pms: int
+    """PMs ended (each restores ``restoration`` of the age)."""
+    maintenances: int
+    """Maintenances after condition alarms (each renews the tool)."""
+    exposure_h: float
+    """Hours on the failure clock, summed over the tools."""
+    shape: float | None
+    """Weibull shape (1: random failures, > 1: wear-out); with 2 or more failures."""
+    scale_h: float | None
+    restoration: float | None
+    """Share of the age a PM takes away; only when PMs were seen."""
+    shape_ci95: tuple[float, float] | None
+    restoration_ci95: tuple[float, float] | None
+    log_likelihood: float | None
+
+
+def fit_failures(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[FailureFit]:
+    """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
+    (tool group or equipment type); by default the id up to its last ``-``.
+
+    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    mapping = json.dumps(key_of) if key_of else None
+    e = engine.get()
+    out = engine.call(e.fit_failures, engine.events_js(events), mapping, error=KeyError)
+    return [FailureFit.model_validate(f) for f in json.loads(out)]
+
+
+__all__ = ["Delivery", "FailureFit", "GroupKpi", "Kpis", "ProductDelivery", "Transport", "compute", "fit_failures"]

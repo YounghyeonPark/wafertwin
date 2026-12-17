@@ -214,6 +214,20 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin_analytics::fit_failures` / `analytics.fit_failures`: Weibull
+  shape, scale and PM restoration (Kijima type I) fitted per tool group by
+  maximum likelihood from an event stream, with profile-likelihood 95 %
+  intervals (`FailureFit`). On simulated runs it gives back the drawn
+  values (restoration 0.5 -> 0.50 mean over 6 runs, shape 3 -> 3.01).
+- Fixed in the simulator (affects only PMs with `restoration` or
+  `as_good_as_new`): a PM due as another ended set the age to 0 instead of
+  restoring its share again, and a PM starting as a repair ended took its
+  share off the age before the failure and let a failure through during
+  the PM. The failure clock now restarts at a repair or maintenance end
+  before the tool is handed on, and at a PM end before the next PM starts.
+  HVLM (litho restoration 0.5): the drift-triggered PM now beats the
+  weekly one on every seed (781.1 / 778.2 vs 786.4 h).
+
 - Schema 0.50.0: `Maintenance.restoration` (0 < r <= 1, not with
   `as_good_as_new`): imperfect maintenance, Kijima type I. The PM takes
   that share off the tool's virtual age; the next failure is drawn from
