@@ -1152,6 +1152,73 @@ fn tune(
     .to_string())
 }
 
+fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
+    let runs: Vec<Value> =
+        t.runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect();
+    json!({
+        "factors": t.factors, "changed": t.changed, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
+        "feasible": t.feasible, "runs": runs,
+        "ci95": {"shipped": t.ci95(|r| Some(r.shipped as f64)), "cycle_time_h": t.ci95(|r| r.cycle_time_h)},
+    })
+}
+
+/// `wafertwin tune-pm`: searches the equipment types' PM intervals by
+/// simulation only and returns the trials, the best one and the tuned
+/// equipment types (id -> type) as JSON. `types` (default: all with PMs by
+/// time or wafers) and `factors` (default 0, 0.5, 0.75, 1.5, 2, 3) as in
+/// `wafertwin_cli::PmTuning`; `progress` gets each trial's JSON as it ends,
+/// an exception there is raised after the search. The other keywords are
+/// those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn tune_pm(
+    py: Python<'_>,
+    spec: &str,
+    types: Option<Vec<String>>,
+    factors: Option<Vec<f64>>,
+    max_loss: f64,
+    seeds: u32,
+    min_gain: f64,
+    passes: u32,
+    confirm_seeds: u32,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let tuning = wafertwin_cli::PmTuning::default().with(|t| {
+        t.types = types.unwrap_or_default();
+        if let Some(f) = factors {
+            t.factors = f;
+        }
+        t.max_loss = max_loss;
+        t.seeds = seeds;
+        t.min_gain = min_gain;
+        t.passes = passes;
+        t.confirm_seeds = confirm_seeds;
+    });
+    let mut failed: Option<PyErr> = None;
+    let tuned = py.detach(|| {
+        let mut report = |t: &wafertwin_cli::PmTrial| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = pm_trial_js(t).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::tune_pm(Path::new(spec), &opts, &tuning, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let tuned = tuned.map_err(|e| PyValueError::new_err(format!("tune_pm: {e}")))?;
+    let trials: Vec<Value> = tuned.trials.iter().map(pm_trial_js).collect();
+    let confirmed = tuned.confirmed.as_ref().map(|(g, b)| json!({"given": pm_trial_js(g), "best": pm_trial_js(b)}));
+    Ok(json!({"trials": trials, "best": pm_trial_js(&tuned.best), "equipment": tuned.equipment,
+              "confirmed": confirmed})
+    .to_string())
+}
+
 /// The Rust crates of wafertwin (stage 8a of ADR 0004: low-level, JSON in and out).
 #[pymodule]
 #[pyo3(name = "_engine")]
@@ -1184,6 +1251,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(readings, m)?)?;
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;

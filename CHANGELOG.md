@@ -234,6 +234,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin tune-pm` / `wafertwin_cli::tune_pm` / `_engine.tune_pm`:
+  PM intervals searched by simulation, type by type, factors on the
+  intervals of plans by time or wafers (0 drops them), the shortest mean
+  cycle time within an output loss; `--confirm-seeds` reruns the PMs as
+  given and the best on fresh seeds. HVLM exposure tools: a search on 3
+  seeds claimed 14 h, confirmed 8 h (+/- 7-10 h).
+
 - Schema 0.52.0: `ProcessDrift.apc_lag_days` (not with `apc`): run-to-run
   control as a lag, the drift adds `rework_per_day` x L x (1 - exp(-days /
   L)) and levels off at `rework_per_day` x L; `at_drift` PMs above that

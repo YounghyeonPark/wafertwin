@@ -568,6 +568,34 @@ def test_low_level_errors_and_the_whole_run(tmp_path):
         assert (tmp_path / name).stat().st_size > 0
 
 
+def test_tune_pm_searches_pm_intervals(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for eq in spec["equipment"]:
+        if eq["id"] == "ETCH":
+            eq["pm"] = [{"name": "clean", "every_h": 8.0, "duration_h": 2.0}]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    seen = []
+    tuned = json.loads(
+        e.tune_pm(str(path), factors=[0.0, 3.0], seeds=2, confirm_seeds=2, progress=seen.append, horizon_h=24.0 * 10)
+    )
+    confirmed = tuned["confirmed"]
+    assert [r["seed"] for r in confirmed["given"]["runs"]] == [2, 3]
+    assert confirmed["best"]["factors"] == tuned["best"]["factors"]
+    trials = tuned["trials"]
+    assert [json.loads(s) for s in seen] == trials and len(trials) == 3
+    assert trials[0]["changed"] is None and trials[1]["changed"] == ["ETCH", 0.0]
+    assert all(len(t["runs"]) == 2 for t in trials)
+    best = tuned["best"]
+    assert best["feasible"] and best["factors"]["ETCH"] in (0.0, 3.0)
+    assert best["cycle_time_h"] < trials[0]["cycle_time_h"]
+    etch = EquipmentType.model_validate(tuned["equipment"]["ETCH"])
+    assert etch.pm == [] or etch.pm[0].every_h == 24.0
+    with pytest.raises(ValueError, match="LITHO"):
+        e.tune_pm(str(path), types=["LITHO"], horizon_h=24.0)
+
+
 def test_tune_searches_the_release_limit_by_simulation():
     e = engine.get()
     seen = []

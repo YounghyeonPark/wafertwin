@@ -6,6 +6,9 @@
 //!
 //! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]`
 //!
+//! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--min-gain F] [--passes N]
+//! [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
+//!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
@@ -16,7 +19,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use wafertwin_cli::{Control, Format, Options, Trial, Tuning, report, run_example, tune_release_with};
+use wafertwin_cli::{
+    Control, Format, Options, PmTrial, PmTuning, Trial, Tuning, report, run_example, tune_pm, tune_release_with,
+};
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
                    [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
@@ -127,6 +132,21 @@ ship). --seeds N runs every limit on N seeds (--seed and the next ones, in
 parallel), compares their mean output and prints means ± 95 % intervals.
 --bottleneck picks the workload's group; other run options apply to
 every run.
+
+       wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
+                              [--min-gain F] [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]
+
+Searches the equipment types' PM intervals (plans by time or wafers) for the
+shortest mean cycle time that ships at least 1 - F (default 0.01) of the lots
+the line ships with the PMs as given, by simulating only. Type by type (most PM
+hours first; --types limits them), it multiplies the intervals by each factor
+(default 0,0.5,0.75,1.5,2,3; 0 drops the plans) with the other types at their
+best so far, and keeps the best factor if it cuts the cycle time by more than
+--min-gain (relative, default 0); --passes N repeats the round (default 1).
+--seeds N runs each trial on N seeds. The search keeps the least of many
+noisy means, so its figures flatter the best: --confirm-seeds M runs the PMs
+as given and the best again on M seeds after the search's. --out writes the
+tuned types as JSON (id -> equipment type).
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -356,6 +376,88 @@ fn tune(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin tune-pm`: the PM intervals.
+fn tune_pms(args: &[String]) -> ExitCode {
+    let mut tuning = PmTuning::default();
+    let mut out: Option<PathBuf> = None;
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let list = |s: String| s.split(',').filter(|x| !x.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            match a.as_str() {
+                "--types" => tuning.types = list(v()?),
+                "--factors" => {
+                    tuning.factors = list(v()?)
+                        .iter()
+                        .map(|x| x.parse().map_err(|e| format!("--factors: {x}: {e}")))
+                        .collect::<Result<_, _>>()?;
+                }
+                "--max-loss" => tuning.max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
+                "--seeds" => tuning.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--min-gain" => tuning.min_gain = v()?.parse().map_err(|e| format!("--min-gain: {e}"))?,
+                "--passes" => tuning.passes = v()?.parse().map_err(|e| format!("--passes: {e}"))?,
+                "--confirm-seeds" => {
+                    tuning.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
+                }
+                "--out" => out = Some(PathBuf::from(v()?)),
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let line = |t: &PmTrial| {
+        let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+        format!(
+            "{:>28}  shipped {:>6}{}  cycle time {:>7} h{}",
+            t.changed.as_ref().map_or("as given".into(), |(id, f)| format!("{id} x {f}")),
+            t.shipped,
+            pm(t.ci95(|r| Some(r.shipped as f64)), 0),
+            t.cycle_time_h.map_or("-".into(), |x| format!("{x:.1}{}", pm(t.ci95(|r| r.cycle_time_h), 1))),
+            if t.feasible { "" } else { "  (ships too few)" }
+        )
+    };
+    match tune_pm(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
+        Ok(tuned) => {
+            let changed: Vec<String> =
+                tuned.best.factors.iter().filter(|f| *f.1 != 1.0).map(|(id, f)| format!("{id} x {f}")).collect();
+            println!(
+                "best: {} -> shipped {}, cycle time {} h",
+                if changed.is_empty() { "the PMs as given".into() } else { changed.join(", ") },
+                tuned.best.shipped,
+                tuned.best.cycle_time_h.map_or("-".into(), |x| format!("{x:.1}"))
+            );
+            if let Some((given, best)) = &tuned.confirmed {
+                println!("on {} other seeds:", given.runs.len());
+                println!("{}", line(given));
+                println!("{}", line(best));
+            }
+            if let Some(path) = out {
+                let text = serde_json::to_string_pretty(&tuned.equipment).expect("equipment serializes");
+                if let Err(e) = std::fs::write(&path, text + "\n") {
+                    eprintln!("wafertwin: {}: {e}", path.display());
+                    return ExitCode::FAILURE;
+                }
+                println!("wrote {}", path.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn usage_error(e: &str) -> ExitCode {
     eprintln!("wafertwin: {e}\n\n{USAGE}");
     ExitCode::from(2)
@@ -519,6 +621,7 @@ fn main() -> ExitCode {
         Some("import") => return import(&args[1..]),
         Some("generate") => return generate(&args[1..]),
         Some("tune") => return tune(&args[1..]),
+        Some("tune-pm") => return tune_pms(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {

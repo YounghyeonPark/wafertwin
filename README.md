@@ -1215,6 +1215,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   reworks 667 -> 676, CT 784.6 -> 789.8 h, worse on every seed. A busy
   group seldom has two tools free, and PMs and repairs keep its tools'
   drift alike; the choice only moves work between tools.
+- `wafertwin tune-pm SPEC` (Rust `wafertwin_cli::tune_pm`, Python
+  `_engine.tune_pm`) searches PM intervals by simulation: type by type
+  (most PM hours in the line first; `--types` limits them) it multiplies
+  the intervals of the plans by time or wafers by each factor (default 0,
+  0.5, 0.75, 1.5, 2, 3; 0 drops them; plans due on drift stay), with the
+  other types at their best so far, and keeps the factor of the shortest
+  mean cycle time that ships at least 1 - `--max-loss` (0.01) of the lots,
+  if it cuts the best by more than `--min-gain`. `--out` writes the tuned
+  types. A PM only pays where it renews something: without `restoration`,
+  `as_good_as_new` or drift a PM is downtime alone, and the search drops it.
+
+  ```bash
+  wafertwin tune-pm hvlm.json --horizon-h 2160 --types Litho_FE_92,Litho_BE_93 \
+      --seeds 3 --confirm-seeds 5 --out tuned.json
+  ```
+
+  The search keeps the least of many noisy means, so its own figures
+  flatter the best; `--confirm-seeds M` runs the PMs as given and the best
+  again on M later seeds. HVLM, 90 days, the seven exposure types as in
+  the drift study (Weibull 2, PMs restoring 0.5, drift 1 % a day, no
+  APC), 42 trials:
+
+  | search | its best | confirmed on 5 other seeds (as given / best) |
+  | --- | --- | --- |
+  | 3 seeds, min gain 0 | 5 types changed (two PMs dropped, three stretched 1.5-3x): 786.4 -> 772.4 h | 784.8 +/- 6.7 / 777.0 +/- 9.6 h |
+  | 5 seeds, min gain 0.5 % | `Litho_BE_93` x 3: 785.3 -> 781.2 h | 784.5 +/- 6.8 / 784.3 +/- 7.1 h |
+
+  About half of the first search's gain was selection; what holds is the
+  few hours from fewer exposure PMs seen before. With 95 % intervals of
+  +/- 7-10 h on 3-5 seeds, gains below that need more seeds per trial.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

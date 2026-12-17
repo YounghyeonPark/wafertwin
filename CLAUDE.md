@@ -39,7 +39,7 @@ runs), plus wafertwin-numeric (CPython-exact MT19937 random, `round`, `sum`,
 random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
-`tune`, release-control limit search;
+`tune`, release-control limit search; `tune-pm`, PM interval search;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -562,7 +562,16 @@ for the rest.
    The drift-PM gain on HVLM is the weekly PM's tool time, not drift.
    Drift-aware tool choice (free tool renewed last) tried 2026-12-18, not
    kept (README): mini 298 -> 283 reworks without PM/APC, none with;
-   HVLM 784.6 -> 789.8 h.
+   HVLM 784.6 -> 789.8 h. PM interval search done 2026-12-18 (no schema
+   change): `wafertwin_cli::tune_pm` (src/pm.rs; `PmTuning` types,
+   factors, max_loss, seeds, min_gain, passes, confirm_seeds; `scale_pm`;
+   coordinate search by PM hours, feasible vs the PMs as given;
+   `Setup::input_with` equipment; `run_once` takes equipment; `ci95_of`),
+   CLI `tune-pm`, py `_engine.tune_pm` (tests `tests/tune_pm.rs`,
+   `test_tune_pm_searches_pm_intervals`). HVLM exposure (Weibull 2, r 0.5,
+   drift): 3 seeds 786.4 -> 772.4 h, confirmed on 5 seeds 784.8 -> 777.0;
+   5 seeds + min gain 0.5 % one change, confirmed nothing. Non-restoring
+   PMs are pure downtime in the sim: the search drops them.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

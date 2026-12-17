@@ -52,6 +52,9 @@ use wafertwin_sensors::{
 };
 use wafertwin_sim::SimInput;
 
+mod pm;
+pub use pm::{PmTrial, PmTuned, PmTuning, scale_pm, tune_pm};
+
 /// Any error of the pipeline, with the step it happened in.
 pub type BoxError = Box<dyn Error + Send + Sync>;
 
@@ -296,15 +299,18 @@ struct Setup {
 
 impl Setup {
     fn input<'a>(&'a self, scenario: &'a Scenario) -> SimInput<'a> {
+        self.input_with(scenario, &self.fab.equipment)
+    }
+
+    /// The input with other equipment types (PMs tuned, say).
+    fn input_with<'a>(
+        &'a self,
+        scenario: &'a Scenario,
+        equipment: &'a BTreeMap<String, wafertwin_core::EquipmentType>,
+    ) -> SimInput<'a> {
         {
-            let mut v = SimInput::new(
-                &self.fab.products,
-                &self.fab.routes,
-                &self.groups,
-                &self.line,
-                scenario,
-                &self.fab.equipment,
-            );
+            let mut v =
+                SimInput::new(&self.fab.products, &self.fab.routes, &self.groups, &self.line, scenario, equipment);
             v.amhs = Some(&self.rails);
             v.recipes = &self.fab.recipes;
             v
@@ -972,15 +978,20 @@ impl Trial {
     /// Half-width of the 95 % confidence interval of the mean of `figure`
     /// over the runs (Student's t); `None` with fewer than two values.
     pub fn ci95(&self, figure: impl Fn(&Run) -> Option<f64>) -> Option<f64> {
-        let xs: Vec<f64> = self.runs.iter().filter_map(figure).collect();
-        let n = xs.len();
-        if n < 2 {
-            return None;
-        }
-        let mean = xs.iter().sum::<f64>() / n as f64;
-        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1) as f64;
-        Some(t95(n - 1) * (var / n as f64).sqrt())
+        ci95_of(&self.runs, figure)
     }
+}
+
+/// Half-width of the 95 % confidence interval of the mean of `figure` over `runs`.
+fn ci95_of(runs: &[Run], figure: impl Fn(&Run) -> Option<f64>) -> Option<f64> {
+    let xs: Vec<f64> = runs.iter().filter_map(figure).collect();
+    let n = xs.len();
+    if n < 2 {
+        return None;
+    }
+    let mean = xs.iter().sum::<f64>() / n as f64;
+    let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1) as f64;
+    Some(t95(n - 1) * (var / n as f64).sqrt())
 }
 
 /// What [`tune_release`] found.
@@ -1011,10 +1022,15 @@ pub fn tune_release(
 }
 
 /// One run of the line: its KPIs and the most lots in it at once.
-fn run_once(s: &Setup, scenario: &Scenario, tool_group: &BTreeMap<String, String>) -> Result<(Run, i64), BoxError> {
+fn run_once(
+    s: &Setup,
+    scenario: &Scenario,
+    equipment: &BTreeMap<String, wafertwin_core::EquipmentType>,
+    tool_group: &BTreeMap<String, String>,
+) -> Result<(Run, i64), BoxError> {
     let mut kpi = Kpi::new(Some(tool_group));
     let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);
-    let run = wafertwin_sim::run_with(s.input(scenario), &s.registry, &mut |batch| {
+    let run = wafertwin_sim::run_with(s.input_with(scenario, equipment), &s.registry, &mut |batch| {
         for e in batch.drain(..) {
             match e.kind {
                 EventKind::LotRelease => in_line += 1,
@@ -1110,7 +1126,8 @@ pub fn tune_release_with(
         let mut done = Vec::new();
         for chunk in scenarios.chunks(threads) {
             let results: Vec<Result<(Run, i64), BoxError>> = std::thread::scope(|scope| {
-                let handles: Vec<_> = chunk.iter().map(|sc| scope.spawn(|| run_once(&s, sc, &tool_group))).collect();
+                let handles: Vec<_> =
+                    chunk.iter().map(|sc| scope.spawn(|| run_once(&s, sc, &s.fab.equipment, &tool_group))).collect();
                 handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
             });
             for r in results {
