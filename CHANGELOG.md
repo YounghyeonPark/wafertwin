@@ -4,6 +4,14 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.17.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.16.0...v0.17.0) (2026-12-17)
+
+
+### Features
+
+* **sensors:** link a drift to a sensor and calibrate APC from it (schema 0.51.0) ([26d63e9](https://github.com/YounghyeonPark/wafertwin/commit/26d63e97cbb74681b6650ea3561cd088da4ff8d5))
+* **sim:** run-to-run control as a lag that levels the drift off (schema 0.52.0) ([12ba067](https://github.com/YounghyeonPark/wafertwin/commit/12ba0678c85378fd733274522ae3fe248480a22f))
+
 ## [0.16.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.15.0...v0.16.0) (2026-12-17)
 
 
