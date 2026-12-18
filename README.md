@@ -1272,6 +1272,41 @@ Reliability and sensors are part of each equipment type in the fab spec:
   zone (`--min-gain`) did not stop trials early here, because a paired
   interval of +/- 3 h around a 1-2 h cut lies neither below nor above
   -3.9 h.
+- `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
+  `_engine.tune_joint`) searches the PMs and the release-control limit in
+  turn: a round runs the PM search at the limit found so far (none at
+  first), then the limit search with those PMs. Every trial must ship on
+  average 1 - `--max-loss` of what the spec's PMs ship without control
+  (the baseline), so the loss is not spent twice. `--rounds` (2), a round
+  that changes neither ends it; `--confirm-seeds M` runs the baseline,
+  the spec's PMs at the limit found ("limit alone") and the best again on
+  M later seeds, with paired differences. `--out` writes the tuned types,
+  which any run takes with the run option `--equipment FILE` (py
+  `equipment=` JSON text): they replace the spec's types of the same ids
+  after the capacity plan, so the tool counts stay.
+
+  ```bash
+  wafertwin tune-joint hvlm.json --horizon-h 2160 --types Litho_FE_92,Litho_BE_93 \
+      --seeds 3 --max-seeds 15 --confirm-seeds 5 --out tuned.json
+  wafertwin run hvlm.json --horizon-h 2160 --equipment tuned.json --bottleneck-h 119.2
+  ```
+
+  HVLM, 90 days, the exposure case above, workload control; the limit
+  search alone on 3 seeds finds 124.5 h (CT 704.0 h, lead time 795.2 h).
+  Confirmed on 5 later seeds (paired, against the baseline):
+
+  | search | PMs, limit | baseline shipped | limit alone | joint best |
+  | --- | --- | --- | --- | --- |
+  | 3 seeds | 8 changes in 2 rounds, 114.2 h | 2,688 | 2,606 (-3.0 %), CT -97.9 +/- 8.8, lead +22.0 +/- 9.1 h | 2,625 (-2.3 %), CT -103.5 +/- 6.1, lead +12.6 +/- 6.3 h |
+  | 3 to 15 seeds | 4 changes, 119.2 h | 2,652 | 2,629 (-0.9 %), CT -80.6 +/- 11.0, lead +24.5 +/- 10.5 h | 2,651 (-0.0 %), CT -88.5 +/- 11.9, lead +14.4 +/- 11.9 h |
+
+  On 3 seeds the search took a limit at the edge of the loss that ships
+  too few on fresh seeds; with `--max-seeds` the limit holds (993 runs
+  against ~300). At the same limit the tuned PMs ship 20-22 lots more
+  and cut the lead time by ~10 h: the PM gain survives release control.
+  Release control still trades lead time for cycle time and WIP (+14 h
+  lead time for -88 h CT). The target comes from the baseline's own
+  seeds (3 here), so it carries their noise.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

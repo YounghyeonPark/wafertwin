@@ -2,13 +2,18 @@
 //! [--sensor-period-min M] [--target-utilization U] [--layout LAYOUT.json]
 //! [--format text|parquet [--stream]] [--alarms-apart] [--scene-hours H] [--vehicles N] [--rail-blocking M] [--ports-on-line] [--stocker] [--intrabay]
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
-//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]`
+//! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]
+//! [--equipment EQUIPMENT.json]`
 //!
 //! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [--max-seeds K]
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
 //! [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
+//!
+//! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
+//! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--out EQUIPMENT.json]
+//! [run options]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -21,8 +26,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use wafertwin_cli::{
-    Control, Format, Options, PmTrial, PmTuning, Trial, Tuning, paired_difference, report, run_example, tune_pm,
-    tune_release_with,
+    Control, Format, JointTrial, JointTuning, Options, PmTrial, PmTuning, Trial, Tuning, equipment_from_json,
+    paired_difference, report, run_example, tune_joint, tune_pm, tune_release_with,
 };
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
@@ -38,7 +43,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
                    [--stocker-cranes N] [--hold-at-origin [--port-lots N]]]
-                   [--smat SMAT.xlsx]
+                   [--smat SMAT.xlsx] [--equipment EQUIPMENT.json]
 
 Runs requirements -> capacity -> layout -> AMHS -> simulation -> sensors -> KPIs -> 3D
 for the fab spec SPEC and writes the outputs into DIR (default: SPEC's folder/out).
@@ -108,6 +113,9 @@ lot where it is (on the port of the tool it left) instead, without stockers;
 takes no job (BLOCKED) until one leaves.
 --smat takes the bays, tool placements, stockers and OHT rails (intrabay
 included) from a SMAT2022 workbook of the same model as SPEC.
+--equipment replaces the spec's equipment types of the same ids by those in
+the file (id -> equipment type, as tune-pm --out writes) after the capacity
+plan: the tool counts stay as planned with the spec's.
 --intrabay adds a rail down each bay's aisle with a load port per tool: lots
 ride from the bay's port to the tool and back. --intrabay-vehicles N (with it
 or --smat) gives each bay N vehicles of its own for those rides; lots wait for
@@ -156,6 +164,20 @@ as given and the best again on M seeds after the search's. --max-seeds K
 interval of its cycle time minus the best's (same seeds) below -min gain,
 its output within the loss; while unclear, N seeds more, up to K. --out writes the
 tuned types as JSON (id -> equipment type).
+
+       wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
+                                 [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
+                                 [--tolerance F] [--rounds R] [--confirm-seeds M] [--out EQUIPMENT.json]
+                                 [run options]
+
+Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
+turn: a round tunes the PMs at the limit found so far (none at first), then
+the limit with those PMs. Every trial must ship on average 1 - F of the lots
+the spec's PMs ship without control (the baseline), so the loss is not spent
+twice. R rounds at most (default 2); a round that changes neither ends it.
+Prints the baseline, each trial with its round, and the PMs and limit found.
+--confirm-seeds M runs the baseline, the spec's PMs at the limit found and
+the best again on M later seeds, with their paired differences.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -535,6 +557,11 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--transport-min" => opts.transport_min = Some(num(a, value(a)?)?),
             "--transport-offset" => opts.transport_offset_min = num(a, value(a)?)?,
             "--smat" => opts.smat = Some(PathBuf::from(value(a)?)),
+            "--equipment" => {
+                let path = value(a)?;
+                let text = std::fs::read_to_string(&path).map_err(|e| format!("--equipment: {path}: {e}"))?;
+                opts.equipment = equipment_from_json(&text).map_err(|e| format!("--equipment: {path}: {e}"))?;
+            }
             "--port-lots" => opts.port_lots = value(a)?.parse().map_err(|e| format!("--port-lots: {e}"))?,
             "--stocker-cranes" => {
                 opts.stocker_cranes = value(a)?.parse().map_err(|e| format!("--stocker-cranes: {e}"))?
@@ -643,6 +670,7 @@ fn main() -> ExitCode {
         Some("generate") => return generate(&args[1..]),
         Some("tune") => return tune(&args[1..]),
         Some("tune-pm") => return tune_pms(&args[1..]),
+        Some("tune-joint") => return tune_joints(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {
@@ -657,6 +685,151 @@ fn main() -> ExitCode {
         Ok(summary) => {
             for line in report(&summary) {
                 println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `wafertwin tune-joint`: PM intervals and the release-control limit in turn.
+fn tune_joints(args: &[String]) -> ExitCode {
+    let mut tuning = JointTuning::default();
+    let mut out: Option<PathBuf> = None;
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let list = |s: String| s.split(',').filter(|x| !x.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let num = |s: String| s.parse::<f64>().map_err(|e| format!("{a}: {e}"));
+            let int = |s: String| s.parse::<u32>().map_err(|e| format!("{a}: {e}"));
+            match a.as_str() {
+                "--control" => {
+                    tuning.release.control = match v()?.as_str() {
+                        "workload" => Control::Workload,
+                        "conwip" => Control::Conwip,
+                        other => return Err(format!("--control: workload or conwip, not {other}")),
+                    }
+                }
+                "--types" => tuning.pm.types = list(v()?),
+                "--factors" => {
+                    tuning.pm.factors = list(v()?).into_iter().map(num).collect::<Result<_, _>>()?;
+                }
+                "--max-loss" => tuning.release.max_loss = num(v()?)?,
+                "--seeds" => {
+                    let n = int(v()?)?;
+                    tuning.pm.seeds = n;
+                    tuning.release.seeds = n;
+                }
+                "--max-seeds" => {
+                    let n = int(v()?)?;
+                    tuning.pm.max_seeds = n;
+                    tuning.release.max_seeds = n;
+                }
+                "--min-gain" => tuning.pm.min_gain = num(v()?)?,
+                "--tolerance" => tuning.release.tolerance = num(v()?)?,
+                "--rounds" => tuning.rounds = int(v()?)?,
+                "--confirm-seeds" => tuning.confirm_seeds = int(v()?)?,
+                "--out" => out = Some(PathBuf::from(v()?)),
+                "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune-joint searches it")),
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let unit = match tuning.release.control {
+        Control::Workload => "h",
+        Control::Conwip => " lots",
+    };
+    let adaptive = tuning.release.max_seeds > tuning.release.seeds;
+    let seeds_of = |n: usize| if adaptive { format!("  [{n} seeds]") } else { String::new() };
+    let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+    let release_line = |t: &Trial| {
+        let h = |x: Option<f64>, ci| x.map_or("-".into(), |x| format!("{x:.1}{}", pm(ci, 1)));
+        format!(
+            "{:>28}  shipped {:>6}{}  cycle time {:>7} h  lead time {:>7} h{}{}",
+            t.limit.map_or("no control".into(), |l| format!("limit {l:.1}{unit}")),
+            t.shipped,
+            pm(t.ci95(|r| Some(r.shipped as f64)), 0),
+            h(t.cycle_time_h, t.ci95(|r| r.cycle_time_h)),
+            h(t.lead_time_h, t.ci95(|r| r.lead_time_h)),
+            if t.feasible { "" } else { "  (ships too few)" },
+            seeds_of(t.runs.len()),
+        )
+    };
+    let pm_line = |t: &PmTrial| {
+        format!(
+            "{:>28}  shipped {:>6}{}  cycle time {:>7} h{}{}",
+            t.changed.as_ref().map_or("PMs so far".into(), |(id, f)| format!("{id} x {f}")),
+            t.shipped,
+            pm(t.ci95(|r| Some(r.shipped as f64)), 0),
+            t.cycle_time_h.map_or("-".into(), |x| format!("{x:.1}{}", pm(t.ci95(|r| r.cycle_time_h), 1))),
+            if t.feasible { "" } else { "  (ships too few)" },
+            seeds_of(t.runs.len()),
+        )
+    };
+    let mut report = |t: JointTrial<'_>| match t {
+        JointTrial::Baseline(t) => println!("baseline {}", release_line(t).trim_start()),
+        JointTrial::Pm(r, t) => println!("round {} pm {}", r + 1, pm_line(t)),
+        JointTrial::Release(r, t) => println!("round {} release {}", r + 1, release_line(t)),
+        _ => {}
+    };
+    match tune_joint(&spec, &opts, &tuning, &mut report) {
+        Ok(tuned) => {
+            let changed: Vec<String> = tuned
+                .rounds
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| Some((i, r.pm.as_ref()?)))
+                .flat_map(|(i, p)| {
+                    p.best
+                        .factors
+                        .iter()
+                        .filter(|f| *f.1 != 1.0)
+                        .map(move |(id, f)| format!("{id} x {f} (round {})", i + 1))
+                })
+                .collect();
+            println!("target: {:.0} lots shipped on average", tuned.target_shipped);
+            println!(
+                "PMs (a round's factors on the intervals before it): {}",
+                if changed.is_empty() { "as given".into() } else { changed.join(", ") }
+            );
+            println!("baseline: {}", release_line(&tuned.baseline).trim_start());
+            println!("best:     {}", release_line(&tuned.best).trim_start());
+            if let Some(c) = &tuned.confirmed {
+                println!("on {} other seeds:", c.baseline.runs.len());
+                println!("baseline:    {}", release_line(&c.baseline).trim_start());
+                println!("limit alone: {}", release_line(&c.limit_alone).trim_start());
+                println!("best:        {}", release_line(&c.best).trim_start());
+                for (name, t) in [("limit alone", &c.limit_alone), ("best", &c.best)] {
+                    for (what, f) in [("cycle time", 0), ("lead time", 1)] {
+                        let figure = |r: &wafertwin_cli::Run| if f == 0 { r.cycle_time_h } else { r.lead_time_h };
+                        if let Some((d, hw)) = paired_difference(&c.baseline.runs, &t.runs, figure) {
+                            let hw = hw.map_or(String::new(), |h| format!(" ±{h:.1}"));
+                            println!("{name:>11} - baseline: {what} {d:+.1}{hw} h (seed by seed)");
+                        }
+                    }
+                }
+            }
+            if let Some(path) = out {
+                let text = serde_json::to_string_pretty(&tuned.equipment).expect("equipment serializes");
+                if let Err(e) = std::fs::write(&path, text + "\n") {
+                    eprintln!("wafertwin: {}: {e}", path.display());
+                    return ExitCode::FAILURE;
+                }
+                println!("wrote {}", path.display());
             }
             ExitCode::SUCCESS
         }

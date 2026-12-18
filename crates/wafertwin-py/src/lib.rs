@@ -942,7 +942,7 @@ struct RunOptions(wafertwin_cli::Options);
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     intrabay_blocking_m=None, intrabay_ports_on_line=false,
                     single_track=false, intrabay_single_track=false, lanes=1, intrabay_lanes=1, port_lanes=None,
-                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None))]
+                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None, equipment=None))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
     horizon_h: f64,
@@ -992,7 +992,13 @@ fn run_options(
     port_lanes: Option<u32>,
     vehicle_accel_m_s2: Option<f64>,
     vehicle_decel_m_s2: Option<f64>,
+    equipment: Option<&str>,
 ) -> PyResult<RunOptions> {
+    let equipment = equipment
+        .map(wafertwin_cli::equipment_from_json)
+        .transpose()
+        .map_err(|e| PyValueError::new_err(format!("equipment: {e}")))?
+        .unwrap_or_default();
     let layout: Option<Layout> = layout.map(|l| one("layout", l)).transpose()?;
     let format = if parquet { wafertwin_cli::Format::Parquet } else { wafertwin_cli::Format::Text };
     let opts = {
@@ -1045,6 +1051,7 @@ fn run_options(
         v.port_lanes = port_lanes;
         v.vehicle_accel_m_s2 = vehicle_accel_m_s2;
         v.vehicle_decel_m_s2 = vehicle_decel_m_s2;
+        v.equipment = equipment;
         v
     };
     Ok(RunOptions(opts))
@@ -1226,6 +1233,109 @@ fn tune_pm(
     .to_string())
 }
 
+/// `wafertwin tune-joint`: searches PM intervals and the release-control
+/// limit in turn against one output target (`1 - max_loss` of the spec's
+/// PMs without control) and returns the baseline, the target, the rounds
+/// (`limit_before`, `pm` as `tune_pm` gives it or None, `release` as `tune`),
+/// the tuned equipment types, the limit and the best trial as JSON. The
+/// arguments are those of `tune` and `tune_pm` (`seeds` and `max_seeds` for
+/// both), `rounds` and `confirm_seeds` (`confirmed`: baseline, limit_alone,
+/// best on later seeds); `progress` gets `[stage, round, trial JSON]` with
+/// stage "baseline" (round None), "pm" or "release". The other keywords are
+/// those of `run_options` (not `conwip` or `bottleneck_h`).
+#[pyfunction]
+#[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
+                    min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn tune_joint(
+    py: Python<'_>,
+    spec: &str,
+    control: &str,
+    types: Option<Vec<String>>,
+    factors: Option<Vec<f64>>,
+    max_loss: f64,
+    seeds: u32,
+    max_seeds: u32,
+    min_gain: f64,
+    tolerance: f64,
+    rounds: u32,
+    progress: Option<Py<PyAny>>,
+    confirm_seeds: u32,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    if opts.conwip.is_some() || opts.bottleneck_h.is_some() {
+        return Err(PyValueError::new_err("tune_joint sets the limit itself: leave out conwip and bottleneck_h"));
+    }
+    let control = match control {
+        "workload" => wafertwin_cli::Control::Workload,
+        "conwip" => wafertwin_cli::Control::Conwip,
+        other => return Err(PyValueError::new_err(format!("control: {other:?} is not workload or conwip"))),
+    };
+    let tuning = wafertwin_cli::JointTuning::default().with(|t| {
+        t.pm.types = types.unwrap_or_default();
+        if let Some(f) = factors {
+            t.pm.factors = f;
+        }
+        t.pm.seeds = seeds;
+        t.pm.max_seeds = max_seeds;
+        t.pm.min_gain = min_gain;
+        t.release.control = control;
+        t.release.max_loss = max_loss;
+        t.release.tolerance = tolerance;
+        t.release.seeds = seeds;
+        t.release.max_seeds = max_seeds;
+        t.rounds = rounds;
+        t.confirm_seeds = confirm_seeds;
+    });
+    let mut failed: Option<PyErr> = None;
+    let tuned = py.detach(|| {
+        let mut report = |t: wafertwin_cli::JointTrial<'_>| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = match t {
+                wafertwin_cli::JointTrial::Baseline(t) => json!(["baseline", null, trial_js(t)]),
+                wafertwin_cli::JointTrial::Pm(r, t) => json!(["pm", r, pm_trial_js(t)]),
+                wafertwin_cli::JointTrial::Release(r, t) => json!(["release", r, trial_js(t)]),
+                _ => return,
+            }
+            .to_string();
+            Python::attach(|py| {
+                if let Err(e) = cb.call1(py, (text,)) {
+                    failed = Some(e);
+                }
+            });
+        };
+        wafertwin_cli::tune_joint(Path::new(spec), &opts, &tuning, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let tuned = tuned.map_err(|e| PyValueError::new_err(format!("tune_joint: {e}")))?;
+    let rounds: Vec<Value> = tuned
+        .rounds
+        .iter()
+        .map(|r| {
+            let pm = r.pm.as_ref().map(|p| {
+                json!({"trials": p.trials.iter().map(pm_trial_js).collect::<Vec<_>>(),
+                       "best": pm_trial_js(&p.best), "equipment": p.equipment})
+            });
+            let release = json!({
+                "trials": r.release.trials.iter().map(trial_js).collect::<Vec<_>>(),
+                "tightest": r.release.tightest.as_ref().map(trial_js),
+                "best": trial_js(&r.release.best),
+            });
+            json!({"limit_before": r.limit_before, "pm": pm, "release": release})
+        })
+        .collect();
+    let confirmed = tuned.confirmed.as_ref().map(|c| {
+        json!({"baseline": trial_js(&c.baseline), "limit_alone": trial_js(&c.limit_alone), "best": trial_js(&c.best)})
+    });
+    Ok(json!({"baseline": trial_js(&tuned.baseline), "target_shipped": tuned.target_shipped, "rounds": rounds,
+              "equipment": tuned.equipment, "limit": tuned.limit, "best": trial_js(&tuned.best),
+              "confirmed": confirmed})
+    .to_string())
+}
+
 /// The Rust crates of wafertwin (stage 8a of ADR 0004: low-level, JSON in and out).
 #[pymodule]
 #[pyo3(name = "_engine")]
@@ -1259,6 +1369,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
     m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
+    m.add_function(wrap_pyfunction!(tune_joint, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;

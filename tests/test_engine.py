@@ -600,6 +600,44 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert adaptive["best"]["factors"]["ETCH"] == 3.0
 
 
+def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for eq in spec["equipment"]:
+        if eq["id"] == "ETCH":
+            eq["pm"] = [{"name": "clean", "every_h": 8.0, "duration_h": 2.0}]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    seen = []
+    tuned = json.loads(
+        e.tune_joint(
+            str(path),
+            factors=[0.0, 3.0],
+            seeds=2,
+            rounds=1,
+            progress=seen.append,
+            confirm_seeds=1,
+            horizon_h=24.0 * 10,
+        )
+    )
+    confirmed = tuned["confirmed"]
+    assert [r["seed"] for r in confirmed["best"]["runs"]] == [2]
+    assert confirmed["limit_alone"]["limit"] == tuned["limit"] == confirmed["best"]["limit"]
+    stages = [json.loads(s)[0] for s in seen]
+    assert stages[0] == "baseline" and "pm" in stages and stages[-1] == "release"
+    assert tuned["target_shipped"] == pytest.approx(0.99 * sum(r["shipped"] for r in tuned["baseline"]["runs"]) / 2)
+    (only,) = tuned["rounds"]
+    assert only["limit_before"] is None and only["pm"]["best"]["factors"]["ETCH"] in (0.0, 3.0)
+    assert tuned["best"]["feasible"] and tuned["equipment"]["ETCH"] == only["pm"]["equipment"]["ETCH"]
+    # the tuned types run as a run option
+    lines = e.run(str(path), str(tmp_path / "out"), horizon_h=24.0, equipment=json.dumps(tuned["equipment"]))
+    assert lines
+    with pytest.raises(ValueError, match="equipment"):
+        e.run(str(path), str(tmp_path / "out"), horizon_h=24.0, equipment="[]")
+    with pytest.raises(ValueError, match="conwip and bottleneck_h"):
+        e.tune_joint(str(path), conwip=5)
+
+
 def test_tune_searches_the_release_limit_by_simulation():
     e = engine.get()
     seen = []

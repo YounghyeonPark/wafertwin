@@ -52,7 +52,9 @@ use wafertwin_sensors::{
 };
 use wafertwin_sim::SimInput;
 
+mod joint;
 mod pm;
+pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use pm::{PmTrial, PmTuned, PmTuning, scale_pm, tune_pm};
 
 /// Any error of the pipeline, with the step it happened in.
@@ -180,6 +182,10 @@ pub struct Options {
     pub transport_min: Option<f64>,
     /// With `transport_min`: each move takes a uniform time within it +/- this.
     pub transport_offset_min: f64,
+    /// Equipment types replacing the spec's of the same id (e.g. the PMs
+    /// `tune-pm` found), after the capacity plan: tool counts stay as
+    /// planned with the spec's types.
+    pub equipment: BTreeMap<String, wafertwin_core::EquipmentType>,
 }
 
 impl Options {
@@ -241,8 +247,25 @@ impl Default for Options {
             vehicle_decel_m_s2: None,
             transport_min: None,
             transport_offset_min: 0.0,
+            equipment: BTreeMap::new(),
         }
     }
+}
+
+/// Equipment types from a JSON object (id -> equipment type), as
+/// `tune-pm --out` writes it; each is validated and must carry its key as id.
+pub fn equipment_from_json(text: &str) -> Result<BTreeMap<String, wafertwin_core::EquipmentType>, BoxError> {
+    let map: BTreeMap<String, serde_json::Value> = serde_json::from_str(text)?;
+    let mut out = BTreeMap::new();
+    for (id, v) in map {
+        let eq: wafertwin_core::EquipmentType =
+            wafertwin_core::from_value(v).map_err(|e| format!("equipment {id}: {e}"))?;
+        if eq.id != id {
+            return Err(format!("equipment {id}: its id is {}", eq.id).into());
+        }
+        out.insert(id, eq);
+    }
+    Ok(out)
 }
 
 /// What a run produced, for the report.
@@ -457,7 +480,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
 
 fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
     let registry = registry();
-    let fab = step("ingest", wafertwin_ingest::load(spec, None, &registry))?;
+    let mut fab = step("ingest", wafertwin_ingest::load(spec, None, &registry))?;
     let scenario = {
         let mut v_ = Scenario::new("base");
         v_.horizon_h = opts.horizon_h;
@@ -597,6 +620,13 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
     }
     if let Some(n) = opts.port_lanes {
         rails = wafertwin_amhs::widen_at_ports(&rails, n);
+    }
+    for (id, eq) in &opts.equipment {
+        if !fab.equipment.contains_key(id) {
+            return Err(format!("equipment {id}: not an equipment type of the spec").into());
+        }
+        step("equipment", wafertwin_core::Validate::validate(eq))?;
+        fab.equipment.insert(id.clone(), eq.clone());
     }
     Ok(Setup { registry, fab, scenario, groups, line, rails, amhs_issues })
 }
@@ -916,11 +946,22 @@ pub struct Tuning {
     /// difference holds the threshold, both get `seeds` more seeds, up to
     /// `max_seeds` (then the mean decides).
     pub max_seeds: u32,
+    /// Lots a limit must ship on average, instead of `1 - max_loss` of the
+    /// run without control (with `max_seeds`: the 95 % interval of its mean
+    /// decides against it).
+    pub target_shipped: Option<f64>,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Self { control: Control::Workload, max_loss: 0.01, tolerance: 0.05, seeds: 1, max_seeds: 0 }
+        Self {
+            control: Control::Workload,
+            max_loss: 0.01,
+            tolerance: 0.05,
+            seeds: 1,
+            max_seeds: 0,
+            target_shipped: None,
+        }
     }
 }
 
@@ -1052,6 +1093,20 @@ fn runs_of(
     Ok(done)
 }
 
+/// A trial of `limit` from its runs (by seed), with their means.
+fn release_trial(limit: Option<f64>, runs: Vec<Run>, feasible: bool) -> Trial {
+    let n = runs.len() as f64;
+    Trial {
+        limit,
+        shipped: shipped_mean(&runs).round() as usize,
+        cycle_time_h: mean_of(runs.iter().map(|r| r.cycle_time_h)),
+        lead_time_h: mean_of(runs.iter().map(|r| r.lead_time_h)),
+        wip_end: (runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / n).round() as i64,
+        feasible,
+        runs,
+    }
+}
+
 /// What [`tune_release`] found.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -1075,7 +1130,7 @@ pub fn tune_release(
     tolerance: f64,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let tuning = Tuning { control, max_loss, tolerance, seeds: 1, max_seeds: 0 };
+    let tuning = Tuning { control, max_loss, tolerance, seeds: 1, max_seeds: 0, target_shipped: None };
     tune_release_with(spec, opts, &tuning, progress)
 }
 
@@ -1143,7 +1198,7 @@ pub fn tune_release_with(
     tuning: &Tuning,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let Tuning { control, max_loss, tolerance, seeds, max_seeds } = *tuning;
+    let Tuning { control, max_loss, tolerance, seeds, max_seeds, target_shipped } = *tuning;
     if !(0.0..1.0).contains(&max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
@@ -1183,18 +1238,7 @@ pub fn tune_release_with(
             .collect();
         runs_of(&s, &scenarios, &s.fab.equipment, &tool_group, threads)
     };
-    let trial_of = |limit: Option<f64>, runs: Vec<Run>, feasible: bool| {
-        let n = runs.len() as f64;
-        Trial {
-            limit,
-            shipped: shipped_mean(&runs).round() as usize,
-            cycle_time_h: mean_of(runs.iter().map(|r| r.cycle_time_h)),
-            lead_time_h: mean_of(runs.iter().map(|r| r.lead_time_h)),
-            wip_end: (runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / n).round() as i64,
-            feasible,
-            runs,
-        }
-    };
+    let trial_of = release_trial;
     let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {
         if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
             return Ok((t.feasible, 0));
@@ -1204,16 +1248,21 @@ pub fn tune_release_with(
         let mut runs: Vec<Run> = done.into_iter().map(|d| d.0).collect();
         let shipped = shipped_mean(&runs);
         if limit.is_none() {
-            target = (1.0 - max_loss) * shipped;
+            target = target_shipped.unwrap_or((1.0 - max_loss) * shipped);
         }
         let mut feasible = shipped >= target;
         if limit.is_some() && max_seeds > seeds {
             loop {
                 let n = runs.len();
-                let base = &trials[0].runs[..n];
-                let (d, hw) =
-                    paired_difference(base, &runs, |r| Some(r.shipped as f64)).expect("runs on the same seeds");
-                let threshold = -max_loss * shipped_mean(base);
+                let (d, hw, threshold) = match target_shipped {
+                    Some(t) => (shipped_mean(&runs), ci95_of(&runs, |r| Some(r.shipped as f64)), t),
+                    None => {
+                        let base = &trials[0].runs[..n];
+                        let (d, hw) =
+                            paired_difference(base, &runs, |r| Some(r.shipped as f64)).expect("runs on the same seeds");
+                        (d, hw, -max_loss * shipped_mean(base))
+                    }
+                };
                 feasible = d >= threshold;
                 if clear_of(d, hw, threshold) || n >= max_seeds as usize {
                     break;
@@ -1221,7 +1270,7 @@ pub fn tune_release_with(
                 let more = seeds.min(max_seeds - n as u32);
                 runs.extend(simulate_seeds(limit, opts.seed + n as u64, more)?.into_iter().map(|d| d.0));
                 let have = trials[0].runs.len();
-                if have < runs.len() {
+                if target_shipped.is_none() && have < runs.len() {
                     let added = simulate_seeds(None, opts.seed + have as u64, (runs.len() - have) as u32)?;
                     let mut base = std::mem::take(&mut trials[0].runs);
                     base.extend(added.into_iter().map(|d| d.0));

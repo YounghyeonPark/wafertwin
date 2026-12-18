@@ -40,6 +40,7 @@ random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `tune`, release-control limit search; `tune-pm`, PM interval search;
+`tune-joint`, both in turn;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -581,6 +582,20 @@ for the rest.
    from the most seeds used. HVLM exposure, 3 -> 15 seeds: 492 runs (fixed
    129), kept FE_92 x 1.5, BE_110 x 0, FE_111 x 0, confirmed PAIRED h;
    min gain 0.5 % keeps nothing (483 runs).
+   Joint search done 2026-12-18 (no schema change): `tune_joint`
+   (src/joint.rs; `JointTuning` pm/release/rounds 2/confirm_seeds,
+   `JointTrial` Baseline/Pm/Release, `JointRound` limit_before, pm
+   Option (named types without plans left skip), release; `JointTuned`,
+   `JointConfirmed` baseline/limit_alone/best), `target_shipped` on
+   `Tuning`/`PmTuning` (absolute; adaptive: one-sample ci95 vs it),
+   `release_trial`, `Options.equipment` applied at the end of `setup`
+   (after capacity and layout), `equipment_from_json`, CLI `tune-joint`,
+   `--equipment`, py `tune_joint`, `equipment=` (tests
+   `tests/tune_joint.rs`, `test_tune_joint_searches_pms_and_the_limit_in_turn`).
+   HVLM exposure, workload: 3 seeds 114.2 h, confirmed -2.3 % shipped
+   (too few); 3 -> 15 seeds 119.2 h, confirmed shipped -0.0 %, CT -88.5
+   +/- 11.9, lead +14.4 +/- 11.9 h; limit alone at 119.2: -0.9 %, CT
+   -80.6, lead +24.5 h.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

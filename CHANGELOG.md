@@ -248,6 +248,17 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin tune-joint` / `wafertwin_cli::tune_joint` / `_engine.tune_joint`:
+  PM intervals and the release-control limit searched in turn against
+  one output target (1 - max loss of the spec's PMs without control);
+  `--confirm-seeds` reruns the baseline, the spec's PMs at the limit found
+  and the best. `Tuning.target_shipped` / `PmTuning.target_shipped` (an
+  absolute output target). Run option `--equipment FILE`
+  (`Options.equipment`, `equipment_from_json`, py `equipment=`): tuned
+  equipment types replace the spec's after the capacity plan. HVLM:
+  joint best confirmed at CT -88.5 h, lead +14.4 h, output held with
+  `--max-seeds`; the tuned PMs cut the lead time ~10 h at the same limit.
+
 - `--max-seeds K` for `wafertwin tune` / `tune-pm` (`Tuning.max_seeds`,
   `PmTuning.max_seeds`, py `max_seeds=`): sequential paired comparisons,
   N seeds more while the 95 % interval of the seed-by-seed difference holds

@@ -39,6 +39,10 @@ pub struct PmTuning {
     /// more seeds, up to `max_seeds` (then a change not clearly better is
     /// dropped).
     pub max_seeds: u32,
+    /// Lots a trial must ship on average, instead of `1 - max_loss` of the
+    /// PMs as given (with `max_seeds`: the 95 % interval of its mean decides
+    /// against it).
+    pub target_shipped: Option<f64>,
 }
 
 impl Default for PmTuning {
@@ -52,6 +56,7 @@ impl Default for PmTuning {
             passes: 1,
             confirm_seeds: 0,
             max_seeds: 0,
+            target_shipped: None,
         }
     }
 }
@@ -137,7 +142,7 @@ pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
 }
 
 /// Whether `eq` has a PM plan by time or wafers.
-fn tunable(eq: &EquipmentType) -> bool {
+pub(crate) fn tunable(eq: &EquipmentType) -> bool {
     eq.pm.iter().any(|m| m.every_h.is_some() || m.every_wafers.is_some())
 }
 
@@ -157,7 +162,8 @@ pub fn tune_pm(
     tuning: &PmTuning,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
-    let PmTuning { types, factors, max_loss, seeds, min_gain, passes, confirm_seeds, max_seeds } = tuning;
+    let PmTuning { types, factors, max_loss, seeds, min_gain, passes, confirm_seeds, max_seeds, target_shipped } =
+        tuning;
     if !(0.0..1.0).contains(max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
@@ -227,8 +233,9 @@ pub fn tune_pm(
     };
     let mut trials: Vec<PmTrial> = Vec::new();
     let given = evaluate(&current, opts.seed, *seeds)?.ok_or("the PMs as given do not fit")?;
-    let given = trial_of(&current, None, given, true);
-    let target = shipped_mean(&given.runs);
+    let target = target_shipped.unwrap_or((1.0 - max_loss) * shipped_mean(&given));
+    let given_ok = shipped_mean(&given) >= target;
+    let given = trial_of(&current, None, given, target_shipped.is_none() || given_ok);
     progress(&given);
     trials.push(given);
     let mut best = 0;
@@ -252,9 +259,14 @@ pub fn tune_pm(
                         extend(&mut trials[reference], n)?;
                         extend(&mut trials[0], n)?;
                         let (r, g) = (&trials[reference].runs[..n], &trials[0].runs[..n]);
-                        let (ds, hs) =
-                            paired_difference(g, &t.runs, |r| Some(r.shipped as f64)).expect("the same seeds");
-                        let loss = -max_loss * shipped_mean(g);
+                        let (ds, hs, loss) = match target_shipped {
+                            Some(x) => (shipped_mean(&t.runs), ci95_of(&t.runs, |r| Some(r.shipped as f64)), *x),
+                            None => {
+                                let (d, h) =
+                                    paired_difference(g, &t.runs, |r| Some(r.shipped as f64)).expect("the same seeds");
+                                (d, h, -max_loss * shipped_mean(g))
+                            }
+                        };
                         t.feasible = ds >= loss;
                         let cut = -min_gain * mean_of(r.iter().map(|r| r.cycle_time_h)).unwrap_or(f64::INFINITY);
                         let Some((dc, hc)) = paired_difference(r, &t.runs, |r| r.cycle_time_h) else { break false };
@@ -275,7 +287,7 @@ pub fn tune_pm(
                         refresh(&mut t);
                     }
                 } else {
-                    t.feasible = shipped_mean(&t.runs) >= (1.0 - max_loss) * target;
+                    t.feasible = shipped_mean(&t.runs) >= target;
                     t.feasible
                         && ct(&t) < ct(&trials[best]) * (1.0 - min_gain)
                         && pick.is_none_or(|p| ct(&t) < ct(&trials[p]))
@@ -302,10 +314,12 @@ pub fn tune_pm(
     let confirmed = if *confirm_seeds > 0 {
         let from = opts.seed + trials.iter().map(|t| t.runs.len()).max().unwrap_or(0) as u64;
         let ones = current.keys().map(|id| (id.clone(), 1.0)).collect();
-        let given = trial_of(&ones, None, evaluate(&ones, from, *confirm_seeds)?.expect("fits"), true);
+        let mut given = trial_of(&ones, None, evaluate(&ones, from, *confirm_seeds)?.expect("fits"), true);
+        given.feasible = target_shipped.is_none_or(|x| shipped_mean(&given.runs) >= x);
         let again = evaluate(&best.factors, from, *confirm_seeds)?.expect("tried before");
         let mut again = trial_of(&best.factors, best.changed.clone(), again, false);
-        again.feasible = shipped_mean(&again.runs) >= (1.0 - max_loss) * shipped_mean(&given.runs);
+        let need = target_shipped.unwrap_or((1.0 - max_loss) * shipped_mean(&given.runs));
+        again.feasible = shipped_mean(&again.runs) >= need;
         Some((given, again))
     } else {
         None
