@@ -4,6 +4,13 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.21.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.20.0...v0.21.0) (2026-12-18)
+
+
+### Features
+
+* **cli:** compare tune-joint trials with the baseline seed by seed ([b44b932](https://github.com/YounghyeonPark/wafertwin/commit/b44b9324d7944582684c405211b30d00e2630e42))
+
 ## [0.20.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.19.0...v0.20.0) (2026-12-18)
 
 
