@@ -5,7 +5,7 @@ use std::path::Path;
 
 use wafertwin_core::{EquipmentType, Scenario};
 
-use super::{BoxError, Options, Run, Setup, ci95_of, mean_of, run_once, setup};
+use super::{BoxError, Options, Run, ci95_of, clear_of, mean_of, paired_difference, runs_of, setup, shipped_mean};
 
 /// What [`tune_pm`] searches, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +30,15 @@ pub struct PmTuning {
     /// are run again (0: none): the search keeps the least of many noisy
     /// means, so its own figures flatter the best.
     pub confirm_seeds: u32,
+    /// Most seeds a trial may get (0 or at most `seeds`: always `seeds`,
+    /// means compared). Above `seeds`, a change is kept only when the
+    /// paired 95 % interval (same seeds) of its cycle time minus the best
+    /// so far's lies below `-min_gain` of the best's mean, and the paired
+    /// mean of lots shipped is at least `-max_loss` of the PMs as given;
+    /// while either interval holds its threshold, the trials get `seeds`
+    /// more seeds, up to `max_seeds` (then a change not clearly better is
+    /// dropped).
+    pub max_seeds: u32,
 }
 
 impl Default for PmTuning {
@@ -42,6 +51,7 @@ impl Default for PmTuning {
             min_gain: 0.0,
             passes: 1,
             confirm_seeds: 0,
+            max_seeds: 0,
         }
     }
 }
@@ -147,7 +157,7 @@ pub fn tune_pm(
     tuning: &PmTuning,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
-    let PmTuning { types, factors, max_loss, seeds, min_gain, passes, confirm_seeds } = tuning;
+    let PmTuning { types, factors, max_loss, seeds, min_gain, passes, confirm_seeds, max_seeds } = tuning;
     if !(0.0..1.0).contains(max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
@@ -185,16 +195,10 @@ pub fn tune_pm(
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let adaptive = *max_seeds > *seeds;
     let mut current: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
-    let mut trials: Vec<PmTrial> = Vec::new();
-    let mut target = 0.0;
-    // the trial of `factors` on seeds `from` .. `from + n` (None: a plan no longer fits)
-    let evaluate = |factors: &BTreeMap<String, f64>,
-                    changed: Option<(String, f64)>,
-                    from: u64,
-                    n: u32,
-                    target: f64|
-     -> Result<Option<PmTrial>, BoxError> {
+    // the runs of `factors` on seeds `from` .. `from + n` (None: a plan no longer fits)
+    let evaluate = |factors: &BTreeMap<String, f64>, from: u64, n: u32| -> Result<Option<Vec<Run>>, BoxError> {
         let mut equipment = s.fab.equipment.clone();
         for (id, &f) in factors {
             match scale_pm(&s.fab.equipment[id], f) {
@@ -209,51 +213,81 @@ pub fn tune_pm(
                 sc
             })
             .collect();
-        let runs = runs_of(&s, &scenarios, &equipment, &tool_group, threads)?;
-        let shipped = runs.iter().map(|r| r.shipped as f64).sum::<f64>() / runs.len() as f64;
-        Ok(Some(PmTrial {
-            factors: factors.clone(),
-            changed,
-            shipped: shipped.round() as usize,
-            cycle_time_h: mean_of(runs.iter().map(|r| r.cycle_time_h)),
-            feasible: shipped >= (1.0 - max_loss) * target,
-            runs,
-        }))
+        Ok(Some(runs_of(&s, &scenarios, &equipment, &tool_group, threads)?.into_iter().map(|d| d.0).collect()))
     };
-    let shipped_of = |t: &PmTrial| t.runs.iter().map(|r| r.shipped as f64).sum::<f64>() / t.runs.len() as f64;
-    let mut simulate = |factors: &BTreeMap<String, f64>,
-                        changed: Option<(String, f64)>,
-                        trials: &mut Vec<PmTrial>|
-     -> Result<Option<PmTrial>, BoxError> {
-        let given = changed.is_none();
-        let Some(mut trial) = evaluate(factors, changed, opts.seed, *seeds, target)? else { return Ok(None) };
-        if given {
-            target = shipped_of(&trial);
-            trial.feasible = true;
+    // `t` on at least `n` seeds
+    let extend = |t: &mut PmTrial, n: usize| -> Result<(), BoxError> {
+        let have = t.runs.len();
+        if have < n {
+            let more = evaluate(&t.factors, opts.seed + have as u64, (n - have) as u32)?.expect("tried before");
+            t.runs.extend(more);
+            refresh(t);
         }
-        progress(&trial);
-        trials.push(trial.clone());
-        Ok(Some(trial))
+        Ok(())
     };
-    let mut best = simulate(&current, None, &mut trials)?.ok_or("the PMs as given do not fit")?;
+    let mut trials: Vec<PmTrial> = Vec::new();
+    let given = evaluate(&current, opts.seed, *seeds)?.ok_or("the PMs as given do not fit")?;
+    let given = trial_of(&current, None, given, true);
+    let target = shipped_mean(&given.runs);
+    progress(&given);
+    trials.push(given);
+    let mut best = 0;
     let ct = |t: &PmTrial| t.cycle_time_h.unwrap_or(f64::INFINITY);
     for _ in 0..*passes {
         let mut kept = false;
         for (id, _) in &order {
-            let mut pick: Option<PmTrial> = None;
+            let mut pick: Option<usize> = None;
             for &f in factors {
                 if f == current[id] {
                     continue;
                 }
                 let mut tried = current.clone();
                 tried.insert(id.clone(), f);
-                let Some(t) = simulate(&tried, Some((id.clone(), f)), &mut trials)? else { continue };
-                if t.feasible && ct(&t) < ct(&best) * (1.0 - min_gain) && pick.as_ref().is_none_or(|p| ct(&t) < ct(p)) {
-                    pick = Some(t);
+                let Some(runs) = evaluate(&tried, opts.seed, *seeds)? else { continue };
+                let mut t = trial_of(&tried, Some((id.clone(), f)), runs, false);
+                let better = if adaptive {
+                    let reference = pick.unwrap_or(best);
+                    loop {
+                        let n = t.runs.len();
+                        extend(&mut trials[reference], n)?;
+                        extend(&mut trials[0], n)?;
+                        let (r, g) = (&trials[reference].runs[..n], &trials[0].runs[..n]);
+                        let (ds, hs) =
+                            paired_difference(g, &t.runs, |r| Some(r.shipped as f64)).expect("the same seeds");
+                        let loss = -max_loss * shipped_mean(g);
+                        t.feasible = ds >= loss;
+                        let cut = -min_gain * mean_of(r.iter().map(|r| r.cycle_time_h)).unwrap_or(f64::INFINITY);
+                        let Some((dc, hc)) = paired_difference(r, &t.runs, |r| r.cycle_time_h) else { break false };
+                        let clearly_better = hc.is_some_and(|h| dc + h < cut);
+                        let not_better = hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut));
+                        let shipping_clear = clear_of(ds, hs, loss);
+                        if not_better || (shipping_clear && !t.feasible) {
+                            break false;
+                        }
+                        if clearly_better && shipping_clear {
+                            break true;
+                        }
+                        if n >= *max_seeds as usize {
+                            break clearly_better && t.feasible;
+                        }
+                        let more = (*seeds).min(*max_seeds - n as u32);
+                        t.runs.extend(evaluate(&tried, opts.seed + n as u64, more)?.expect("fits"));
+                        refresh(&mut t);
+                    }
+                } else {
+                    t.feasible = shipped_mean(&t.runs) >= (1.0 - max_loss) * target;
+                    t.feasible
+                        && ct(&t) < ct(&trials[best]) * (1.0 - min_gain)
+                        && pick.is_none_or(|p| ct(&t) < ct(&trials[p]))
+                };
+                progress(&t);
+                trials.push(t);
+                if better {
+                    pick = Some(trials.len() - 1);
                 }
             }
             if let Some(p) = pick {
-                current.clone_from(&p.factors);
+                current.clone_from(&trials[p].factors);
                 best = p;
                 kept = true;
             }
@@ -262,16 +296,16 @@ pub fn tune_pm(
             break;
         }
     }
+    let best = trials[best].clone();
     let equipment =
         current.iter().map(|(id, &f)| (id.clone(), scale_pm(&s.fab.equipment[id], f).expect("tried before"))).collect();
     let confirmed = if *confirm_seeds > 0 {
-        let from = opts.seed + u64::from(*seeds);
+        let from = opts.seed + trials.iter().map(|t| t.runs.len()).max().unwrap_or(0) as u64;
         let ones = current.keys().map(|id| (id.clone(), 1.0)).collect();
-        let mut given = evaluate(&ones, None, from, *confirm_seeds, 0.0)?.expect("fits");
-        given.feasible = true;
-        let mut again = evaluate(&best.factors, best.changed.clone(), from, *confirm_seeds, shipped_of(&given))?
-            .expect("tried before");
-        again.feasible = shipped_of(&again) >= (1.0 - max_loss) * shipped_of(&given);
+        let given = trial_of(&ones, None, evaluate(&ones, from, *confirm_seeds)?.expect("fits"), true);
+        let again = evaluate(&best.factors, from, *confirm_seeds)?.expect("tried before");
+        let mut again = trial_of(&best.factors, best.changed.clone(), again, false);
+        again.feasible = shipped_mean(&again.runs) >= (1.0 - max_loss) * shipped_mean(&given.runs);
         Some((given, again))
     } else {
         None
@@ -279,24 +313,20 @@ pub fn tune_pm(
     Ok(PmTuned { trials, best, equipment, confirmed })
 }
 
-/// The runs of `scenarios` with `equipment`, in parallel chunks of `threads`.
-fn runs_of(
-    s: &Setup,
-    scenarios: &[Scenario],
-    equipment: &BTreeMap<String, EquipmentType>,
-    tool_group: &BTreeMap<String, String>,
-    threads: usize,
-) -> Result<Vec<Run>, BoxError> {
-    let mut done = Vec::new();
-    for chunk in scenarios.chunks(threads) {
-        let results: Vec<Result<(Run, i64), BoxError>> = std::thread::scope(|scope| {
-            let handles: Vec<_> =
-                chunk.iter().map(|sc| scope.spawn(|| run_once(s, sc, equipment, tool_group))).collect();
-            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
-        });
-        for r in results {
-            done.push(r?.0);
-        }
-    }
-    Ok(done)
+/// A trial of `runs` (by seed) with their means.
+fn trial_of(
+    factors: &BTreeMap<String, f64>,
+    changed: Option<(String, f64)>,
+    runs: Vec<Run>,
+    feasible: bool,
+) -> PmTrial {
+    let mut t = PmTrial { factors: factors.clone(), changed, shipped: 0, cycle_time_h: None, feasible, runs };
+    refresh(&mut t);
+    t
+}
+
+/// `t`'s means after its runs changed.
+fn refresh(t: &mut PmTrial) {
+    t.shipped = shipped_mean(&t.runs).round() as usize;
+    t.cycle_time_h = mean_of(t.runs.iter().map(|r| r.cycle_time_h));
 }

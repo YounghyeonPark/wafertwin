@@ -594,6 +594,10 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert etch.pm == [] or etch.pm[0].every_h == 24.0
     with pytest.raises(ValueError, match="LITHO"):
         e.tune_pm(str(path), types=["LITHO"], horizon_h=24.0)
+    # seeds added while a change is unclear, in steps of `seeds`
+    adaptive = json.loads(e.tune_pm(str(path), factors=[3.0], seeds=2, max_seeds=6, horizon_h=24.0 * 10))
+    assert all(len(t["runs"]) in (2, 4, 6) for t in adaptive["trials"])
+    assert adaptive["best"]["factors"]["ETCH"] == 3.0
 
 
 def test_tune_searches_the_release_limit_by_simulation():
@@ -623,6 +627,12 @@ def test_tune_searches_the_release_limit_by_simulation():
 
     with pytest.raises(KeyError, match="enough"):
         e.tune(str(SPEC), progress=stop, horizon_h=48.0, failures=False)
+    adaptive = json.loads(
+        e.tune(str(SPEC), control="conwip", seeds=2, max_seeds=4, horizon_h=24.0 * 10, failures=False)
+    )
+    trials = adaptive["trials"]
+    assert all(len(t["runs"]) in (2, 4) for t in trials)
+    assert len(trials[0]["runs"]) == max(len(t["runs"]) for t in trials)
 
 
 SMT_MINI = ROOT / "crates/wafertwin-ingest/tests/fixtures/smt2020_mini.xlsx"

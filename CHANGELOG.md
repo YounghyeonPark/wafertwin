@@ -241,6 +241,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `--max-seeds K` for `wafertwin tune` / `tune-pm` (`Tuning.max_seeds`,
+  `PmTuning.max_seeds`, py `max_seeds=`): sequential paired comparisons,
+  N seeds more while the 95 % interval of the seed-by-seed difference holds
+  its threshold; tune-pm keeps a change only when clearly better.
+  `wafertwin_cli::paired_difference`; the CLI prints seed counts and the
+  confirmation's paired difference. HVLM exposure PMs: 3 changes kept,
+  confirmed PAIRED h, at ~4x the runs.
+
 - `wafertwin tune-pm` / `wafertwin_cli::tune_pm` / `_engine.tune_pm`:
   PM intervals searched by simulation, type by type, factors on the
   intervals of plans by time or wafers (0 drops them), the shortest mean

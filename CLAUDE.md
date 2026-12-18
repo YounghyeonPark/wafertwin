@@ -572,6 +572,15 @@ for the rest.
    drift): 3 seeds 786.4 -> 772.4 h, confirmed on 5 seeds 784.8 -> 777.0;
    5 seeds + min gain 0.5 % one change, confirmed nothing. Non-restoring
    PMs are pure downtime in the sim: the search drops them.
+   Adaptive seeds done 2026-12-18 (no schema change): `Tuning.max_seeds`,
+   `PmTuning.max_seeds` (CLI `--max-seeds`, py `max_seeds=` after
+   `progress`); paired by seed (`paired_difference`, `clear_of`), N more
+   seeds to the trial, the reference and the given/none run while the
+   95 % interval holds the threshold; tune-pm keeps only clearly better
+   (upper bound < -min_gain x best), drops unclear at K; confirmation
+   from the most seeds used. HVLM exposure, 3 -> 15 seeds: 492 runs (fixed
+   129), kept FE_92 x 1.5, BE_110 x 0, FE_111 x 0, confirmed PAIRED h;
+   min gain 0.5 % keeps nothing (483 runs).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

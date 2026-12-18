@@ -898,6 +898,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | HVLM_E | 735 h | 19,369 ±63 (19,526 ±86) | 935 ±4 (1,063 ±14) | 1,058 ±17 (1,063 ±14) |
   | LVHM_E | 437 h | 21,085 ±16 (21,242 ±72) | 807 ±1 (997 ±8) | 998 ±3 (997 ±8) |
 
+  `--max-seeds K` (above N) decides a limit seed by seed: the paired
+  difference of lots shipped from the run without control on the same
+  seeds against `-max_loss` of its mean, adding N seeds to both while the
+  95 % interval holds the threshold, up to K (then the mean decides).
+
   The cycle time falls by 12-39 % at the same lead time (shorter on HVLM):
   the wait moves from the fab to the order book.
 
@@ -1245,6 +1250,28 @@ Reliability and sensors are part of each equipment type in the fab spec:
   About half of the first search's gain was selection; what holds is the
   few hours from fewer exposure PMs seen before. With 95 % intervals of
   +/- 7-10 h on 3-5 seeds, gains below that need more seeds per trial.
+
+  `--max-seeds K` (above `--seeds N`) makes the search sequential and
+  paired: a change is kept only when the 95 % interval of its cycle time
+  minus the best so far's, seed by seed on the same seeds, lies below
+  `-min_gain` of the best's, with the output within the loss on the same
+  footing against the PMs as given; while either is unclear, the trials
+  get N seeds more, up to K, and a change still unclear then is dropped.
+  The confirmation prints the paired difference too. Same HVLM case,
+  `--seeds 3 --max-seeds 15 --confirm-seeds 5`:
+
+  | search | runs | kept | confirmed on 5 other seeds |
+  | --- | --- | --- | --- |
+  | min gain 0 | 492 (fixed 3 seeds: 129) | `Litho_FE_92` x 1.5, `Litho_BE_110` x 0, `Litho_FE_111` x 0: 786.4 -> 775.9 h (15 seeds) | 782.2 +/- 8.1 -> 776.1 +/- 10.7 h, PAIRED h seed by seed |
+  | min gain 0.5 % | 483 | nothing | - |
+
+  Seeds go where the differences are small, which on HVLM is almost
+  everywhere: of 42 trials, 25 (21) ran all 15 seeds, clearly worse or
+  short-shipping ones stopped at 3-12. It costs about four times the fixed
+  3-seed search and keeps only changes it can tell apart; an indifference
+  zone (`--min-gain`) did not stop trials early here, because a paired
+  interval of +/- 3 h around a 1-2 h cut lies neither below nor above
+  -3.9 h.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

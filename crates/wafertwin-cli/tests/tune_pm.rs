@@ -97,3 +97,33 @@ fn intervals_scale_and_short_ones_are_refused() {
     let off = scale_pm(&eq, 0.0).unwrap();
     assert_eq!(off.pm.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["d"]);
 }
+
+#[test]
+fn a_change_is_kept_only_when_clearly_better() {
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = PmTuning::default().with(|t| {
+        t.factors = vec![0.5, 2.0];
+        t.seeds = 2;
+        t.max_seeds = 6;
+    });
+    let tuned = tune_pm(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap();
+    let lens: Vec<usize> = tuned.trials.iter().map(|t| t.runs.len()).collect();
+    assert!(lens.iter().all(|&n| n % 2 == 0 && (2..=6).contains(&n)), "{lens:?}");
+    // ETCH x 2 (PMs a quarter of its time -> an eighth) is clearly better
+    let best = &tuned.best;
+    assert_eq!(best.factors["ETCH"], 2.0, "{:?}", tuned.trials);
+    let given = &tuned.trials[0];
+    let n = best.runs.len();
+    let cut: Vec<f64> =
+        best.runs.iter().zip(&given.runs).map(|(b, g)| b.cycle_time_h.unwrap() - g.cycle_time_h.unwrap()).collect();
+    assert!(cut.iter().all(|&c| c < 0.0), "{cut:?}");
+    assert!(best.runs.iter().zip(&given.runs).all(|(b, g)| b.seed == g.seed) && given.runs.len() >= n);
+    // ETCH x 0.5 doubles its PMs: clearly worse on the first two seeds
+    let worse = tuned.trials.iter().find(|t| t.changed == Some(("ETCH".into(), 0.5))).unwrap();
+    assert_eq!(worse.runs.len(), 2);
+    // the confirmation starts after the most seeds any trial got
+    let confirm = tuning.clone().with(|t| t.confirm_seeds = 1);
+    let again = tune_pm(&spec(dir.path()), &opts(), &confirm, &mut |_| {}).unwrap();
+    let most = again.trials.iter().map(|t| t.runs.len()).max().unwrap() as u64;
+    assert_eq!(again.confirmed.unwrap().0.runs[0].seed, most);
+}

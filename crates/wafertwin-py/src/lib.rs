@@ -1096,12 +1096,14 @@ fn trial_js(t: &wafertwin_cli::Trial) -> Value {
 
 /// `wafertwin tune`: searches the release-control limit (`control`
 /// "workload" or "conwip") by simulation only and returns the trials, the
-/// tightest feasible one and the best (least lead time) as JSON. `progress`
+/// tightest feasible one and the best (least lead time) as JSON. `seeds`
+/// and `max_seeds` (seeds added while a limit is unclear) as in
+/// `wafertwin_cli::Tuning`. `progress`
 /// gets each trial's JSON as it ends; an exception there is raised after
 /// the search. The other keywords are those of `run_options` (not
 /// `conwip` or `bottleneck_h`).
 #[pyfunction]
-#[pyo3(signature = (spec, control="workload", max_loss=0.01, tolerance=0.05, seeds=1, progress=None, **kwargs))]
+#[pyo3(signature = (spec, control="workload", max_loss=0.01, tolerance=0.05, seeds=1, progress=None, max_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune(
     py: Python<'_>,
@@ -1111,6 +1113,7 @@ fn tune(
     tolerance: f64,
     seeds: u32,
     progress: Option<Py<PyAny>>,
+    max_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1127,6 +1130,7 @@ fn tune(
         t.max_loss = max_loss;
         t.tolerance = tolerance;
         t.seeds = seeds;
+        t.max_seeds = max_seeds;
     });
     let mut failed: Option<PyErr> = None;
     let tuned = py.detach(|| {
@@ -1166,11 +1170,12 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// simulation only and returns the trials, the best one and the tuned
 /// equipment types (id -> type) as JSON. `types` (default: all with PMs by
 /// time or wafers) and `factors` (default 0, 0.5, 0.75, 1.5, 2, 3) as in
-/// `wafertwin_cli::PmTuning`; `progress` gets each trial's JSON as it ends,
+/// `wafertwin_cli::PmTuning`, as is `max_seeds` (seeds added while a
+/// change is unclear); `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1183,6 +1188,7 @@ fn tune_pm(
     passes: u32,
     confirm_seeds: u32,
     progress: Option<Py<PyAny>>,
+    max_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1196,6 +1202,7 @@ fn tune_pm(
         t.min_gain = min_gain;
         t.passes = passes;
         t.confirm_seeds = confirm_seeds;
+        t.max_seeds = max_seeds;
     });
     let mut failed: Option<PyErr> = None;
     let tuned = py.detach(|| {

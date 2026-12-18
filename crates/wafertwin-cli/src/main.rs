@@ -4,10 +4,11 @@
 //! [--solver bay-grid|bay-rows|bay-spine] [--bay-buffer K [--stocker-lots N]
 //! [--stocker-handling MIN] [--stocker-cranes N] [--hold-at-origin [--port-lots N]]] [--smat SMAT.xlsx]`
 //!
-//! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]`
+//! `wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [--max-seeds K]
+//! [run options]`
 //!
-//! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--min-gain F] [--passes N]
-//! [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
+//! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
+//! [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -20,7 +21,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use wafertwin_cli::{
-    Control, Format, Options, PmTrial, PmTuning, Trial, Tuning, report, run_example, tune_pm, tune_release_with,
+    Control, Format, Options, PmTrial, PmTuning, Trial, Tuning, paired_difference, report, run_example, tune_pm,
+    tune_release_with,
 };
 
 const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--seed N] [--no-failures]
@@ -120,7 +122,8 @@ edge N one-way lanes: N times the vehicles, and a vehicle loading on the line
 is overtaken while a lane is free. --port-lanes N (with either) gives only
 the edges where vehicles load at a port N lanes.
 
-       wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N] [run options]
+       wafertwin tune SPEC [--control workload|conwip] [--max-loss F] [--tolerance F] [--seeds N]
+                           [--max-seeds K] [run options]
 
 Searches the release-control limit (workload: --bottleneck-h, the default;
 conwip: --conwip) that cuts the cycle time most while shipping at least 1 - F
@@ -130,10 +133,13 @@ conwip: --conwip) that cuts the cycle time most while shipping at least 1 - F
 the tightest limit and the one of the shortest lead time (planned release to
 ship). --seeds N runs every limit on N seeds (--seed and the next ones, in
 parallel), compares their mean output and prints means ± 95 % intervals.
+--max-seeds K (above N) compares a limit's output with the run without
+control seed by seed and adds N seeds to both while the 95 % interval of the
+difference holds the allowed loss, up to K.
 --bottleneck picks the workload's group; other run options apply to
 every run.
 
-       wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
+       wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
                               [--min-gain F] [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
@@ -145,7 +151,10 @@ best so far, and keeps the best factor if it cuts the cycle time by more than
 --min-gain (relative, default 0); --passes N repeats the round (default 1).
 --seeds N runs each trial on N seeds. The search keeps the least of many
 noisy means, so its figures flatter the best: --confirm-seeds M runs the PMs
-as given and the best again on M seeds after the search's. --out writes the
+as given and the best again on M seeds after the search's. --max-seeds K
+(above N) keeps a change only when it is clearly better seed by seed: the 95 %
+interval of its cycle time minus the best's (same seeds) below -min gain,
+its output within the loss; while unclear, N seeds more, up to K. --out writes the
 tuned types as JSON (id -> equipment type).
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
@@ -327,6 +336,7 @@ fn tune(args: &[String]) -> ExitCode {
                 "--max-loss" => tuning.max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
                 "--tolerance" => tuning.tolerance = v()?.parse().map_err(|e| format!("--tolerance: {e}"))?,
                 "--seeds" => tuning.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--max-seeds" => tuning.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune searches it")),
                 _ => rest.push(a.clone()),
             }
@@ -345,19 +355,22 @@ fn tune(args: &[String]) -> ExitCode {
         Control::Workload => "h",
         Control::Conwip => " lots",
     };
+    let adaptive = tuning.max_seeds > tuning.seeds;
+    let seeds_of = |n: usize| if adaptive { format!("  [{n} seeds]") } else { String::new() };
     let line = |t: &Trial| {
         // with several seeds: mean +/- the 95 % interval's half-width
         let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
         let h = |x: Option<f64>, ci| x.map_or("-".into(), |x| format!("{x:.1}{}", pm(ci, 1)));
         format!(
-            "{:>12}  shipped {:>6}{}  cycle time {:>7} h  lead time {:>7} h  wip end {:>5}{}",
+            "{:>12}  shipped {:>6}{}  cycle time {:>7} h  lead time {:>7} h  wip end {:>5}{}{}",
             t.limit.map_or("none".into(), |l| format!("{l:.1}{unit}")),
             t.shipped,
             pm(t.ci95(|r| Some(r.shipped as f64)), 0),
             h(t.cycle_time_h, t.ci95(|r| r.cycle_time_h)),
             h(t.lead_time_h, t.ci95(|r| r.lead_time_h)),
             t.wip_end,
-            if t.feasible { "" } else { "  (ships too few)" }
+            if t.feasible { "" } else { "  (ships too few)" },
+            seeds_of(t.runs.len()),
         )
     };
     match tune_release_with(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
@@ -396,6 +409,7 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 }
                 "--max-loss" => tuning.max_loss = v()?.parse().map_err(|e| format!("--max-loss: {e}"))?,
                 "--seeds" => tuning.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--max-seeds" => tuning.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
                 "--min-gain" => tuning.min_gain = v()?.parse().map_err(|e| format!("--min-gain: {e}"))?,
                 "--passes" => tuning.passes = v()?.parse().map_err(|e| format!("--passes: {e}"))?,
                 "--confirm-seeds" => {
@@ -415,15 +429,18 @@ fn tune_pms(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     };
+    let adaptive = tuning.max_seeds > tuning.seeds;
+    let seeds_of = |n: usize| if adaptive { format!("  [{n} seeds]") } else { String::new() };
     let line = |t: &PmTrial| {
         let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
         format!(
-            "{:>28}  shipped {:>6}{}  cycle time {:>7} h{}",
+            "{:>28}  shipped {:>6}{}  cycle time {:>7} h{}{}",
             t.changed.as_ref().map_or("as given".into(), |(id, f)| format!("{id} x {f}")),
             t.shipped,
             pm(t.ci95(|r| Some(r.shipped as f64)), 0),
             t.cycle_time_h.map_or("-".into(), |x| format!("{x:.1}{}", pm(t.ci95(|r| r.cycle_time_h), 1))),
-            if t.feasible { "" } else { "  (ships too few)" }
+            if t.feasible { "" } else { "  (ships too few)" },
+            seeds_of(t.runs.len()),
         )
     };
     match tune_pm(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
@@ -440,6 +457,10 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 println!("on {} other seeds:", given.runs.len());
                 println!("{}", line(given));
                 println!("{}", line(best));
+                if let Some((d, hw)) = paired_difference(&given.runs, &best.runs, |r| r.cycle_time_h) {
+                    let hw = hw.map_or(String::new(), |h| format!(" ±{h:.1}"));
+                    println!("{:>28}  cycle time {d:+.1}{hw} h (seed by seed)", "best - as given");
+                }
             }
             if let Some(path) = out {
                 let text = serde_json::to_string_pretty(&tuned.equipment).expect("equipment serializes");

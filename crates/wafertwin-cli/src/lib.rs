@@ -909,11 +909,18 @@ pub struct Tuning {
     /// Seeds per trial (`Options::seed` and the next ones): figures are
     /// means over them, and a limit ships enough when its mean does.
     pub seeds: u32,
+    /// Most seeds a limit may get (0 or at most `seeds`: always `seeds`).
+    /// Above `seeds`, a limit ships enough when the paired mean difference
+    /// of lots shipped from the run without control (same seeds) is at
+    /// least `-max_loss` of its mean; while the 95 % interval of that
+    /// difference holds the threshold, both get `seeds` more seeds, up to
+    /// `max_seeds` (then the mean decides).
+    pub max_seeds: u32,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Self { control: Control::Workload, max_loss: 0.01, tolerance: 0.05, seeds: 1 }
+        Self { control: Control::Workload, max_loss: 0.01, tolerance: 0.05, seeds: 1, max_seeds: 0 }
     }
 }
 
@@ -994,6 +1001,57 @@ fn ci95_of(runs: &[Run], figure: impl Fn(&Run) -> Option<f64>) -> Option<f64> {
     Some(t95(n - 1) * (var / n as f64).sqrt())
 }
 
+/// Mean and 95 % half-width (Student's t; `None` with fewer than two
+/// pairs) of `figure(b) - figure(a)` over the runs both have, by position
+/// (seed); `None` without a pair.
+pub fn paired_difference(a: &[Run], b: &[Run], figure: impl Fn(&Run) -> Option<f64>) -> Option<(f64, Option<f64>)> {
+    let ds: Vec<f64> = a.iter().zip(b).filter_map(|(x, y)| Some(figure(y)? - figure(x)?)).collect();
+    let n = ds.len();
+    if n == 0 {
+        return None;
+    }
+    let mean = ds.iter().sum::<f64>() / n as f64;
+    let hw = (n >= 2).then(|| {
+        let var = ds.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>() / (n - 1) as f64;
+        t95(n - 1) * (var / n as f64).sqrt()
+    });
+    Some((mean, hw))
+}
+
+/// Whether `d` is clear of `threshold` by more than the half-width `hw`
+/// (an interval of width 0 is clear of anything it does not touch).
+fn clear_of(d: f64, hw: Option<f64>, threshold: f64) -> bool {
+    hw.is_some_and(|h| (d - threshold).abs() > h || (h == 0.0 && d != threshold))
+}
+
+/// The mean of lots shipped over `runs`.
+fn shipped_mean(runs: &[Run]) -> f64 {
+    runs.iter().map(|r| r.shipped as f64).sum::<f64>() / runs.len() as f64
+}
+
+/// The runs of `scenarios` with `equipment`, in parallel chunks of
+/// `threads`, each with the most lots in the line.
+fn runs_of(
+    s: &Setup,
+    scenarios: &[Scenario],
+    equipment: &BTreeMap<String, wafertwin_core::EquipmentType>,
+    tool_group: &BTreeMap<String, String>,
+    threads: usize,
+) -> Result<Vec<(Run, i64)>, BoxError> {
+    let mut done = Vec::new();
+    for chunk in scenarios.chunks(threads) {
+        let results: Vec<Result<(Run, i64), BoxError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> =
+                chunk.iter().map(|sc| scope.spawn(|| run_once(s, sc, equipment, tool_group))).collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
+        });
+        for r in results {
+            done.push(r?);
+        }
+    }
+    Ok(done)
+}
+
 /// What [`tune_release`] found.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -1017,7 +1075,7 @@ pub fn tune_release(
     tolerance: f64,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let tuning = Tuning { control, max_loss, tolerance, seeds: 1 };
+    let tuning = Tuning { control, max_loss, tolerance, seeds: 1, max_seeds: 0 };
     tune_release_with(spec, opts, &tuning, progress)
 }
 
@@ -1075,15 +1133,17 @@ fn mean_of(xs: impl Iterator<Item = Option<f64>>) -> Option<f64> {
 /// and bisects geometrically until the bracket is within `tolerance`
 /// (relative; CONWIP stops at one lot). Throughput is taken as growing with
 /// the limit; with one seed that holds only up to its noise, so `seeds`
-/// runs each limit on several seeds (in parallel) and compares means.
-/// `progress` sees each trial as it ends.
+/// runs each limit on several seeds (in parallel) and compares means, and
+/// `max_seeds` adds seeds while a limit's paired difference is unclear.
+/// `progress` sees each trial as it ends (the run without control may get
+/// more seeds after its own line).
 pub fn tune_release_with(
     spec: &Path,
     opts: &Options,
     tuning: &Tuning,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let Tuning { control, max_loss, tolerance, seeds } = *tuning;
+    let Tuning { control, max_loss, tolerance, seeds, max_seeds } = *tuning;
     if !(0.0..1.0).contains(&max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
@@ -1102,10 +1162,8 @@ pub fn tune_release_with(
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut trials: Vec<Trial> = Vec::new();
     let mut target = 0.0;
-    let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {
-        if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
-            return Ok((t.feasible, 0));
-        }
+    // the runs of `limit` on seeds `from` .. `from + n`
+    let simulate_seeds = |limit: Option<f64>, from: u64, n: u32| -> Result<Vec<(Run, i64)>, BoxError> {
         let mut control_at = ReleaseControl::default();
         match (control, limit) {
             (_, None) => {}
@@ -1115,41 +1173,63 @@ pub fn tune_release_with(
                 control_at.bottleneck.clone_from(&opts.bottleneck);
             }
         }
-        let scenarios: Vec<Scenario> = (0..u64::from(seeds))
+        let scenarios: Vec<Scenario> = (0..u64::from(n))
             .map(|k| {
                 let mut sc = s.scenario.clone();
-                sc.seed = opts.seed + k;
+                sc.seed = from + k;
                 sc.release_control = limit.map(|_| control_at.clone());
                 sc
             })
             .collect();
-        let mut done = Vec::new();
-        for chunk in scenarios.chunks(threads) {
-            let results: Vec<Result<(Run, i64), BoxError>> = std::thread::scope(|scope| {
-                let handles: Vec<_> =
-                    chunk.iter().map(|sc| scope.spawn(|| run_once(&s, sc, &s.fab.equipment, &tool_group))).collect();
-                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
-            });
-            for r in results {
-                done.push(r?);
-            }
-        }
-        let most = done.iter().map(|d| d.1).max().unwrap_or(0);
-        let runs: Vec<Run> = done.into_iter().map(|d| d.0).collect();
+        runs_of(&s, &scenarios, &s.fab.equipment, &tool_group, threads)
+    };
+    let trial_of = |limit: Option<f64>, runs: Vec<Run>, feasible: bool| {
         let n = runs.len() as f64;
-        let shipped = runs.iter().map(|r| r.shipped as f64).sum::<f64>() / n;
-        if limit.is_none() {
-            target = (1.0 - max_loss) * shipped;
-        }
-        let trial = Trial {
+        Trial {
             limit,
-            shipped: shipped.round() as usize,
+            shipped: shipped_mean(&runs).round() as usize,
             cycle_time_h: mean_of(runs.iter().map(|r| r.cycle_time_h)),
             lead_time_h: mean_of(runs.iter().map(|r| r.lead_time_h)),
             wip_end: (runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / n).round() as i64,
-            feasible: shipped >= target,
+            feasible,
             runs,
-        };
+        }
+    };
+    let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {
+        if let Some(t) = trials.iter().find(|t| limit.is_some() && t.limit == limit) {
+            return Ok((t.feasible, 0));
+        }
+        let done = simulate_seeds(limit, opts.seed, seeds)?;
+        let most = done.iter().map(|d| d.1).max().unwrap_or(0);
+        let mut runs: Vec<Run> = done.into_iter().map(|d| d.0).collect();
+        let shipped = shipped_mean(&runs);
+        if limit.is_none() {
+            target = (1.0 - max_loss) * shipped;
+        }
+        let mut feasible = shipped >= target;
+        if limit.is_some() && max_seeds > seeds {
+            loop {
+                let n = runs.len();
+                let base = &trials[0].runs[..n];
+                let (d, hw) =
+                    paired_difference(base, &runs, |r| Some(r.shipped as f64)).expect("runs on the same seeds");
+                let threshold = -max_loss * shipped_mean(base);
+                feasible = d >= threshold;
+                if clear_of(d, hw, threshold) || n >= max_seeds as usize {
+                    break;
+                }
+                let more = seeds.min(max_seeds - n as u32);
+                runs.extend(simulate_seeds(limit, opts.seed + n as u64, more)?.into_iter().map(|d| d.0));
+                let have = trials[0].runs.len();
+                if have < runs.len() {
+                    let added = simulate_seeds(None, opts.seed + have as u64, (runs.len() - have) as u32)?;
+                    let mut base = std::mem::take(&mut trials[0].runs);
+                    base.extend(added.into_iter().map(|d| d.0));
+                    trials[0] = trial_of(None, base, true);
+                }
+            }
+        }
+        let trial = trial_of(limit, runs, feasible);
         progress(&trial);
         let ok = trial.feasible;
         trials.push(trial);

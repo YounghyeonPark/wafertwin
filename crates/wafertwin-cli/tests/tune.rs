@@ -105,3 +105,38 @@ fn several_seeds_give_means_and_intervals() {
     assert_eq!(tune_release_with(&spec(), &opts(), &tuning, &mut |_| {}).unwrap(), tuned);
     assert!(tune_release_with(&spec(), &opts(), &Tuning::default().with(|t| t.seeds = 0), &mut |_| {}).is_err());
 }
+
+#[test]
+fn unclear_limits_get_more_seeds() {
+    let tuning = Tuning::default().with(|t| {
+        t.control = Control::Conwip;
+        t.seeds = 2;
+        t.max_seeds = 6;
+    });
+    let tuned = tune_release_with(&spec(), &opts(), &tuning, &mut |_| {}).unwrap();
+    let none = &tuned.trials[0];
+    let lens: Vec<usize> = tuned.trials.iter().map(|t| t.runs.len()).collect();
+    // seeds in steps of 2 up to 6, the run without control on as many as any
+    assert!(lens.iter().all(|&n| n % 2 == 0 && (2..=6).contains(&n)), "{lens:?}");
+    assert_eq!(none.runs.len(), *lens.iter().max().unwrap());
+    assert!(lens.contains(&2) && lens.iter().any(|&n| n > 2), "{lens:?}");
+    for t in &tuned.trials[1..] {
+        assert!(t.runs.iter().zip(&none.runs).all(|(a, b)| a.seed == b.seed));
+        // decided on the paired difference over its own seeds
+        let n = t.runs.len();
+        let d = t.runs.iter().zip(&none.runs).map(|(a, b)| a.shipped as f64 - b.shipped as f64).sum::<f64>() / n as f64;
+        let base = none.runs[..n].iter().map(|r| r.shipped as f64).sum::<f64>() / n as f64;
+        assert_eq!(t.feasible, d >= -0.01 * base, "{t:?}");
+    }
+    let tightest = tuned.tightest.unwrap();
+    assert!(tightest.feasible);
+    // max_seeds at or below seeds: the fixed search
+    let fixed = Tuning::default().with(|t| {
+        t.control = Control::Conwip;
+        t.seeds = 2;
+        t.max_seeds = 2;
+    });
+    let a = tune_release_with(&spec(), &opts(), &fixed, &mut |_| {}).unwrap();
+    let b = tune_release_with(&spec(), &opts(), &fixed.clone().with(|t| t.max_seeds = 0), &mut |_| {}).unwrap();
+    assert_eq!(a.trials, b.trials);
+}
