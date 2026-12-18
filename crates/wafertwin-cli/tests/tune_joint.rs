@@ -84,6 +84,54 @@ fn pms_then_the_limit_against_one_baseline() {
 }
 
 #[test]
+fn trials_are_paired_with_the_baseline_seed_by_seed() {
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = JointTuning::default().with(|t| {
+        t.pm.types = vec!["ETCH".into()];
+        t.pm.factors = vec![2.0];
+        t.release.seeds = 2;
+        t.pm.seeds = 2;
+        t.rounds = 1;
+        t.baseline_seeds = 4;
+        t.confirm_seeds = 1;
+    });
+    let tuned = tune_joint(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap();
+    assert_eq!(tuned.baseline.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    assert!((tuned.target_shipped - 0.99 * mean_of(&tuned.baseline.runs)).abs() < 1e-9);
+    let pm = tuned.rounds[0].pm.as_ref().unwrap();
+    assert!(pm.trials.iter().all(|t| t.runs.len() == 2));
+    // a trial on seeds 0, 1 against the baseline on seeds 0, 1, allowed 1 % of its mean on 0 .. 3
+    let loss = 0.01 * mean_of(&tuned.baseline.runs);
+    let paired = |runs: &[wafertwin_cli::Run]| mean_of(runs) - mean_of(&tuned.baseline.runs[..2]) >= -loss;
+    assert!(pm.trials.iter().all(|t| t.feasible == paired(&t.runs)));
+    assert!(tuned.rounds[0].release.trials.iter().all(|t| t.feasible == paired(&t.runs)));
+    // confirmed after the baseline's seeds
+    let c = tuned.confirmed.as_ref().unwrap();
+    assert_eq!(c.best.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [4]);
+}
+
+#[test]
+fn a_baseline_covers_every_seed_a_trial_may_get() {
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = JointTuning::default().with(|t| {
+        t.pm.types = vec!["ETCH".into()];
+        t.pm.factors = vec![2.0];
+        t.rounds = 1;
+        t.release.seeds = 1;
+        t.release.max_seeds = 3;
+    });
+    let tuned = tune_joint(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap();
+    assert_eq!(tuned.baseline.runs.len(), 3);
+    // a search on its own refuses targets for fewer seeds than it may use
+    let short = wafertwin_cli::Tuning::default().with(|t| {
+        t.max_seeds = 3;
+        t.target_by_seed = vec![100.0; 2];
+    });
+    let err = wafertwin_cli::tune_release_with(&spec(dir.path()), &opts(), &short, &mut |_| {}).unwrap_err();
+    assert!(err.to_string().contains("2 targets by seed for up to 3 seeds"), "{err}");
+}
+
+#[test]
 fn equipment_replaces_the_specs_after_the_plan() {
     let dir = tempfile::tempdir().unwrap();
     let spec = spec(dir.path());

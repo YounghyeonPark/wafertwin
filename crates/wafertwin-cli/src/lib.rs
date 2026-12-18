@@ -950,6 +950,13 @@ pub struct Tuning {
     /// run without control (with `max_seeds`: the 95 % interval of its mean
     /// decides against it).
     pub target_shipped: Option<f64>,
+    /// Lots each seed's run must ship, by seed from the options' seed
+    /// (empty: none): a limit ships enough when its runs' mean of lots
+    /// shipped minus these is at least 0, a paired comparison with the
+    /// runs the targets come from (with `max_seeds`: its 95 % interval
+    /// decides against it). Before `target_shipped`; needs a target for
+    /// every seed a limit may get.
+    pub target_by_seed: Vec<f64>,
 }
 
 impl Default for Tuning {
@@ -961,6 +968,7 @@ impl Default for Tuning {
             seeds: 1,
             max_seeds: 0,
             target_shipped: None,
+            target_by_seed: Vec::new(),
         }
     }
 }
@@ -1065,6 +1073,27 @@ fn clear_of(d: f64, hw: Option<f64>, threshold: f64) -> bool {
     hw.is_some_and(|h| (d - threshold).abs() > h || (h == 0.0 && d != threshold))
 }
 
+/// Mean and 95 % half-width of lots shipped minus `by_seed` over `runs`
+/// (by position: the seeds from the options' seed).
+pub(crate) fn seed_gap(runs: &[Run], by_seed: &[f64]) -> (f64, Option<f64>) {
+    let ds: Vec<f64> = runs.iter().zip(by_seed).map(|(r, t)| r.shipped as f64 - t).collect();
+    let n = ds.len();
+    let mean = ds.iter().sum::<f64>() / n as f64;
+    let hw = (n >= 2).then(|| {
+        let var = ds.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>() / (n - 1) as f64;
+        t95(n - 1) * (var / n as f64).sqrt()
+    });
+    (mean, hw)
+}
+
+/// Whether `by_seed` (if any) has a target for each of `most` seeds.
+pub(crate) fn check_targets(by_seed: &[f64], most: u32) -> Result<(), BoxError> {
+    if !by_seed.is_empty() && by_seed.len() < most as usize {
+        return Err(format!("{} targets by seed for up to {most} seeds", by_seed.len()).into());
+    }
+    Ok(())
+}
+
 /// The mean of lots shipped over `runs`.
 fn shipped_mean(runs: &[Run]) -> f64 {
     runs.iter().map(|r| r.shipped as f64).sum::<f64>() / runs.len() as f64
@@ -1130,7 +1159,15 @@ pub fn tune_release(
     tolerance: f64,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let tuning = Tuning { control, max_loss, tolerance, seeds: 1, max_seeds: 0, target_shipped: None };
+    let tuning = Tuning {
+        control,
+        max_loss,
+        tolerance,
+        seeds: 1,
+        max_seeds: 0,
+        target_shipped: None,
+        target_by_seed: Vec::new(),
+    };
     tune_release_with(spec, opts, &tuning, progress)
 }
 
@@ -1198,7 +1235,8 @@ pub fn tune_release_with(
     tuning: &Tuning,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
-    let Tuning { control, max_loss, tolerance, seeds, max_seeds, target_shipped } = *tuning;
+    let Tuning { control, max_loss, tolerance, seeds, max_seeds, target_shipped, ref target_by_seed } = *tuning;
+    let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(&max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
@@ -1208,6 +1246,7 @@ pub fn tune_release_with(
     if seeds == 0 {
         return Err("tuning needs at least one seed".into());
     }
+    check_targets(target_by_seed, seeds.max(max_seeds))?;
     let mut base = opts.clone();
     base.conwip = None;
     base.bottleneck_h = None;
@@ -1250,11 +1289,15 @@ pub fn tune_release_with(
         if limit.is_none() {
             target = target_shipped.unwrap_or((1.0 - max_loss) * shipped);
         }
-        let mut feasible = shipped >= target;
+        let mut feasible = if by_seed { seed_gap(&runs, target_by_seed).0 >= 0.0 } else { shipped >= target };
         if limit.is_some() && max_seeds > seeds {
             loop {
                 let n = runs.len();
                 let (d, hw, threshold) = match target_shipped {
+                    _ if by_seed => {
+                        let (d, hw) = seed_gap(&runs, target_by_seed);
+                        (d, hw, 0.0)
+                    }
                     Some(t) => (shipped_mean(&runs), ci95_of(&runs, |r| Some(r.shipped as f64)), t),
                     None => {
                         let base = &trials[0].runs[..n];
@@ -1270,7 +1313,7 @@ pub fn tune_release_with(
                 let more = seeds.min(max_seeds - n as u32);
                 runs.extend(simulate_seeds(limit, opts.seed + n as u64, more)?.into_iter().map(|d| d.0));
                 let have = trials[0].runs.len();
-                if target_shipped.is_none() && have < runs.len() {
+                if target_shipped.is_none() && !by_seed && have < runs.len() {
                     let added = simulate_seeds(None, opts.seed + have as u64, (runs.len() - have) as u32)?;
                     let mut base = std::mem::take(&mut trials[0].runs);
                     base.extend(added.into_iter().map(|d| d.0));

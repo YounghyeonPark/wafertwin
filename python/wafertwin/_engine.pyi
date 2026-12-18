@@ -382,6 +382,7 @@ def tune_joint(
     rounds: int = 2,
     progress: Callable[[str], object] | None = None,
     confirm_seeds: int = 0,
+    baseline_seeds: int = 0,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

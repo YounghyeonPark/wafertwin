@@ -617,15 +617,17 @@ def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
             rounds=1,
             progress=seen.append,
             confirm_seeds=1,
+            baseline_seeds=3,
             horizon_h=24.0 * 10,
         )
     )
+    assert [r["seed"] for r in tuned["baseline"]["runs"]] == [0, 1, 2]
     confirmed = tuned["confirmed"]
-    assert [r["seed"] for r in confirmed["best"]["runs"]] == [2]
+    assert [r["seed"] for r in confirmed["best"]["runs"]] == [3]
     assert confirmed["limit_alone"]["limit"] == tuned["limit"] == confirmed["best"]["limit"]
     stages = [json.loads(s)[0] for s in seen]
     assert stages[0] == "baseline" and "pm" in stages and stages[-1] == "release"
-    assert tuned["target_shipped"] == pytest.approx(0.99 * sum(r["shipped"] for r in tuned["baseline"]["runs"]) / 2)
+    assert tuned["target_shipped"] == pytest.approx(0.99 * sum(r["shipped"] for r in tuned["baseline"]["runs"]) / 3)
     (only,) = tuned["rounds"]
     assert only["limit_before"] is None and only["pm"]["best"]["factors"]["ETCH"] in (0.0, 3.0)
     assert tuned["best"]["feasible"] and tuned["equipment"]["ETCH"] == only["pm"]["equipment"]["ETCH"]

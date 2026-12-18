@@ -25,11 +25,16 @@ pub struct JointTuning {
     /// Seeds after the most the search used on which the baseline, the
     /// spec's PMs at the limit found and the best are run again (0: none).
     pub confirm_seeds: u32,
+    /// Seeds of the baseline the target comes from, at least the most a
+    /// trial may get (`seeds`, `max_seeds`). Its seeds start at the options'
+    /// seed, as the trials' do: a trial is compared with the baseline seed
+    /// by seed, against `max_loss` of the baseline's mean over all of them.
+    pub baseline_seeds: u32,
 }
 
 impl Default for JointTuning {
     fn default() -> Self {
-        Self { pm: PmTuning::default(), release: Tuning::default(), rounds: 2, confirm_seeds: 0 }
+        Self { pm: PmTuning::default(), release: Tuning::default(), rounds: 2, confirm_seeds: 0, baseline_seeds: 0 }
     }
 }
 
@@ -103,8 +108,10 @@ pub struct JointConfirmed {
 /// Searches PM intervals ([`tune_pm`]) and the release-control limit
 /// ([`tune_release_with`]) in turn, against one target: every trial must
 /// ship on average at least `1 - release.max_loss` of the lots the line
-/// ships with the spec's PMs and no release control (the baseline, on
-/// `release.seeds` seeds), so the loss is not spent twice.
+/// ships with the spec's PMs and no release control (the baseline), so the
+/// loss is not spent twice. The comparison is paired: on each seed a trial
+/// may ship `max_loss` of the baseline's mean fewer lots than the baseline
+/// on that seed, on average over its seeds.
 ///
 /// A round runs the PM search at the limit found so far (none at first),
 /// starting from the PMs found so far, then the limit search with the
@@ -119,7 +126,7 @@ pub fn tune_joint(
     tuning: &JointTuning,
     progress: &mut dyn FnMut(JointTrial<'_>),
 ) -> Result<JointTuned, BoxError> {
-    let JointTuning { pm, release, rounds, confirm_seeds } = tuning;
+    let JointTuning { pm, release, rounds, confirm_seeds, baseline_seeds } = tuning;
     if *rounds == 0 {
         return Err("the joint search needs at least one round".into());
     }
@@ -149,9 +156,13 @@ pub fn tune_joint(
             .collect();
         Ok(runs_of(&s, &scenarios, &s.fab.equipment, &tool_group, threads)?.into_iter().map(|d| d.0).collect())
     };
-    let baseline = release_trial(None, runs_with(&base, opts.seed, release.seeds)?, true);
+    let n = [*baseline_seeds, release.seeds, release.max_seeds, pm.seeds, pm.max_seeds].into_iter().max().unwrap_or(1);
+    let baseline = release_trial(None, runs_with(&base, opts.seed, n)?, true);
     progress(JointTrial::Baseline(&baseline));
-    let target = (1.0 - release.max_loss) * shipped_mean(&baseline.runs);
+    let mean = shipped_mean(&baseline.runs);
+    let target = (1.0 - release.max_loss) * mean;
+    // each seed's run may lose max_loss of the baseline's mean on that seed
+    let by_seed: Vec<f64> = baseline.runs.iter().map(|r| r.shipped as f64 - release.max_loss * mean).collect();
     let mut equipment: BTreeMap<String, EquipmentType> = BTreeMap::new();
     let mut limit: Option<f64> = None;
     let mut done: Vec<JointRound> = Vec::new();
@@ -175,6 +186,7 @@ pub fn tune_joint(
                 t.types = types;
                 t.max_loss = release.max_loss;
                 t.target_shipped = Some(target);
+                t.target_by_seed.clone_from(&by_seed);
             });
             Some(tune_pm(spec, &at, &pm_tuning, &mut |t| progress(JointTrial::Pm(round, t)))?)
         } else {
@@ -186,7 +198,10 @@ pub fn tune_joint(
         }
         let mut with = base.clone();
         with.equipment.extend(equipment.clone());
-        let release_tuning = release.clone().with(|t| t.target_shipped = Some(target));
+        let release_tuning = release.clone().with(|t| {
+            t.target_shipped = Some(target);
+            t.target_by_seed.clone_from(&by_seed);
+        });
         let tuned = tune_release_with(spec, &with, &release_tuning, &mut |t| progress(JointTrial::Release(round, t)))?;
         let before = limit;
         limit = tuned.tightest.as_ref().and_then(|t| t.limit);

@@ -5,7 +5,10 @@ use std::path::Path;
 
 use wafertwin_core::{EquipmentType, Scenario};
 
-use super::{BoxError, Options, Run, ci95_of, clear_of, mean_of, paired_difference, runs_of, setup, shipped_mean};
+use super::{
+    BoxError, Options, Run, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of, seed_gap, setup,
+    shipped_mean,
+};
 
 /// What [`tune_pm`] searches, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +46,11 @@ pub struct PmTuning {
     /// PMs as given (with `max_seeds`: the 95 % interval of its mean decides
     /// against it).
     pub target_shipped: Option<f64>,
+    /// Lots each seed's run must ship, by seed from the options' seed
+    /// (empty: none), as [`crate::Tuning::target_by_seed`]: a paired comparison
+    /// with the runs they come from, before `target_shipped` (which the
+    /// confirmation still uses).
+    pub target_by_seed: Vec<f64>,
 }
 
 impl Default for PmTuning {
@@ -57,6 +65,7 @@ impl Default for PmTuning {
             confirm_seeds: 0,
             max_seeds: 0,
             target_shipped: None,
+            target_by_seed: Vec::new(),
         }
     }
 }
@@ -162,14 +171,26 @@ pub fn tune_pm(
     tuning: &PmTuning,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
-    let PmTuning { types, factors, max_loss, seeds, min_gain, passes, confirm_seeds, max_seeds, target_shipped } =
-        tuning;
+    let PmTuning {
+        types,
+        factors,
+        max_loss,
+        seeds,
+        min_gain,
+        passes,
+        confirm_seeds,
+        max_seeds,
+        target_shipped,
+        target_by_seed,
+    } = tuning;
+    let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
     }
     if *seeds == 0 {
         return Err("tuning needs at least one seed".into());
     }
+    check_targets(target_by_seed, (*seeds).max(*max_seeds))?;
     if factors.is_empty() || factors.iter().any(|f| !f.is_finite() || *f < 0.0) {
         return Err("factors must be finite and at least 0".into());
     }
@@ -234,8 +255,8 @@ pub fn tune_pm(
     let mut trials: Vec<PmTrial> = Vec::new();
     let given = evaluate(&current, opts.seed, *seeds)?.ok_or("the PMs as given do not fit")?;
     let target = target_shipped.unwrap_or((1.0 - max_loss) * shipped_mean(&given));
-    let given_ok = shipped_mean(&given) >= target;
-    let given = trial_of(&current, None, given, target_shipped.is_none() || given_ok);
+    let given_ok = if by_seed { seed_gap(&given, target_by_seed).0 >= 0.0 } else { shipped_mean(&given) >= target };
+    let given = trial_of(&current, None, given, (target_shipped.is_none() && !by_seed) || given_ok);
     progress(&given);
     trials.push(given);
     let mut best = 0;
@@ -260,6 +281,10 @@ pub fn tune_pm(
                         extend(&mut trials[0], n)?;
                         let (r, g) = (&trials[reference].runs[..n], &trials[0].runs[..n]);
                         let (ds, hs, loss) = match target_shipped {
+                            _ if by_seed => {
+                                let (d, h) = seed_gap(&t.runs, target_by_seed);
+                                (d, h, 0.0)
+                            }
                             Some(x) => (shipped_mean(&t.runs), ci95_of(&t.runs, |r| Some(r.shipped as f64)), *x),
                             None => {
                                 let (d, h) =
@@ -287,7 +312,11 @@ pub fn tune_pm(
                         refresh(&mut t);
                     }
                 } else {
-                    t.feasible = shipped_mean(&t.runs) >= target;
+                    t.feasible = if by_seed {
+                        seed_gap(&t.runs, target_by_seed).0 >= 0.0
+                    } else {
+                        shipped_mean(&t.runs) >= target
+                    };
                     t.feasible
                         && ct(&t) < ct(&trials[best]) * (1.0 - min_gain)
                         && pick.is_none_or(|p| ct(&t) < ct(&trials[p]))

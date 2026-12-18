@@ -1239,13 +1239,14 @@ fn tune_pm(
 /// (`limit_before`, `pm` as `tune_pm` gives it or None, `release` as `tune`),
 /// the tuned equipment types, the limit and the best trial as JSON. The
 /// arguments are those of `tune` and `tune_pm` (`seeds` and `max_seeds` for
-/// both), `rounds` and `confirm_seeds` (`confirmed`: baseline, limit_alone,
-/// best on later seeds); `progress` gets `[stage, round, trial JSON]` with
+/// both), `rounds`, `confirm_seeds` (`confirmed`: baseline, limit_alone,
+/// best on later seeds) and `baseline_seeds` (at least the most a trial may get); `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release". The other keywords are
 /// those of `run_options` (not `conwip` or `bottleneck_h`).
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
-                    min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0, **kwargs))]
+                    min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
+                    baseline_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -1261,6 +1262,7 @@ fn tune_joint(
     rounds: u32,
     progress: Option<Py<PyAny>>,
     confirm_seeds: u32,
+    baseline_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1287,6 +1289,7 @@ fn tune_joint(
         t.release.max_seeds = max_seeds;
         t.rounds = rounds;
         t.confirm_seeds = confirm_seeds;
+        t.baseline_seeds = baseline_seeds;
     });
     let mut failed: Option<PyErr> = None;
     let tuned = py.detach(|| {

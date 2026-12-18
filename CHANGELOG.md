@@ -255,6 +255,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-joint` compares trials with the baseline seed by seed: the
+  baseline runs on every seed a trial may get (`--baseline-seeds`, py
+  `baseline_seeds=`, `JointTuning.baseline_seeds` for more), and a trial
+  ships enough when its mean of lots shipped minus the baseline's on the
+  same seeds is at least -max loss of the baseline's mean.
+  `Tuning.target_by_seed` / `PmTuning.target_by_seed` (paired targets,
+  before `target_shipped`). With `--max-seeds` this changes the result;
+  HVLM exposure: 119.2 -> 124.5 h (README).
 - `wafertwin tune-joint` / `wafertwin_cli::tune_joint` / `_engine.tune_joint`:
   PM intervals and the release-control limit searched in turn against
   one output target (1 - max loss of the spec's PMs without control);

@@ -1277,7 +1277,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   turn: a round runs the PM search at the limit found so far (none at
   first), then the limit search with those PMs. Every trial must ship on
   average 1 - `--max-loss` of what the spec's PMs ship without control
-  (the baseline), so the loss is not spent twice. `--rounds` (2), a round
+  (the baseline), so the loss is not spent twice. The comparison is
+  paired: the baseline runs on every seed a trial may get (at least
+  `--baseline-seeds`), and on each seed a trial may ship `--max-loss` of
+  the baseline's mean fewer lots than the baseline on that seed, on
+  average over its seeds. `--rounds` (2), a round
   that changes neither ends it; `--confirm-seeds M` runs the baseline,
   the spec's PMs at the limit found ("limit alone") and the best again on
   M later seeds, with paired differences. `--out` writes the tuned types,
@@ -1297,16 +1301,23 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   | search | PMs, limit | baseline shipped | limit alone | joint best |
   | --- | --- | --- | --- | --- |
-  | 3 seeds | 8 changes in 2 rounds, 114.2 h | 2,688 | 2,606 (-3.0 %), CT -97.9 +/- 8.8, lead +22.0 +/- 9.1 h | 2,625 (-2.3 %), CT -103.5 +/- 6.1, lead +12.6 +/- 6.3 h |
-  | 3 to 15 seeds | 4 changes, 119.2 h | 2,652 | 2,629 (-0.9 %), CT -80.6 +/- 11.0, lead +24.5 +/- 10.5 h | 2,651 (-0.0 %), CT -88.5 +/- 11.9, lead +14.4 +/- 11.9 h |
+  | 3 seeds, target on their mean | 8 changes in 2 rounds, 114.2 h | 2,688 | 2,606 (-3.0 %), CT -97.9 +/- 8.8, lead +22.0 +/- 9.1 h | 2,625 (-2.3 %), CT -103.5 +/- 6.1, lead +12.6 +/- 6.3 h |
+  | 3 to 15 seeds, target on the 3-seed mean | 4 changes, 119.2 h | 2,652 | 2,629 (-0.9 %), CT -80.6 +/- 11.0, lead +24.5 +/- 10.5 h | 2,651 (-0.0 %), CT -88.5 +/- 11.9, lead +14.4 +/- 11.9 h |
+  | 3 seeds, paired (baseline 15) | 8 changes in 2 rounds, 114.2 h | 2,652 | 2,591 (-2.3 %), CT -93.5 +/- 9.2, lead +25.6 +/- 7.6 h | 2,651 (-0.0 %), CT -100.3 +/- 11.0, lead +16.7 +/- 10.2 h |
+  | 3 to 15 seeds, paired | 3 changes, 124.5 h | 2,652 | 2,656 (+0.2 %), CT -70.0 +/- 10.1, lead +19.7 +/- 11.2 h | 2,667 (+0.6 %), CT -71.7 +/- 9.4, lead +17.6 +/- 8.1 h |
 
-  On 3 seeds the search took a limit at the edge of the loss that ships
-  too few on fresh seeds; with `--max-seeds` the limit holds (993 runs
-  against ~300). At the same limit the tuned PMs ship 20-22 lots more
-  and cut the lead time by ~10 h: the PM gain survives release control.
-  Release control still trades lead time for cycle time and WIP (+14 h
-  lead time for -88 h CT). The target comes from the baseline's own
-  seeds (3 here), so it carries their noise.
+  The first two rows (0.20.0) took the target from the baseline's own 3
+  seeds (2,630 lots); those seeds ship little, so it was lenient, and the
+  adaptive search compared up to 15 seeds of a trial with it. Paired,
+  a 3-seed search makes the same choice as before (it compares the same
+  three seeds) and its confirmation differs only by the later seeds
+  used. The paired adaptive search (1,065 runs) finds 119.2 h short by
+  4 lots over 15 seeds (2,654 vs 2,658) and keeps 124.5 h, the limit the
+  search with the spec's PMs finds. A larger baseline alone does not
+  help: an unpaired 15-seed target with 3-seed trials (seeds 0-2 ship
+  29 lots under the 15-seed mean) rejected even the spec's PMs. With the
+  limit release control still trades lead time for cycle time and WIP;
+  at the same limit the tuned PMs ship 11 lots more within noise.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

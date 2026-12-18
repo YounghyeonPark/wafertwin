@@ -12,7 +12,8 @@
 //! [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
-//! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--out EQUIPMENT.json]
+//! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
+//! [--out EQUIPMENT.json]
 //! [run options]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
@@ -167,8 +168,8 @@ tuned types as JSON (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-                                 [--tolerance F] [--rounds R] [--confirm-seeds M] [--out EQUIPMENT.json]
-                                 [run options]
+                                 [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
+                                 [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
 turn: a round tunes the PMs at the limit found so far (none at first), then
@@ -178,6 +179,8 @@ twice. R rounds at most (default 2); a round that changes neither ends it.
 Prints the baseline, each trial with its round, and the PMs and limit found.
 --confirm-seeds M runs the baseline, the spec's PMs at the limit found and
 the best again on M later seeds, with their paired differences.
+--baseline-seeds B runs the baseline on at least B seeds (default: the most a
+trial may get); trials are compared with it seed by seed.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -734,6 +737,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 "--tolerance" => tuning.release.tolerance = num(v()?)?,
                 "--rounds" => tuning.rounds = int(v()?)?,
                 "--confirm-seeds" => tuning.confirm_seeds = int(v()?)?,
+                "--baseline-seeds" => tuning.baseline_seeds = int(v()?)?,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune-joint searches it")),
                 _ => rest.push(a.clone()),

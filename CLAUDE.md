@@ -595,7 +595,14 @@ for the rest.
    HVLM exposure, workload: 3 seeds 114.2 h, confirmed -2.3 % shipped
    (too few); 3 -> 15 seeds 119.2 h, confirmed shipped -0.0 %, CT -88.5
    +/- 11.9, lead +14.4 +/- 11.9 h; limit alone at 119.2: -0.9 %, CT
-   -80.6, lead +24.5 h.
+   -80.6, lead +24.5 h. Paired targets done 2026-12-18 (no schema
+   change): `Tuning`/`PmTuning.target_by_seed` (`seed_gap`,
+   `check_targets`), `JointTuning.baseline_seeds` (baseline on max of it,
+   seeds, max_seeds; per-seed target = baseline_k - loss x mean); CLI
+   `--baseline-seeds`, py `baseline_seeds=`. HVLM adaptive paired 124.5
+   h, confirmed +0.6 %, CT -71.7, lead +17.6 h (119.2 short by 4 lots on
+   15 seeds; the 3-seed target 2,630 was lenient); an unpaired 15-seed
+   target vs 3-seed trials rejected the spec itself.
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);
