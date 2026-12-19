@@ -4,6 +4,13 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.22.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.21.0...v0.22.0) (2026-12-19)
+
+
+### Features
+
+* **analytics:** let the failure clock run through PMs (pm_clock) ([c242331](https://github.com/YounghyeonPark/wafertwin/commit/c2423311004239da9e04fa741a575baeb79c1f88))
+
 ## [0.21.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.20.0...v0.21.0) (2026-12-18)
 
 
