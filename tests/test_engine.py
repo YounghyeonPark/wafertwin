@@ -429,6 +429,16 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert f.shape_ci95[0] <= f.shape <= f.shape_ci95[1], f
     with pytest.raises(KeyError):
         analytics.fit_failures(events, {next(iter(group_of)): "X"})
+    # PMs that restore nothing age the tool: their hours go on the clock
+    plain = [Maintenance(name="pm", every_h=48.0, duration_h=8.0)]
+    eq = {k: e.model_copy(update={"pm": plain}) if k in wearing else e for k, e in fab.equipment.items()}
+    events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 120), rails, eq)
+    stops = {f.key: f for f in analytics.fit_failures(events, group_of)}
+    runs = {f.key: f for f in analytics.fit_failures(events, group_of, pm_clock="runs")}
+    for k in wearing:
+        assert runs[k].exposure_h > stops[k].exposure_h and runs[k].failures == stops[k].failures
+    with pytest.raises(ValueError, match="pm_clock"):
+        analytics.fit_failures(events, group_of, pm_clock="ticks")
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

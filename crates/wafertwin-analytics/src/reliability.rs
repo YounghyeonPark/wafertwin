@@ -7,7 +7,8 @@
 //! (censored). A repair and a maintenance after a condition alarm
 //! (`predictive_maintenance`) leave the tool as good as new (age 0); any
 //! other PM leaves `1 - r` of the age it found, `r` = restoration. The
-//! clock stands still during a PM. Shape `k`, scale and `r` are fitted by
+//! clock stands still during a PM, or runs through it ([`PmClock::Runs`]:
+//! the simulator's PMs that restore nothing). Shape `k`, scale and `r` are fitted by
 //! maximum likelihood; the scale is profiled out in closed form, `k` and `r`
 //! are searched. The 95 % intervals are profile-likelihood ones.
 
@@ -26,6 +27,40 @@ const CHI2_HALF: f64 = 1.920_729_410_347_062;
 const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
 /// Grid steps over restoration 0..=1 before the refinement.
 const R_GRID: usize = 50;
+
+/// What the failure clock does during a PM.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PmClock {
+    /// The clock stands still (a PM that restores, as the simulator's
+    /// with `restoration` or `as_good_as_new`).
+    #[default]
+    Stops,
+    /// The clock runs on: the PM's hours age the tool (the simulator's
+    /// PMs without restoration; the fitted restoration then should be near 0).
+    /// A failure due during a PM shows at its end, so its age is late by up
+    /// to the PM's length: with PMs a large share of the time (8 h of every
+    /// 32) the shape still leans high.
+    Runs,
+}
+
+/// How [`fit_failures_with`] reads the events.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct FitOptions {
+    /// The failure clock during PMs.
+    pub pm_clock: PmClock,
+}
+
+impl FitOptions {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
 
 /// A failure model fitted to the tools of one key (tool group or type).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,6 +134,18 @@ pub fn fit_failures(
     events: &[SimEvent],
     key_of: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<FailureFit>, AnalyticsError> {
+    fit_failures_with(events, key_of, &FitOptions::default())
+}
+
+/// [`fit_failures`] with options: the failure clock during PMs.
+pub fn fit_failures_with(
+    events: &[SimEvent],
+    key_of: Option<&BTreeMap<String, String>>,
+    options: &FitOptions,
+) -> Result<Vec<FailureFit>, AnalyticsError> {
+    let runs = options.pm_clock == PmClock::Runs;
+    // hours of a PM (back to back) since `since` up to `t` that age the tool
+    let during = |since: f64, t: f64| if runs { (t - since) / 60.0 } else { 0.0 };
     let map = key_of.filter(|m| !m.is_empty());
     let horizon = events.iter().map(|e| e.t).reduce(f64::max).unwrap_or(0.0);
     let mut order: Vec<Name> = Vec::new();
@@ -143,7 +190,8 @@ pub fn fit_failures(
                         *pms += 1;
                         *renewing |= std::mem::take(renewing_next);
                     }
-                    Clock::Pm { hours, restored, pms: n, renewing, .. } if e.state.as_deref() != Some("DOWN") => {
+                    Clock::Pm { since, hours, restored, pms: n, renewing } if e.state.as_deref() != Some("DOWN") => {
+                        let hours = hours + during(since, e.t);
                         stretches.push(Stretch { hours, failed: false, restored });
                         if renewing {
                             *maintenances += 1;
@@ -166,7 +214,9 @@ pub fn fit_failures(
             Clock::Running { since, restored } => {
                 stretches.push(Stretch { hours: (horizon - since) / 60.0, failed: false, restored });
             }
-            Clock::Pm { hours, restored, .. } => stretches.push(Stretch { hours, failed: false, restored }),
+            Clock::Pm { since, hours, restored, .. } => {
+                stretches.push(Stretch { hours: hours + during(since, horizon), failed: false, restored });
+            }
             Clock::Down => {}
         }
         let tid: &str = &id;

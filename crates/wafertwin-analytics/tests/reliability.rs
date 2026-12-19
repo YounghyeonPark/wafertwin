@@ -131,3 +131,29 @@ fn back_to_back_pms_each_restore_their_share() {
     assert!(f.pms > 700 && within(0.5, ci) && (est - 0.5).abs() < 0.15, "{f:?}");
     assert!(within(3.0, f.shape_ci95.unwrap()), "{f:?}");
 }
+
+#[test]
+fn a_pm_that_restores_nothing_ages_the_tool_when_its_clock_runs() {
+    use wafertwin_analytics::{FitOptions, PmClock, fit_failures_with};
+    // the simulator's clock runs through a PM without restoration: 8 h of every 56
+    let events = simulate(
+        json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+               "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 8.0}]}),
+        6,
+        1,
+    );
+    let with = |c: PmClock| {
+        fit_failures_with(&events, None, &FitOptions::default().with(|o| o.pm_clock = c)).unwrap().remove(0)
+    };
+    let runs = with(PmClock::Runs);
+    assert!(within(3.0, runs.shape_ci95.unwrap()), "{runs:?}");
+    assert!((runs.scale_h.unwrap() / scale(3.0) - 1.0).abs() < 0.05, "{runs:?}");
+    assert!(runs.restoration_ci95.unwrap()[0] == 0.0 && runs.restoration.unwrap() < 0.05, "{runs:?}");
+    // stopped, the PM's hours are lost: a steeper, shorter life and a restoration that is not there
+    let stops = with(PmClock::Stops);
+    assert_eq!(stops, fit_failures(&events, None).unwrap().remove(0));
+    assert!(!within(3.0, stops.shape_ci95.unwrap()), "{stops:?}");
+    assert!(stops.scale_h.unwrap() < 0.8 * scale(3.0) && stops.restoration_ci95.unwrap()[0] > 0.0, "{stops:?}");
+    assert_eq!((runs.failures, runs.pms), (stops.failures, stops.pms));
+    assert!(runs.exposure_h > stops.exposure_h);
+}

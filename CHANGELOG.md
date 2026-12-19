@@ -262,6 +262,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `fit_failures` reads PMs as the simulator runs them without
+  restoration when asked: `pm_clock="runs"` (py `analytics.fit_failures`,
+  `_engine.fit_failures`), Rust `fit_failures_with(events, key_of,
+  &FitOptions)` with `PmClock::Stops` (default, as before) or `Runs`
+  (a PM's hours age the tool).
 - `tune-joint` compares trials with the baseline seed by seed: the
   baseline runs on every seed a trial may get (`--baseline-seeds`, py
   `baseline_seeds=`, `JointTuning.baseline_seeds` for more), and a trial

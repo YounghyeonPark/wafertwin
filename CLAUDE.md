@@ -602,7 +602,14 @@ for the rest.
    `--baseline-seeds`, py `baseline_seeds=`. HVLM adaptive paired 124.5
    h, confirmed +0.6 %, CT -71.7, lead +17.6 h (119.2 short by 4 lots on
    15 seeds; the 3-seed target 2,630 was lenient); an unpaired 15-seed
-   target vs 3-seed trials rejected the spec itself.
+   target vs 3-seed trials rejected the spec itself. PM clock done
+   2026-12-19 (no schema change): `wafertwin_analytics::PmClock`
+   (Stops default | Runs), `FitOptions` (`with`), `fit_failures_with`;
+   py `pm_clock=`. Shape 3, 8 h PM / 48 h, no restoration: stops k 3.43,
+   scale 82/112, r 0.22; runs k 2.99, scale 112, r 0 (test
+   `a_pm_that_restores_nothing_ages_the_tool_when_its_clock_runs`); 8 h /
+   24 h still k 3.78 (failures during a PM show at its end). HVLM: no
+   difference (PMs ~5 %).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

@@ -877,15 +877,23 @@ fn kpis(
 }
 
 /// Failure models fitted to an event stream (`wafertwin_analytics::fit_failures`);
-/// `key_of` is a JSON object tool id -> key. Returns a JSON array.
+/// `key_of` is a JSON object tool id -> key; `pm_clock` "stops" or "runs"
+/// (the failure clock during PMs). Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None))]
-fn fit_failures(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>) -> PyResult<String> {
+#[pyo3(signature = (events_, key_of=None, pm_clock="stops"))]
+fn fit_failures(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>, pm_clock: &str) -> PyResult<String> {
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
-    let fits =
-        py.detach(|| wafertwin_analytics::fit_failures(&events, map.as_ref())).map_err(|e| err("analytics", e))?;
+    let clock = match pm_clock {
+        "stops" => wafertwin_analytics::PmClock::Stops,
+        "runs" => wafertwin_analytics::PmClock::Runs,
+        other => return Err(PyValueError::new_err(format!("pm_clock: {other:?} is not stops or runs"))),
+    };
+    let options = wafertwin_analytics::FitOptions::default().with(|o| o.pm_clock = clock);
+    let fits = py
+        .detach(|| wafertwin_analytics::fit_failures_with(&events, map.as_ref(), &options))
+        .map_err(|e| err("analytics", e))?;
     Ok(to_json(&fits))
 }
 

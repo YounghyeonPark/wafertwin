@@ -222,14 +222,21 @@ class FailureFit(BaseModel):
     log_likelihood: float | None
 
 
-def fit_failures(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[FailureFit]:
+def fit_failures(
+    events: Iterable[SimEvent], key_of: dict[str, str] | None = None, *, pm_clock: str = "stops"
+) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
+    ``pm_clock``: the failure clock during PMs, ``"stops"`` (PMs that
+    restore) or ``"runs"`` (PMs without restoration age the tool).
 
-    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    Raises ``KeyError`` for a tool that ``key_of`` does not map, ``ValueError``
+    for another ``pm_clock``."""
+    if pm_clock not in ("stops", "runs"):
+        raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
     mapping = json.dumps(key_of) if key_of else None
     e = engine.get()
-    out = engine.call(e.fit_failures, engine.events_js(events), mapping, error=KeyError)
+    out = engine.call(e.fit_failures, engine.events_js(events), mapping, pm_clock, error=KeyError)
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
 

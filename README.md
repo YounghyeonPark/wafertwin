@@ -1326,7 +1326,9 @@ Reliability and sensors are part of each equipment type in the fab spec:
   intervals. A tool's failure clock runs from a repair (age 0), a
   maintenance after a condition alarm (age 0) or a PM (1 - r of the age it
   found) to a failure or the next maintenance; it stands still during
-  PMs, back-to-back PMs restore twice.
+  PMs, back-to-back PMs restore twice. `pm_clock="runs"` (Rust
+  `fit_failures_with`, `FitOptions.pm_clock = PmClock::Runs`) lets it run
+  through PMs, as the simulator's clock does for PMs without restoration.
 
   ```python
   fits = analytics.fit_failures(events, {p.tool_id: p.tool_group for p in line.placements})
@@ -1346,6 +1348,18 @@ Reliability and sensors are part of each equipment type in the fab spec:
   nothing. Their shape interval holds 1 in 90 % of the HVLM groups with
   30 failures or more, a little short of 95 % because the clock of a PM
   that does not restore keeps running in the simulator.
+
+  Read with the clock running, PMs that restore nothing come back as
+  such. Shape 3, 8 h PM every 48 h, 6 tools, 360 days: stopped, shape
+  3.43 (3.13 to 3.73), scale 82 h for 112, restoration 0.22 (0.13 to
+  0.29) that is not there; running, shape 2.99 (2.79 to 3.30), scale 112
+  h, restoration 0 (0 to 0.12). A failure due during a PM shows at its
+  end, so its age is late by up to the PM: with 8 h of every 32 the
+  running clock still gives shape 3.78 (stopped 5.29). HVLM's PMs are
+  short (litho 6.65 h a week, ~5 %; litho Weibull 2 without restoration,
+  seeds 0-2): litho shapes 2.04 / 2.04 / 2.09 stopped, 2.04 / 2.01 / 2.08
+  running; the exponential groups' shape interval holds 1 in 202 of 226
+  (89 %) stopped, 206 (91 %) running.
 
   Fitting showed two simulator bugs, fixed: a PM due as another ended
   reset the age to 0 instead of restoring its share again, and a PM

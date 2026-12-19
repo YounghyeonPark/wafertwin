@@ -31,7 +31,7 @@ use wafertwin_core::{EventKind, Name, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
 mod reliability;
-pub use reliability::{FailureFit, fit_failures};
+pub use reliability::{FailureFit, FitOptions, PmClock, fit_failures, fit_failures_with};
 
 /// KPIs of one tool group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
