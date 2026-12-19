@@ -619,7 +619,13 @@ for the rest.
    without such failures, same bits), `math::expm1`. Runs: 24 h k 3.13,
    16 h k 2.97 / scale 112 (test
    `a_failure_shown_at_a_pms_end_was_due_somewhere_in_it`); HVLM
-   exponential groups 1 inside 207/226 (stops 204).
+   exponential groups 1 inside 207/226 (stops 204). Known restoration
+   done 2026-12-19 (no schema change): `FitOptions.restoration`
+   (Option, clamped, NaN = fitted; fixed: no restoration_ci95, shape
+   interval at that r), py `restoration=` (ValueError outside [0, 1]).
+   Cause of the short coverage: r not identified at k = 1 (Davies),
+   misses both sides; fixed r 0: 218/226 runs, 217 stops (test
+   `a_known_restoration_gives_the_shape_interval_its_coverage`).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

@@ -175,3 +175,54 @@ fn a_failure_shown_at_a_pms_end_was_due_somewhere_in_it() {
     assert!((runs.scale_h.unwrap() / scale(3.0) - 1.0).abs() < 0.05, "{runs:?}");
     assert!(runs.restoration.unwrap() < 0.05, "{runs:?}");
 }
+
+#[test]
+fn a_known_restoration_gives_the_shape_interval_its_coverage() {
+    use wafertwin_analytics::{FitOptions, fit_failures_with};
+    let eq = json!({"pm": [{"name": "pm", "every_h": 48.0, "duration_h": 1.0, "restoration": 0.5}]});
+    let fixed = FitOptions::default().with(|o| o.restoration = Some(0.5));
+    // exponential failures: shape 1, the restoration only a nuisance
+    let fits: Vec<(FailureFit, FailureFit)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..40)
+            .map(|seed| {
+                let (eq, fixed) = (&eq, &fixed);
+                s.spawn(move || {
+                    let events = simulate(eq.clone(), 3, seed);
+                    let a = fit_failures(&events, None).unwrap().remove(0);
+                    (a, fit_failures_with(&events, None, fixed).unwrap().remove(0))
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let (mut fitted_out, mut fixed_out) = (0, 0);
+    for (a, b) in &fits {
+        fitted_out += usize::from(!within(1.0, a.shape_ci95.unwrap()));
+        fixed_out += usize::from(!within(1.0, b.shape_ci95.unwrap()));
+        assert_eq!((b.restoration, b.restoration_ci95), (Some(0.5), None), "{b:?}");
+    }
+    eprintln!("outside: fitted {fitted_out}, fixed {fixed_out} of 40");
+    assert!(fixed_out < fitted_out && fixed_out <= 4, "fitted {fitted_out}, fixed {fixed_out}");
+}
+
+#[test]
+fn a_fixed_restoration_changes_nothing_without_pms_and_is_clamped() {
+    use wafertwin_analytics::{FitOptions, fit_failures_with};
+    let events = simulate(json!({"failure_dist": "weibull", "weibull_shape": 3.0}), 3, 1);
+    let plain = fit_failures(&events, None).unwrap();
+    for r in [Some(0.3), Some(f64::NAN), None] {
+        let o = FitOptions::default().with(|o| o.restoration = r);
+        assert_eq!(fit_failures_with(&events, None, &o).unwrap(), plain);
+    }
+    let pm = simulate(
+        json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+        "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 1.0, "restoration": 0.5}]}),
+        3,
+        1,
+    );
+    let at = |r: f64| fit_failures_with(&pm, None, &FitOptions::default().with(|o| o.restoration = Some(r))).unwrap();
+    assert_eq!(at(7.0), at(1.0));
+    assert_eq!(at(-1.0)[0].restoration, Some(0.0));
+    // fixed at the truth, the shape comes back
+    assert!(within(3.0, at(0.5)[0].shape_ci95.unwrap()), "{:?}", at(0.5));
+}

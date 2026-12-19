@@ -1354,6 +1354,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (interval-censored; the scale is then found numerically). `pm_clock="runs"` (Rust
   `fit_failures_with`, `FitOptions.pm_clock = PmClock::Runs`) lets it run
   through PMs, as the simulator's clock does for PMs without restoration.
+  `restoration=r` (Rust `FitOptions.restoration`) fixes a known
+  restoration instead of fitting it; use it to test for ageing (shape 1).
 
   ```python
   fits = analytics.fit_failures(events, {p.tool_id: p.tool_group for p in line.placements})
@@ -1370,9 +1372,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   few failures give wide intervals: FURNACE on the mini fab (3-24
   failures a year) leaves the restoration anywhere in 0 to 1. Random
   (exponential) failures leave it open too, as they should: a PM changes
-  nothing. Their shape interval holds 1 in 90 % of the HVLM groups with
-  30 failures or more, a little short of 95 % because the clock of a PM
-  that does not restore keeps running in the simulator.
+  nothing. That is also why their shape interval is too narrow around 1:
+  at shape 1 the restoration is not identified, so the profile over it
+  fits noise on either side (the likelihood-ratio test is no longer
+  chi-square with one degree of freedom). Fix the restoration and the
+  interval holds again.
 
   Read with the clock running, PMs that restore nothing come back as
   such. Shape 3, 8 h PM every 48 h, 6 tools, 360 days: stopped, shape
@@ -1384,8 +1388,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (2.77 to 3.27), scale 112 h (stopped: 7.09, 26 h). HVLM's PMs are
   short (litho 6.65 h a week, ~5 %; litho Weibull 2 without restoration,
   seeds 0-2): litho shapes 2.03 / 2.03 / 2.09 stopped, 2.04 / 2.00 / 2.08
-  running; the exponential groups' shape interval holds 1 in 204 of 226
-  (90 %) stopped, 207 (92 %) running.
+  running; the exponential groups' shape interval (30 failures or more,
+  3 seeds) holds 1 in
+
+  | clock | restoration | holds 1 | above 1 |
+  | --- | --- | --- | --- |
+  | stopped | fitted | 204 of 226 (90.3 %) | 15 |
+  | stopped | fixed at 0 | 217 (96.0 %) | 5 |
+  | running | fitted | 207 (91.6 %) | 10 |
+  | running | fixed at 0 (the truth) | 218 (96.5 %) | 3 |
+
+  The misses with a fitted restoration fall on both sides (10 above, 9
+  below, running), a too narrow interval rather than a bias. A known
+  restoration also gave 40 seeds of 3 exponential tools 0 misses against
+  2 fitted (test `a_known_restoration_gives_the_shape_interval_its_coverage`).
 
   Fitting showed two simulator bugs, fixed: a PM due as another ended
   reset the age to 0 instead of restoring its share again, and a PM

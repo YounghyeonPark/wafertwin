@@ -439,6 +439,12 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert runs[k].exposure_h > stops[k].exposure_h and runs[k].failures == stops[k].failures
     with pytest.raises(ValueError, match="pm_clock"):
         analytics.fit_failures(events, group_of, pm_clock="ticks")
+    # a known restoration: fixed, no interval of its own
+    known = {f.key: f for f in analytics.fit_failures(events, group_of, pm_clock="runs", restoration=0.0)}
+    for k in wearing:
+        assert known[k].restoration == 0.0 and known[k].restoration_ci95 is None
+    with pytest.raises(ValueError, match="restoration"):
+        analytics.fit_failures(events, group_of, restoration=1.5)
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

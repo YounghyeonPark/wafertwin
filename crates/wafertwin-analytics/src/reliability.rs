@@ -53,6 +53,13 @@ pub enum PmClock {
 pub struct FitOptions {
     /// The failure clock during PMs.
     pub pm_clock: PmClock,
+    /// The restoration of a PM, when known (clamped to 0..=1; NaN or
+    /// `None`: fitted). Fixed, it is not a parameter: the shape interval is
+    /// the likelihood's at that restoration and `restoration_ci95` stays
+    /// empty. At shape 1 the restoration changes nothing, so a fitted one
+    /// is not identified there and the profile interval of the shape is
+    /// too narrow around 1; fix it to test for ageing.
+    pub restoration: Option<f64>,
 }
 
 impl FitOptions {
@@ -235,7 +242,8 @@ pub fn fit_failures_with(
         k.maintenances += maintenances;
         k.stretches.push(stretches);
     }
-    Ok(keys.into_iter().map(|(key, k)| fit(key, &k)).collect())
+    let fixed = options.restoration.filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
+    Ok(keys.into_iter().map(|(key, k)| fit(key, &k, fixed)).collect())
 }
 
 /// The data of one key, for the likelihood.
@@ -350,7 +358,7 @@ impl Data<'_> {
     }
 }
 
-fn fit(key: String, k: &Key) -> FailureFit {
+fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
     let failures = k.stretches.iter().flatten().filter(|s| s.failed).count();
     let exposure_h = k.stretches.iter().flatten().map(|s| s.hours).sum::<f64>();
     let mut out = FailureFit {
@@ -372,9 +380,13 @@ fn fit(key: String, k: &Key) -> FailureFit {
     }
     let in_pm = k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count();
     let d = Data { tools: &k.stretches, failures: (failures - in_pm) as f64, in_pm };
-    let with_r = k.stretches.iter().flatten().any(|s| s.restored > 0);
+    let pm_r = k.stretches.iter().flatten().any(|s| s.restored > 0);
+    let with_r = pm_r && fixed.is_none();
     // profile over r: grid, then golden section around the best grid point
-    let (shape, r, best) = if with_r {
+    let (shape, r, best) = if let (true, Some(r)) = (pm_r, fixed) {
+        let (k, ll) = d.best_k(r);
+        (k, r, ll)
+    } else if with_r {
         let grid: Vec<(f64, f64)> = (0..=R_GRID).map(|i| d.best_k(i as f64 / R_GRID as f64)).collect();
         let i = argmax(grid.iter().map(|g| g.1));
         let step = 1.0 / R_GRID as f64;
@@ -391,7 +403,7 @@ fn fit(key: String, k: &Key) -> FailureFit {
         if sums.d.is_empty() { pow(sums.a / d.failures, 1.0 / shape) } else { pow(d.theta(&sums), -1.0 / shape) };
     let cut = best - CHI2_HALF;
     // shape interval: the profile over r at each shape (r fixed without PMs)
-    let prof_k = |k: f64| if with_r { d.ll(k, d.best_r(k)) } else { d.ll(k, 0.0) };
+    let prof_k = |k: f64| if with_r { d.ll(k, d.best_r(k)) } else { d.ll(k, r) };
     let lk = ln(shape);
     let k_lo = exp(bound(lk, ln(SHAPE_RANGE.0), |x| prof_k(exp(x)) >= cut));
     let k_hi = exp(bound(lk, ln(SHAPE_RANGE.1), |x| prof_k(exp(x)) >= cut));
@@ -399,6 +411,9 @@ fn fit(key: String, k: &Key) -> FailureFit {
     out.scale_h = Some(py_round(scale, 2));
     out.shape_ci95 = Some([py_round(k_lo, 3), py_round(k_hi, 3)]);
     out.log_likelihood = Some(py_round(best, 3));
+    if pm_r && fixed.is_some() {
+        out.restoration = Some(py_round(r, 3));
+    }
     if with_r {
         let inside = |r: f64| d.best_k(r).1 >= cut;
         out.restoration = Some(py_round(r, 3));

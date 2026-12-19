@@ -223,20 +223,29 @@ class FailureFit(BaseModel):
 
 
 def fit_failures(
-    events: Iterable[SimEvent], key_of: dict[str, str] | None = None, *, pm_clock: str = "stops"
+    events: Iterable[SimEvent],
+    key_of: dict[str, str] | None = None,
+    *,
+    pm_clock: str = "stops",
+    restoration: float | None = None,
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
     ``pm_clock``: the failure clock during PMs, ``"stops"`` (PMs that
     restore) or ``"runs"`` (PMs without restoration age the tool).
+    ``restoration``: a known restoration in [0, 1] (``None``: fitted); at
+    shape 1 a fitted one is not identified, which makes the shape interval
+    too narrow around 1, so fix it to test for ageing.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map, ``ValueError``
-    for another ``pm_clock``."""
+    for another ``pm_clock`` or a restoration outside [0, 1]."""
     if pm_clock not in ("stops", "runs"):
         raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
+    if restoration is not None and not 0.0 <= restoration <= 1.0:
+        raise ValueError(f"restoration {restoration} not in [0, 1]")
     mapping = json.dumps(key_of) if key_of else None
     e = engine.get()
-    out = engine.call(e.fit_failures, engine.events_js(events), mapping, pm_clock, error=KeyError)
+    out = engine.call(e.fit_failures, engine.events_js(events), mapping, pm_clock, restoration, error=KeyError)
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
 

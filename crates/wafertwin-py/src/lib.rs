@@ -878,10 +878,17 @@ fn kpis(
 
 /// Failure models fitted to an event stream (`wafertwin_analytics::fit_failures`);
 /// `key_of` is a JSON object tool id -> key; `pm_clock` "stops" or "runs"
-/// (the failure clock during PMs). Returns a JSON array.
+/// (the failure clock during PMs); `restoration` a known restoration in
+/// 0..=1 (None: fitted). Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, pm_clock="stops"))]
-fn fit_failures(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>, pm_clock: &str) -> PyResult<String> {
+#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None))]
+fn fit_failures(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    key_of: Option<&str>,
+    pm_clock: &str,
+    restoration: Option<f64>,
+) -> PyResult<String> {
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
@@ -890,7 +897,13 @@ fn fit_failures(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>
         "runs" => wafertwin_analytics::PmClock::Runs,
         other => return Err(PyValueError::new_err(format!("pm_clock: {other:?} is not stops or runs"))),
     };
-    let options = wafertwin_analytics::FitOptions::default().with(|o| o.pm_clock = clock);
+    if restoration.is_some_and(|r| !(0.0..=1.0).contains(&r)) {
+        return Err(PyValueError::new_err(format!("restoration {} not in [0, 1]", restoration.unwrap_or_default())));
+    }
+    let options = wafertwin_analytics::FitOptions::default().with(|o| {
+        o.pm_clock = clock;
+        o.restoration = restoration;
+    });
     let fits = py
         .detach(|| wafertwin_analytics::fit_failures_with(&events, map.as_ref(), &options))
         .map_err(|e| err("analytics", e))?;

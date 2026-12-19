@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `fit_failures` takes a known PM restoration: `restoration=r` (py
+  `analytics.fit_failures`, `_engine.fit_failures`), Rust
+  `FitOptions.restoration`. At shape 1 a fitted restoration is not
+  identified and made the shape interval too narrow (HVLM exponential
+  groups: 1 inside 92 %); fixed at the truth, 96.5 %.
 - `fit_failures` reads a failure shown at the end of a PM as due
   somewhere in the PM (interval-censored between the ages at its start
   and end) instead of at its end; fits with such failures change (with
