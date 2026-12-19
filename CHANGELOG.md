@@ -269,6 +269,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `fit_failures` reads a failure shown at the end of a PM as due
+  somewhere in the PM (interval-censored between the ages at its start
+  and end) instead of at its end; fits with such failures change (with
+  `pm_clock="runs"`, 8 h PM every 24 h of running: shape 3.78 -> 3.13,
+  true 3). Fits without them keep their bits. `wafertwin_numeric::math::expm1`.
 - `fit_failures` reads PMs as the simulator runs them without
   restoration when asked: `pm_clock="runs"` (py `analytics.fit_failures`,
   `_engine.fit_failures`), Rust `fit_failures_with(events, key_of,

@@ -609,7 +609,13 @@ for the rest.
    scale 82/112, r 0.22; runs k 2.99, scale 112, r 0 (test
    `a_pm_that_restores_nothing_ages_the_tool_when_its_clock_runs`); 8 h /
    24 h still k 3.78 (failures during a PM show at its end). HVLM: no
-   difference (PMs ~5 %).
+   difference (PMs ~5 %). Interval-censored failures done 2026-12-19:
+   `Stretch.pm_h` (failure in Clock::Pm), `Sums` (a to x0, d = x^k -
+   x0^k), `Data::theta` (geometric bisection on the score; closed form
+   without such failures, same bits), `math::expm1`. Runs: 24 h k 3.13,
+   16 h k 2.97 / scale 112 (test
+   `a_failure_shown_at_a_pms_end_was_due_somewhere_in_it`); HVLM
+   exponential groups 1 inside 207/226 (stops 204).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

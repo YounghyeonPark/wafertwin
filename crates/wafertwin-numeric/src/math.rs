@@ -18,6 +18,12 @@ pub fn exp(x: f64) -> f64 {
     libm::exp(x)
 }
 
+/// `e^x - 1`, exact for small `x`.
+#[inline]
+pub fn expm1(x: f64) -> f64 {
+    libm::expm1(x)
+}
+
 /// `x^y` (Python's `x ** y` for floats).
 #[inline]
 pub fn pow(x: f64, y: f64) -> f64 {

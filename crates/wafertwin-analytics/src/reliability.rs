@@ -8,15 +8,18 @@
 //! (`predictive_maintenance`) leave the tool as good as new (age 0); any
 //! other PM leaves `1 - r` of the age it found, `r` = restoration. The
 //! clock stands still during a PM, or runs through it ([`PmClock::Runs`]:
-//! the simulator's PMs that restore nothing). Shape `k`, scale and `r` are fitted by
-//! maximum likelihood; the scale is profiled out in closed form, `k` and `r`
-//! are searched. The 95 % intervals are profile-likelihood ones.
+//! the simulator's PMs that restore nothing). A failure shown at the end
+//! of a PM was due somewhere in it: it counts as failed between the ages
+//! at the PM's start and end (interval-censored). Shape `k`, scale and `r`
+//! are fitted by maximum likelihood; the scale is profiled out (in closed
+//! form without such failures), `k` and `r` are searched. The 95 %
+//! intervals are profile-likelihood ones.
 
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent};
-use wafertwin_numeric::math::{exp, ln, pow};
+use wafertwin_numeric::math::{exp, expm1, ln, pow};
 use wafertwin_numeric::py_round;
 
 use crate::AnalyticsError;
@@ -39,9 +42,8 @@ pub enum PmClock {
     Stops,
     /// The clock runs on: the PM's hours age the tool (the simulator's
     /// PMs without restoration; the fitted restoration then should be near 0).
-    /// A failure due during a PM shows at its end, so its age is late by up
-    /// to the PM's length: with PMs a large share of the time (8 h of every
-    /// 32) the shape still leans high.
+    /// A failure due during a PM shows at its end; it counts as due
+    /// somewhere in the PM.
     Runs,
 }
 
@@ -99,6 +101,8 @@ struct Stretch {
     failed: bool,
     /// The PMs (back to back) it starts after; 0: it starts from age 0.
     restored: u32,
+    /// A failure shown at a PM's end: its last hours, the PM's, in which it was due.
+    pm_h: f64,
 }
 
 enum Clock {
@@ -160,14 +164,14 @@ pub fn fit_failures_with(
         match e.kind {
             EventKind::Failure => match *clock {
                 Clock::Running { since, restored } => {
-                    stretches.push(Stretch { hours: (e.t - since) / 60.0, failed: true, restored });
+                    stretches.push(Stretch { hours: (e.t - since) / 60.0, failed: true, restored, pm_h: 0.0 });
                     *clock = Clock::Down;
                 }
                 // a failure due during a PM that does not restore shows at
-                // its end; its clock ran through the PM
+                // its end; its clock ran through the PM, it was due in it
                 Clock::Pm { since, hours, restored, .. } => {
-                    let hours = hours + (e.t - since) / 60.0;
-                    stretches.push(Stretch { hours, failed: true, restored });
+                    let pm_h = (e.t - since) / 60.0;
+                    stretches.push(Stretch { hours: hours + pm_h, failed: true, restored, pm_h });
                     *clock = Clock::Down;
                 }
                 Clock::Down => {}
@@ -192,7 +196,7 @@ pub fn fit_failures_with(
                     }
                     Clock::Pm { since, hours, restored, pms: n, renewing } if e.state.as_deref() != Some("DOWN") => {
                         let hours = hours + during(since, e.t);
-                        stretches.push(Stretch { hours, failed: false, restored });
+                        stretches.push(Stretch { hours, failed: false, restored, pm_h: 0.0 });
                         if renewing {
                             *maintenances += 1;
                             *pms += n as usize - 1;
@@ -212,10 +216,11 @@ pub fn fit_failures_with(
         let (clock, mut stretches, _, pms, maintenances) = tools.remove(&id).expect("listed");
         match clock {
             Clock::Running { since, restored } => {
-                stretches.push(Stretch { hours: (horizon - since) / 60.0, failed: false, restored });
+                stretches.push(Stretch { hours: (horizon - since) / 60.0, failed: false, restored, pm_h: 0.0 });
             }
             Clock::Pm { since, hours, restored, .. } => {
-                stretches.push(Stretch { hours: hours + during(since, horizon), failed: false, restored });
+                let hours = hours + during(since, horizon);
+                stretches.push(Stretch { hours, failed: false, restored, pm_h: 0.0 });
             }
             Clock::Down => {}
         }
@@ -236,21 +241,72 @@ pub fn fit_failures_with(
 /// The data of one key, for the likelihood.
 struct Data<'a> {
     tools: &'a [Vec<Stretch>],
+    /// Failures at a known age.
     failures: f64,
+    /// Failures due in a PM (interval-censored).
+    in_pm: usize,
+}
+
+/// The sums of the likelihood at a shape and restoration.
+struct Sums {
+    /// Cumulative hazards x^k - v^k, to the PM's start for a failure in a PM.
+    a: f64,
+    /// ln ages at the failures of known age.
+    l: f64,
+    /// x^k - x0^k of each failure in a PM (its age x0 at the PM's start, x at its end).
+    d: Vec<f64>,
 }
 
 impl Data<'_> {
     /// Log-likelihood at shape `k` and restoration `r`, the scale profiled
-    /// out: F ln k - F ln(A / F) + (k - 1) L - F, with A the summed
-    /// cumulative hazards (x^k - v^k) and L the summed ln ages at failure.
+    /// out. With theta = scale^-k it is F ln k + F ln theta + (k - 1) L -
+    /// theta A + sum ln(1 - e^(-theta d)), F the failures of known age; without
+    /// failures in PMs theta = F / A: F ln k - F ln(A / F) + (k - 1) L - F.
     fn ll(&self, k: f64, r: f64) -> f64 {
-        let (a, l) = self.sums(k, r);
+        let s = self.sums(k, r);
         let f = self.failures;
-        f * ln(k) - f * ln(a / f) + (k - 1.0) * l - f
+        if s.d.is_empty() {
+            return f * ln(k) - f * ln(s.a / f) + (k - 1.0) * s.l - f;
+        }
+        let theta = self.theta(&s);
+        f * ln(k) + f * ln(theta) + (k - 1.0) * s.l - theta * s.a
+            + s.d.iter().map(|&d| ln(-expm1(-theta * d))).sum::<f64>()
     }
 
-    fn sums(&self, k: f64, r: f64) -> (f64, f64) {
+    /// The theta of the most likely scale: the root of F / theta - A +
+    /// sum d / (e^(theta d) - 1), which falls in theta.
+    fn theta(&self, s: &Sums) -> f64 {
+        let f = self.failures;
+        if s.d.is_empty() {
+            return f / s.a;
+        }
+        let slope = |t: f64| f / t - s.a + s.d.iter().map(|&d| d / expm1(t * d)).sum::<f64>();
+        let n = f + s.d.len() as f64;
+        let start = n / (s.a + s.d.iter().sum::<f64>());
+        let (mut lo, mut hi) = (start, start);
+        while slope(lo) < 0.0 && lo > 1e-300 {
+            lo /= 2.0;
+        }
+        while slope(hi) > 0.0 && hi < 1e300 {
+            hi *= 2.0;
+        }
+        for _ in 0..100 {
+            let m = (lo * hi).sqrt();
+            if slope(m) > 0.0 {
+                lo = m;
+            } else {
+                hi = m;
+            }
+            if hi / lo < 1.0 + 1e-13 {
+                break;
+            }
+        }
+        (lo * hi).sqrt()
+    }
+
+    fn sums(&self, k: f64, r: f64) -> Sums {
         let (mut a, mut l) = (0.0, 0.0);
+        let mut d = Vec::with_capacity(self.in_pm);
         for tool in self.tools {
             let mut end = 0.0;
             for s in tool {
@@ -260,14 +316,21 @@ impl Data<'_> {
                     n => pow(1.0 - r, f64::from(n)) * end,
                 };
                 let x = v + s.hours;
-                a += pow(x, k) - pow(v, k);
-                if s.failed {
-                    l += ln(x);
+                if s.failed && s.pm_h > 0.0 {
+                    let x0 = x - s.pm_h;
+                    let at = pow(x0, k);
+                    a += at - pow(v, k);
+                    d.push(pow(x, k) - at);
+                } else {
+                    a += pow(x, k) - pow(v, k);
+                    if s.failed {
+                        l += ln(x);
+                    }
                 }
                 end = x;
             }
         }
-        (a, l)
+        Sums { a, l, d }
     }
 
     /// The best shape at restoration `r` and its log-likelihood.
@@ -307,7 +370,8 @@ fn fit(key: String, k: &Key) -> FailureFit {
     if failures < 2 {
         return out;
     }
-    let d = Data { tools: &k.stretches, failures: failures as f64 };
+    let in_pm = k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count();
+    let d = Data { tools: &k.stretches, failures: (failures - in_pm) as f64, in_pm };
     let with_r = k.stretches.iter().flatten().any(|s| s.restored > 0);
     // profile over r: grid, then golden section around the best grid point
     let (shape, r, best) = if with_r {
@@ -322,8 +386,9 @@ fn fit(key: String, k: &Key) -> FailureFit {
         let (k, ll) = d.best_k(0.0);
         (k, 0.0, ll)
     };
-    let (a, _) = d.sums(shape, r);
-    let scale = pow(a / d.failures, 1.0 / shape);
+    let sums = d.sums(shape, r);
+    let scale =
+        if sums.d.is_empty() { pow(sums.a / d.failures, 1.0 / shape) } else { pow(d.theta(&sums), -1.0 / shape) };
     let cut = best - CHI2_HALF;
     // shape interval: the profile over r at each shape (r fixed without PMs)
     let prof_k = |k: f64| if with_r { d.ll(k, d.best_r(k)) } else { d.ll(k, 0.0) };

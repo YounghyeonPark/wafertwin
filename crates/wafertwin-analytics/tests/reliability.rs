@@ -157,3 +157,21 @@ fn a_pm_that_restores_nothing_ages_the_tool_when_its_clock_runs() {
     assert_eq!((runs.failures, runs.pms), (stops.failures, stops.pms));
     assert!(runs.exposure_h > stops.exposure_h);
 }
+
+#[test]
+fn a_failure_shown_at_a_pms_end_was_due_somewhere_in_it() {
+    use wafertwin_analytics::{FitOptions, PmClock, fit_failures_with};
+    // 8 h PMs every 16 h of running: a third of the time in PM
+    let events = simulate(
+        json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+               "pm": [{"name": "pm", "every_h": 16.0, "duration_h": 8.0}]}),
+        6,
+        1,
+    );
+    let runs =
+        &fit_failures_with(&events, None, &FitOptions::default().with(|o| o.pm_clock = PmClock::Runs)).unwrap()[0];
+    // read as failed at the PM's end, the shape came out at 3.8 for 8 h of every 32
+    assert!(within(3.0, runs.shape_ci95.unwrap()) && (runs.shape.unwrap() - 3.0).abs() < 0.2, "{runs:?}");
+    assert!((runs.scale_h.unwrap() / scale(3.0) - 1.0).abs() < 0.05, "{runs:?}");
+    assert!(runs.restoration.unwrap() < 0.05, "{runs:?}");
+}
