@@ -311,7 +311,7 @@ below record schema and project milestones.
   its threshold; tune-pm keeps a change only when clearly better.
   `wafertwin_cli::paired_difference`; the CLI prints seed counts and the
   confirmation's paired difference. HVLM exposure PMs: 3 changes kept,
-  confirmed PAIRED h, at ~4x the runs.
+  confirmed -6.1 +/- 5.1 h paired, at ~4x the runs.
 
 - `wafertwin tune-pm` / `wafertwin_cli::tune_pm` / `_engine.tune_pm`:
   PM intervals searched by simulation, type by type, factors on the

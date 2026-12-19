@@ -1262,7 +1262,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   | search | runs | kept | confirmed on 5 other seeds |
   | --- | --- | --- | --- |
-  | min gain 0 | 492 (fixed 3 seeds: 129) | `Litho_FE_92` x 1.5, `Litho_BE_110` x 0, `Litho_FE_111` x 0: 786.4 -> 775.9 h (15 seeds) | 782.2 +/- 8.1 -> 776.1 +/- 10.7 h, PAIRED h seed by seed |
+  | min gain 0 | 492 (fixed 3 seeds: 129) | `Litho_FE_92` x 1.5, `Litho_BE_110` x 0, `Litho_FE_111` x 0: 786.4 -> 775.9 h (15 seeds) | 782.2 +/- 8.1 -> 776.1 +/- 10.7 h, -6.1 +/- 5.1 h seed by seed |
   | min gain 0.5 % | 483 | nothing | - |
 
   Seeds go where the differences are small, which on HVLM is almost
@@ -1272,6 +1272,28 @@ Reliability and sensors are part of each equipment type in the fab spec:
   zone (`--min-gain`) did not stop trials early here, because a paired
   interval of +/- 3 h around a 1-2 h cut lies neither below nor above
   -3.9 h.
+
+  An early stop for futility was tried (2026-12-19) and not kept: stop
+  adding seeds when the distance of the mean from the threshold is below
+  F x the 95 % half-width the most seeds would give (spread so far), and
+  then only reject (drop the change, count the limit as shipping too
+  few). Same HVLM case, confirmed on 5 later seeds, paired:
+
+  | search | runs | result |
+  | --- | --- | --- |
+  | tune-pm, no early stop | 490 | 3 changes, CT -6.1 +/- 5.1 h |
+  | tune-pm, F 1 or 0.5 | 151 | `Litho_FE_92` x 1.5 only, CT +0.9 +/- 6.5 h |
+  | tune-pm, F 1 from 6 seeds on | 238 | the same |
+  | tune-joint, no early stop | 1,110 | 3 changes, 124.5 h, CT -71.7 +/- 9.4 h |
+  | tune-joint, F 1 | 414 | 1 change, 228.3 h, CT -5.9 +/- 7.1 h |
+
+  The changes worth keeping here gain about 1 h (0.1 %), which 3-6 seeds
+  put on the wrong side of the cut as often as not, so the early stop
+  drops exactly them; in the limit search every limit near the allowed
+  loss is rejected and the bisection ends at a loose one. Accepting on the
+  mean when stopped (the first version) kept a change that shipped 1 %
+  too few on the confirmation. The sequential search spends its seeds
+  where they decide something.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

@@ -580,8 +580,12 @@ for the rest.
    95 % interval holds the threshold; tune-pm keeps only clearly better
    (upper bound < -min_gain x best), drops unclear at K; confirmation
    from the most seeds used. HVLM exposure, 3 -> 15 seeds: 492 runs (fixed
-   129), kept FE_92 x 1.5, BE_110 x 0, FE_111 x 0, confirmed PAIRED h;
-   min gain 0.5 % keeps nothing (483 runs).
+   129), kept FE_92 x 1.5, BE_110 x 0, FE_111 x 0, confirmed -6.1 +/-
+   5.1 h paired; min gain 0.5 % keeps nothing (483 runs). Futility stop
+   tried 2026-12-19, not kept (README: stop when the mean is within F x
+   the half-width projected to K, reject only; tune-pm 490 -> 151 runs
+   but drops the ~1 h gains, CT +0.9 vs -6.1 h; tune-joint 1,110 -> 414
+   runs, limit 228 vs 124.5 h, CT -5.9 vs -71.7 h).
    Joint search done 2026-12-18 (no schema change): `tune_joint`
    (src/joint.rs; `JointTuning` pm/release/rounds 2/confirm_seeds,
    `JointTrial` Baseline/Pm/Release, `JointRound` limit_before, pm
