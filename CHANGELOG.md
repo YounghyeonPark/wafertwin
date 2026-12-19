@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `FailureFit.ageing_p`: one-sided p-value of wear-out (shape > 1)
+  against random failures by the signed-root likelihood ratio. HVLM
+  exponential groups at a known restoration: 5.3 % below 0.05 (fitted
+  restoration 8.4 %); all 21 litho Weibull 2 fits below 3e-4.
+  `wafertwin_numeric::math::erfc`.
 - `fit_failures` takes a known PM restoration: `restoration=r` (py
   `analytics.fit_failures`, `_engine.fit_failures`), Rust
   `FitOptions.restoration`. At shape 1 a fitted restoration is not

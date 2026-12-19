@@ -626,6 +626,11 @@ for the rest.
    Cause of the short coverage: r not identified at k = 1 (Davies),
    misses both sides; fixed r 0: 218/226 runs, 217 stops (test
    `a_known_restoration_gives_the_shape_interval_its_coverage`).
+   Ageing test done 2026-12-20 (no schema change): `FailureFit.ageing_p`
+   (serde default; signed root of 2 (ll - ll(1, r)), p = erfc(z/sqrt 2)/2,
+   `math::erfc`); HVLM runs, r 0: exponential p < 0.05 12/226 (fitted r
+   19), litho 21/21 (test `wear_out_gives_a_small_ageing_p_*`).
+   Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

@@ -24,6 +24,12 @@ pub fn expm1(x: f64) -> f64 {
     libm::expm1(x)
 }
 
+/// The complementary error function, `1 - erf(x)`, exact for large `x`.
+#[inline]
+pub fn erfc(x: f64) -> f64 {
+    libm::erfc(x)
+}
+
 /// `x^y` (Python's `x ** y` for floats).
 #[inline]
 pub fn pow(x: f64, y: f64) -> f64 {

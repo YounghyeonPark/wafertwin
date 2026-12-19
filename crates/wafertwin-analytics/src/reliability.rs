@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent};
-use wafertwin_numeric::math::{exp, expm1, ln, pow};
+use wafertwin_numeric::math::{erfc, exp, expm1, ln, pow};
 use wafertwin_numeric::py_round;
 
 use crate::AnalyticsError;
@@ -99,6 +99,13 @@ pub struct FailureFit {
     pub restoration_ci95: Option<[f64; 2]>,
     /// Log-likelihood at the fit (densities per hour).
     pub log_likelihood: Option<f64>,
+    /// One-sided p-value of "the tools age" (shape > 1) against random
+    /// failures (shape 1), from the signed root of the likelihood ratio:
+    /// small when the data show wear-out, near 1 when the shape is below 1.
+    /// With a fitted restoration it is too small at shape 1 (the
+    /// restoration is not identified there); pass a known one to test.
+    #[serde(default)]
+    pub ageing_p: Option<f64>,
 }
 
 /// A stretch of a tool's failure clock.
@@ -374,6 +381,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         shape_ci95: None,
         restoration_ci95: None,
         log_likelihood: None,
+        ageing_p: None,
     };
     if failures < 2 {
         return out;
@@ -411,6 +419,10 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
     out.scale_h = Some(py_round(scale, 2));
     out.shape_ci95 = Some([py_round(k_lo, 3), py_round(k_hi, 3)]);
     out.log_likelihood = Some(py_round(best, 3));
+    // at shape 1 the restoration drops out: d.ll(1, r) is the same for any r
+    let lr = (2.0 * (best - d.ll(1.0, r))).max(0.0);
+    let z = if shape >= 1.0 { lr.sqrt() } else { -lr.sqrt() };
+    out.ageing_p = Some(py_round(0.5 * erfc(z / std::f64::consts::SQRT_2), 6));
     if pm_r && fixed.is_some() {
         out.restoration = Some(py_round(r, 3));
     }

@@ -200,9 +200,30 @@ fn a_known_restoration_gives_the_shape_interval_its_coverage() {
         fitted_out += usize::from(!within(1.0, a.shape_ci95.unwrap()));
         fixed_out += usize::from(!within(1.0, b.shape_ci95.unwrap()));
         assert_eq!((b.restoration, b.restoration_ci95), (Some(0.5), None), "{b:?}");
+        // the one-sided test at 2.5 % rejects where the interval lies above 1
+        let p = b.ageing_p.unwrap();
+        assert!((0.0..=1.0).contains(&p));
+        if (p - 0.025).abs() > 1e-3 {
+            assert_eq!(p < 0.025, b.shape_ci95.unwrap()[0] > 1.0, "{b:?}");
+        }
     }
+    let small = fits.iter().filter(|(_, b)| b.ageing_p.unwrap() < 0.05).count();
+    let fitted_small = fits.iter().filter(|(a, _)| a.ageing_p.unwrap() < 0.05).count();
+    eprintln!("p < 0.05: fitted {fitted_small}, fixed {small} of 40");
+    assert!(small <= 6, "{small} of 40 below 0.05");
     eprintln!("outside: fitted {fitted_out}, fixed {fixed_out} of 40");
     assert!(fixed_out < fitted_out && fixed_out <= 4, "fitted {fitted_out}, fixed {fixed_out}");
+}
+
+#[test]
+fn wear_out_gives_a_small_ageing_p_and_random_failures_do_not() {
+    let worn = fit(json!({"failure_dist": "weibull", "weibull_shape": 2.0}));
+    assert!(worn.ageing_p.unwrap() < 1e-4, "{worn:?}");
+    let young = fit(json!({"failure_dist": "weibull", "weibull_shape": 0.6}));
+    assert!(young.ageing_p.unwrap() > 0.99, "{young:?}");
+    // fewer than 2 failures: no fit, no test
+    let events = simulate(json!({"mtbf_h": 1e9}), 1, 0);
+    assert_eq!(fit_failures(&events, None).unwrap()[0].ageing_p, None);
 }
 
 #[test]

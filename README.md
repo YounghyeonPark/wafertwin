@@ -1403,6 +1403,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
   restoration also gave 40 seeds of 3 exponential tools 0 misses against
   2 fitted (test `a_known_restoration_gives_the_shape_interval_its_coverage`).
 
+  Each fit carries `ageing_p`, the one-sided p-value of wear-out (shape
+  above 1) against random failures, from the signed root of the
+  likelihood ratio (at shape 1 the restoration drops out, so the null
+  needs no restoration). A group ages at the 5 % level when `ageing_p` <
+  0.05. On the same runs (running clock):
+
+  | restoration | exponential groups p < 0.05 | p > 0.95 | litho (Weibull 2) p < 0.05 |
+  | --- | --- | --- | --- |
+  | fitted | 19 of 226 (8.4 %) | 14 | 21 of 21 |
+  | fixed at 0 | 12 (5.3 %) | 8 | 21 of 21 |
+
+  Fixed at the truth the test holds its level; litho groups with 21 to
+  402 failures all show their ageing (p below 3e-4).
+
   Fitting showed two simulator bugs, fixed: a PM due as another ended
   reset the age to 0 instead of restoring its share again, and a PM
   starting at a repair took its share off the age before the failure and

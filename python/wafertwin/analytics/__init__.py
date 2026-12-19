@@ -220,6 +220,10 @@ class FailureFit(BaseModel):
     shape_ci95: tuple[float, float] | None
     restoration_ci95: tuple[float, float] | None
     log_likelihood: float | None
+    ageing_p: float | None = None
+    """One-sided p-value of wear-out (shape > 1) against random failures,
+    from the signed root of the likelihood ratio; with a fitted restoration
+    too small at shape 1, so pass a known ``restoration`` to test."""
 
 
 def fit_failures(

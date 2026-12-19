@@ -427,6 +427,7 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         lo, hi = f.restoration_ci95
         assert 0.0 <= lo <= f.restoration <= hi <= 1.0, f
         assert f.shape_ci95[0] <= f.shape <= f.shape_ci95[1], f
+        assert 0.0 <= f.ageing_p <= 1.0 and (f.ageing_p < 0.5) == (f.shape > 1.0), f
     with pytest.raises(KeyError):
         analytics.fit_failures(events, {next(iter(group_of)): "X"})
     # PMs that restore nothing age the tool: their hours go on the clock
