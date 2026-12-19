@@ -142,6 +142,16 @@ def kpis(events_: EventsArg, tool_group_of: str | None = None, due_allowance_min
 def fit_failures(
     events_: EventsArg, key_of: str | None = None, pm_clock: str = "stops", restoration: float | None = None
 ) -> str: ...
+def plan_pm(
+    fit: str,
+    mttr_h: float,
+    pm_h: float,
+    restoration: float | None = None,
+    pm_clock: str = "stops",
+    alpha: float = 0.05,
+    cycles: int = 20000,
+    seed: int = 0,
+) -> str: ...
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...
 def scene(layout: str, events_: EventsArg, equipment_: str = "[]", amhs: str | None = None) -> str: ...

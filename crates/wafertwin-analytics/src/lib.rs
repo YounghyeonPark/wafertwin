@@ -32,6 +32,8 @@ use wafertwin_numeric::{py_round, py_sum};
 
 mod reliability;
 pub use reliability::{FailureFit, FitOptions, PmClock, fit_failures, fit_failures_with};
+mod pm_plan;
+pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 
 /// KPIs of one tool group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

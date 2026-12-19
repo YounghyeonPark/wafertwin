@@ -910,6 +910,46 @@ fn fit_failures(
     Ok(to_json(&fits))
 }
 
+/// A PM interval planned from a failure fit (`wafertwin_analytics::plan_pm`):
+/// `fit` one `FailureFit` as JSON; `mttr_h`, `pm_h` the hours a failure and
+/// a PM keep the tool down; `restoration` (None: the fit's, else 1). Returns
+/// the `PmPlan` as JSON.
+#[pyfunction]
+#[pyo3(signature = (fit, mttr_h, pm_h, restoration=None, pm_clock="stops", alpha=0.05, cycles=20_000, seed=0))]
+#[allow(clippy::too_many_arguments)]
+fn plan_pm(
+    py: Python<'_>,
+    fit: &str,
+    mttr_h: f64,
+    pm_h: f64,
+    restoration: Option<f64>,
+    pm_clock: &str,
+    alpha: f64,
+    cycles: u32,
+    seed: u64,
+) -> PyResult<String> {
+    let fit: wafertwin_analytics::FailureFit = serde_json::from_str(fit).map_err(|e| err("fit", e))?;
+    let clock = match pm_clock {
+        "stops" => wafertwin_analytics::PmClock::Stops,
+        "runs" => wafertwin_analytics::PmClock::Runs,
+        other => return Err(PyValueError::new_err(format!("pm_clock: {other:?} is not stops or runs"))),
+    };
+    if restoration.is_some_and(|r| !(0.0..=1.0).contains(&r)) {
+        return Err(PyValueError::new_err(format!("restoration {} not in [0, 1]", restoration.unwrap_or_default())));
+    }
+    if !(mttr_h >= 0.0 && pm_h >= 0.0 && cycles > 0) {
+        return Err(PyValueError::new_err("mttr_h and pm_h must be >= 0, cycles > 0"));
+    }
+    let options = wafertwin_analytics::PmPlanOptions::new(mttr_h, pm_h).with(|o| {
+        o.restoration = restoration;
+        o.pm_clock = clock;
+        o.alpha = alpha;
+        o.cycles = cycles;
+        o.seed = seed;
+    });
+    Ok(to_json(&py.detach(|| wafertwin_analytics::plan_pm(&fit, &options))))
+}
+
 /// Each product's flow allowance in minutes (due = release + allowance), as
 /// the simulator computes it. Returns a JSON object product -> minutes.
 #[pyfunction]
@@ -1397,6 +1437,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
+    m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;
     m.add_function(wrap_pyfunction!(scene, m)?)?;

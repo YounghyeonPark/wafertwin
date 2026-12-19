@@ -1417,6 +1417,34 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Fixed at the truth the test holds its level; litho groups with 21 to
   402 failures all show their ageing (p below 3e-4).
 
+  `plan_pm(fit, mttr_h, pm_h)` turns a fit into a PM interval. It runs
+  one tool's failure clock on as the simulator does: PMs every T calendar
+  hours, a PM taking its restoration share of the virtual age, a failure
+  down `mttr_h` and as good as new after, PMs due meanwhile done once
+  right after. The interval of highest availability wins (grid from 0.05
+  to 5 scales, then golden section, every interval on the same random
+  numbers). Advice: `pm` with `every_h`, `no_gain` (ageing, but no
+  interval beats running to failure), `no_ageing` (`ageing_p` >= alpha)
+  or `no_fit`. On one test tool (shape 3, mean 100 h, 8 h repairs, 1 h
+  renewing PM) it predicts 0.967 / 0.925 with / without PM; the
+  simulator gives 0.970 / 0.923.
+
+  HVLM, litho Weibull 2 with weekly, monthly and quarterly PMs restoring
+  half (6.65 h the weekly one, repairs 11.8 h): fitted from one 90-day
+  run (shape 1.84 to 2.53, restoration 0.47 to 0.73), every litho type
+  gets `no_gain`. Simulated over seeds 0-4:
+
+  | PMs | shipped | CT h | litho availability |
+  | --- | --- | --- | --- |
+  | as given | 2,679.6 | 785.3 | 0.884-0.902 |
+  | planned (none) | 2,717.0 | 777.2 | 0.931-0.940 (planned 0.926-0.937) |
+  | tune-pm's best (3 seeds, 129 runs) | 2,713.2 | 776.0 | 0.895-0.940 |
+
+  Paired against the given PMs: planned -8.1 +/- 2.4 h, tune-pm -9.3 +/-
+  8.4 h. The plan needs one run and a fit; the search needs the
+  simulator. A renewing PM would pay: 3 h every 105 h, availability
+  0.941 against 0.933 (Litho_FE_92).
+
   Fitting showed two simulator bugs, fixed: a PM due as another ended
   reset the age to 0 instead of restoring its share again, and a PM
   starting at a repair took its share off the age before the failure and

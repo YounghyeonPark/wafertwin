@@ -630,6 +630,15 @@ for the rest.
    (serde default; signed root of 2 (ll - ll(1, r)), p = erfc(z/sqrt 2)/2,
    `math::erfc`); HVLM runs, r 0: exponential p < 0.05 12/226 (fitted r
    19), litho 21/21 (test `wear_out_gives_a_small_ageing_p_*`).
+   PM plans done 2026-12-20 (no schema change): `plan_pm(fit, options)`
+   (src/pm_plan.rs; `PmPlanOptions::new(mttr_h, pm_h)` restoration
+   (None: fit's, else 1), pm_clock, alpha 0.05, cycles 20,000 scales,
+   seed; Monte Carlo of one tool, CRN, grid 0.05-5 scales + golden;
+   `skip_missed`: PMs due while down done once; advice pm / no_gain /
+   no_ageing / no_fit), py `analytics.plan_pm`. Test tool shape 3, 8 h
+   repair, 1 h PM: 0.967 vs sim 0.970. HVLM litho: all no_gain, CT
+   -8.1 +/- 2.4 h (5 seeds) vs tune-pm -9.3 +/- 8.4 (tests
+   `reliability.rs` *planned_pm*, *no_plan*).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

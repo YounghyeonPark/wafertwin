@@ -446,6 +446,17 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert known[k].restoration == 0.0 and known[k].restoration_ci95 is None
     with pytest.raises(ValueError, match="restoration"):
         analytics.fit_failures(events, group_of, restoration=1.5)
+    # PM plans from the fits: a long repair against a short PM pays for ageing tools
+    for k in wearing:
+        plan = analytics.plan_pm(fits[k], mttr_h=24.0, pm_h=0.5, cycles=2000)
+        assert plan.restoration == fits[k].restoration and plan.curve, plan
+        if plan.advice == "pm":
+            assert plan.every_h > 0 and plan.availability > plan.availability_without, plan
+    random = [k for k, f in fits.items() if f.ageing_p is not None and f.ageing_p >= 0.05]
+    for k in random:
+        assert analytics.plan_pm(fits[k], 2.0, 1.0).advice == "no_ageing"
+    with pytest.raises(ValueError, match="stops or runs"):
+        analytics.plan_pm(fits[wearing[0]], 2.0, 1.0, pm_clock="ticks")
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

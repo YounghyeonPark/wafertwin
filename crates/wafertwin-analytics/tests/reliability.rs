@@ -247,3 +247,41 @@ fn a_fixed_restoration_changes_nothing_without_pms_and_is_clamped() {
     // fixed at the truth, the shape comes back
     assert!(within(3.0, at(0.5)[0].shape_ci95.unwrap()), "{:?}", at(0.5));
 }
+
+#[test]
+fn a_planned_pm_interval_holds_its_availability_in_the_simulator() {
+    use wafertwin_analytics::{PmAdvice, PmPlanOptions, compute, plan_pm};
+    let wear = json!({"failure_dist": "weibull", "weibull_shape": 3.0, "mttr_h": 8.0});
+    let f = fit(wear.clone());
+    let plan = plan_pm(&f, &PmPlanOptions::new(8.0, 1.0).with(|o| o.restoration = Some(1.0)));
+    assert_eq!(plan.advice, PmAdvice::Pm, "{plan:?}");
+    let every = plan.every_h.unwrap();
+    // shape 3, mean 100 h, 1 h PM against 8 h repairs: well before the mean
+    assert!((25.0..90.0).contains(&every), "{plan:?}");
+    let availability = |eq: Value| {
+        let k = compute(&simulate(eq, 6, 2), None).unwrap();
+        k.groups[0].availability
+    };
+    let mut pm = wear.clone();
+    pm["pm"] = json!([{"name": "pm", "every_h": every, "duration_h": 1.0, "as_good_as_new": true}]);
+    let (with, without) = (availability(pm), availability(wear));
+    eprintln!("plan {:?} / {:?}, sim {with} / {without}", plan.availability, plan.availability_without);
+    assert!((with - plan.availability.unwrap()).abs() < 0.005, "{with} vs {plan:?}");
+    assert!((without - plan.availability_without.unwrap()).abs() < 0.005, "{without} vs {plan:?}");
+    assert!(with > without);
+}
+
+#[test]
+fn random_failures_and_useless_pms_get_no_plan() {
+    use wafertwin_analytics::{PmAdvice, PmPlanOptions, plan_pm};
+    let random = fit(json!({}));
+    assert_eq!(plan_pm(&random, &PmPlanOptions::new(2.0, 1.0)).advice, PmAdvice::NoAgeing);
+    // ageing, but a PM that restores nothing only costs time
+    let wear = fit(json!({"failure_dist": "weibull", "weibull_shape": 3.0}));
+    let p = plan_pm(&wear, &PmPlanOptions::new(2.0, 1.0).with(|o| o.restoration = Some(0.0)));
+    assert_eq!((p.advice, p.every_h), (PmAdvice::NoGain, None), "{p:?}");
+    assert_eq!(p.availability, p.availability_without);
+    // a PM as long as a repair does not pay at shape 3 either
+    let p = plan_pm(&wear, &PmPlanOptions::new(2.0, 2.5).with(|o| o.restoration = Some(1.0)));
+    assert_eq!(p.advice, PmAdvice::NoGain, "{p:?}");
+}

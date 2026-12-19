@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `plan_pm`: a PM interval from a failure fit (Rust
+  `wafertwin_analytics::plan_pm`, `PmPlanOptions`, `PmPlan`, `PmAdvice`;
+  py `analytics.plan_pm`, `_engine.plan_pm`): one tool's failure clock
+  run on as the simulator runs it, the interval of highest availability.
+  HVLM litho: no PM pays (6.65 h restoring half vs 11.8 h repairs); the
+  plan cuts CT by 8.1 +/- 2.4 h over 5 seeds, as tune-pm's search did.
 - `FailureFit.ageing_p`: one-sided p-value of wear-out (shape > 1)
   against random failures by the signed-root likelihood ratio. HVLM
   exponential groups at a known restoration: 5.3 % below 0.05 (fitted

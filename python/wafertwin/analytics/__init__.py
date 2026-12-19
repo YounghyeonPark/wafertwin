@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -253,4 +254,64 @@ def fit_failures(
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
 
-__all__ = ["Delivery", "FailureFit", "GroupKpi", "Kpis", "ProductDelivery", "Transport", "compute", "fit_failures"]
+class PmPlan(BaseModel):
+    """A PM interval planned from a failure fit (see ``plan_pm``)."""
+
+    key: str
+    advice: Literal["pm", "no_gain", "no_ageing", "no_fit"]
+    """``pm``: PM every ``every_h``; ``no_gain``: the tools age but no
+    interval beats running to failure; ``no_ageing``: ``ageing_p`` at or
+    above alpha; ``no_fit``: fewer than 2 failures."""
+    every_h: float | None
+    restoration: float
+    """The restoration planned with."""
+    availability: float | None
+    """Availability with the PM (without PM when there is none)."""
+    availability_without: float | None
+    failures_per_kh: float | None
+    """Failures per 1,000 up hours with the PM."""
+    failures_per_kh_without: float | None
+    curve: list[tuple[float, float]]
+    """The searched intervals: (hours, availability)."""
+
+
+def plan_pm(
+    fit: FailureFit,
+    mttr_h: float,
+    pm_h: float,
+    *,
+    restoration: float | None = None,
+    pm_clock: str = "stops",
+    alpha: float = 0.05,
+    cycles: int = 20_000,
+    seed: int = 0,
+) -> PmPlan:
+    """The PM interval with the highest availability for a fitted key: one
+    tool's failure clock run on as the simulator runs it (PMs every T
+    calendar hours, ``pm_h`` down, taking ``restoration`` of the virtual age;
+    failures from the fitted Weibull, ``mttr_h`` down and as good as new
+    after). ``restoration``: the planned PM's (``None``: the fit's, else 1).
+    Plans a PM only when ``fit.ageing_p`` < ``alpha``; ``cycles`` failure
+    scales are run per interval, every interval on the same random numbers.
+
+    Raises ``ValueError`` for another ``pm_clock``, a restoration outside
+    [0, 1] or negative hours."""
+    e = engine.get()
+    out = engine.call(
+        e.plan_pm, fit.model_dump_json(), mttr_h, pm_h, restoration, pm_clock, alpha, cycles, seed, error=ValueError
+    )
+    return PmPlan.model_validate_json(out)
+
+
+__all__ = [
+    "Delivery",
+    "FailureFit",
+    "GroupKpi",
+    "Kpis",
+    "PmPlan",
+    "ProductDelivery",
+    "Transport",
+    "compute",
+    "fit_failures",
+    "plan_pm",
+]
