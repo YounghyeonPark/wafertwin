@@ -1003,7 +1003,7 @@ struct RunOptions(wafertwin_cli::Options);
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     intrabay_blocking_m=None, intrabay_ports_on_line=false,
                     single_track=false, intrabay_single_track=false, lanes=1, intrabay_lanes=1, port_lanes=None,
-                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None, equipment=None))]
+                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None, equipment=None, pm_stagger=false))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
     horizon_h: f64,
@@ -1054,6 +1054,7 @@ fn run_options(
     vehicle_accel_m_s2: Option<f64>,
     vehicle_decel_m_s2: Option<f64>,
     equipment: Option<&str>,
+    pm_stagger: bool,
 ) -> PyResult<RunOptions> {
     let equipment = equipment
         .map(wafertwin_cli::equipment_from_json)
@@ -1097,6 +1098,7 @@ fn run_options(
         v.smat = smat.map(std::path::PathBuf::from);
         v.alarms_apart = alarms_apart;
         v.reserve_ahead = reserve_ahead;
+        v.pm_stagger = pm_stagger;
         v.transport_min = transport_min;
         v.transport_offset_min = transport_offset_min;
         v.deliver_to_tool_bay = deliver_to_tool_bay;

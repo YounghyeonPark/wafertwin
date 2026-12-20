@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.52.0"
+SCHEMA_VERSION = "0.53.0"
 
 
 class _Model(BaseModel):
@@ -790,6 +790,12 @@ class Scenario(_Model):
         default=False,
         description="Super hot lots hold a tool at their next step from their track-in at the current one"
         " (SMT2020's reservation), not only from the move there",
+    )
+    pm_stagger: bool = Field(
+        default=False,
+        description="PM phases are spread over each group's tools: of n tools the k-th (from 0) starts k/n of the"
+        " way into each counter- or time-based PM interval, as in a line that has run for a while, instead of all"
+        " at its start, where a group's PMs fall due together",
     )
     deliver_to_tool_bay: bool = Field(
         default=False,

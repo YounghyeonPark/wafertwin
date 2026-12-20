@@ -663,6 +663,15 @@ for the rest.
    +172.6 h, types ~1.5 h each, additive; failures all +3.0 +/- 4.8 h,
    shipped -69.6 +/- 38.1 (open: removing failures lowers output, also
    alone on Planar_BE_75, WE_FE_108, DE_FE_86, TF_FE_104, Diffusion_FE_120).
+   Explained 2026-12-20: all tools start with PM counters at 0, so a
+   group's PMs fall due together (Planar_BE_75: all 20 tools in a 17 h
+   PM at once); failures shifted them apart. `Scenario.pm_stagger`
+   (schema 0.53.0, CLI `--pm-stagger`, py `pm_stagger`): tool k of n
+   starts k/n into each counter (`wafers_since_pm`) or time PM interval
+   (first due first_h - k/n x every, + every if <= 0); off: unchanged,
+   goldens hold (tests `crates/wafertwin-sim/tests/stagger.rs`). HVLM 10
+   seeds: 2,684 / 785 h -> 3,030 / 716 h; failures all +55.0 h, 205
+   lots, no row negative; PMs all +103.2 h (types sum 37.6 h).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

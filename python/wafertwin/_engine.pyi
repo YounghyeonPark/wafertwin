@@ -208,6 +208,7 @@ def run_options(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> RunOptions: ...
 def run(
     spec: str,
@@ -261,6 +262,7 @@ def run(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> list[str]: ...
 def tune(
     spec: str,
@@ -319,6 +321,7 @@ def tune(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> str: ...
 def downtime(
     spec: str,
@@ -375,6 +378,7 @@ def downtime(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> str: ...
 def tune_pm(
     spec: str,
@@ -437,6 +441,7 @@ def tune_pm(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> str: ...
 def tune_joint(
     spec: str,
@@ -501,4 +506,5 @@ def tune_joint(
     vehicle_accel_m_s2: float | None = None,
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
+    pm_stagger: bool = False,
 ) -> str: ...

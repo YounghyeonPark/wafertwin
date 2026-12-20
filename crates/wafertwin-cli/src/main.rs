@@ -41,7 +41,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead [--look-ahead-steps N] [--batch-wait-weight W]] [--dispatch RULE] [--conwip N]
-                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead]
+                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead] [--pm-stagger]
                    [--deliver-to-tool-bay [--send-to-free-tool | --pre-dispatch]]
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
@@ -63,6 +63,10 @@ each ship lets the oldest waiting order in.
 --bottleneck-h H holds them back while the lots in the line bring more than H
 hours of work per tool to the bottleneck (--bottleneck GROUP, default the group
 of the highest planned utilization) that it has not started yet.
+--pm-stagger spreads the PM phases over each group's tools: of n tools the k-th
+starts k/n of the way into each PM interval (wafers or hours), as in a line
+that has run for a while; otherwise all start at zero and a group's PMs fall
+due together.
 --reserve-ahead makes a super hot lot hold a tool at its next step from its
 track-in at the current one (SMT2020's reservation), so the tool is free when
 it arrives; without it the lot holds one from its move there.
@@ -646,6 +650,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--stream" => opts.stream = true,
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
+            "--pm-stagger" => opts.pm_stagger = true,
             "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
             "--send-to-free-tool" => opts.send_to_free_tool = true,
             "--pre-dispatch" => opts.pre_dispatch = true,

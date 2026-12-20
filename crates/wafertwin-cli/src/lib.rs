@@ -149,6 +149,8 @@ pub struct Options {
     /// Super hot lots hold a tool at their next step from their track-in
     /// at the current one ([`Scenario::reserve_ahead`]).
     pub reserve_ahead: bool,
+    /// PM phases spread over each group's tools ([`Scenario::pm_stagger`]).
+    pub pm_stagger: bool,
     /// Lots for a tool in another bay ride on to that bay after track-in
     /// ([`Scenario::deliver_to_tool_bay`]).
     pub deliver_to_tool_bay: bool,
@@ -234,6 +236,7 @@ impl Default for Options {
             stream: false,
             alarms_apart: false,
             reserve_ahead: false,
+            pm_stagger: false,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,
@@ -519,6 +522,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
             v
         });
         v_.reserve_ahead = opts.reserve_ahead;
+        v_.pm_stagger = opts.pm_stagger;
         v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
         v_.send_to_free_tool = opts.send_to_free_tool;
         v_.pre_dispatch = opts.pre_dispatch;

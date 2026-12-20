@@ -613,6 +613,10 @@ def test_downtime_prices_each_cause(tmp_path):
     assert d["baseline"]["cycle_time_h"] > 0
     with pytest.raises(ValueError, match="causes"):
         e.downtime(str(path), causes=["setups"])
+    # staggered PMs: the three ETCH tools no longer stop together
+    spread = json.loads(e.downtime(str(path), causes=["pm"], seeds=2, horizon_h=24.0 * 10, pm_stagger=True))
+    assert spread["baseline"]["cycle_time_h"] < d["baseline"]["cycle_time_h"]
+    assert Scenario(id="s", pm_stagger=True).pm_stagger
 
 
 def test_tune_pm_searches_pm_intervals(tmp_path):

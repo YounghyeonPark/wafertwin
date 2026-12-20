@@ -1352,9 +1352,37 @@ Reliability and sensors are part of each equipment type in the fab spec:
   stands out (the most, WE_FE_83, 7.7 +/- 3.9 h on 10 seeds). Failures
   cost nothing in all: taken from every type the line ships 70 lots
   fewer, and taken from Planar_BE_75, WE_FE_108, DE_FE_86, TF_FE_104 or
-  Diffusion_FE_120 alone it ships fewer too (paired intervals below 0).
-  Not explained yet. The single-type rows sum to more than the all-types
-  row because each carries the baseline's noise, about +1 h here.
+  Diffusion_FE_120 alone it ships fewer too (paired intervals below 0;
+  the five together -38.8 +/- 20.4 lots, -47.4 +/- 26.0 on seeds
+  100-109, also under workload control). The single-type rows sum to
+  more than the all-types row because each carries the baseline's
+  noise, about +1 h here.
+
+  The cause: every tool starts the run with its PM counters at zero, so
+  a group's tools (balanced by the dispatcher) reach their counter-based
+  PMs together, and the time-based ones fall due at the same hour.
+  Planar_BE_75's 20 tools have a 17 h weekly PM every 3,250 wafers: all
+  20 stood in PM at once 0.2 % of the time, 10 or more 4.4 %. Failures
+  shift the tools' counters apart; without them the PMs stay together
+  (all 20: 0.8 %, 10 or more: 6.8 %) and the group's queue grows (+22.5
+  +/- 5.3 min) although it lost its downtime. `Scenario.pm_stagger` (CLI
+  `--pm-stagger`, py `pm_stagger=True`) starts the k-th of a group's n
+  tools k/n of the way into each counter- or time-based PM interval, as
+  in a line that has run for a while (time-based: the first PM k/n of
+  the interval earlier, wrapped). HVLM 90 days, 10 seeds:
+
+  | PMs | shipped | CT h | all PMs cost | all failures cost | failure rows with fewer lots |
+  | --- | --- | --- | --- | --- | --- |
+  | together (as given) | 2,683.9 | 784.9 | +172.6 h, 906 lots | +3.0 h, -70 lots | 5 |
+  | staggered | 3,029.9 | 715.5 | +103.2 +/- 8.0 h, 560 lots | +55.0 +/- 6.2 h, 205 lots | 0 |
+
+  Staggering alone ships 13 % more and cuts CT by 69 h. With it the
+  failure rows add up (sum of types 55.5 h = all 55.0 h) and none lowers
+  output; the PM rows no longer do (sum 37.6 h, all 103.2 h): each
+  type's PMs cost little when spread, all together they take the
+  capacity of a full line. The most: Planar_FE_77 (2 tools) +9.6 +/- 2.6
+  h. The PM numbers of the studies above were measured with the PMs
+  together, as the spec gives them.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

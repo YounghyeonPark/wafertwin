@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.52.0";
+pub const SCHEMA_VERSION: &str = "0.53.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1509,6 +1509,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub reserve_ahead: bool,
+    /// PM phases are spread over each group's tools: of n tools the k-th (from 0) starts k/n of the way into each counter- or time-based PM interval, as in a line that has run for a while, instead of all at its start, where a group's PMs fall due together
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
+    pub pm_stagger: bool,
     /// Lots run on a tool outside their group's bay ride a vehicle from the group's bay to the tool's bay after track-in (or take the fixed move time); the tool processes them when the last has arrived
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
@@ -1722,6 +1726,7 @@ impl Scenario {
             batch_wait_weight: 0.0,
             release_control: None,
             reserve_ahead: false,
+            pm_stagger: false,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,

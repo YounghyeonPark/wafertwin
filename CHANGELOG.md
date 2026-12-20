@@ -276,6 +276,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `Scenario.pm_stagger` (schema 0.53.0; CLI `--pm-stagger`, py
+  `pm_stagger=True`): the k-th of a group's n tools starts k/n of the way
+  into each counter- or time-based PM interval instead of at zero, where
+  a group's PMs fall due together. This explains why taking the
+  failures away lowered HVLM's output: failures shifted the tools' PM
+  counters apart. HVLM 90 days, 10 seeds: 2,684 -> 3,030 lots shipped,
+  CT 785 -> 716 h; with it all failures cost +55.0 +/- 6.2 h and 205
+  lots, all PMs +103.2 h.
 - `wafertwin downtime` (Rust `wafertwin_cli::downtime_costs`,
   `DowntimeOptions`, `DowntimeCost`, `Cause`; py `_engine.downtime`):
   the cycle time and lots each cause of downtime (PMs, failures) costs

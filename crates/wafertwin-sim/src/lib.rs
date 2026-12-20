@@ -1483,9 +1483,13 @@ impl<'a> Sim<'a> {
         }
 
         // Initial state and first failures, in Python's order.
+        let stagger = input.scenario.pm_stagger;
         for (gi, ids) in group_tools.into_iter().enumerate() {
             sim.groups[gi].free = ids.clone();
-            for tool in ids {
+            let n = ids.len() as f64;
+            for (k, tool) in ids.into_iter().enumerate() {
+                // the share of each PM interval behind the tool (Scenario::pm_stagger)
+                let done = if stagger { k as f64 / n } else { 0.0 };
                 let mut e = event(0.0, EventKind::ToolState);
                 e.tool_id = Some(sim.tools[tool].id.clone());
                 e.state = Some("IDLE".into());
@@ -1497,9 +1501,19 @@ impl<'a> Sim<'a> {
                 }
                 for (plan, m) in sim.tools[tool].pm.iter().enumerate() {
                     if let Some(every) = m.every_h {
-                        let t = m.first_h.unwrap_or(every) * 60.0;
+                        let mut h = m.first_h.unwrap_or(every);
+                        if done > 0.0 {
+                            h -= every * done;
+                            if h <= 0.0 {
+                                h += every;
+                            }
+                        }
+                        let t = h * 60.0;
                         sim.tools[tool].pm_next[plan] = t;
                         sim.at(t, Action::PmDue { tool, plan });
+                    }
+                    if let Some(every) = m.every_wafers {
+                        sim.tools[tool].wafers_since_pm[plan] = (f64::from(every) * done).floor() as u64;
                     }
                 }
                 sim.schedule_drift_pm(tool, 0.0);
