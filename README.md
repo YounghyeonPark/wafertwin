@@ -1317,6 +1317,20 @@ Reliability and sensors are part of each equipment type in the fab spec:
   The plan makes the one large move (every litho PM dropped) that the
   coordinate search makes type by type and only partly; the search after
   it chases noise of about 1 h.
+
+  PMs counted in wafers are planned too: the planning run gives the
+  wafers a type's tools processed per calendar hour (track-outs x lot
+  size, `PmTuned.wafers_per_h`), the type's most frequent plan is the
+  one of fewest hours at that rate, and the planned hours turn back into
+  wafers at it. 71 of HVLM's 106 types count wafers (1.7 to 32.7 wafers
+  an hour). All PM types, `--from-plan --passes 0`, 3 seeds (25 s): 88
+  `no_ageing`, 17 `no_gain` (the 7 litho types and 10 exponential ones
+  whose ageing test fired by chance); every PM dropped, 3,594 shipped,
+  CT -170.6 +/- 6.5 h on 5 later seeds (as given 2,688 / 784.8 h). This
+  is the model, not advice: SMT2020's PMs are downtime that restores
+  nothing and its failures are random, so a PM can only cost time there.
+  A PM pays in the simulator only with `restoration` or
+  `as_good_as_new` on ageing failures.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

@@ -648,7 +648,11 @@ for the rest.
    as `PmTrial.planned` via the shared `decide`, then factors x start;
    `PmTuned.plans`; joint counts a kept plan as a PM change. HVLM:
    `--passes 0` 7 runs, -12.2 +/- 3.9 h confirmed (tests `tune_pm.rs`
-   *plan*).
+   *plan*). Wafer PMs done 2026-12-20: `wafer_rates` (track-outs x
+   product lot_size, lot id up to `-L`, default 25; / tools / last event
+   h), main plan = fewest hours, `PmTuned.wafers_per_h`; HVLM all types
+   passes 0: 88 no_ageing, 17 no_gain, CT -170.6 h (model: SMT2020 PMs
+   restore nothing; test `a_plan_counts_wafers_*`).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

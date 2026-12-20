@@ -54,8 +54,9 @@ pub struct PmTuning {
     pub target_by_seed: Vec<f64>,
     /// Start from PM plans fitted to a run with the PMs as given (seed
     /// `Options::seed`): failures fitted per type at the restoration of its
-    /// most frequent time-based plan (`wafertwin_analytics::plan_pm`), the
-    /// plan's interval over that plan's as the type's factor (0 for
+    /// most frequent plan by time or wafers (`wafertwin_analytics::plan_pm`;
+    /// wafers turned into hours at the rate the type's tools processed them
+    /// in that run), the plan's interval over that plan's as the type's factor (0 for
     /// `no_gain` and `no_ageing`). The planned factors are tried first and
     /// kept as a change is; the search then tries `factors` times each
     /// type's start (a dropped PM: `factors` as given, 1 included).
@@ -131,9 +132,12 @@ pub struct PmTuned {
     /// With `confirm_seeds`: the PMs as given and the best on those seeds
     /// (the best is feasible against the first).
     pub confirmed: Option<(PmTrial, PmTrial)>,
-    /// With `from_plan`: each planned type's plan (types without a time-based
-    /// plan or a repair time are not planned).
+    /// With `from_plan`: each planned type's plan (types without a repair
+    /// time, or counting wafers on tools that processed none, are not planned).
     pub plans: BTreeMap<String, PmPlan>,
+    /// With `from_plan`: wafers per calendar hour a tool of each type
+    /// processed in the planning run.
+    pub wafers_per_h: BTreeMap<String, f64>,
 }
 
 /// `eq` with its PM intervals by time or wafers times `factor` (0: those
@@ -323,8 +327,11 @@ pub fn tune_pm(
             t.feasible && ct(t) < ct(&trials[reference]) * (1.0 - min_gain)
         })
     };
-    let (start, plans) =
-        if *from_plan { planned_factors(&s, &order, &tool_group, opts)? } else { (current.clone(), BTreeMap::new()) };
+    let (start, plans, wafers_per_h) = if *from_plan {
+        planned_factors(&s, &order, &tool_group, opts)?
+    } else {
+        (current.clone(), BTreeMap::new(), BTreeMap::new())
+    };
     if start != current {
         if let Some(runs) = evaluate(&start, opts.seed, *seeds)? {
             let mut t = trial_of(&start, None, runs, false);
@@ -392,11 +399,35 @@ pub fn tune_pm(
     } else {
         None
     };
-    Ok(PmTuned { trials, best, equipment, confirmed, plans })
+    Ok(PmTuned { trials, best, equipment, confirmed, plans, wafers_per_h })
+}
+
+/// Wafers each equipment type's tools process per calendar hour (mean over
+/// its tools), from the track-outs of `events` (lot sizes by product, the
+/// lot id up to its `-L`), over the time to the last event.
+fn wafer_rates<'a>(
+    s: &'a Setup,
+    events: &[wafertwin_core::SimEvent],
+    key_of: &'a BTreeMap<String, String>,
+) -> BTreeMap<&'a str, f64> {
+    let lot_size: BTreeMap<&str, u32> = s.fab.products.iter().map(|p| (p.id.as_str(), p.lot_size)).collect();
+    let mut wafers: BTreeMap<&str, f64> = BTreeMap::new();
+    for e in events.iter().filter(|e| e.kind == wafertwin_core::EventKind::TrackOut) {
+        let (Some(tool), Some(lot)) = (e.tool_id.as_deref(), e.lot_id.as_deref()) else { continue };
+        let Some(kind) = key_of.get(tool) else { continue };
+        let product = lot.rsplit_once("-L").map_or(lot, |p| p.0);
+        *wafers.entry(kind.as_str()).or_default() += f64::from(lot_size.get(product).copied().unwrap_or(25));
+    }
+    let hours = events.last().map_or(0.0, |e| e.t / 60.0);
+    let mut tools: BTreeMap<&str, f64> = BTreeMap::new();
+    for kind in key_of.values() {
+        *tools.entry(kind.as_str()).or_default() += 1.0;
+    }
+    wafers.into_iter().filter(|_| hours > 0.0).map(|(k, w)| (k, w / (tools[k] * hours))).collect()
 }
 
 /// Factors by type, and the plans they come from.
-type Planned = (BTreeMap<String, f64>, BTreeMap<String, PmPlan>);
+type Planned = (BTreeMap<String, f64>, BTreeMap<String, PmPlan>, BTreeMap<String, f64>);
 
 /// The planned factor of each type in `order` (1 where there is no plan)
 /// and the plans, from failures fitted to one run with the PMs as given.
@@ -408,34 +439,42 @@ fn planned_factors(
 ) -> Result<Planned, BoxError> {
     let mut factors: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
     let mut plans = BTreeMap::new();
-    // per type: (the most frequent time-based plan's interval, duration, restoration, clock), mttr
-    let mut wanted = Vec::new();
-    for (id, _) in order {
-        let eq = &s.fab.equipment[id];
-        let timed = eq.pm.iter().filter(|m| m.at_drift.is_none());
-        if timed.clone().any(|m| m.every_h.is_none()) {
-            continue; // counted in wafers
-        }
-        let (Some(main), Some(mttr)) = (
-            timed.min_by(|a, b| a.every_h.unwrap_or(f64::INFINITY).total_cmp(&b.every_h.unwrap_or(f64::INFINITY))),
-            eq.mttr_h,
-        ) else {
-            continue;
-        };
-        let (r, clock) = match (main.as_good_as_new, main.restoration) {
-            (true, _) => (1.0, PmClock::Stops),
-            (false, Some(r)) => (r, PmClock::Stops),
-            (false, None) => (0.0, PmClock::Runs),
-        };
-        wanted.push((id.clone(), main.every_h.unwrap_or(f64::INFINITY), main.duration_h, r, clock, mttr));
-    }
-    if wanted.is_empty() {
-        return Ok((factors, plans));
+    let can_plan = |id: &String| s.fab.equipment[id].mttr_h.is_some();
+    if !order.iter().any(|o| can_plan(&o.0)) {
+        return Ok((factors, plans, BTreeMap::new()));
     }
     let events = wafertwin_sim::run(s.input(&s.scenario), &s.registry)?;
     let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
     let key_of: BTreeMap<String, String> =
         tool_group.iter().filter_map(|(tool, g)| Some((tool.clone(), eq_of.get(g.as_str())?.to_string()))).collect();
+    let rates = wafer_rates(s, &events, &key_of);
+    // per type: the most frequent plan's interval in hours (wafers at the
+    // type's rate), duration, restoration and clock, and the repair time
+    let mut wanted = Vec::new();
+    for (id, _) in order {
+        let eq = &s.fab.equipment[id];
+        let Some(mttr) = eq.mttr_h else { continue };
+        let rate = rates.get(id.as_str()).copied().unwrap_or(0.0);
+        let hours = |m: &wafertwin_core::Maintenance| match (m.every_h, m.every_wafers) {
+            (Some(h), _) => h,
+            (None, Some(w)) if rate > 0.0 => f64::from(w) / rate,
+            _ => f64::INFINITY,
+        };
+        let Some(main) = eq.pm.iter().filter(|m| m.at_drift.is_none()).min_by(|a, b| hours(a).total_cmp(&hours(b)))
+        else {
+            continue;
+        };
+        let every = hours(main);
+        if !every.is_finite() {
+            continue; // counted in wafers on tools that processed none
+        }
+        let (r, clock) = match (main.as_good_as_new, main.restoration) {
+            (true, _) => (1.0, PmClock::Stops),
+            (false, Some(r)) => (r, PmClock::Stops),
+            (false, None) => (0.0, PmClock::Runs),
+        };
+        wanted.push((id.clone(), every, main.duration_h, r, clock, mttr));
+    }
     let mut fitted: Vec<((u64, bool), Vec<wafertwin_analytics::FailureFit>)> = Vec::new();
     for (id, every, pm_h, r, clock, mttr) in wanted {
         let at = (r.to_bits(), clock == PmClock::Runs);
@@ -466,7 +505,8 @@ fn planned_factors(
         }
         plans.insert(id, plan);
     }
-    Ok((factors, plans))
+    let rates = rates.into_iter().map(|(k, r)| (k.to_string(), r)).collect();
+    Ok((factors, plans, rates))
 }
 
 /// A trial of `runs` (by seed) with their means.

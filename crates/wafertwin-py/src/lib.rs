@@ -1294,7 +1294,7 @@ fn tune_pm(
     let trials: Vec<Value> = tuned.trials.iter().map(pm_trial_js).collect();
     let confirmed = tuned.confirmed.as_ref().map(|(g, b)| json!({"given": pm_trial_js(g), "best": pm_trial_js(b)}));
     Ok(json!({"trials": trials, "best": pm_trial_js(&tuned.best), "equipment": tuned.equipment,
-              "confirmed": confirmed, "plans": tuned.plans})
+              "confirmed": confirmed, "plans": tuned.plans, "wafers_per_h": tuned.wafers_per_h})
     .to_string())
 }
 

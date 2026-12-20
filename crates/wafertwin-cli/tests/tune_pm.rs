@@ -180,3 +180,37 @@ fn a_plan_sets_the_interval_of_a_renewing_pm_and_the_search_goes_on_from_it() {
     let tried: Vec<f64> = tuned.trials[2..].iter().map(|t| t.changed.as_ref().unwrap().1).collect();
     assert_eq!(tried, [0.5 * f, 2.0 * f]);
 }
+
+#[test]
+fn a_plan_counts_wafers_at_the_rate_the_tools_processed_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = spec(dir.path());
+    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for eq in s["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["failure_dist"] = json!("weibull");
+            eq["weibull_shape"] = json!(3.0);
+            eq["mtbf_h"] = json!(30.0);
+            eq["mttr_h"] = json!(8.0);
+            eq["pm"] = json!([{"name": "clean", "every_wafers": 400, "duration_h": 1.0, "as_good_as_new": true}]);
+        }
+    }
+    std::fs::write(&path, s.to_string()).unwrap();
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let tuning = PmTuning::default().with(|t| {
+        t.types = vec!["ETCH".into()];
+        t.from_plan = true;
+        t.passes = 0;
+    });
+    let tuned = tune_pm(&path, &o, &tuning, &mut |_| {}).unwrap();
+    let plan = &tuned.plans["ETCH"];
+    assert_eq!(plan.advice, wafertwin_analytics::PmAdvice::Pm, "{plan:?}");
+    let rate = tuned.wafers_per_h["ETCH"];
+    assert!(rate > 1.0 && rate < 200.0, "{rate}");
+    // planned hours in wafers at that rate, over the 400 given
+    let f = tuned.trials[1].factors["ETCH"];
+    assert!((f - plan.every_h.unwrap() * rate / 400.0).abs() < 1e-12, "{f} vs {plan:?} at {rate}");
+    let every = tuned.best.factors["ETCH"] * 400.0;
+    assert_eq!(tuned.equipment["ETCH"].pm[0].every_wafers, Some(every.round() as u32));
+}

@@ -485,7 +485,8 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 let every = p.every_h.map_or(String::new(), |h| format!(" every {h} h"));
                 let a = p.availability.map_or("-".into(), |a| format!("{a:.3}"));
                 let w = p.availability_without.map_or("-".into(), |a| format!("{a:.3}"));
-                println!("plan {id}: {:?}{every}, availability {a} (without PM {w})", p.advice);
+                let rate = tuned.wafers_per_h.get(id).map_or(String::new(), |r| format!(", {r:.1} wafers/h"));
+                println!("plan {id}: {:?}{every}, availability {a} (without PM {w}){rate}", p.advice);
             }
             let changed: Vec<String> =
                 tuned.best.factors.iter().filter(|f| *f.1 != 1.0).map(|(id, f)| format!("{id} x {:.3}", f)).collect();

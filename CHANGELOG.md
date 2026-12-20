@@ -276,6 +276,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-pm --from-plan` plans PMs counted in wafers at the rate the
+  type's tools processed them in the planning run (`PmTuned.wafers_per_h`,
+  py `wafers_per_h`). HVLM, all 105 PM types: 88 `no_ageing`, 17
+  `no_gain`.
 - `tune-pm --from-plan` (py `tune_pm(from_plan=True)`,
   `PmTuning.from_plan`): the search starts from PM plans fitted to a run
   with the PMs as given; `PmTrial.planned`, `PmTuned.plans`. HVLM: the

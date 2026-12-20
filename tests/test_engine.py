@@ -631,6 +631,7 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert [t["planned"] for t in planned["trials"]] == [False, True]
     assert planned["plans"]["ETCH"]["advice"] in ("no_gain", "no_ageing")
     assert planned["trials"][1]["factors"]["ETCH"] == 0.0
+    assert planned["wafers_per_h"]["ETCH"] > 0
 
 
 def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
