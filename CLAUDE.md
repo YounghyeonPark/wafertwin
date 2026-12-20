@@ -671,7 +671,9 @@ for the rest.
    (first due first_h - k/n x every, + every if <= 0); off: unchanged,
    goldens hold (tests `crates/wafertwin-sim/tests/stagger.rs`). HVLM 10
    seeds: 2,684 / 785 h -> 3,030 / 716 h; failures all +55.0 h, 205
-   lots, no row negative; PMs all +103.2 h (types sum 37.6 h).
+   lots, no row negative; PMs all +103.2 h (types sum 37.6 h). PM
+   searches staggered (README): all-types plan -103.6 h (was -170.6),
+   litho plan -6.5 +/- 9.5 h (was -12.2), litho tune-pm -2.7 h.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

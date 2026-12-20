@@ -1331,6 +1331,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   nothing and its failures are random, so a PM can only cost time there.
   A PM pays in the simulator only with `restoration` or
   `as_good_as_new` on ageing failures.
+
+  These searches ran with every tool's PMs starting together, as the
+  spec gives them (see `--pm-stagger` below). With the PM phases
+  staggered, HVLM 90 days, 3 seeds, confirmed on 5 later seeds, paired:
+
+  | search | PMs together | staggered |
+  | --- | --- | --- |
+  | as given (shipped / CT h) | 2,688 / 784.8 | 3,025 / 717.8 |
+  | litho, tune-pm (129 runs) | -7.8 h | -2.7 +/- 5.4 h (1 change) |
+  | litho, `--from-plan --passes 0` | -12.2 +/- 3.9 h | -6.5 +/- 9.5 h |
+  | all types, `--from-plan --passes 0` | -170.6 +/- 6.5 h | -103.6 +/- 20.2 h |
+
+  Without PMs the line is the same either way (3,594 shipped, CT 611-614
+  h); about 40 % of the gain from dropping every PM, and half the litho
+  gain, was the PMs falling due together. The litho plan is no longer
+  clearly better than the PMs as given.
 - `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N]`
   (Rust `wafertwin_cli::downtime_costs`, Python `_engine.downtime`) prices
   each cause of downtime: it takes the PMs (by time or wafers; drift

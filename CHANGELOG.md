@@ -283,7 +283,9 @@ below record schema and project milestones.
   failures away lowered HVLM's output: failures shifted the tools' PM
   counters apart. HVLM 90 days, 10 seeds: 2,684 -> 3,030 lots shipped,
   CT 785 -> 716 h; with it all failures cost +55.0 +/- 6.2 h and 205
-  lots, all PMs +103.2 h.
+  lots, all PMs +103.2 h. The PM searches with it: dropping every PM
+  -103.6 +/- 20.2 h (was -170.6), the litho plan -6.5 +/- 9.5 h (was
+  -12.2 +/- 3.9).
 - `wafertwin downtime` (Rust `wafertwin_cli::downtime_costs`,
   `DowntimeOptions`, `DowntimeCost`, `Cause`; py `_engine.downtime`):
   the cycle time and lots each cause of downtime (PMs, failures) costs
