@@ -1331,6 +1331,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   nothing and its failures are random, so a PM can only cost time there.
   A PM pays in the simulator only with `restoration` or
   `as_good_as_new` on ageing failures.
+- `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N]`
+  (Rust `wafertwin_cli::downtime_costs`, Python `_engine.downtime`) prices
+  each cause of downtime: it takes the PMs (by time or wafers; drift
+  plans stay) or the failures away from each equipment type in turn, and
+  from all types at once, and runs the line on the same seeds. Per cause
+  and type: the cycle time the cause adds and the lots it costs, paired
+  by seed with 95 % intervals. Each tool draws its own random numbers,
+  so the other tools see the same ones; still a change makes a run
+  diverge, so every row shares the baseline's noise. HVLM 90 days:
+
+  | cause | seeds | all types: CT h | shipped | single types above 0 | sum of single types |
+  | --- | --- | --- | --- | --- | --- |
+  | PMs | 3 | +175.6 +/- 6.2 | +940 | 10 of 105 (+/- 6.4 h) | +166.4 h |
+  | PMs | 10 | +172.6 +/- 3.1 | +906 +/- 41 | 19 (+/- 3.0 h) | +162.0 h |
+  | failures | 3 | +6.1 +/- 8.8 | -45 | 3 (+/- 7.2 h) | +110.4 h |
+  | failures | 10 | +3.0 +/- 4.8 | -69.6 +/- 38.1 | 4 (+/- 3.3 h) | +79.0 h |
+
+  PMs cost about 1.5 h of cycle time a type and add up: no single type
+  stands out (the most, WE_FE_83, 7.7 +/- 3.9 h on 10 seeds). Failures
+  cost nothing in all: taken from every type the line ships 70 lots
+  fewer, and taken from Planar_BE_75, WE_FE_108, DE_FE_86, TF_FE_104 or
+  Diffusion_FE_120 alone it ships fewer too (paired intervals below 0).
+  Not explained yet. The single-type rows sum to more than the all-types
+  row because each carries the baseline's noise, about +1 h here.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

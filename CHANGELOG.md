@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin downtime` (Rust `wafertwin_cli::downtime_costs`,
+  `DowntimeOptions`, `DowntimeCost`, `Cause`; py `_engine.downtime`):
+  the cycle time and lots each cause of downtime (PMs, failures) costs
+  per equipment type, by taking it away on the same seeds. HVLM: all PMs
+  +172.6 +/- 3.1 h, all failures +3.0 +/- 4.8 h with 70 lots fewer
+  shipped without them (not explained yet).
 - `tune-pm --from-plan` plans PMs counted in wafers at the rate the
   type's tools processed them in the planning run (`PmTuned.wafers_per_h`,
   py `wafers_per_h`). HVLM, all 105 PM types: 88 `no_ageing`, 17

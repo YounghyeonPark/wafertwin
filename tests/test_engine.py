@@ -596,6 +596,25 @@ def test_low_level_errors_and_the_whole_run(tmp_path):
         assert (tmp_path / name).stat().st_size > 0
 
 
+def test_downtime_prices_each_cause(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for eq in spec["equipment"]:
+        if eq["id"] == "ETCH":
+            eq["pm"] = [{"name": "clean", "every_h": 8.0, "duration_h": 2.0}]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    seen = []
+    d = json.loads(e.downtime(str(path), causes=["pm"], seeds=2, progress=seen.append, horizon_h=24.0 * 10))
+    assert [json.loads(s) for s in seen] == d["costs"]
+    (etch,) = d["costs"]
+    assert etch["type"] == "ETCH" and etch["cause"] == "pm" and etch["tools"] == 3
+    assert etch["cycle_time_h"] > 0 and [r["seed"] for r in etch["runs"]] == [0, 1]
+    assert d["baseline"]["cycle_time_h"] > 0
+    with pytest.raises(ValueError, match="causes"):
+        e.downtime(str(path), causes=["setups"])
+
+
 def test_tune_pm_searches_pm_intervals(tmp_path):
     spec = json.loads(SPEC.read_text())
     for eq in spec["equipment"]:

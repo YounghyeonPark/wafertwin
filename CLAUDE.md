@@ -653,6 +653,16 @@ for the rest.
    h), main plan = fewest hours, `PmTuned.wafers_per_h`; HVLM all types
    passes 0: 88 no_ageing, 17 no_gain, CT -170.6 h (model: SMT2020 PMs
    restore nothing; test `a_plan_counts_wafers_*`).
+   Downtime done 2026-12-20 (no schema change): `downtime_costs`
+   (src/downtime.rs; `Cause` Pm | Failures, `remove`: PM plans by time
+   or wafers dropped, failures = mtbf_h None; cases = all types (when > 1)
+   + each type per cause; jobs (case, seed) flat in thread chunks via
+   `run_once`; costs = paired base - without (CT), without - base
+   (shipped); sorted cause, all first, CT desc), CLI `downtime`, py
+   `_engine.downtime` (tests `tests/downtime.rs`). HVLM 10 seeds: PMs all
+   +172.6 h, types ~1.5 h each, additive; failures all +3.0 +/- 4.8 h,
+   shipped -69.6 +/- 38.1 (open: removing failures lowers output, also
+   alone on Planar_BE_75, WE_FE_108, DE_FE_86, TF_FE_104, Diffusion_FE_120).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

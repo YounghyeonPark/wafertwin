@@ -1298,6 +1298,67 @@ fn tune_pm(
     .to_string())
 }
 
+/// `wafertwin downtime`: what each cause of downtime costs. Takes the PMs
+/// (by time or wafers) or the failures away from each equipment type in
+/// turn, and from all at once, on the same `seeds` seeds; returns JSON
+/// `{"baseline": {...}, "costs": [...]}`, each cost with `type` (None: all
+/// types), `cause`, `tools`, `cycle_time_h` (with minus without, paired),
+/// `shipped` (without minus with) and their `ci95`. `types` and `causes`
+/// ("pm", "failures") default to all; `progress` gets each cost's JSON as
+/// it ends, an exception there is raised after the runs. The other
+/// keywords are those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, types=None, causes=None, seeds=3, progress=None, **kwargs))]
+fn downtime(
+    py: Python<'_>,
+    spec: &str,
+    types: Option<Vec<String>>,
+    causes: Option<Vec<String>>,
+    seeds: u32,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let causes: Vec<wafertwin_cli::Cause> = causes
+        .unwrap_or_default()
+        .iter()
+        .map(|c| c.parse().map_err(|e: String| PyValueError::new_err(format!("causes: {e}"))))
+        .collect::<PyResult<_>>()?;
+    let options = wafertwin_cli::DowntimeOptions::default().with(|o| {
+        o.types = types.unwrap_or_default();
+        o.causes = causes;
+        o.seeds = seeds;
+    });
+    let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
+        runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
+    };
+    let cost_js = |c: &wafertwin_cli::DowntimeCost| {
+        json!({"type": c.type_id, "cause": c.cause.name(), "tools": c.tools,
+               "cycle_time_h": c.cycle_time_h, "shipped": c.shipped,
+               "ci95": {"cycle_time_h": c.cycle_time_ci95, "shipped": c.shipped_ci95},
+               "runs": runs_js(&c.runs)})
+    };
+    let mut failed: Option<PyErr> = None;
+    let done = py.detach(|| {
+        let mut report = |c: &wafertwin_cli::DowntimeCost| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = cost_js(c).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::downtime_costs(Path::new(spec), &opts, &options, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let d = done.map_err(|e| PyValueError::new_err(format!("downtime: {e}")))?;
+    let costs: Vec<Value> = d.costs.iter().map(cost_js).collect();
+    Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
+              "costs": costs})
+    .to_string())
+}
+
 /// `wafertwin tune-joint`: searches PM intervals and the release-control
 /// limit in turn against one output target (`1 - max_loss` of the spec's
 /// PMs without control) and returns the baseline, the target, the rounds
@@ -1437,6 +1498,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sensor_catalog, m)?)?;
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
     m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
+    m.add_function(wrap_pyfunction!(downtime, m)?)?;
     m.add_function(wrap_pyfunction!(tune_joint, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;

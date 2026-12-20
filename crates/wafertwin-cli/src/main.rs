@@ -16,6 +16,8 @@
 //! [--out EQUIPMENT.json]
 //! [run options]`
 //!
+//! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]`
+//!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
@@ -186,6 +188,15 @@ Prints the baseline, each trial with its round, and the PMs and limit found.
 the best again on M later seeds, with their paired differences.
 --baseline-seeds B runs the baseline on at least B seeds (default: the most a
 trial may get); trials are compared with it seed by seed.
+
+       wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]
+
+Prices each cause of downtime: takes the PMs (by time or wafers) or the
+failures away from each equipment type in turn, and from all types at once,
+and runs the line on the same N seeds (default 3). Prints per cause and type
+the cycle time the cause adds and the lots it costs (paired by seed, 95 %
+intervals), all types first, then most cycle time first. Each tool draws its
+own random numbers, so the other tools see the same ones.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -410,6 +421,71 @@ fn tune(args: &[String]) -> ExitCode {
                 None => println!("no limit ships enough"),
             }
             println!("shortest lead time: {}", line(&tuned.best).trim_start());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `wafertwin downtime`: what each cause of downtime costs.
+fn downtime(args: &[String]) -> ExitCode {
+    let mut options = wafertwin_cli::DowntimeOptions::default();
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let list = |s: String| s.split(',').filter(|x| !x.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            match a.as_str() {
+                "--types" => options.types = list(v()?),
+                "--causes" => {
+                    options.causes = list(v()?)
+                        .iter()
+                        .map(|x| x.parse().map_err(|e| format!("--causes: {e}")))
+                        .collect::<Result<_, _>>()?;
+                }
+                "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+    let line = |c: &wafertwin_cli::DowntimeCost| {
+        format!(
+            "{:>9} {:>24} {:>5} tools  cycle time {:>8} h  shipped {:>+7.1}{}",
+            c.cause.name(),
+            c.type_id.as_deref().unwrap_or("all types"),
+            c.tools,
+            c.cycle_time_h.map_or("-".into(), |x| format!("{x:+.1}{}", pm(c.cycle_time_ci95, 1))),
+            c.shipped,
+            pm(c.shipped_ci95, 1),
+        )
+    };
+    let mut seen = 0usize;
+    match wafertwin_cli::downtime_costs(&spec, &opts, &options, &mut |_| seen += 1) {
+        Ok(d) => {
+            println!(
+                "as given: shipped {:.1}, cycle time {} h ({} seeds, {} cases)",
+                d.shipped(),
+                d.cycle_time_h().map_or("-".into(), |x| format!("{x:.1}")),
+                d.baseline.len(),
+                seen
+            );
+            for c in &d.costs {
+                println!("{}", line(c));
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -692,6 +768,7 @@ fn main() -> ExitCode {
         Some("tune") => return tune(&args[1..]),
         Some("tune-pm") => return tune_pms(&args[1..]),
         Some("tune-joint") => return tune_joints(&args[1..]),
+        Some("downtime") => return downtime(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {
