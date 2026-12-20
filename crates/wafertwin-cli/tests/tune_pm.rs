@@ -127,3 +127,56 @@ fn a_change_is_kept_only_when_clearly_better() {
     let most = again.trials.iter().map(|t| t.runs.len()).max().unwrap() as u64;
     assert_eq!(again.confirmed.unwrap().0.runs[0].seed, most);
 }
+
+#[test]
+fn a_plan_drops_pms_that_restore_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = PmTuning::default().with(|t| {
+        t.from_plan = true;
+        t.passes = 0;
+        t.confirm_seeds = 1;
+    });
+    let tuned = tune_pm(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap();
+    // the PMs as given, then the plan's
+    assert_eq!(tuned.trials.len(), 2);
+    let planned = &tuned.trials[1];
+    assert!(planned.planned && planned.changed.is_none() && !tuned.trials[0].planned);
+    // PMs without restoration only cost time: no plan keeps them
+    assert!(tuned.plans.keys().eq(["CMP", "ETCH"].iter()), "{:?}", tuned.plans);
+    assert!(planned.factors.values().all(|&f| f == 0.0), "{planned:?}");
+    assert!(planned.cycle_time_h < tuned.trials[0].cycle_time_h);
+    assert!(tuned.best.planned && tuned.equipment["ETCH"].pm.is_empty());
+    assert!(tuned.confirmed.as_ref().unwrap().1.planned);
+}
+
+#[test]
+fn a_plan_sets_the_interval_of_a_renewing_pm_and_the_search_goes_on_from_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = spec(dir.path());
+    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for eq in s["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["failure_dist"] = json!("weibull");
+            eq["weibull_shape"] = json!(3.0);
+            eq["mtbf_h"] = json!(30.0);
+            eq["mttr_h"] = json!(8.0);
+            eq["pm"] = json!([{"name": "clean", "every_h": 16.0, "duration_h": 1.0, "as_good_as_new": true}]);
+        }
+    }
+    std::fs::write(&path, s.to_string()).unwrap();
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let tuning = PmTuning::default().with(|t| {
+        t.types = vec!["ETCH".into()];
+        t.factors = vec![0.5, 2.0];
+        t.from_plan = true;
+    });
+    let tuned = tune_pm(&path, &o, &tuning, &mut |_| {}).unwrap();
+    let plan = &tuned.plans["ETCH"];
+    assert_eq!(plan.advice, wafertwin_analytics::PmAdvice::Pm, "{plan:?}");
+    let f = tuned.trials[1].factors["ETCH"];
+    assert_eq!(f, plan.every_h.unwrap() / 16.0);
+    // the factors multiply the planned one
+    let tried: Vec<f64> = tuned.trials[2..].iter().map(|t| t.changed.as_ref().unwrap().1).collect();
+    assert_eq!(tried, [0.5 * f, 2.0 * f]);
+}

@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use wafertwin_analytics::{FitOptions, PmAdvice, PmClock, PmPlan, PmPlanOptions, fit_failures_with, plan_pm};
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Options, Run, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of, seed_gap, setup,
-    shipped_mean,
+    BoxError, Options, Run, Setup, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of, seed_gap,
+    setup, shipped_mean,
 };
 
 /// What [`tune_pm`] searches, and how.
@@ -51,6 +52,14 @@ pub struct PmTuning {
     /// with the runs they come from, before `target_shipped` (which the
     /// confirmation still uses).
     pub target_by_seed: Vec<f64>,
+    /// Start from PM plans fitted to a run with the PMs as given (seed
+    /// `Options::seed`): failures fitted per type at the restoration of its
+    /// most frequent time-based plan (`wafertwin_analytics::plan_pm`), the
+    /// plan's interval over that plan's as the type's factor (0 for
+    /// `no_gain` and `no_ageing`). The planned factors are tried first and
+    /// kept as a change is; the search then tries `factors` times each
+    /// type's start (a dropped PM: `factors` as given, 1 included).
+    pub from_plan: bool,
 }
 
 impl Default for PmTuning {
@@ -66,6 +75,7 @@ impl Default for PmTuning {
             max_seeds: 0,
             target_shipped: None,
             target_by_seed: Vec::new(),
+            from_plan: false,
         }
     }
 }
@@ -85,8 +95,11 @@ impl PmTuning {
 pub struct PmTrial {
     /// The factor on each tuned type's PM intervals (1: as given; 0: dropped).
     pub factors: BTreeMap<String, f64>,
-    /// The type and factor this trial changed from the best so far (`None`: the PMs as given).
+    /// The type and factor this trial changed from the best so far (`None`:
+    /// the PMs as given, or the plan's).
     pub changed: Option<(String, f64)>,
+    /// The planned factors (`PmTuning::from_plan`).
+    pub planned: bool,
     /// Lots shipped (mean over the seeds, rounded).
     pub shipped: usize,
     /// Mean cycle time, hours (mean over the seeds).
@@ -118,6 +131,9 @@ pub struct PmTuned {
     /// With `confirm_seeds`: the PMs as given and the best on those seeds
     /// (the best is feasible against the first).
     pub confirmed: Option<(PmTrial, PmTrial)>,
+    /// With `from_plan`: each planned type's plan (types without a time-based
+    /// plan or a repair time are not planned).
+    pub plans: BTreeMap<String, PmPlan>,
 }
 
 /// `eq` with its PM intervals by time or wafers times `factor` (0: those
@@ -182,6 +198,7 @@ pub fn tune_pm(
         max_seeds,
         target_shipped,
         target_by_seed,
+        from_plan,
     } = tuning;
     let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(max_loss) {
@@ -261,11 +278,78 @@ pub fn tune_pm(
     trials.push(given);
     let mut best = 0;
     let ct = |t: &PmTrial| t.cycle_time_h.unwrap_or(f64::INFINITY);
+    // whether `t` beats `trials[reference]` (and ships enough); sets t.feasible
+    let decide = |t: &mut PmTrial, reference: usize, trials: &mut Vec<PmTrial>| -> Result<bool, BoxError> {
+        let tried = t.factors.clone();
+        Ok(if adaptive {
+            loop {
+                let n = t.runs.len();
+                extend(&mut trials[reference], n)?;
+                extend(&mut trials[0], n)?;
+                let (r, g) = (&trials[reference].runs[..n], &trials[0].runs[..n]);
+                let (ds, hs, loss) = match target_shipped {
+                    _ if by_seed => {
+                        let (d, h) = seed_gap(&t.runs, target_by_seed);
+                        (d, h, 0.0)
+                    }
+                    Some(x) => (shipped_mean(&t.runs), ci95_of(&t.runs, |r| Some(r.shipped as f64)), *x),
+                    None => {
+                        let (d, h) = paired_difference(g, &t.runs, |r| Some(r.shipped as f64)).expect("the same seeds");
+                        (d, h, -max_loss * shipped_mean(g))
+                    }
+                };
+                t.feasible = ds >= loss;
+                let cut = -min_gain * mean_of(r.iter().map(|r| r.cycle_time_h)).unwrap_or(f64::INFINITY);
+                let Some((dc, hc)) = paired_difference(r, &t.runs, |r| r.cycle_time_h) else { break false };
+                let clearly_better = hc.is_some_and(|h| dc + h < cut);
+                let not_better = hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut));
+                let shipping_clear = clear_of(ds, hs, loss);
+                if not_better || (shipping_clear && !t.feasible) {
+                    break false;
+                }
+                if clearly_better && shipping_clear {
+                    break true;
+                }
+                if n >= *max_seeds as usize {
+                    break clearly_better && t.feasible;
+                }
+                let more = (*seeds).min(*max_seeds - n as u32);
+                t.runs.extend(evaluate(&tried, opts.seed + n as u64, more)?.expect("fits"));
+                refresh(t);
+            }
+        } else {
+            t.feasible =
+                if by_seed { seed_gap(&t.runs, target_by_seed).0 >= 0.0 } else { shipped_mean(&t.runs) >= target };
+            t.feasible && ct(t) < ct(&trials[reference]) * (1.0 - min_gain)
+        })
+    };
+    let (start, plans) =
+        if *from_plan { planned_factors(&s, &order, &tool_group, opts)? } else { (current.clone(), BTreeMap::new()) };
+    if start != current {
+        if let Some(runs) = evaluate(&start, opts.seed, *seeds)? {
+            let mut t = trial_of(&start, None, runs, false);
+            t.planned = true;
+            let better = decide(&mut t, 0, &mut trials)?;
+            progress(&t);
+            trials.push(t);
+            if better {
+                best = trials.len() - 1;
+                current.clone_from(&start);
+            }
+        }
+    }
     for _ in 0..*passes {
         let mut kept = false;
         for (id, _) in &order {
             let mut pick: Option<usize> = None;
-            for &f in factors {
+            let base = start[id];
+            let mut tries: Vec<f64> = if base > 0.0 {
+                factors.iter().map(|f| f * base).collect()
+            } else {
+                factors.iter().copied().filter(|&f| f > 0.0).chain(std::iter::once(1.0)).collect()
+            };
+            tries.dedup();
+            for f in tries {
                 if f == current[id] {
                     continue;
                 }
@@ -273,54 +357,8 @@ pub fn tune_pm(
                 tried.insert(id.clone(), f);
                 let Some(runs) = evaluate(&tried, opts.seed, *seeds)? else { continue };
                 let mut t = trial_of(&tried, Some((id.clone(), f)), runs, false);
-                let better = if adaptive {
-                    let reference = pick.unwrap_or(best);
-                    loop {
-                        let n = t.runs.len();
-                        extend(&mut trials[reference], n)?;
-                        extend(&mut trials[0], n)?;
-                        let (r, g) = (&trials[reference].runs[..n], &trials[0].runs[..n]);
-                        let (ds, hs, loss) = match target_shipped {
-                            _ if by_seed => {
-                                let (d, h) = seed_gap(&t.runs, target_by_seed);
-                                (d, h, 0.0)
-                            }
-                            Some(x) => (shipped_mean(&t.runs), ci95_of(&t.runs, |r| Some(r.shipped as f64)), *x),
-                            None => {
-                                let (d, h) =
-                                    paired_difference(g, &t.runs, |r| Some(r.shipped as f64)).expect("the same seeds");
-                                (d, h, -max_loss * shipped_mean(g))
-                            }
-                        };
-                        t.feasible = ds >= loss;
-                        let cut = -min_gain * mean_of(r.iter().map(|r| r.cycle_time_h)).unwrap_or(f64::INFINITY);
-                        let Some((dc, hc)) = paired_difference(r, &t.runs, |r| r.cycle_time_h) else { break false };
-                        let clearly_better = hc.is_some_and(|h| dc + h < cut);
-                        let not_better = hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut));
-                        let shipping_clear = clear_of(ds, hs, loss);
-                        if not_better || (shipping_clear && !t.feasible) {
-                            break false;
-                        }
-                        if clearly_better && shipping_clear {
-                            break true;
-                        }
-                        if n >= *max_seeds as usize {
-                            break clearly_better && t.feasible;
-                        }
-                        let more = (*seeds).min(*max_seeds - n as u32);
-                        t.runs.extend(evaluate(&tried, opts.seed + n as u64, more)?.expect("fits"));
-                        refresh(&mut t);
-                    }
-                } else {
-                    t.feasible = if by_seed {
-                        seed_gap(&t.runs, target_by_seed).0 >= 0.0
-                    } else {
-                        shipped_mean(&t.runs) >= target
-                    };
-                    t.feasible
-                        && ct(&t) < ct(&trials[best]) * (1.0 - min_gain)
-                        && pick.is_none_or(|p| ct(&t) < ct(&trials[p]))
-                };
+                let reference = pick.unwrap_or(best);
+                let better = decide(&mut t, reference, &mut trials)?;
                 progress(&t);
                 trials.push(t);
                 if better {
@@ -347,13 +385,88 @@ pub fn tune_pm(
         given.feasible = target_shipped.is_none_or(|x| shipped_mean(&given.runs) >= x);
         let again = evaluate(&best.factors, from, *confirm_seeds)?.expect("tried before");
         let mut again = trial_of(&best.factors, best.changed.clone(), again, false);
+        again.planned = best.planned;
         let need = target_shipped.unwrap_or((1.0 - max_loss) * shipped_mean(&given.runs));
         again.feasible = shipped_mean(&again.runs) >= need;
         Some((given, again))
     } else {
         None
     };
-    Ok(PmTuned { trials, best, equipment, confirmed })
+    Ok(PmTuned { trials, best, equipment, confirmed, plans })
+}
+
+/// Factors by type, and the plans they come from.
+type Planned = (BTreeMap<String, f64>, BTreeMap<String, PmPlan>);
+
+/// The planned factor of each type in `order` (1 where there is no plan)
+/// and the plans, from failures fitted to one run with the PMs as given.
+fn planned_factors(
+    s: &Setup,
+    order: &[(String, f64)],
+    tool_group: &BTreeMap<String, String>,
+    opts: &Options,
+) -> Result<Planned, BoxError> {
+    let mut factors: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
+    let mut plans = BTreeMap::new();
+    // per type: (the most frequent time-based plan's interval, duration, restoration, clock), mttr
+    let mut wanted = Vec::new();
+    for (id, _) in order {
+        let eq = &s.fab.equipment[id];
+        let timed = eq.pm.iter().filter(|m| m.at_drift.is_none());
+        if timed.clone().any(|m| m.every_h.is_none()) {
+            continue; // counted in wafers
+        }
+        let (Some(main), Some(mttr)) = (
+            timed.min_by(|a, b| a.every_h.unwrap_or(f64::INFINITY).total_cmp(&b.every_h.unwrap_or(f64::INFINITY))),
+            eq.mttr_h,
+        ) else {
+            continue;
+        };
+        let (r, clock) = match (main.as_good_as_new, main.restoration) {
+            (true, _) => (1.0, PmClock::Stops),
+            (false, Some(r)) => (r, PmClock::Stops),
+            (false, None) => (0.0, PmClock::Runs),
+        };
+        wanted.push((id.clone(), main.every_h.unwrap_or(f64::INFINITY), main.duration_h, r, clock, mttr));
+    }
+    if wanted.is_empty() {
+        return Ok((factors, plans));
+    }
+    let events = wafertwin_sim::run(s.input(&s.scenario), &s.registry)?;
+    let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
+    let key_of: BTreeMap<String, String> =
+        tool_group.iter().filter_map(|(tool, g)| Some((tool.clone(), eq_of.get(g.as_str())?.to_string()))).collect();
+    let mut fitted: Vec<((u64, bool), Vec<wafertwin_analytics::FailureFit>)> = Vec::new();
+    for (id, every, pm_h, r, clock, mttr) in wanted {
+        let at = (r.to_bits(), clock == PmClock::Runs);
+        if !fitted.iter().any(|f| f.0 == at) {
+            let o = FitOptions::default().with(|o| {
+                o.pm_clock = clock;
+                o.restoration = Some(r);
+            });
+            fitted.push((at, fit_failures_with(&events, Some(&key_of), &o)?));
+        }
+        let fits = &fitted.iter().find(|f| f.0 == at).expect("fitted").1;
+        let Some(fit) = fits.iter().find(|f| f.key == id) else { continue };
+        let plan = plan_pm(
+            fit,
+            &PmPlanOptions::new(mttr, pm_h).with(|o| {
+                o.restoration = Some(r);
+                o.pm_clock = clock;
+                o.seed = opts.seed;
+            }),
+        );
+        let f = match (plan.advice, plan.every_h) {
+            (PmAdvice::Pm, Some(h)) => h / every,
+            (PmAdvice::NoGain | PmAdvice::NoAgeing, _) => 0.0,
+            _ => 1.0,
+        };
+        if scale_pm(&s.fab.equipment[&id], f).is_some() {
+            factors.insert(id.clone(), f);
+        }
+        plans.insert(id, plan);
+    }
+    Ok((factors, plans))
 }
 
 /// A trial of `runs` (by seed) with their means.
@@ -363,7 +476,8 @@ fn trial_of(
     runs: Vec<Run>,
     feasible: bool,
 ) -> PmTrial {
-    let mut t = PmTrial { factors: factors.clone(), changed, shipped: 0, cycle_time_h: None, feasible, runs };
+    let mut t =
+        PmTrial { factors: factors.clone(), changed, planned: false, shipped: 0, cycle_time_h: None, feasible, runs };
     refresh(&mut t);
     t
 }

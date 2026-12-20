@@ -331,6 +331,7 @@ def tune_pm(
     confirm_seeds: int = 0,
     progress: Callable[[str], object] | None = None,
     max_seeds: int = 0,
+    from_plan: bool = False,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

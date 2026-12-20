@@ -1228,7 +1228,8 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
     let runs: Vec<Value> =
         t.runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect();
     json!({
-        "factors": t.factors, "changed": t.changed, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
+        "factors": t.factors, "changed": t.changed, "planned": t.planned, "shipped": t.shipped,
+        "cycle_time_h": t.cycle_time_h,
         "feasible": t.feasible, "runs": runs,
         "ci95": {"shipped": t.ci95(|r| Some(r.shipped as f64)), "cycle_time_h": t.ci95(|r| r.cycle_time_h)},
     })
@@ -1238,12 +1239,13 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// simulation only and returns the trials, the best one and the tuned
 /// equipment types (id -> type) as JSON. `types` (default: all with PMs by
 /// time or wafers) and `factors` (default 0, 0.5, 0.75, 1.5, 2, 3) as in
-/// `wafertwin_cli::PmTuning`, as is `max_seeds` (seeds added while a
-/// change is unclear); `progress` gets each trial's JSON as it ends,
+/// `wafertwin_cli::PmTuning`, as are `max_seeds` (seeds added while a
+/// change is unclear) and `from_plan` (start from PM plans fitted to a run
+/// with the PMs as given; `plans` in the result); `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1257,10 +1259,12 @@ fn tune_pm(
     confirm_seeds: u32,
     progress: Option<Py<PyAny>>,
     max_seeds: u32,
+    from_plan: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
     let tuning = wafertwin_cli::PmTuning::default().with(|t| {
+        t.from_plan = from_plan;
         t.types = types.unwrap_or_default();
         if let Some(f) = factors {
             t.factors = f;
@@ -1290,7 +1294,7 @@ fn tune_pm(
     let trials: Vec<Value> = tuned.trials.iter().map(pm_trial_js).collect();
     let confirmed = tuned.confirmed.as_ref().map(|(g, b)| json!({"given": pm_trial_js(g), "best": pm_trial_js(b)}));
     Ok(json!({"trials": trials, "best": pm_trial_js(&tuned.best), "equipment": tuned.equipment,
-              "confirmed": confirmed})
+              "confirmed": confirmed, "plans": tuned.plans})
     .to_string())
 }
 

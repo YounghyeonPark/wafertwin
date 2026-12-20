@@ -626,6 +626,11 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     adaptive = json.loads(e.tune_pm(str(path), factors=[3.0], seeds=2, max_seeds=6, horizon_h=24.0 * 10))
     assert all(len(t["runs"]) in (2, 4, 6) for t in adaptive["trials"])
     assert adaptive["best"]["factors"]["ETCH"] == 3.0
+    # from a plan fitted to a run: a PM restoring nothing is dropped at once
+    planned = json.loads(e.tune_pm(str(path), from_plan=True, passes=0, horizon_h=24.0 * 10))
+    assert [t["planned"] for t in planned["trials"]] == [False, True]
+    assert planned["plans"]["ETCH"]["advice"] in ("no_gain", "no_ageing")
+    assert planned["trials"][1]["factors"]["ETCH"] == 0.0
 
 
 def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):

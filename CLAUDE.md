@@ -639,6 +639,16 @@ for the rest.
    repair, 1 h PM: 0.967 vs sim 0.970. HVLM litho: all no_gain, CT
    -8.1 +/- 2.4 h (5 seeds) vs tune-pm -9.3 +/- 8.4 (tests
    `reliability.rs` *planned_pm*, *no_plan*).
+   Warm start done 2026-12-20 (no schema change): `PmTuning.from_plan`
+   (CLI `--from-plan`, py `from_plan`): `planned_factors` (one sim with
+   events at opts.seed; per type the most frequent time plan's
+   restoration: as_good_as_new 1 / restoration r stops / none 0 runs;
+   fits per (r, clock) keyed by equipment type; factor = every_h / that
+   plan's, 0 for no_gain/no_ageing, 1 for no_fit or wafer plans) tried
+   as `PmTrial.planned` via the shared `decide`, then factors x start;
+   `PmTuned.plans`; joint counts a kept plan as a PM change. HVLM:
+   `--passes 0` 7 runs, -12.2 +/- 3.9 h confirmed (tests `tune_pm.rs`
+   *plan*).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

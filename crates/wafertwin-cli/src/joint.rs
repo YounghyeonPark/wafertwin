@@ -192,7 +192,7 @@ pub fn tune_joint(
         } else {
             None
         };
-        let pm_changed = pm_tuned.as_ref().is_some_and(|p| p.best.changed.is_some());
+        let pm_changed = pm_tuned.as_ref().is_some_and(|p| p.best.changed.is_some() || p.best.planned);
         if let Some(p) = &pm_tuned {
             equipment.extend(p.equipment.clone());
         }

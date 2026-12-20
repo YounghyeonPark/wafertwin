@@ -1294,6 +1294,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   mean when stopped (the first version) kept a change that shipped 1 %
   too few on the confirmation. The sequential search spends its seeds
   where they decide something.
+
+  `--from-plan` (py `from_plan=True`, `PmTuning.from_plan`) starts the
+  search from PM plans: it runs the PMs as given once, fits failures per
+  type at the restoration of the type's most frequent time-based plan
+  and plans its interval (`plan_pm`, below). The plan's interval over
+  that plan's is the type's factor (0 for `no_gain` / `no_ageing`; all
+  of the type's plans scale with it). The planned factors are tried as
+  one trial right after the PMs as given and kept as a change is; the
+  factors then multiply each type's planned one. `--passes 0` only
+  checks the plan. HVLM litho (all `no_gain`), 3 seeds, confirmed on 5
+  later seeds, paired:
+
+  | search | runs | result |
+  | --- | --- | --- |
+  | tune-pm, 3 seeds | 129 | 5 changes, CT -7.8 h |
+  | `--from-plan --passes 0` | 7 (16 s) | plan kept, CT -12.2 +/- 3.9 h |
+  | `--from-plan` | 142 | plan + 2 changes, CT -11.0 +/- 6.9 h |
+  | `--from-plan --max-seeds 15` | 566 | plan + 1 change, CT -8.6 +/- 4.3 h |
+  | `--max-seeds 15` (no plan) | 490 | 3 changes, CT -6.1 +/- 5.1 h |
+
+  The plan makes the one large move (every litho PM dropped) that the
+  coordinate search makes type by type and only partly; the search after
+  it chases noise of about 1 h.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

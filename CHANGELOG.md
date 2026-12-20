@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-pm --from-plan` (py `tune_pm(from_plan=True)`,
+  `PmTuning.from_plan`): the search starts from PM plans fitted to a run
+  with the PMs as given; `PmTrial.planned`, `PmTuned.plans`. HVLM: the
+  plan alone (`--passes 0`, 7 runs) cuts CT by 12.2 +/- 3.9 h on 5 later
+  seeds, more than the 129-run search (-7.8 h).
 - `plan_pm`: a PM interval from a failure fit (Rust
   `wafertwin_analytics::plan_pm`, `PmPlanOptions`, `PmPlan`, `PmAdvice`;
   py `analytics.plan_pm`, `_engine.plan_pm`): one tool's failure clock

@@ -9,7 +9,7 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]`
+//! [--passes N] [--confirm-seeds M] [--from-plan] [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
@@ -149,7 +149,8 @@ difference holds the allowed loss, up to K.
 every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
-                              [--min-gain F] [--passes N] [--confirm-seeds M] [--out EQUIPMENT.json] [run options]
+                              [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
+                              [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
 shortest mean cycle time that ships at least 1 - F (default 0.01) of the lots
@@ -163,7 +164,11 @@ noisy means, so its figures flatter the best: --confirm-seeds M runs the PMs
 as given and the best again on M seeds after the search's. --max-seeds K
 (above N) keeps a change only when it is clearly better seed by seed: the 95 %
 interval of its cycle time minus the best's (same seeds) below -min gain,
-its output within the loss; while unclear, N seeds more, up to K. --out writes the
+its output within the loss; while unclear, N seeds more, up to K. --from-plan
+first fits failures per type to a run with the PMs as given and plans each
+type's interval (analytics plan_pm: the restoration of its most frequent plan,
+its repair time); the planned factors are tried first and kept as a change
+is, and the factors then multiply each type's planned one. --out writes the
 tuned types as JSON (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
@@ -440,6 +445,7 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 "--confirm-seeds" => {
                     tuning.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
                 }
+                "--from-plan" => tuning.from_plan = true,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 _ => rest.push(a.clone()),
             }
@@ -458,9 +464,14 @@ fn tune_pms(args: &[String]) -> ExitCode {
     let seeds_of = |n: usize| if adaptive { format!("  [{n} seeds]") } else { String::new() };
     let line = |t: &PmTrial| {
         let pm = |ci: Option<f64>, digits: usize| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+        let name = match &t.changed {
+            Some((id, f)) => format!("{id} x {}", (f * 1000.0).round() / 1000.0),
+            None if t.planned => "planned".into(),
+            None => "as given".into(),
+        };
         format!(
             "{:>28}  shipped {:>6}{}  cycle time {:>7} h{}{}",
-            t.changed.as_ref().map_or("as given".into(), |(id, f)| format!("{id} x {f}")),
+            name,
             t.shipped,
             pm(t.ci95(|r| Some(r.shipped as f64)), 0),
             t.cycle_time_h.map_or("-".into(), |x| format!("{x:.1}{}", pm(t.ci95(|r| r.cycle_time_h), 1))),
@@ -470,8 +481,14 @@ fn tune_pms(args: &[String]) -> ExitCode {
     };
     match tune_pm(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
         Ok(tuned) => {
+            for (id, p) in &tuned.plans {
+                let every = p.every_h.map_or(String::new(), |h| format!(" every {h} h"));
+                let a = p.availability.map_or("-".into(), |a| format!("{a:.3}"));
+                let w = p.availability_without.map_or("-".into(), |a| format!("{a:.3}"));
+                println!("plan {id}: {:?}{every}, availability {a} (without PM {w})", p.advice);
+            }
             let changed: Vec<String> =
-                tuned.best.factors.iter().filter(|f| *f.1 != 1.0).map(|(id, f)| format!("{id} x {f}")).collect();
+                tuned.best.factors.iter().filter(|f| *f.1 != 1.0).map(|(id, f)| format!("{id} x {:.3}", f)).collect();
             println!(
                 "best: {} -> shipped {}, cycle time {} h",
                 if changed.is_empty() { "the PMs as given".into() } else { changed.join(", ") },
