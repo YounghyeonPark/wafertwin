@@ -276,6 +276,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-joint --from-plan` (py `tune_joint(from_plan=True)`): each
+  round's PM search starts from fitted plans, as `tune-pm --from-plan`.
+  HVLM litho with staggered PMs: 124.5 h and CT -60.0 +/- 7.2 h in 12
+  min, against 130.0 h and -51.5 +/- 9.0 h in 26 min without it.
 - `Scenario.pm_stagger` (schema 0.53.0; CLI `--pm-stagger`, py
   `pm_stagger=True`): the k-th of a group's n tools starts k/n of the way
   into each counter- or time-based PM interval instead of at zero, where

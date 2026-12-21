@@ -1466,6 +1466,24 @@ Reliability and sensors are part of each equipment type in the fab spec:
   29 lots under the 15-seed mean) rejected even the spec's PMs. With the
   limit release control still trades lead time for cycle time and WIP;
   at the same limit the tuned PMs ship 11 lots more within noise.
+
+  The rows above ran with every tool's PMs starting together. With the
+  PM phases staggered (`--pm-stagger`), 3 to 15 seeds, paired (baseline
+  15 seeds), confirmed on 5 later seeds; `--from-plan` starts each
+  round's PM search from fitted plans (as `tune-pm --from-plan`, py
+  `tune_joint(from_plan=True)`):
+
+  | search | time | PMs, limit | baseline shipped / CT h | limit alone | joint best |
+  | --- | --- | --- | --- | --- | --- |
+  | 3 to 15 seeds, paired | 26 min | 3 changes, 130.0 h | 3,017 / 717.5 | 3,027, CT -49.0 +/- 7.0, lead +5.3 +/- 3.1 h | 3,031, CT -51.5 +/- 9.0, lead +3.9 +/- 7.4 h |
+  | same, `--from-plan` | 12 min | 6 litho types without PMs, 124.5 h | 3,017 / 717.5 | 3,015, CT -58.0 +/- 8.6, lead +9.6 +/- 6.1 h | 3,020, CT -60.0 +/- 7.2, lead +7.9 +/- 7.3 h |
+
+  Staggered, the limit costs little lead time (+4 to +10 h against +18
+  to +26 h with the PMs together) and the cycle time gain is smaller
+  (-50 to -60 h against -72 to -100 h): part of what the limit cut was
+  the queues the PMs falling due together had built. The PM changes add
+  2 h of cycle time at most, within noise; the plan's start halves the
+  search time.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

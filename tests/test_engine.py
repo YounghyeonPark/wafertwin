@@ -688,6 +688,8 @@ def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
     (only,) = tuned["rounds"]
     assert only["limit_before"] is None and only["pm"]["best"]["factors"]["ETCH"] in (0.0, 3.0)
     assert tuned["best"]["feasible"] and tuned["equipment"]["ETCH"] == only["pm"]["equipment"]["ETCH"]
+    planned = json.loads(e.tune_joint(str(path), seeds=1, rounds=1, from_plan=True, horizon_h=24.0 * 10))
+    assert planned["rounds"][0]["pm"]["trials"][1]["planned"]
     # the tuned types run as a run option
     lines = e.run(str(path), str(tmp_path / "out"), horizon_h=24.0, equipment=json.dumps(tuned["equipment"]))
     assert lines

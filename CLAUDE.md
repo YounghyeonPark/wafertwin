@@ -677,7 +677,11 @@ for the rest.
    Staggered HVLM (README, 5 seeds; off by default, decided 2026-12-21):
    90 days 3,035 / 717.3 h (together 2,669 / 786.7), tune 135.8 h; 360
    days 16,604 / 1,187 h (15,244 / 1,622), tune 154.6 h (183.9), 192 h
-   ships 16,948 with lead 1,152 h.
+   ships 16,948 with lead 1,152 h. tune-joint staggered (README, litho,
+   3-15 seeds paired, confirmed 5): 130.0 h, CT -51.5 +/- 9.0, lead +3.9
+   h (26 min); `--from-plan` (2026-12-21, CLI flag + py `from_plan`,
+   sets `JointTuning.pm.from_plan`; test `tune_joint.rs`
+   each_round_can_start_*) 124.5 h, CT -60.0 +/- 7.2, lead +7.9 h (12 min).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

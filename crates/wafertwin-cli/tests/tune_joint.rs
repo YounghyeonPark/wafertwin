@@ -35,6 +35,22 @@ fn opts() -> Options {
 }
 
 #[test]
+fn each_round_can_start_the_pm_search_from_a_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = JointTuning::default().with(|t| {
+        t.pm.from_plan = true;
+        t.pm.passes = 0;
+        t.rounds = 1;
+    });
+    let tuned = tune_joint(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap();
+    let pm = tuned.rounds[0].pm.as_ref().unwrap();
+    // the PMs as given, then the plan's: neither restores, so both are dropped
+    assert_eq!(pm.trials.len(), 2);
+    assert!(pm.trials[1].planned && pm.trials[1].factors.values().all(|&f| f == 0.0));
+    assert!(pm.best.planned && tuned.equipment["ETCH"].pm.is_empty() && tuned.equipment["CMP"].pm.is_empty());
+}
+
+#[test]
 fn pms_then_the_limit_against_one_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let tuning = JointTuning::default().with(|t| {
