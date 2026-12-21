@@ -674,6 +674,10 @@ for the rest.
    lots, no row negative; PMs all +103.2 h (types sum 37.6 h). PM
    searches staggered (README): all-types plan -103.6 h (was -170.6),
    litho plan -6.5 +/- 9.5 h (was -12.2), litho tune-pm -2.7 h.
+   Staggered HVLM (README, 5 seeds; off by default, decided 2026-12-21):
+   90 days 3,035 / 717.3 h (together 2,669 / 786.7), tune 135.8 h; 360
+   days 16,604 / 1,187 h (15,244 / 1,622), tune 154.6 h (183.9), 192 h
+   ships 16,948 with lead 1,152 h.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

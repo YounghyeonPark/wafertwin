@@ -141,6 +141,11 @@ cycle time in hours:
 | HVLM_E | 1,535 | 3,538 / 711.7 | 3,445 / 718.4 | 3,444 / 716.7 | 3.17 | 10 % |
 | LVHM_E | 1,468 | 3,893 / 651.5 | 3,840 / 657.7 | 3,792 / 663.5 | 3.15 | 10 % |
 
+With the PM phases staggered over each group's tools (`--pm-stagger`,
+see `wafertwin downtime` below; the workbooks give every tool the same
+first PM), HVLM ships 3,035 +/- 8 lots at 717.3 h instead of 2,669 +/- 32
+at 786.7 h (generated layout, 5 seeds).
+
 A run takes 6-11 s with travel times only and 18-24 s with vehicles.
 Transport limits none of the four fabs. The SMAT2022 floor costs at most
 2 % of cycle time against the generated layout, and a lot waits about
@@ -897,6 +902,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | LVHM | 209 h | 15,766 ±59 (15,820 ±63) | 886 ±12 (1,376 ±12) | 1,392 ±17 (1,376 ±12) |
   | HVLM_E | 735 h | 19,369 ±63 (19,526 ±86) | 935 ±4 (1,063 ±14) | 1,058 ±17 (1,063 ±14) |
   | LVHM_E | 437 h | 21,085 ±16 (21,242 ±72) | 807 ±1 (997 ±8) | 998 ±3 (997 ±8) |
+
+  With the PM phases staggered (`--pm-stagger`), HVLM ships more and
+  queues less, so the limits move (5 seeds, workload, 1 % loss):
+
+  | HVLM | PMs | none: shipped / CT h / WIP end | tightest limit: shipped / CT h / lead h | 192 h: shipped / CT h / lead h |
+  | --- | --- | --- | --- | --- |
+  | 90 days | together | 2,669 / 786.7 / 2,482 | 124.5 h: 2,661 / 707.4 / 799.2 | 2,674 / 769.0 / 782.7 |
+  | 90 days | staggered | 3,035 / 717.3 / 2,116 | 135.8 h: 3,009 / 673.2 / 721.6 | 3,033 / 711.0 / 717.1 |
+  | 360 days | together | 15,244 / 1,622 / 5,351 | 183.9 h: 15,197 / 985 / 1,589 | 15,273 / 1,013 / 1,586 |
+  | 360 days | staggered | 16,604 / 1,187 / 3,991 | 154.6 h: 16,579 / 800 / 1,197 | 16,948 / 880 / 1,152 |
+
+  Staggered, the line still releases more than it ships (WIP 3,991 after
+  360 days), but 9 % more lots get out and the cycle time without a
+  limit is 27 % shorter. A limit now pays on all counts over a year: at
+  192 h the line ships 2 % more than without one (16,948 +/- 80 vs
+  16,604 +/- 65) with a shorter lead time (1,152 vs 1,187 h).
 
   `--max-seeds K` (above N) decides a limit seed by seed: the paired
   difference of lots shipped from the run without control on the same

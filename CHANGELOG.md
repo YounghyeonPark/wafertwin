@@ -285,7 +285,9 @@ below record schema and project milestones.
   CT 785 -> 716 h; with it all failures cost +55.0 +/- 6.2 h and 205
   lots, all PMs +103.2 h. The PM searches with it: dropping every PM
   -103.6 +/- 20.2 h (was -170.6), the litho plan -6.5 +/- 9.5 h (was
-  -12.2 +/- 3.9).
+  -12.2 +/- 3.9). HVLM 360 days, 5 seeds: 16,604 lots / 1,187 h without
+  control (was 15,244 / 1,622), tightest workload limit 154.6 h (was
+  183.9 h); at 192 h 2 % more lots and a shorter lead time than none.
 - `wafertwin downtime` (Rust `wafertwin_cli::downtime_costs`,
   `DowntimeOptions`, `DowntimeCost`, `Cause`; py `_engine.downtime`):
   the cycle time and lots each cause of downtime (PMs, failures) costs
