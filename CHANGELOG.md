@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin downtime --causes setups` (py `causes=["setups"]`, Rust
+  `Cause::Setups`; the default now prices all three): a type's setup
+  matrix becomes a zero change into each setup state its steps need.
+  HVLM 90 days, staggered, 10 seeds: setups cost +34.0 +/- 3.8 h and 124
+  lots, three implanter groups ~8-10 h each.
 - `wafertwin fit --select` (Rust `wafertwin_analytics::select_failure_models`,
   `ModelChoice`, `SelectedFit`; py `analytics.select_failure_models`):
   per group the PM reading (clock stops / runs, restoration fitted / 0)

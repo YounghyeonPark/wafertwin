@@ -16,7 +16,7 @@
 //! [--from-plan] [--out EQUIPMENT.json]
 //! [run options]`
 //!
-//! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]`
+//! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -198,11 +198,11 @@ trial may get); trials are compared with it seed by seed.
 --from-plan starts each round's PM search from PM plans fitted to a run at
 the limit so far (as tune-pm --from-plan).
 
-       wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]
+       wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]
 
-Prices each cause of downtime: takes the PMs (by time or wafers) or the
-failures away from each equipment type in turn, and from all types at once,
-and runs the line on the same N seeds (default 3). Prints per cause and type
+Prices each cause of downtime: takes the PMs (by time or wafers), the
+failures or the setup times away from each equipment type in turn, and from
+all types at once, and runs the line on the same N seeds (default 3). Prints per cause and type
 the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.

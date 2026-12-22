@@ -1,9 +1,9 @@
 //! What each cause of downtime costs the line ([`downtime_costs`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use wafertwin_core::{EquipmentType, Scenario};
+use wafertwin_core::{EquipmentType, Scenario, SetupChange};
 
 use super::{BoxError, Options, Run, mean_of, paired_difference, run_once, setup, shipped_mean};
 
@@ -15,6 +15,17 @@ pub enum Cause {
     Pm,
     /// Failures (and their repairs).
     Failures,
+    /// Setups: every change of setup state takes no time.
+    Setups,
+}
+
+/// The setups of one equipment type's steps.
+#[derive(Default)]
+struct Setups {
+    /// The setup states its steps need.
+    states: BTreeSet<String>,
+    /// Some step's own setup time (used where the matrix has no entry) is above 0.
+    step_time: bool,
 }
 
 impl Cause {
@@ -24,11 +35,14 @@ impl Cause {
         match self {
             Cause::Pm => "pm",
             Cause::Failures => "failures",
+            Cause::Setups => "setups",
         }
     }
 
-    /// `eq` without this cause; `None` when it has none.
-    fn remove(self, eq: &EquipmentType) -> Option<EquipmentType> {
+    /// `eq` without this cause; `None` when it has none. A type without
+    /// setups loses its setup matrix for a zero change into each state its
+    /// steps need (the campaigns go with it).
+    fn remove(self, eq: &EquipmentType, setups: &Setups) -> Option<EquipmentType> {
         let mut out = eq.clone();
         match self {
             Cause::Pm => {
@@ -42,6 +56,22 @@ impl Cause {
                 out.mtbf_h = None;
                 Some(out)
             }
+            Cause::Setups => {
+                let timed = setups.step_time || eq.setup_changes.iter().any(|c| c.setup_min > 0.0);
+                if setups.states.is_empty() || !timed {
+                    return None;
+                }
+                out.setup_changes = setups
+                    .states
+                    .iter()
+                    .map(|s| {
+                        let mut c = SetupChange::default();
+                        c.to = s.clone();
+                        c
+                    })
+                    .collect();
+                Some(out)
+            }
         }
     }
 }
@@ -53,7 +83,8 @@ impl std::str::FromStr for Cause {
         match s {
             "pm" => Ok(Cause::Pm),
             "failures" => Ok(Cause::Failures),
-            other => Err(format!("{other:?} is not pm or failures")),
+            "setups" => Ok(Cause::Setups),
+            other => Err(format!("{other:?} is not pm, failures or setups")),
         }
     }
 }
@@ -139,7 +170,7 @@ type Case = (Option<String>, Cause, BTreeMap<String, EquipmentType>, usize);
 /// from all types at once) and runs the line on the same seeds: the paired
 /// differences in cycle time and lots shipped are what the cause costs
 /// there. Failures go with their repairs; PMs by time or wafers go, plans
-/// due on drift stay. Each tool draws from its own random streams, so the
+/// due on drift stay; setups take no time (states still change). Each tool draws from its own random streams, so the
 /// other tools see the same numbers. `progress` sees each case as it ends.
 pub fn downtime_costs(
     spec: &Path,
@@ -163,7 +194,19 @@ pub fn downtime_costs(
     if let Some(t) = options.types.iter().find(|t| !tools.contains_key(t.as_str())) {
         return Err(format!("{t}: not an equipment type in the line").into());
     }
-    let causes = if options.causes.is_empty() { vec![Cause::Pm, Cause::Failures] } else { options.causes.clone() };
+    let mut setups: BTreeMap<&str, Setups> = BTreeMap::new();
+    for step in s.fab.routes.values().flat_map(|r| &r.steps) {
+        let (Some(state), Some(&ty)) = (&step.setup, eq_of.get(step.tool_group.as_str())) else { continue };
+        let e = setups.entry(ty).or_default();
+        e.states.insert(state.clone());
+        e.step_time |= step.setup_min > 0.0;
+    }
+    let none = Setups::default();
+    let causes = if options.causes.is_empty() {
+        vec![Cause::Pm, Cause::Failures, Cause::Setups]
+    } else {
+        options.causes.clone()
+    };
     let chosen = |id: &str| options.types.is_empty() || options.types.iter().any(|t| t == id);
     // the cases: (type or all, cause, equipment, tools)
     let mut cases: Vec<Case> = Vec::new();
@@ -172,7 +215,8 @@ pub fn downtime_costs(
         let mut each = Vec::new();
         let mut n_all = 0;
         for (&id, &n) in &tools {
-            let Some(eq) = s.fab.equipment.get(id).and_then(|e| cause.remove(e)) else { continue };
+            let su = setups.get(id).unwrap_or(&none);
+            let Some(eq) = s.fab.equipment.get(id).and_then(|e| cause.remove(e, su)) else { continue };
             if !chosen(id) {
                 continue;
             }

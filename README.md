@@ -1368,10 +1368,12 @@ Reliability and sensors are part of each equipment type in the fab spec:
   h); about 40 % of the gain from dropping every PM, and half the litho
   gain, was the PMs falling due together. The litho plan is no longer
   clearly better than the PMs as given.
-- `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N]`
+- `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N]`
   (Rust `wafertwin_cli::downtime_costs`, Python `_engine.downtime`) prices
   each cause of downtime: it takes the PMs (by time or wafers; drift
-  plans stay) or the failures away from each equipment type in turn, and
+  plans stay), the failures or the setup times (the type's setup matrix
+  becomes a zero change into each state its steps need: states still
+  change, campaigns go) away from each equipment type in turn, and
   from all types at once, and runs the line on the same seeds. Per cause
   and type: the cycle time the cause adds and the lots it costs, paired
   by seed with 95 % intervals. Each tool draws its own random numbers,
@@ -1420,6 +1422,14 @@ Reliability and sensors are part of each equipment type in the fab spec:
   capacity of a full line. The most: Planar_FE_77 (2 tools) +9.6 +/- 2.6
   h. The PM numbers of the studies above were measured with the PMs
   together, as the spec gives them.
+
+  Setups, staggered, same 10 seeds: all +34.0 +/- 3.8 h and 124 +/- 26
+  lots, the single types summing to 29.9 h. Three groups carry it, the
+  implanters with 72 min changes in campaigns of 7 runs: Implant_132
+  +10.4 +/- 3.3 h, Implant_91 +8.5 +/- 2.6, Implant_128 +8.3 +/- 2.3;
+  the other six (LithoTrack, DE_BE) are within +/- 1.2 h. Next to PMs
+  (+103 h) and failures (+55 h) setups are the third cause, and a
+  narrow one: three groups of 24 tools.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

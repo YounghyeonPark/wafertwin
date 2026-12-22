@@ -701,7 +701,14 @@ for the rest.
    (tests `crates/wafertwin-analytics/tests/select.rs`). Without the
    in-PM rule stops won everywhere (no survival paid in PMs). HVLM
    seeds 0-2: exponential p < 0.05 39 -> 27 of 294, CI holds 1 257 ->
-   267; litho 21 -> 20 aged, 6 of 21 pick stops r 0.
+   267; litho 21 -> 20 aged, 6 of 21 pick stops r 0. Setups in
+   `downtime` done 2026-12-22 (no schema change): `Cause::Setups`
+   (`Setups` states + step_time per type from the routes; remove =
+   setup_changes replaced by `{to: state, 0 min}` per state, as an exact
+   from -> to entry would win over a from-less one; needs a timed
+   setup), default causes all three (test `downtime.rs`
+   setup_times_*). HVLM staggered 10 seeds: all +34.0 +/- 3.8 h, 124
+   lots; Implant_132/91/128 +10.4/8.5/8.3 h, the rest within 1.2 h.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

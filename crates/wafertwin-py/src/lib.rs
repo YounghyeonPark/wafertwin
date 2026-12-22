@@ -1328,12 +1328,12 @@ fn tune_pm(
 }
 
 /// `wafertwin downtime`: what each cause of downtime costs. Takes the PMs
-/// (by time or wafers) or the failures away from each equipment type in
-/// turn, and from all at once, on the same `seeds` seeds; returns JSON
+/// (by time or wafers), the failures or the setup times away from each
+/// equipment type in turn, and from all at once, on the same `seeds` seeds; returns JSON
 /// `{"baseline": {...}, "costs": [...]}`, each cost with `type` (None: all
 /// types), `cause`, `tools`, `cycle_time_h` (with minus without, paired),
 /// `shipped` (without minus with) and their `ci95`. `types` and `causes`
-/// ("pm", "failures") default to all; `progress` gets each cost's JSON as
+/// ("pm", "failures", "setups") default to all; `progress` gets each cost's JSON as
 /// it ends, an exception there is raised after the runs. The other
 /// keywords are those of `run_options`.
 #[pyfunction]

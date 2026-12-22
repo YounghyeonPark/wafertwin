@@ -21,6 +21,26 @@ fn spec(dir: &Path) -> PathBuf {
     out
 }
 
+/// The mini fab with LITHO steps alternating between setup states A and B
+/// (30 min a change) and no other cause on LITHO.
+fn setup_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for route in spec["routes"].as_array_mut().unwrap() {
+        let mut n = 0;
+        for step in route["steps"].as_array_mut().unwrap() {
+            if step["tool_group"] == "LITHO" {
+                step["setup"] = json!(if n % 2 == 0 { "A" } else { "B" });
+                step["setup_min"] = json!(30.0);
+                n += 1;
+            }
+        }
+    }
+    let out = dir.join("setups.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
 fn opts() -> Options {
     let mut v = Options::default();
     v.horizon_h = 24.0 * 14.0;
@@ -74,4 +94,24 @@ fn causes_and_types_are_chosen() {
     assert!(downtime_costs(&spec(dir.path()), &opts(), &bad, &mut |_| {}).unwrap_err().to_string().contains("NOPE"));
     assert_eq!("failures".parse::<Cause>(), Ok(Cause::Failures));
     assert!("pms".parse::<Cause>().is_err());
+}
+
+#[test]
+fn setup_times_are_priced_by_taking_them_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let only = DowntimeOptions::default().with(|o| {
+        o.causes = vec![Cause::Setups];
+        o.seeds = 2;
+    });
+    let d = downtime_costs(&setup_spec(dir.path()), &opts(), &only, &mut |_| {}).unwrap();
+    // one type with setups: no "all types" row
+    assert_eq!(d.costs.len(), 1, "{:?}", d.costs);
+    let c = &d.costs[0];
+    assert_eq!((c.cause, c.type_id.as_deref(), c.tools), (Cause::Setups, Some("LITHO"), 2));
+    // half an hour at every LITHO visit: clearly costly
+    assert!(c.cycle_time_h.unwrap() > 0.0, "{c:?}");
+    // without setups nothing is priced
+    let none = downtime_costs(&spec(dir.path()), &opts(), &only, &mut |_| {}).unwrap();
+    assert!(none.costs.is_empty());
+    assert_eq!("setups".parse::<Cause>().unwrap().name(), "setups");
 }
