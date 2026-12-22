@@ -719,6 +719,10 @@ for the rest.
    factor (ls already keeps the state); `--dispatch fifo`: no campaign
    1,095-1,480 shipped, best 21/21/10.5 runs 2,999 / 718.4 h vs 2,770 /
    761.1, confirmed -42.0 +/- 6.0 h, ls 3,030 / 713.3 h.
+   Queue wait limit for `ls` tried 2026-12-22, not kept (README: forcing
+   the setup change of a lot waited M min splits ls's runs; HVLM CT
+   713.3 -> 727.1 / 717.3 h at 480 / 720 min, waits longer; helps only
+   with rare setups on one tool).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

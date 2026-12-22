@@ -1447,6 +1447,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   h, confirmed -42.0 +/- 6.0 h. That is where `ls` is anyway (3,030 /
   713.3 h on the same seeds): under least-setup dispatching the
   campaign length is no lever, under FIFO it stands in for it.
+
+  Tried 2026-12-22, not kept: a queue wait limit for `ls` (a group
+  field: while a lot has waited M minutes for another setup state, the
+  tool changes to the longest waiting one's state, before a campaign;
+  also tried: the rule picks among the late lots only, and the oldest
+  late lot first, which turns `ls` into FIFO once several are late and
+  thrashed: 641 -> 506 lots on one tool). It does what it says only
+  where setups are rare: one tool, X every 11 min, Y every 50 h, Y's
+  longest wait 220 -> 60 min, X's 49 -> 65, output equal. Where they
+  are not, `ls`'s long waits are what gathers lots into one setup: a
+  limit splits them, the extra setups grow the backlog past the limit
+  and every wait gets longer (X every 12.5 min, Y every 100: Y's longest
+  300 -> 380 min at 120). HVLM 90 days, staggered, seeds 0-2: CT 713.3
+  h without, 727.1 h at 480 min, 717.3 h at 720; the implanters' mean
+  waits 2-4 x longer, their longest not shorter (Implant_91 1,951 ->
+  1,597 min on seed 0, 1,433 -> 2,033 on seed 2).
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
