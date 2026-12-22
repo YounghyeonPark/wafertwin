@@ -1430,6 +1430,23 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the other six (LithoTrack, DE_BE) are within +/- 1.2 h. Next to PMs
   (+103 h) and failures (+55 h) setups are the third cause, and a
   narrow one: three groups of 24 tools.
+- `wafertwin tune-pm SPEC --campaigns` (Rust `PmTuning.knob =
+  Knob::Campaigns`, `scale_campaigns`; Python `tune_pm(campaigns=True)`;
+  `tune-joint --campaigns` too) runs the same search on the setup
+  campaigns: a factor scales the minimal runs (`SetupChange.min_runs`) of
+  the changes with a campaign, rounded, 0 or below one run meaning no
+  campaign; types are visited by tools x setup minutes, the PMs stay as
+  given. HVLM 90 days, staggered, 3 -> 15 seeds paired, confirmed on 5:
+  as given (the implanters dispatch `ls`, least setup) every factor gives
+  the same events to the bit. `ls` already takes a lot keeping the
+  tool's state whenever one waits, which is all a campaign asks, so the
+  campaign never binds. With `--dispatch fifo` it does: without
+  campaigns the implanters thrash (1,095-1,480 lots shipped vs 2,770),
+  campaigns of 4-5 runs still lose output, and longer is better: 21, 21
+  and 10.5 runs (factors 3, 3, 1.5) ship 2,999 / 718.4 h vs 2,770 / 761.1
+  h, confirmed -42.0 +/- 6.0 h. That is where `ls` is anyway (3,030 /
+  713.3 h on the same seeds): under least-setup dispatching the
+  campaign length is no lever, under FIFO it stands in for it.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

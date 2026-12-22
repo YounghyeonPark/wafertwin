@@ -61,6 +61,67 @@ pub struct PmTuning {
     /// kept as a change is; the search then tries `factors` times each
     /// type's start (a dropped PM: `factors` as given, 1 included).
     pub from_plan: bool,
+    /// What the factors scale: PM intervals (default) or setup campaigns.
+    pub knob: Knob,
+}
+
+/// What [`tune_pm`]'s factors scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Knob {
+    /// The PM intervals by time or wafers ([`scale_pm`]).
+    #[default]
+    PmIntervals,
+    /// The setup campaigns: `SetupChange::min_runs` of the changes with a
+    /// campaign ([`scale_campaigns`]; 0 or a factor rounding below one run:
+    /// no campaign). Types without one are not tuned.
+    Campaigns,
+}
+
+impl Knob {
+    /// Whether `eq` has something this knob scales.
+    pub fn tunable(self, eq: &EquipmentType) -> bool {
+        match self {
+            Self::PmIntervals => tunable(eq),
+            Self::Campaigns => eq.setup_changes.iter().any(|c| c.min_runs > 1),
+        }
+    }
+
+    /// `eq` scaled by `factor` (`None`: it no longer fits).
+    pub fn scale(self, eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
+        match self {
+            Self::PmIntervals => scale_pm(eq, factor),
+            Self::Campaigns => Some(scale_campaigns(eq, factor)),
+        }
+    }
+
+    /// Hours (PM) or minutes (setups) a tool of `eq` gives the knob, by
+    /// which the search orders the types (times their tools).
+    fn weight(self, eq: &EquipmentType) -> f64 {
+        match self {
+            Self::PmIntervals => eq.pm.iter().filter(|m| m.at_drift.is_none()).map(|m| m.duration_h).sum(),
+            Self::Campaigns => eq.setup_changes.iter().filter(|c| c.min_runs > 1).map(|c| c.setup_min).sum(),
+        }
+    }
+
+    fn what(self) -> &'static str {
+        match self {
+            Self::PmIntervals => "a PM plan by time or wafers",
+            Self::Campaigns => "a setup campaign",
+        }
+    }
+}
+
+/// `eq` with the minimal runs of its setup campaigns (`min_runs` above 1)
+/// times `factor`, rounded, at least 1 (no campaign).
+pub fn scale_campaigns(eq: &EquipmentType, factor: f64) -> EquipmentType {
+    let mut out = eq.clone();
+    for c in &mut out.setup_changes {
+        if c.min_runs > 1 {
+            c.min_runs = ((f64::from(c.min_runs) * factor).round() as u32).max(1);
+        }
+    }
+    out
 }
 
 impl Default for PmTuning {
@@ -77,6 +138,7 @@ impl Default for PmTuning {
             target_shipped: None,
             target_by_seed: Vec::new(),
             from_plan: false,
+            knob: Knob::PmIntervals,
         }
     }
 }
@@ -184,7 +246,9 @@ pub(crate) fn tunable(eq: &EquipmentType) -> bool {
 /// with the other types at their best so far, and the factor of the
 /// shortest feasible cycle time is kept if it cuts the best by more than
 /// `min_gain`. The tool counts stay as planned. `progress` sees each trial
-/// as it ends.
+/// as it ends. With [`Knob::Campaigns`] the factors scale the types' setup
+/// campaigns instead (ordered by tools x setup minutes of the changes with
+/// a campaign), the PMs staying as given.
 pub fn tune_pm(
     spec: &Path,
     opts: &Options,
@@ -203,7 +267,11 @@ pub fn tune_pm(
         target_shipped,
         target_by_seed,
         from_plan,
+        knob,
     } = tuning;
+    if *from_plan && *knob != Knob::PmIntervals {
+        return Err("from_plan plans PM intervals only".into());
+    }
     let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(max_loss) {
         return Err(format!("max loss {max_loss} not in [0, 1)").into());
@@ -232,14 +300,13 @@ pub fn tune_pm(
     let mut order: Vec<(String, f64)> = Vec::new();
     for (id, n) in &tools {
         let Some(eq) = s.fab.equipment.get(*id) else { continue };
-        if !tunable(eq) || !(types.is_empty() || types.iter().any(|t| t == id)) {
+        if !knob.tunable(eq) || !(types.is_empty() || types.iter().any(|t| t == id)) {
             continue;
         }
-        let hours: f64 = eq.pm.iter().filter(|m| m.at_drift.is_none()).map(|m| m.duration_h).sum();
-        order.push((id.to_string(), hours * *n as f64));
+        order.push((id.to_string(), knob.weight(eq) * *n as f64));
     }
     if let Some(t) = types.iter().find(|t| !order.iter().any(|o| &o.0 == *t)) {
-        return Err(format!("{t}: not an equipment type in the line with a PM plan by time or wafers").into());
+        return Err(format!("{t}: not an equipment type in the line with {}", knob.what()).into());
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -249,7 +316,7 @@ pub fn tune_pm(
     let evaluate = |factors: &BTreeMap<String, f64>, from: u64, n: u32| -> Result<Option<Vec<Run>>, BoxError> {
         let mut equipment = s.fab.equipment.clone();
         for (id, &f) in factors {
-            match scale_pm(&s.fab.equipment[id], f) {
+            match knob.scale(&s.fab.equipment[id], f) {
                 Some(eq) => equipment.insert(id.clone(), eq),
                 None => return Ok(None),
             };
@@ -356,10 +423,15 @@ pub fn tune_pm(
                 factors.iter().copied().filter(|&f| f > 0.0).chain(std::iter::once(1.0)).collect()
             };
             tries.dedup();
+            let eq = &s.fab.equipment[id];
+            let mut seen = vec![knob.scale(eq, current[id])];
             for f in tries {
-                if f == current[id] {
+                // the same equipment as one tried in this visit (a campaign rounds)
+                let scaled = knob.scale(eq, f);
+                if f == current[id] || seen.contains(&scaled) {
                     continue;
                 }
+                seen.push(scaled);
                 let mut tried = current.clone();
                 tried.insert(id.clone(), f);
                 let Some(runs) = evaluate(&tried, opts.seed, *seeds)? else { continue };
@@ -383,8 +455,10 @@ pub fn tune_pm(
         }
     }
     let best = trials[best].clone();
-    let equipment =
-        current.iter().map(|(id, &f)| (id.clone(), scale_pm(&s.fab.equipment[id], f).expect("tried before"))).collect();
+    let equipment = current
+        .iter()
+        .map(|(id, &f)| (id.clone(), knob.scale(&s.fab.equipment[id], f).expect("tried before")))
+        .collect();
     let confirmed = if *confirm_seeds > 0 {
         let from = opts.seed + trials.iter().map(|t| t.runs.len()).max().unwrap_or(0) as u64;
         let ones = current.keys().map(|id| (id.clone(), 1.0)).collect();

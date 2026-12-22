@@ -709,6 +709,16 @@ for the rest.
    setup), default causes all three (test `downtime.rs`
    setup_times_*). HVLM staggered 10 seeds: all +34.0 +/- 3.8 h, 124
    lots; Implant_132/91/128 +10.4/8.5/8.3 h, the rest within 1.2 h.
+   Campaign search done 2026-12-22 (no schema change): `PmTuning.knob`
+   (`Knob::PmIntervals` default | `Campaigns`: `tunable`, `scale`,
+   weight = tools x setup min of changes with min_runs > 1;
+   `scale_campaigns` rounds, at least 1; from_plan refused; a factor
+   scaling to equipment already tried in the visit is skipped), CLI
+   `tune-pm/tune-joint --campaigns`, py `campaigns=` (tests
+   `tune_pm.rs` *campaign*). HVLM: under `ls` bit-identical for every
+   factor (ls already keeps the state); `--dispatch fifo`: no campaign
+   1,095-1,480 shipped, best 21/21/10.5 runs 2,999 / 718.4 h vs 2,770 /
+   761.1, confirmed -42.0 +/- 6.0 h, ls 3,030 / 713.3 h.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

@@ -673,6 +673,27 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert planned["wafers_per_h"]["ETCH"] > 0
 
 
+def test_tune_pm_searches_setup_campaigns(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for route in spec["routes"]:
+        litho = [s for s in route["steps"] if s["tool_group"] == "LITHO"]
+        for n, step in enumerate(litho):
+            step["setup"] = "AB"[n % 2]
+    for eq in spec["equipment"]:
+        if eq["id"] == "LITHO":
+            eq["setup_changes"] = [{"to": s, "setup_min": 30.0, "min_runs": 8} for s in "AB"]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    tuned = json.loads(e.tune_pm(str(path), factors=[0.0, 0.5], campaigns=True, horizon_h=24.0 * 10))
+    assert [t["changed"] for t in tuned["trials"]] == [None, ["LITHO", 0.0], ["LITHO", 0.5]]
+    runs = {1.0: 8, 0.0: 1, 0.5: 4}[tuned["best"]["factors"]["LITHO"]]
+    litho = EquipmentType.model_validate(tuned["equipment"]["LITHO"])
+    assert [c.min_runs for c in litho.setup_changes] == [runs, runs]
+    with pytest.raises(ValueError, match="setup campaign"):
+        e.tune_pm(str(path), types=["ETCH"], campaigns=True, horizon_h=24.0)
+
+
 def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
     spec = json.loads(SPEC.read_text())
     for eq in spec["equipment"]:

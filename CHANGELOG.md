@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin tune-pm --campaigns` / `tune-joint --campaigns` (py
+  `campaigns=True`, Rust `Knob::Campaigns`, `scale_campaigns`): the PM
+  search on the setup campaigns' minimal runs. HVLM: no effect under the
+  spec's `ls` dispatching (bit-identical events); under FIFO, longer
+  campaigns (21/21/10.5 runs) cut CT by 42.0 +/- 6.0 h, to where `ls` is.
 - `wafertwin downtime --causes setups` (py `causes=["setups"]`, Rust
   `Cause::Setups`; the default now prices all three): a type's setup
   matrix becomes a zero change into each setup state its steps need.

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_cli::{Options, PmTrial, PmTuning, scale_pm, tune_pm};
+use wafertwin_cli::{Knob, Options, PmTrial, PmTuning, scale_campaigns, scale_pm, tune_pm};
 use wafertwin_core::{EquipmentType, from_value};
 
 /// The mini fab with PMs: ETCH 2 h every 8 h (far too often), CMP 1 h a day.
@@ -213,4 +213,82 @@ fn a_plan_counts_wafers_at_the_rate_the_tools_processed_them() {
     assert!((f - plan.every_h.unwrap() * rate / 400.0).abs() < 1e-12, "{f} vs {plan:?} at {rate}");
     let every = tuned.best.factors["ETCH"] * 400.0;
     assert_eq!(tuned.equipment["ETCH"].pm[0].every_wafers, Some(every.round() as u32));
+}
+
+/// The mini fab with LITHO's steps alternating setups A and B (30 min) in
+/// campaigns of at least 8 runs.
+fn campaign_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for route in spec["routes"].as_array_mut().unwrap() {
+        let mut n = 0;
+        for step in route["steps"].as_array_mut().unwrap() {
+            if step["tool_group"] == "LITHO" {
+                step["setup"] = json!(if n % 2 == 0 { "A" } else { "B" });
+                n += 1;
+            }
+        }
+    }
+    for eq in spec["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "LITHO" {
+            eq["setup_changes"] = json!([
+                {"to": "A", "setup_min": 30.0, "min_runs": 8},
+                {"to": "B", "setup_min": 30.0, "min_runs": 8},
+            ]);
+        }
+    }
+    let out = dir.join("campaigns.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn campaigns_scale_by_their_minimal_runs() {
+    let eq: EquipmentType = from_value(json!({
+        "id": "X", "name": "X", "footprint_m": [1.0, 1.0],
+        "setup_changes": [
+            {"to": "A", "setup_min": 30.0, "min_runs": 8},
+            {"from": "A", "to": "B", "setup_min": 5.0},
+        ],
+    }))
+    .unwrap();
+    assert!(Knob::Campaigns.tunable(&eq) && !Knob::PmIntervals.tunable(&eq));
+    let runs = |f: f64| scale_campaigns(&eq, f).setup_changes.iter().map(|c| c.min_runs).collect::<Vec<_>>();
+    assert_eq!(runs(1.0), [8, 1]);
+    assert_eq!(runs(0.5), [4, 1]);
+    assert_eq!(runs(1.5), [12, 1]);
+    // no campaign: one run
+    assert_eq!(runs(0.0), [1, 1]);
+    assert_eq!(runs(0.05), [1, 1]);
+    assert_eq!(Knob::Campaigns.scale(&eq, 2.0), Some(scale_campaigns(&eq, 2.0)));
+}
+
+#[test]
+fn the_search_tunes_setup_campaigns_and_keeps_the_pms() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = campaign_spec(dir.path());
+    let tuning = PmTuning::default().with(|t| {
+        t.knob = Knob::Campaigns;
+        // 0.06 and 0.1 both mean no campaign: tried once
+        t.factors = vec![0.0, 0.06, 0.1, 0.25, 0.5, 2.0];
+    });
+    let tuned = tune_pm(&spec, &opts(), &tuning, &mut |_| {}).unwrap();
+    assert!(tuned.trials[0].factors.keys().eq(["LITHO"].iter()));
+    let tried: Vec<f64> = tuned.trials[1..].iter().map(|t| t.changed.as_ref().unwrap().1).collect();
+    assert_eq!(tried, [0.0, 0.25, 0.5, 2.0]);
+    // the best: the shortest feasible cycle time
+    let ct = |t: &PmTrial| t.cycle_time_h.unwrap();
+    let least = tuned.trials.iter().filter(|t| t.feasible).map(ct).fold(f64::INFINITY, f64::min);
+    assert_eq!(ct(&tuned.best), least);
+    let f = tuned.best.factors["LITHO"];
+    let litho = &tuned.equipment["LITHO"];
+    let want = ((8.0 * f).round() as u32).max(1);
+    assert!(litho.setup_changes.iter().all(|c| c.min_runs == want), "{litho:?}");
+    // the trials differ: campaigns change the runs
+    assert!(tuned.trials.iter().any(|t| ct(t) != ct(&tuned.trials[0])));
+    // types without a campaign, and plans, are refused
+    let e = tune_pm(&spec, &opts(), &tuning.clone().with(|t| t.types = vec!["ETCH".into()]), &mut |_| {});
+    assert!(e.unwrap_err().to_string().contains("setup campaign"));
+    let e = tune_pm(&spec, &opts(), &tuning.with(|t| t.from_plan = true), &mut |_| {});
+    assert!(e.unwrap_err().to_string().contains("PM intervals only"));
 }

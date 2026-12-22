@@ -1270,11 +1270,13 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// time or wafers) and `factors` (default 0, 0.5, 0.75, 1.5, 2, 3) as in
 /// `wafertwin_cli::PmTuning`, as are `max_seeds` (seeds added while a
 /// change is unclear) and `from_plan` (start from PM plans fitted to a run
-/// with the PMs as given; `plans` in the result); `progress` gets each trial's JSON as it ends,
+/// with the PMs as given; `plans` in the result); `campaigns` scales the setup
+/// campaigns' minimal runs instead of the PM intervals (`Knob::Campaigns`);
+/// `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1289,11 +1291,15 @@ fn tune_pm(
     progress: Option<Py<PyAny>>,
     max_seeds: u32,
     from_plan: bool,
+    campaigns: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
     let tuning = wafertwin_cli::PmTuning::default().with(|t| {
         t.from_plan = from_plan;
+        if campaigns {
+            t.knob = wafertwin_cli::Knob::Campaigns;
+        }
         t.types = types.unwrap_or_default();
         if let Some(f) = factors {
             t.factors = f;
@@ -1396,13 +1402,14 @@ fn downtime(
 /// arguments are those of `tune` and `tune_pm` (`seeds` and `max_seeds` for
 /// both), `rounds`, `confirm_seeds` (`confirmed`: baseline, limit_alone,
 /// best on later seeds), `baseline_seeds` (at least the most a trial may get) and `from_plan` (each round's PM search starts from fitted
-/// plans, as `tune_pm`'s); `progress` gets `[stage, round, trial JSON]` with
+/// plans, as `tune_pm`'s), `campaigns` (the setup campaigns instead of the
+/// PMs, as `tune_pm`'s); `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release". The other keywords are
 /// those of `run_options` (not `conwip` or `bottleneck_h`).
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -1420,6 +1427,7 @@ fn tune_joint(
     confirm_seeds: u32,
     baseline_seeds: u32,
     from_plan: bool,
+    campaigns: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1440,6 +1448,9 @@ fn tune_joint(
         t.pm.max_seeds = max_seeds;
         t.pm.min_gain = min_gain;
         t.pm.from_plan = from_plan;
+        if campaigns {
+            t.pm.knob = wafertwin_cli::Knob::Campaigns;
+        }
         t.release.control = control;
         t.release.max_loss = max_loss;
         t.release.tolerance = tolerance;

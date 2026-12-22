@@ -6,8 +6,8 @@ use std::path::Path;
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Control, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, pm::tunable, release_trial,
-    runs_of, setup, shipped_mean, tune_pm, tune_release_with,
+    BoxError, Control, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, release_trial, runs_of, setup,
+    shipped_mean, tune_pm, tune_release_with,
 };
 
 /// What [`tune_joint`] searches: the PM search and the limit search, each
@@ -178,7 +178,7 @@ pub fn tune_joint(
         let types: Vec<String> = pm
             .types
             .iter()
-            .filter(|id| equipment.get(*id).or_else(|| s.fab.equipment.get(*id)).is_none_or(tunable))
+            .filter(|id| equipment.get(*id).or_else(|| s.fab.equipment.get(*id)).is_none_or(|e| pm.knob.tunable(e)))
             .cloned()
             .collect();
         let pm_tuned = if pm.types.is_empty() || !types.is_empty() {
