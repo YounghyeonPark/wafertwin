@@ -250,7 +250,8 @@ pub fn fit_failures_with(
         k.stretches.push(stretches);
     }
     let fixed = options.restoration.filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
-    Ok(keys.into_iter().map(|(key, k)| fit(key, &k, fixed)).collect())
+    let keys: Vec<(String, Key)> = keys.into_iter().collect();
+    Ok(crate::par_map(&keys, |(key, k)| fit(key.clone(), k, fixed)))
 }
 
 /// The data of one key, for the likelihood.

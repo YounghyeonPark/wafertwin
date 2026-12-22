@@ -254,6 +254,34 @@ def fit_failures(
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
 
+class DownTimes(BaseModel):
+    """How long failures and PMs kept the tools of one key down (see ``down_times``)."""
+
+    key: str
+    tools: int
+    repairs: int
+    """Repairs seen (failure to repair)."""
+    mttr_h: float | None
+    """Mean hours from a failure to its repair."""
+    pms: int
+    """PMs ended (maintenances after condition alarms left out)."""
+    pm_h: float | None
+    """Mean hours of a PM."""
+
+
+def down_times(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[DownTimes]:
+    """Mean repair and PM hours per key, sorted by key (``key_of`` as for
+    ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
+    PM lasts from the tool entering state PM to its next state; back-to-back
+    PMs count one each, a maintenance after a condition alarm none.
+
+    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    mapping = json.dumps(key_of) if key_of else None
+    e = engine.get()
+    out = engine.call(e.down_times, engine.events_js(events), mapping, error=KeyError)
+    return [DownTimes.model_validate(d) for d in json.loads(out)]
+
+
 class PmPlan(BaseModel):
     """A PM interval planned from a failure fit (see ``plan_pm``)."""
 
@@ -305,6 +333,7 @@ def plan_pm(
 
 __all__ = [
     "Delivery",
+    "DownTimes",
     "FailureFit",
     "GroupKpi",
     "Kpis",
@@ -312,6 +341,7 @@ __all__ = [
     "ProductDelivery",
     "Transport",
     "compute",
+    "down_times",
     "fit_failures",
     "plan_pm",
 ]

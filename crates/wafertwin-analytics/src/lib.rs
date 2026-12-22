@@ -34,6 +34,23 @@ mod reliability;
 pub use reliability::{FailureFit, FitOptions, PmClock, fit_failures, fit_failures_with};
 mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
+mod down_times;
+pub use down_times::{DownTimes, down_times};
+
+/// `f` over `items` on the available cores, results in the items' order.
+pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len()).max(1);
+    if threads == 1 {
+        return items.iter().map(f).collect();
+    }
+    let chunk = items.len().div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|s| {
+        let handles: Vec<_> =
+            items.chunks(chunk).map(|c| s.spawn(move || c.iter().map(f).collect::<Vec<U>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().expect("worker panicked")).collect()
+    })
+}
 
 /// KPIs of one tool group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -40,7 +40,7 @@ random distributions within 4 ulp of CPython through `libm`),
 wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `tune`, release-control limit search; `tune-pm`, PM interval search;
-`tune-joint`, both in turn;
+`tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -682,6 +682,17 @@ for the rest.
    h (26 min); `--from-plan` (2026-12-21, CLI flag + py `from_plan`,
    sets `JointTuning.pm.from_plan`; test `tune_joint.rs`
    each_round_can_start_*) 124.5 h, CT -60.0 +/- 7.2, lead +7.9 h (12 min).
+   `wafertwin fit` done 2026-12-22 (no schema change): src/fit.rs
+   `FitRun` (fit, plan, mttr_h, pm_h, plan_restoration, alpha, cycles,
+   seed), `fit_events` -> `Fitted` {events, span_h, keys: `KeyFit` fit,
+   down, plan}, `read_event_file` (parquet / jsonl / folder),
+   `pm_clock_of`; analytics `down_times` (down_times.rs; `DownTimes`;
+   PM = state PM to the next state, predictive left out, running at the
+   end not counted), `par_map` (fits per key on threads; CLI plans too);
+   py `analytics.down_times` (tests `crates/wafertwin-analytics/tests/down_times.rs`,
+   `crates/wafertwin-cli/tests/fit.rs`). HVLM 90 days staggered: litho
+   shape 2.22 / r 0.50, exponential 1.09 (17 of 98 p < 0.05; runs + r 0:
+   9), mttr seen / spec median 1.01; 41 -> 12 s.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

@@ -910,6 +910,18 @@ fn fit_failures(
     Ok(to_json(&fits))
 }
 
+/// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
+/// `key_of` as for `fit_failures`. Returns a JSON array.
+#[pyfunction]
+#[pyo3(signature = (events_, key_of=None))]
+fn down_times(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>) -> PyResult<String> {
+    let events = events_of(events_)?;
+    let map: Option<BTreeMap<String, String>> =
+        key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
+    let d = py.detach(|| wafertwin_analytics::down_times(&events, map.as_ref())).map_err(|e| err("analytics", e))?;
+    Ok(to_json(&d))
+}
+
 /// A PM interval planned from a failure fit (`wafertwin_analytics::plan_pm`):
 /// `fit` one `FailureFit` as JSON; `mttr_h`, `pm_h` the hours a failure and
 /// a PM keep the tool down; `restoration` (None: the fit's, else 1). Returns
@@ -1509,6 +1521,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
     m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
+    m.add_function(wrap_pyfunction!(down_times, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;
     m.add_function(wrap_pyfunction!(scene, m)?)?;

@@ -18,6 +18,9 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]`
 //!
+//! `wafertwin fit EVENTS [--key-of MAP.json] [--pm-clock stops|runs] [--restoration R] [--mttr-h H]
+//! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
+//!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
 //! `wafertwin import WORKBOOK.xlsx [--out SPEC.json]`
@@ -203,6 +206,18 @@ and runs the line on the same N seeds (default 3). Prints per cause and type
 the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
+
+       wafertwin fit EVENTS [--key-of MAP.json] [--pm-clock stops|runs] [--restoration R]
+                            [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
+                            [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
+
+Fits a Weibull failure model with imperfect PM per tool group to an event
+file (events.parquet, events.jsonl or a run's output folder): shape, scale,
+restoration (fitted unless --restoration), 95 % intervals and the p-value
+of wear-out, and plans each group's PM interval from the mean repair and PM
+hours seen (or --mttr-h / --pm-h). --key-of maps tool id -> key (JSON
+object; default: the id up to its last -); --pm-clock runs ages the tools
+through PMs that restore nothing. --out writes the fits and plans as JSON.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -501,6 +516,125 @@ fn downtime(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin fit`: failure models and PM plans from an event file.
+fn fit(args: &[String]) -> ExitCode {
+    let mut run = wafertwin_cli::FitRun::default();
+    let (mut events, mut key_of, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let num = |v: String| v.parse::<f64>().map_err(|e| format!("{a}: {e}"));
+            let share = |r: f64| {
+                if (0.0..=1.0).contains(&r) { Ok(r) } else { Err(format!("{a}: {r} not in [0, 1]")) }
+            };
+            let hours = |h: f64| if h >= 0.0 { Ok(h) } else { Err(format!("{a}: {h} is negative")) };
+            match a.as_str() {
+                "--key-of" => key_of = Some(PathBuf::from(v()?)),
+                "--pm-clock" => {
+                    run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
+                }
+                "--restoration" => run.fit.restoration = Some(share(num(v()?)?)?),
+                "--plan-restoration" => run.plan_restoration = Some(share(num(v()?)?)?),
+                "--mttr-h" => run.mttr_h = Some(hours(num(v()?)?)?),
+                "--pm-h" => run.pm_h = Some(hours(num(v()?)?)?),
+                "--alpha" => run.alpha = num(v()?)?,
+                "--cycles" => {
+                    run.cycles = v()?.parse().map_err(|e| format!("{a}: {e}"))?;
+                    if run.cycles == 0 {
+                        return Err("--cycles must be at least 1".into());
+                    }
+                }
+                "--seed" => run.seed = v()?.parse().map_err(|e| format!("{a}: {e}"))?,
+                "--no-plan" => run.plan = false,
+                "--out" => out = Some(PathBuf::from(v()?)),
+                "-h" | "--help" => return Err(String::new()),
+                s if s.starts_with('-') => return Err(format!("unknown option {s}")),
+                s if events.is_none() => events = Some(PathBuf::from(s)),
+                s => return Err(format!("unexpected argument {s:?}")),
+            }
+        }
+        Ok(())
+    })();
+    let path = match parsed.and_then(|()| events.ok_or_else(|| "missing EVENTS".to_string())) {
+        Ok(p) => p,
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let result = (|| -> Result<wafertwin_cli::Fitted, Box<dyn std::error::Error + Send + Sync>> {
+        let map: Option<std::collections::BTreeMap<String, String>> = match &key_of {
+            Some(p) => {
+                let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                Some(serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?)
+            }
+            None => None,
+        };
+        let events = wafertwin_cli::read_event_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        wafertwin_cli::fit_events(&events, map.as_ref(), &run)
+    })();
+    let fitted = match result {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("{} events over {:.1} h", fitted.events, fitted.span_h);
+    let f2 = |x: Option<f64>, d: usize| x.map_or("-".into(), |x| format!("{x:.d$}"));
+    let ci = |c: Option<[f64; 2]>| c.map_or(String::new(), |[a, b]| format!(" [{a:.2}, {b:.2}]"));
+    for k in &fitted.keys {
+        let (f, d) = (&k.fit, &k.down);
+        println!(
+            "{:>24} {:>4} tools {:>5} failures  shape {}{}  scale {} h  restoration {}{}  ageing p {}",
+            f.key,
+            f.tools,
+            f.failures,
+            f2(f.shape, 2),
+            ci(f.shape_ci95),
+            f2(f.scale_h, 0),
+            f2(f.restoration, 2),
+            ci(f.restoration_ci95),
+            f.ageing_p.map_or("-".into(), |p| format!("{p:.3}")),
+        );
+        let plan = match &k.plan {
+            Some(p) => {
+                let every = p.every_h.map_or(String::new(), |h| format!(" every {h:.0} h"));
+                format!(
+                    "plan {:?}{every}, availability {} (without PM {})",
+                    p.advice,
+                    f2(p.availability, 4),
+                    f2(p.availability_without, 4)
+                )
+            }
+            None if run.plan && d.mttr_h.is_none() && run.mttr_h.is_none() => {
+                "no plan (no repair seen: --mttr-h)".into()
+            }
+            None if run.plan => "no plan (no PM seen: --pm-h)".into(),
+            None => String::new(),
+        };
+        println!(
+            "{:>24} {:>5} repairs {} h, {} PMs {} h  {plan}",
+            "",
+            d.repairs,
+            f2(d.mttr_h, 2),
+            d.pms,
+            f2(d.pm_h, 2)
+        );
+    }
+    if let Some(p) = out {
+        let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");
+        if let Err(e) = std::fs::write(&p, text + "\n") {
+            eprintln!("wafertwin: {}: {e}", p.display());
+            return ExitCode::FAILURE;
+        }
+        println!("wrote {}", p.display());
+    }
+    ExitCode::SUCCESS
+}
+
 /// `wafertwin tune-pm`: the PM intervals.
 fn tune_pms(args: &[String]) -> ExitCode {
     let mut tuning = PmTuning::default();
@@ -776,6 +910,7 @@ fn main() -> ExitCode {
         Some("tune-pm") => return tune_pms(&args[1..]),
         Some("tune-joint") => return tune_joints(&args[1..]),
         Some("downtime") => return downtime(&args[1..]),
+        Some("fit") => return fit(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {

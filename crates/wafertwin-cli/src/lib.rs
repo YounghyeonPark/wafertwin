@@ -53,9 +53,11 @@ use wafertwin_sensors::{
 use wafertwin_sim::SimInput;
 
 mod downtime;
+mod fit;
 mod joint;
 mod pm;
 pub use downtime::{Cause, Downtime, DowntimeCost, DowntimeOptions, downtime_costs};
+pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use pm::{PmTrial, PmTuned, PmTuning, scale_pm, tune_pm};
 

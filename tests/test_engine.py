@@ -457,6 +457,14 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert analytics.plan_pm(fits[k], 2.0, 1.0).advice == "no_ageing"
     with pytest.raises(ValueError, match="stops or runs"):
         analytics.plan_pm(fits[wearing[0]], 2.0, 1.0, pm_clock="ticks")
+    # the repair and PM hours seen, for the plans
+    down = {d.key: d for d in analytics.down_times(events, group_of)}
+    assert sorted(down) == sorted(fits)
+    for k in wearing:
+        assert down[k].pms > 0 and down[k].pm_h == pytest.approx(8.0), down[k]
+        assert down[k].repairs > 0 and down[k].mttr_h > 0, down[k]
+    with pytest.raises(KeyError):
+        analytics.down_times(events, {next(iter(group_of)): "X"})
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

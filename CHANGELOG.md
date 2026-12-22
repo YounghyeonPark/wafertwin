@@ -276,6 +276,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit EVENTS` (Rust `wafertwin_cli::fit_events`,
+  `read_event_file`): failure fits and PM plans per tool group from an
+  events.parquet / events.jsonl / run folder, with the mean repair and
+  PM hours seen (`wafertwin_analytics::down_times`, py
+  `analytics.down_times`) or `--mttr-h` / `--pm-h`; `--out` JSON. Fits
+  and plans run per key in parallel (HVLM 90 days 41 -> 12 s, same
+  output). HVLM litho (Weibull 2, r 0.5): shape 2.22, restoration 0.50
+  on average, repair hours 1.01 x the spec's (median).
 - `tune-joint --from-plan` (py `tune_joint(from_plan=True)`): each
   round's PM search starts from fitted plans, as `tune-pm --from-plan`.
   HVLM litho with staggered PMs: 124.5 h and CT -60.0 +/- 7.2 h in 12

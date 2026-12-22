@@ -923,6 +923,7 @@ dependencies = [
 name = "wafertwin-cli"
 version = "0.22.1"
 dependencies = [
+ "serde",
  "serde_json",
  "tempfile",
  "wafertwin-amhs",

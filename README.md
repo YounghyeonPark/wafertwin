@@ -1594,6 +1594,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   starting at a repair took its share off the age before the failure and
   let a failure through during it.
 
+  `wafertwin fit EVENTS` does both from an event file, without a spec:
+  EVENTS is an `events.parquet`, an `events.jsonl` or a run's output
+  folder (a fab's own log in the same form works alike). Per tool group
+  (tool id up to its last `-`, or `--key-of MAP.json`) it prints the
+  fit, the failures' mean repair hours and the PMs' mean hours
+  (`down_times`, a PM from entering state PM to the next state,
+  maintenances after condition alarms left out) and the plan made with
+  them (`--mttr-h`, `--pm-h` give them for every group; a group without
+  PMs gets no plan otherwise); `--pm-clock`, `--restoration`,
+  `--plan-restoration`, `--alpha`, `--cycles`, `--seed`, `--no-plan`;
+  `--out FIT.json` writes it all (Rust `wafertwin_cli::fit_events`,
+  Python `analytics.down_times` next to `fit_failures` and `plan_pm`).
+  Keys are fitted and planned in parallel: HVLM 90 days, staggered PMs
+  (11.1 M events, 106 groups) 41 -> 12 s, reading 5 s. Against the
+  spec it ran from:
+
+  | | groups | shape (mean) | restoration (mean) | p < 0.05 | advice |
+  | --- | --- | --- | --- | --- | --- |
+  | litho, Weibull 2, r 0.5 | 7 | 2.22 | 0.50 | 7 | no_gain |
+  | exponential | 98 | 1.09 | - | 17 | 81 no_ageing, 17 no_gain |
+
+  Repair hours seen over the spec's `mttr_h`: median 1.01 (0.60 to 1.35,
+  fewer repairs the wider). With the exponential groups' truth
+  (`--pm-clock runs --restoration 0`) 9 of 98 show ageing at 5 %, but
+  litho's shape drops to 1.77: one setting does not fit both, as above.
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}

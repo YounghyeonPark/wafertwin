@@ -1,0 +1,159 @@
+//! Failure models and PM plans from an event file ([`fit_events`],
+//! `wafertwin fit`): what a fab's own log says about its tools' wear-out.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use wafertwin_analytics::{
+    DownTimes, FailureFit, FitOptions, PmClock, PmPlan, PmPlanOptions, down_times, fit_failures_with, plan_pm,
+};
+use wafertwin_core::SimEvent;
+
+use super::BoxError;
+
+/// How [`fit_events`] fits and plans.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FitRun {
+    /// The fit (PM clock, a known restoration).
+    pub fit: FitOptions,
+    /// Plan PM intervals (default true).
+    pub plan: bool,
+    /// Hours a failure keeps a tool down, for every key (`None`: each key's
+    /// mean from the events).
+    pub mttr_h: Option<f64>,
+    /// Hours a PM keeps a tool down, for every key (`None`: each key's mean
+    /// from the events; keys without PMs then get no plan).
+    pub pm_h: Option<f64>,
+    /// Restoration of the planned PM (`None`: the fit's, else 1).
+    pub plan_restoration: Option<f64>,
+    /// PMs are planned only when the fit's `ageing_p` is below this.
+    pub alpha: f64,
+    /// Failure-scale lengths run per interval.
+    pub cycles: u32,
+    /// Seed of the plans' random numbers.
+    pub seed: u64,
+}
+
+impl Default for FitRun {
+    fn default() -> Self {
+        let p = PmPlanOptions::new(0.0, 0.0);
+        Self {
+            fit: FitOptions::default(),
+            plan: true,
+            mttr_h: None,
+            pm_h: None,
+            plan_restoration: None,
+            alpha: p.alpha,
+            cycles: p.cycles,
+            seed: p.seed,
+        }
+    }
+}
+
+impl FitRun {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
+/// One key's fit, down times and plan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct KeyFit {
+    /// The failure model.
+    pub fit: FailureFit,
+    /// The mean repair and PM hours seen.
+    pub down: DownTimes,
+    /// The PM plan (with `FitRun.plan` and known repair and PM hours).
+    pub plan: Option<PmPlan>,
+}
+
+/// What [`fit_events`] found, per key in name order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Fitted {
+    /// Events read.
+    pub events: usize,
+    /// Hours from the first to the last event.
+    pub span_h: f64,
+    /// The keys.
+    pub keys: Vec<KeyFit>,
+}
+
+/// Fits failure models per key (`key_of`: tool id -> key, else the id up
+/// to its last `-`) and plans their PMs from the mean repair and PM hours
+/// seen, or those of `run`.
+pub fn fit_events(
+    events: &[SimEvent],
+    key_of: Option<&BTreeMap<String, String>>,
+    run: &FitRun,
+) -> Result<Fitted, BoxError> {
+    let fits = fit_failures_with(events, key_of, &run.fit)?;
+    let mut down: BTreeMap<String, DownTimes> =
+        down_times(events, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
+    let pairs: Vec<(FailureFit, DownTimes)> = fits
+        .into_iter()
+        .map(|fit| {
+            let down = down.remove(&fit.key).expect("same keys");
+            (fit, down)
+        })
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(pairs.len()).max(1);
+    let one = |(fit, down): &(FailureFit, DownTimes)| {
+        let plan = match (run.plan, run.mttr_h.or(down.mttr_h), run.pm_h.or(down.pm_h)) {
+            (true, Some(mttr), Some(pm)) => Some(plan_pm(
+                fit,
+                &PmPlanOptions::new(mttr, pm).with(|o| {
+                    o.restoration = run.plan_restoration;
+                    o.pm_clock = run.fit.pm_clock;
+                    o.alpha = run.alpha;
+                    o.cycles = run.cycles;
+                    o.seed = run.seed;
+                }),
+            )),
+            _ => None,
+        };
+        KeyFit { fit: fit.clone(), down: down.clone(), plan }
+    };
+    let keys: Vec<KeyFit> = std::thread::scope(|s| {
+        let one = &one;
+        let handles: Vec<_> = pairs
+            .chunks(pairs.len().div_ceil(threads).max(1))
+            .map(|c| s.spawn(move || c.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().expect("worker panicked")).collect()
+    });
+    let (lo, hi) = events.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), e| (a.min(e.t), b.max(e.t)));
+    let span_h = if events.is_empty() { 0.0 } else { (hi - lo) / 60.0 };
+    Ok(Fitted { events: events.len(), span_h, keys })
+}
+
+/// The events of `path`: a `.parquet` file, a JSONL file, or a run's
+/// output folder (its `events.parquet`, else `events.jsonl`).
+pub fn read_event_file(path: &Path) -> Result<Vec<SimEvent>, BoxError> {
+    let file: PathBuf = if path.is_dir() {
+        let parquet = path.join("events.parquet");
+        if parquet.exists() { parquet } else { path.join("events.jsonl") }
+    } else {
+        path.to_path_buf()
+    };
+    if file.extension().is_some_and(|x| x == "parquet") {
+        return Ok(wafertwin_parquet::read_events(&file)?);
+    }
+    let events = wafertwin_core::read_jsonl(&file)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(events)
+}
+
+/// `stops` or `runs`.
+pub fn pm_clock_of(s: &str) -> Result<PmClock, String> {
+    match s {
+        "stops" => Ok(PmClock::Stops),
+        "runs" => Ok(PmClock::Runs),
+        other => Err(format!("{other:?} is not stops or runs")),
+    }
+}
