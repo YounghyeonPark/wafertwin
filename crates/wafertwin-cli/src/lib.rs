@@ -57,8 +57,8 @@ mod fit;
 mod joint;
 mod pm;
 pub use downtime::{
-    Cause, Downtime, DowntimeCost, DowntimeOptions, Gain, ImproveOptions, Improvement, Lever, downtime_costs,
-    improve_line,
+    Cause, Combo, Downtime, DowntimeCost, DowntimeOptions, Gain, ImproveOptions, Improvement, Lever, downtime_costs,
+    improve_line, parse_combo,
 };
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};

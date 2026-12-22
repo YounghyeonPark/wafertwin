@@ -743,7 +743,15 @@ for the rest.
    and `pm:F` (duration_h and duration_offset_h x f, needs a PM), F > 0,
    `Lever::scale`; default all four at 0.5. HVLM: Planar_FE_77 pm 0.5
    +9.0 +/- 4.1 h (tool +10.5), repairs +2.8; all 105 types: pm clear on
-   3 (sum 46.7 h), repairs on 1 (sum 15.0 h).
+   3 (sum 46.7 h), repairs on 1 (sum 15.0 h). Combinations done
+   2026-12-22: `ImproveOptions.combos` (Vec of (type, Lever)), CLI
+   `--combo T=L+T=L` (`parse_combo`), py `combos=`; `pull(s, variant, id,
+   lever)` applies on top (tool twice = two tools); parts run alone
+   (deduped; only them without types/levers); `Combo` gain,
+   `parts_cycle_time_h`, `interaction_h` (per seed together - sum of
+   parts, `mean_ci`). HVLM: PM77 pm 0.5 + implanter setups 0.5 +26.9 +/-
+   2.1 h (parts 25.2, +1.7 +/- 9.6); 4 tools +22.4 (-1.2); PM77 tool + pm
+   +10.3 (-9.2 +/- 4.5: same group overlaps).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

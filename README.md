@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1527,6 +1527,28 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (all failures 55.0 h). The other rows lie within their intervals of
   0: one lever on one type moves this line little, except on the few
   groups named here.
+
+  `--combo TYPE=LEVER+TYPE=LEVER` (repeatable; Rust
+  `ImproveOptions.combos`, `parse_combo`, `Combo`; py `combos=[...]`)
+  pulls its levers together and runs each part alone too (without
+  `--types`/`--levers` only the parts): the combination's gain, the sum
+  of its parts' and, per seed, together minus parts (above 0 the levers
+  help each other, below 0 they overlap). Same 10 seeds:
+
+  | together | CT saved h | lots | parts alone | together minus parts |
+  | --- | --- | --- | --- | --- |
+  | Planar_FE_77 PMs x 0.5 + three implanters' setups x 0.5 | +26.9 +/- 2.1 | +80.6 +/- 18.8 | +25.2 | +1.7 +/- 9.6 |
+  | a tool more on Planar_FE_77 and the three implanters | +22.4 +/- 4.8 | +72.9 +/- 19.9 | +23.6 | -1.2 +/- 6.4 |
+  | three implanters' setups x 0.5 | +15.6 +/- 2.7 | +49.7 +/- 10.8 | +16.2 | -0.6 +/- 5.8 |
+  | Planar_FE_77 a tool more + PMs x 0.5 | +10.3 +/- 4.3 | +33.4 +/- 16.3 | +19.4 | -9.2 +/- 4.5 |
+  | Implant_132 a tool more + setups x 0.5 | +9.5 +/- 3.8 | +29.2 +/- 23.5 | +11.1 | -1.7 +/- 3.4 |
+
+  Levers on different groups add up; on one group they overlap: with a
+  third tool Planar_FE_77 no longer waits, and halving its PMs adds
+  nothing (10.3 h, the tool alone 10.5). Without new tools, halving
+  Planar_FE_77's PMs and the implanters' setups saves 26.9 h (3.8 %) and
+  ships 81 lots more (2.7 %); together the interval is narrower than any
+  part's, as the noise of separate runs does not add.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

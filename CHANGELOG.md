@@ -282,7 +282,12 @@ below record schema and project milestones.
   time or PM durations scaled, paired by seed as `downtime`. HVLM: a tool more helps clearly on 4 of 106 types
   (Planar_FE_77 +10.5 h, implanters +3.7 to +4.8); halving the
   implanters' setups +4.6 to +6.3 h; halving Planar_FE_77's PMs +9.0 h,
-  PMs x 0.5 clear on 3 of 105 types, repairs x 0.5 on 1.
+  PMs x 0.5 clear on 3 of 105 types, repairs x 0.5 on 1. `--combo
+  T=L+T=L` (py `combos`, Rust `ImproveOptions.combos`, `Combo`,
+  `parse_combo`): levers together vs the sum of their parts alone, paired.
+  HVLM: different groups add up (Planar_FE_77 PMs + implanter setups
+  halved +26.9 +/- 2.1 h vs parts +25.2), one group overlaps
+  (Planar_FE_77 tool + PMs -9.2 +/- 4.5 h vs the sum).
 - Dispatcher `lsm` (least setup, most lots): `ls`, but when every lot
   needs a setup, the state most lots wait for. `QueueEntry.setup` (Rust
   plugin API and Python `QueueEntry`): the setup state a lot's step

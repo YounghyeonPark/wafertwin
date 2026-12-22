@@ -1404,12 +1404,16 @@ fn downtime(
 /// `cycle_time_h` (as given minus with the lever, paired), `shipped` (with
 /// minus as given) and their `ci95`, most cycle time first. `levers` ("tool",
 /// "setups", "repairs", "pm", each with ":F", without 0.5) default to all
-/// four at 0.5,
+/// four at 0.5, `combos` ("TYPE=LEVER+TYPE=LEVER": pulled together, each
+/// part alone too; `combos` in the JSON with `parts`, the gain, the sum of
+/// the parts' `parts_cycle_time_h` and `interaction` = together minus
+/// parts, paired; without `types` and `levers` only the parts run alone),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
     spec: &str,
@@ -1417,6 +1421,7 @@ fn improve(
     levers: Option<Vec<String>>,
     seeds: u32,
     progress: Option<Py<PyAny>>,
+    combos: Option<Vec<String>>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1430,6 +1435,12 @@ fn improve(
         o.levers = levers;
         o.seeds = seeds;
     });
+    let combos: Vec<_> = combos
+        .unwrap_or_default()
+        .iter()
+        .map(|c| wafertwin_cli::parse_combo(c).map_err(|e| PyValueError::new_err(format!("combos: {e}"))))
+        .collect::<PyResult<_>>()?;
+    let options = options.with(|o| o.combos = combos);
     let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
         runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
     };
@@ -1455,8 +1466,20 @@ fn improve(
     }
     let d = done.map_err(|e| PyValueError::new_err(format!("improve: {e}")))?;
     let gains: Vec<Value> = d.gains.iter().map(gain_js).collect();
+    let combos: Vec<Value> = d
+        .combos
+        .iter()
+        .map(|c| {
+            json!({"parts": c.parts.iter().map(|(t, l)| json!([t, l.name()])).collect::<Vec<_>>(),
+                   "cycle_time_h": c.cycle_time_h, "shipped": c.shipped,
+                   "ci95": {"cycle_time_h": c.cycle_time_ci95, "shipped": c.shipped_ci95},
+                   "parts_cycle_time_h": c.parts_cycle_time_h,
+                   "interaction": {"cycle_time_h": c.interaction_h, "ci95": c.interaction_ci95},
+                   "runs": runs_js(&c.runs)})
+        })
+        .collect();
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
-              "gains": gains})
+              "gains": gains, "combos": combos})
     .to_string())
 }
 

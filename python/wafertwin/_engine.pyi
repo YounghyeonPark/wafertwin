@@ -389,6 +389,7 @@ def improve(
     levers: list[str] | None = None,
     seeds: int = 3,
     progress: Callable[[str], object] | None = None,
+    combos: list[str] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

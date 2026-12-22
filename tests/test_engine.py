@@ -689,6 +689,14 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     assert {g["lever"] for g in d["gains"]} == {"tool", "setups:0.5"}
     both = json.loads(e.improve(str(path), types=["LITHO"], levers=["repairs:0.25", "pm"], seeds=1, horizon_h=24.0))
     assert [g["lever"] for g in both["gains"]] == ["repairs:0.25"]
+    combo = json.loads(e.improve(str(path), combos=["LITHO=tool+LITHO=setups"], seeds=2, horizon_h=24.0 * 10))
+    (c,) = combo["combos"]
+    assert c["parts"] == [["LITHO", "tool"], ["LITHO", "setups:0.5"]]
+    assert len(combo["gains"]) == 2
+    parts = sum(g["cycle_time_h"] for g in combo["gains"])
+    assert c["interaction"]["cycle_time_h"] == pytest.approx(c["cycle_time_h"] - parts)
+    with pytest.raises(ValueError, match="combos"):
+        e.improve(str(path), combos=["LITHO"])
     for g in d["gains"]:
         assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
         assert [r["seed"] for r in g["runs"]] == [0, 1]

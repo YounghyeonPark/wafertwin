@@ -18,7 +18,8 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N] [run options]`
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--seeds N]
+//! [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -213,15 +214,18 @@ the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
-       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N]
-                              [run options]
+       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
+                              [--combo TYPE=LEVER+TYPE=LEVER]... [--seeds N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
 durations times F (without :F 0.5; setups may be 0; default: all four),
 each type in turn, on the same N seeds (default 3). Prints per lever and type the
 cycle time it saves and the lots it adds (paired by seed, 95 % intervals),
-most cycle time first.
+most cycle time first. --combo (repeatable) pulls its levers together and
+runs each part alone too: it prints the combination's gain, the sum of its
+parts' and the difference (paired, 95 %: above 0 they help each other,
+below 0 they overlap); without --types and --levers only the parts run alone.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
@@ -552,6 +556,9 @@ fn improve(args: &[String]) -> ExitCode {
                         .map(|x| x.parse().map_err(|e| format!("--levers: {e}")))
                         .collect::<Result<_, _>>()?;
                 }
+                "--combo" => {
+                    options.combos.push(wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--combo: {e}"))?);
+                }
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 _ => rest.push(a.clone()),
             }
@@ -586,6 +593,19 @@ fn improve(args: &[String]) -> ExitCode {
                     g.cycle_time_h.map_or("-".into(), |x| format!("{x:+.1}{}", pm(g.cycle_time_ci95))),
                     g.shipped,
                     pm(g.shipped_ci95),
+                );
+            }
+            for c in &d.combos {
+                let parts: Vec<String> = c.parts.iter().map(|(t, l)| format!("{t}={}", l.name())).collect();
+                let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
+                println!(
+                    "combo {}: cycle time saved {} h, shipped {:+.1}{}; parts alone {} h, together minus parts {} h",
+                    parts.join(" + "),
+                    h(c.cycle_time_h, c.cycle_time_ci95),
+                    c.shipped,
+                    pm(c.shipped_ci95),
+                    h(c.parts_cycle_time_h, None),
+                    h(c.interaction_h, c.interaction_ci95),
                 );
             }
             ExitCode::SUCCESS

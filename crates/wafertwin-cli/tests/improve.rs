@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_cli::{Cause, DowntimeOptions, Gain, ImproveOptions, Lever, Options, downtime_costs, improve_line};
+use wafertwin_cli::{
+    Cause, DowntimeOptions, Gain, ImproveOptions, Lever, Options, downtime_costs, improve_line, parse_combo,
+};
 
 /// The mini fab with LITHO steps alternating between setup states A and B
 /// (30 min a change).
@@ -159,4 +161,53 @@ fn unknown_types_and_types_without_setups_are_refused() {
     assert!(e.contains("no lever"), "{e}");
     let none = ImproveOptions::default().with(|o| o.seeds = 0);
     assert!(improve_line(&spec, &opts(), &none, &mut |_| {}).is_err());
+}
+
+#[test]
+fn combinations_are_weighed_against_their_parts_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let options = ImproveOptions::default().with(|o| {
+        o.combos = vec![
+            parse_combo("LITHO=tool+LITHO=setups").unwrap(),
+            parse_combo("LITHO=setups").unwrap(),
+            parse_combo("LITHO=tool+LITHO=tool").unwrap(),
+        ];
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    // only the parts run alone, once each
+    let mut alone: Vec<String> = d.gains.iter().map(|g| g.lever.name()).collect();
+    alone.sort();
+    assert_eq!(alone, ["setups:0.5", "tool"]);
+    assert_eq!(d.combos.len(), 3);
+    let gain = |name: &str| d.gains.iter().find(|g| g.lever.name() == name).unwrap();
+    let (tool, setups) = (gain("tool"), gain("setups:0.5"));
+    // a one-part combination is its part
+    let one = &d.combos[1];
+    assert_eq!(one.runs, setups.runs);
+    assert_eq!(one.interaction_h, Some(0.0));
+    // together minus parts, per seed
+    let both = &d.combos[0];
+    assert_eq!(both.parts, [("LITHO".to_string(), Lever::Tool), ("LITHO".to_string(), Lever::Setups(0.5))]);
+    let sum = tool.cycle_time_h.unwrap() + setups.cycle_time_h.unwrap();
+    assert!((both.parts_cycle_time_h.unwrap() - sum).abs() < 1e-9);
+    assert!((both.interaction_h.unwrap() - (both.cycle_time_h.unwrap() - sum)).abs() < 1e-9);
+    assert!(both.interaction_ci95.is_some());
+    // two tools more: the second adds less than the first
+    let two = &d.combos[2];
+    assert!(two.cycle_time_h.unwrap() > tool.cycle_time_h.unwrap() && two.interaction_h.unwrap() < 0.0, "{two:?}");
+}
+
+#[test]
+fn combinations_are_checked() {
+    assert!(parse_combo("LITHO").is_err());
+    assert!(parse_combo("LITHO=fast").is_err());
+    assert_eq!(parse_combo(" A = pm:0.25 ").unwrap(), [("A".to_string(), Lever::Pm(0.25))]);
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    for (combo, msg) in [("FURNACE=setups", "changes nothing"), ("NOPE=tool", "NOPE")] {
+        let options = ImproveOptions::default().with(|o| o.combos = vec![parse_combo(combo).unwrap()]);
+        let e = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap_err().to_string();
+        assert!(e.contains(msg), "{e}");
+    }
 }

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use wafertwin_core::{EquipmentType, Layout, Route, Scenario, SetupChange, ToolGroup};
 
-use super::{BoxError, Options, Run, Setup, mean_of, paired_difference, run_input, setup, shipped_mean};
+use super::{BoxError, Options, Run, Setup, mean_of, paired_difference, run_input, setup, shipped_mean, t95};
 
 /// A cause of downtime that [`downtime_costs`] takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -452,11 +452,14 @@ pub struct ImproveOptions {
     pub levers: Vec<Lever>,
     /// Seeds per case (`Options::seed` and the next ones, paired).
     pub seeds: u32,
+    /// Combinations: levers pulled together, each part (type, lever) also
+    /// alone. Given without types and levers, only the parts run alone.
+    pub combos: Vec<Vec<(String, Lever)>>,
 }
 
 impl Default for ImproveOptions {
     fn default() -> Self {
-        Self { types: Vec::new(), levers: Vec::new(), seeds: 3 }
+        Self { types: Vec::new(), levers: Vec::new(), seeds: 3, combos: Vec::new() }
     }
 }
 
@@ -497,8 +500,115 @@ pub struct Gain {
 pub struct Improvement {
     /// The runs as given, by seed.
     pub baseline: Vec<Run>,
-    /// Every lever on every type, most cycle time gained first.
+    /// Every lever on every type, most cycle time gained first (the
+    /// combinations' parts among them).
     pub gains: Vec<Gain>,
+    /// The combinations, in the order given.
+    pub combos: Vec<Combo>,
+}
+
+/// What levers pulled together gain ([`ImproveOptions::combos`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Combo {
+    /// The parts: (equipment type, lever).
+    pub parts: Vec<(String, Lever)>,
+    /// Mean cycle time as given minus with all parts, hours (paired by seed).
+    pub cycle_time_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub cycle_time_ci95: Option<f64>,
+    /// Lots shipped with all parts minus as given.
+    pub shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub shipped_ci95: Option<f64>,
+    /// Sum of the parts' cycle time gains, each alone.
+    pub parts_cycle_time_h: Option<f64>,
+    /// The combination's gain minus the sum of its parts', hours (per seed,
+    /// then the mean; above 0: they help each other, below: they overlap).
+    pub interaction_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub interaction_ci95: Option<f64>,
+    /// The runs with all parts, by seed.
+    pub runs: Vec<Run>,
+}
+
+/// Parses a combination `TYPE=LEVER+TYPE=LEVER...` (levers as [`Lever`]
+/// parses them).
+///
+/// # Errors
+///
+/// A part without `=` or with a lever that does not parse.
+pub fn parse_combo(s: &str) -> Result<Vec<(String, Lever)>, String> {
+    s.split('+')
+        .map(|part| {
+            let (ty, lever) = part.split_once('=').ok_or_else(|| format!("{part:?} is not TYPE=LEVER"))?;
+            Ok((ty.trim().to_string(), lever.trim().parse()?))
+        })
+        .collect()
+}
+
+/// Mean and 95 % half-width (Student's t; `None` below two values).
+fn mean_ci(xs: &[f64]) -> (Option<f64>, Option<f64>) {
+    let n = xs.len();
+    if n == 0 {
+        return (None, None);
+    }
+    let mean = xs.iter().sum::<f64>() / n as f64;
+    let hw = (n >= 2).then(|| {
+        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1) as f64;
+        t95(n - 1) * (var / n as f64).sqrt()
+    });
+    (Some(mean), hw)
+}
+
+/// Pulls `lever` on type `id` in `v`, on top of what it holds; false when
+/// the type has nothing the lever changes.
+fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
+    match lever {
+        Lever::Tool => {
+            let groups = v.groups.get_or_insert_with(|| s.groups.clone());
+            let line = v.line.get_or_insert_with(|| s.line.clone());
+            let mut any = false;
+            for g in groups.iter_mut().filter(|g| g.equipment_type == id) {
+                let Some(mut p) = line.placements.iter().rev().find(|p| p.tool_group == g.id).cloned() else {
+                    continue;
+                };
+                let taken: BTreeSet<&str> = line.placements.iter().map(|p| p.tool_id.as_str()).collect();
+                p.tool_id = new_tool_id(&g.id, g.count + 1, &taken);
+                g.count += 1;
+                line.placements.push(p);
+                any = true;
+            }
+            any
+        }
+        Lever::Repairs(_) | Lever::Pm(_) => {
+            let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
+            v.equipment.insert(id.to_string(), eq);
+            true
+        }
+        Lever::Setups(f) => {
+            let Some(eq) = v.equipment.get(id) else { return false };
+            let groups: BTreeSet<&str> =
+                s.groups.iter().filter(|g| g.equipment_type == id).map(|g| g.id.as_str()).collect();
+            let routes = v.routes.as_ref().unwrap_or(&s.fab.routes);
+            let steps = || routes.values().flat_map(|r| &r.steps);
+            let timed = eq.setup_changes.iter().any(|c| c.setup_min > 0.0)
+                || steps()
+                    .any(|st| groups.contains(st.tool_group.as_str()) && st.setup.is_some() && st.setup_min > 0.0);
+            if !timed {
+                return false;
+            }
+            let Some(eq) = lever.scale(eq) else { return false };
+            v.equipment.insert(id.to_string(), eq);
+            let routes = v.routes.get_or_insert_with(|| s.fab.routes.clone());
+            for st in routes.values_mut().flat_map(|r| &mut r.steps) {
+                if groups.contains(st.tool_group.as_str()) && st.setup.is_some() {
+                    st.setup_min *= f;
+                }
+            }
+            true
+        }
+    }
 }
 
 impl Improvement {
@@ -559,67 +669,66 @@ pub fn improve_line(
         options.levers.clone()
     };
     let chosen = |id: &str| options.types.is_empty() || options.types.iter().any(|t| t == id);
-    let taken: BTreeSet<&str> = s.line.placements.iter().map(|p| p.tool_id.as_str()).collect();
     let mut cases: Vec<(String, Lever, usize)> = Vec::new();
     let mut variants = Vec::new();
-    for &lever in &levers {
-        for (&id, &n) in tools.iter().filter(|(id, _)| chosen(id)) {
-            let variant = match lever {
-                Lever::Tool => {
-                    let mut groups = s.groups.clone();
-                    let mut line = s.line.clone();
-                    for g in groups.iter_mut().filter(|g| g.equipment_type == id) {
-                        let Some(last) = s.line.placements.iter().rev().find(|p| p.tool_group == g.id) else {
-                            continue;
-                        };
-                        let mut p = last.clone();
-                        p.tool_id = new_tool_id(&g.id, g.count + 1, &taken);
-                        g.count += 1;
-                        line.placements.push(p);
-                    }
-                    let mut v = Variant::new(s.fab.equipment.clone());
-                    v.groups = Some(groups);
-                    v.line = Some(line);
-                    v
-                }
-                Lever::Repairs(_) | Lever::Pm(_) => {
-                    let Some(eq) = s.fab.equipment.get(id).and_then(|e| lever.scale(e)) else { continue };
-                    let mut equipment = s.fab.equipment.clone();
-                    equipment.insert(id.to_string(), eq);
-                    Variant::new(equipment)
-                }
-                Lever::Setups(f) => {
-                    let Some(eq) = s.fab.equipment.get(id) else { continue };
-                    let groups: BTreeSet<&str> =
-                        s.groups.iter().filter(|g| g.equipment_type == id).map(|g| g.id.as_str()).collect();
-                    let mut timed = eq.setup_changes.iter().any(|c| c.setup_min > 0.0);
-                    let mut routes = s.fab.routes.clone();
-                    for step in routes.values_mut().flat_map(|r| &mut r.steps) {
-                        if groups.contains(step.tool_group.as_str()) && step.setup.is_some() {
-                            timed |= step.setup_min > 0.0;
-                            step.setup_min *= f;
-                        }
-                    }
-                    if !timed {
-                        continue;
-                    }
-                    let Some(eq) = lever.scale(eq) else { continue };
-                    let mut equipment = s.fab.equipment.clone();
-                    equipment.insert(id.to_string(), eq);
-                    let mut v = Variant::new(equipment);
-                    v.routes = Some(routes);
-                    v
-                }
-            };
-            cases.push((id.to_string(), lever, n));
-            variants.push(variant);
+    let mut part_of: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut single = |id: &str, lever: Lever, cases: &mut Vec<(String, Lever, usize)>| -> Option<usize> {
+        if let Some(&c) = part_of.get(&(id.to_string(), lever.name())) {
+            return Some(c);
         }
+        let mut v = Variant::new(s.fab.equipment.clone());
+        if !pull(&s, &mut v, id, lever) {
+            return None;
+        }
+        cases.push((id.to_string(), lever, tools[id]));
+        variants.push(v);
+        part_of.insert((id.to_string(), lever.name()), cases.len() - 1);
+        Some(cases.len() - 1)
+    };
+    if options.combos.is_empty() || !options.types.is_empty() || !options.levers.is_empty() {
+        for &lever in &levers {
+            for &id in tools.keys().filter(|id| chosen(id)) {
+                single(id, lever, &mut cases);
+            }
+        }
+    }
+    // each combination's parts run alone too, for the sum of their gains
+    let mut combo_parts: Vec<Vec<usize>> = Vec::new();
+    for combo in &options.combos {
+        if combo.is_empty() {
+            return Err("a combination needs at least one part".into());
+        }
+        let mut parts = Vec::new();
+        for (id, lever) in combo {
+            if !tools.contains_key(id.as_str()) {
+                return Err(format!("{id}: not an equipment type in the line").into());
+            }
+            let c = single(id, *lever, &mut cases).ok_or_else(|| format!("{id}: {} changes nothing", lever.name()))?;
+            parts.push(c);
+        }
+        combo_parts.push(parts);
+    }
+    drop(single);
+    let n_single = variants.len();
+    for combo in &options.combos {
+        let mut v = Variant::new(s.fab.equipment.clone());
+        for (id, lever) in combo {
+            pull(&s, &mut v, id, *lever);
+        }
+        variants.push(v);
     }
     if cases.is_empty() {
         return Err("no lever applies to the chosen types".into());
     }
     let mut gains = Vec::new();
+    let mut combo_runs: Vec<Vec<Run>> = Vec::new();
+    let mut part_runs: Vec<Vec<Run>> = Vec::new();
     let baseline = run_paired(&s, &variants, opts.seed, options.seeds, &mut |c, baseline, with| {
+        if c >= n_single {
+            combo_runs.push(with);
+            return;
+        }
+        part_runs.push(with.clone());
         let (ty, lever, n) = &cases[c];
         let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
@@ -642,5 +751,42 @@ pub fn improve_line(
             .total_cmp(&a.cycle_time_h.unwrap_or(f64::NEG_INFINITY))
             .then_with(|| a.type_id.cmp(&b.type_id))
     });
-    Ok(Improvement { baseline, gains })
+    let combos = options
+        .combos
+        .iter()
+        .zip(&combo_parts)
+        .zip(combo_runs)
+        .map(|((combo, parts), with)| {
+            let ct = paired_difference(&with, &baseline, |r| r.cycle_time_h);
+            let sh = paired_difference(&baseline, &with, |r| Some(r.shipped as f64));
+            // per seed: the combination's gain minus its parts' gains
+            let ds: Option<Vec<f64>> = (0..baseline.len())
+                .map(|k| {
+                    let base = baseline[k].cycle_time_h?;
+                    let mut d = base - with[k].cycle_time_h?;
+                    for &p in parts {
+                        d -= base - part_runs[p][k].cycle_time_h?;
+                    }
+                    Some(d)
+                })
+                .collect();
+            let (interaction_h, interaction_ci95) = ds.map_or((None, None), |ds| mean_ci(&ds));
+            let parts_cycle_time_h = parts
+                .iter()
+                .map(|&p| paired_difference(&part_runs[p], &baseline, |r| r.cycle_time_h).map(|c| c.0))
+                .sum::<Option<f64>>();
+            Combo {
+                parts: combo.clone(),
+                cycle_time_h: ct.map(|c| c.0),
+                cycle_time_ci95: ct.and_then(|c| c.1),
+                shipped: sh.map_or(0.0, |c| c.0),
+                shipped_ci95: sh.and_then(|c| c.1),
+                parts_cycle_time_h,
+                interaction_h,
+                interaction_ci95,
+                runs: with,
+            }
+        })
+        .collect();
+    Ok(Improvement { baseline, gains, combos })
 }
