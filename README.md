@@ -1475,13 +1475,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
   layout and the rails stay, and draws its own random numbers) or the
-  type's setup times times F (`setups:F`, `setups` = 0.5: matrix and
-  steps; states still change, campaigns stay), each type in turn on the
+  type's setup times times F (`setups:F`, without `:F` 0.5: matrix and
+  steps; states still change, campaigns stay), its mean repair time
+  (`repairs:F`, the spread scales with it) or its PM durations and their
+  offsets (`pm:F`; F above 0 for both; default: all four at 0.5), each
+  type in turn on the
   same seeds; per lever and type the cycle time saved and the lots added,
   paired, most cycle time first. With `--pm-stagger` a group's PMs
   spread over one tool more. HVLM 90 days, staggered, 10 seeds (as given
@@ -1505,6 +1508,25 @@ Reliability and sensors are part of each equipment type in the fab spec:
   is no lever, as release control and the PM spread showed. Under FIFO
   on the mini fab with LITHO setups a furnace more costs 5.5 +/- 5.4 h:
   it feeds the setup-bound LITHO in another order.
+
+  Shorter PMs and repairs, same 10 seeds:
+
+  | type | a tool more | PMs x 0.5 | repairs x 0.5 | setups x 0.5 |
+  | --- | --- | --- | --- | --- |
+  | Planar_FE_77 | +10.5 +/- 3.3 | +9.0 +/- 4.1 | +2.8 +/- 2.1 | - |
+  | Implant_132 | +4.8 +/- 2.6 | +2.6 +/- 3.8 | +1.0 +/- 2.6 | +6.3 +/- 3.3 |
+  | Implant_91 | +4.7 +/- 2.4 | +2.2 +/- 3.3 | +0.3 +/- 3.3 | +4.6 +/- 2.2 |
+  | Implant_128 | +3.7 +/- 2.2 | +3.2 +/- 3.0 | +1.2 +/- 3.2 | +5.4 +/- 3.5 |
+
+  On Planar_FE_77 halving its PMs gains about what a third tool does; on
+  the implanters the setups are the lever, PMs and repairs come after.
+  Over all 105 types with PMs or failures (210 cases, 17 min): PMs x 0.5
+  gains clearly on three (Planar_FE_77, Implant_128 +3.2 +/- 3.0,
+  WE_FE_83 +2.4 +/- 2.0), the single types summing to 46.7 h (all PMs
+  cost 103.2 h); repairs x 0.5 only on Planar_FE_77, summing to 15.0 h
+  (all failures 55.0 h). The other rows lie within their intervals of
+  0: one lever on one type moves this line little, except on the few
+  groups named here.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

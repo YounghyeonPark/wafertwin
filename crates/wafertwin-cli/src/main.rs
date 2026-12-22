@@ -18,7 +18,7 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N] [run options]`
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -213,11 +213,13 @@ the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
-       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N] [run options]
+       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--seeds N]
+                              [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
-the bay of its last tool) or its setup times times F (setups: 0.5), each
-type in turn, on the same N seeds (default 3). Prints per lever and type the
+the bay of its last tool), or its setup times, mean repair time or PM
+durations times F (without :F 0.5; setups may be 0; default: all four),
+each type in turn, on the same N seeds (default 3). Prints per lever and type the
 cycle time it saves and the lots it adds (paired by seed, 95 % intervals),
 most cycle time first.
 

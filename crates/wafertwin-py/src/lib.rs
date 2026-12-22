@@ -1397,12 +1397,14 @@ fn downtime(
 }
 
 /// `wafertwin improve`: what one tool more in each group of an equipment
-/// type, or its setup times times a factor, gains, each type in turn, on the
+/// type, or its setup times, mean repair time or PM durations times a
+/// factor, gains, each type in turn, on the
 /// same `seeds` seeds; returns JSON `{"baseline": {...}, "gains": [...]}`,
-/// each gain with `type`, `lever` ("tool", "setups:F"), `tools`,
+/// each gain with `type`, `lever` ("tool", "setups:F", "repairs:F", "pm:F"), `tools`,
 /// `cycle_time_h` (as given minus with the lever, paired), `shipped` (with
 /// minus as given) and their `ci95`, most cycle time first. `levers` ("tool",
-/// "setups" = "setups:0.5", "setups:F") default to a tool and setups halved,
+/// "setups", "repairs", "pm", each with ":F", without 0.5) default to all
+/// four at 0.5,
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.

@@ -680,9 +680,15 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     path.write_text(json.dumps(spec))
     e = engine.get()
     seen = []
-    d = json.loads(e.improve(str(path), types=["LITHO"], seeds=2, progress=seen.append, horizon_h=24.0 * 10))
+    d = json.loads(
+        e.improve(
+            str(path), types=["LITHO"], levers=["tool", "setups"], seeds=2, progress=seen.append, horizon_h=24.0 * 10
+        )
+    )
     assert sorted(json.loads(s)["lever"] for s in seen) == ["setups:0.5", "tool"]
     assert {g["lever"] for g in d["gains"]} == {"tool", "setups:0.5"}
+    both = json.loads(e.improve(str(path), types=["LITHO"], levers=["repairs:0.25", "pm"], seeds=1, horizon_h=24.0))
+    assert [g["lever"] for g in both["gains"]] == ["repairs:0.25"]
     for g in d["gains"]:
         assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
         assert [r["seed"] for r in g["runs"]] == [0, 1]

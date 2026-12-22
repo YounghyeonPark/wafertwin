@@ -41,7 +41,7 @@ wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `tune`, release-control limit search; `tune-pm`, PM interval search;
 `tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
-`downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups scaled;
+`downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, PMs scaled;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -739,7 +739,11 @@ for the rest.
    `test_improve_weighs_*`). HVLM staggered 10 seeds: implanters tool
    +4.8/4.7/3.7 h (132/91/128), setups x 0.5 +6.3/4.6/5.4, x 0
    +11.9/8.8/7.5; all 106 types: clear only Planar_FE_77 +10.5 +/- 3.3
-   and the implanters.
+   and the implanters. Levers `repairs:F` (mttr_h x f, needs failures)
+   and `pm:F` (duration_h and duration_offset_h x f, needs a PM), F > 0,
+   `Lever::scale`; default all four at 0.5. HVLM: Planar_FE_77 pm 0.5
+   +9.0 +/- 4.1 h (tool +10.5), repairs +2.8; all 105 types: pm clear on
+   3 (sum 46.7 h), repairs on 1 (sum 15.0 h).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

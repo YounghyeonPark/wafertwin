@@ -354,7 +354,8 @@ fn run_paired(
     Ok(baseline)
 }
 
-/// An improvement [`improve_line`] tries on an equipment type.
+/// An improvement [`improve_line`] tries on an equipment type (parsed from
+/// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Lever {
@@ -364,6 +365,11 @@ pub enum Lever {
     /// Every setup time of the type (setup matrix and its steps' own) times
     /// the factor.
     Setups(f64),
+    /// The type's mean repair time times the factor (above 0; its spread
+    /// scales with it).
+    Repairs(f64),
+    /// Every PM plan's duration (and its offset) times the factor (above 0).
+    Pm(f64),
 }
 
 impl Lever {
@@ -373,28 +379,66 @@ impl Lever {
         match self {
             Lever::Tool => "tool".into(),
             Lever::Setups(f) => format!("setups:{f}"),
+            Lever::Repairs(f) => format!("repairs:{f}"),
+            Lever::Pm(f) => format!("pm:{f}"),
         }
+    }
+
+    /// `eq` with the lever pulled on its own fields; `None` when it has
+    /// nothing the lever changes (a tool more and the steps' setup times
+    /// are not the type's fields: [`improve_line`] handles them).
+    fn scale(self, eq: &EquipmentType) -> Option<EquipmentType> {
+        let mut out = eq.clone();
+        match self {
+            Lever::Tool => return Some(out),
+            Lever::Setups(f) => {
+                for c in &mut out.setup_changes {
+                    c.setup_min *= f;
+                }
+            }
+            Lever::Repairs(f) => {
+                if !matches!((eq.mtbf_h, eq.mttr_h), (Some(a), Some(b)) if a != 0.0 && b != 0.0) {
+                    return None;
+                }
+                out.mttr_h = eq.mttr_h.map(|h| h * f);
+            }
+            Lever::Pm(f) => {
+                if eq.pm.is_empty() {
+                    return None;
+                }
+                for m in &mut out.pm {
+                    m.duration_h *= f;
+                    m.duration_offset_h *= f;
+                }
+            }
+        }
+        Some(out)
     }
 }
 
 impl std::str::FromStr for Lever {
     type Err = String;
 
-    /// `tool`, `setups` (times 0.5) or `setups:F`.
+    /// `tool`, or `setups`, `repairs`, `pm` with `:F` (without: times 0.5).
     fn from_str(s: &str) -> Result<Self, String> {
-        match s.split_once(':') {
-            None if s == "tool" => Ok(Lever::Tool),
-            None if s == "setups" => Ok(Lever::Setups(0.5)),
-            Some(("setups", f)) => {
-                let f: f64 = f.parse().map_err(|e| format!("setups:{f}: {e}"))?;
-                if f.is_finite() && f >= 0.0 {
-                    Ok(Lever::Setups(f))
-                } else {
-                    Err(format!("setups:{f}: the factor must be finite and at least 0"))
-                }
-            }
-            _ => Err(format!("{s:?} is not tool, setups or setups:F")),
+        if s == "tool" {
+            return Ok(Lever::Tool);
         }
+        let (name, f) = match s.split_once(':') {
+            Some((name, f)) => (name, f.parse::<f64>().map_err(|e| format!("{s}: {e}"))?),
+            None => (s, 0.5),
+        };
+        let lever = match name {
+            "setups" => Lever::Setups(f),
+            "repairs" => Lever::Repairs(f),
+            "pm" => Lever::Pm(f),
+            _ => return Err(format!("{s:?} is not tool, setups, repairs or pm (with :F)")),
+        };
+        if !f.is_finite() || f < 0.0 || (f == 0.0 && name != "setups") {
+            let least = if name == "setups" { "at least 0" } else { "above 0" };
+            return Err(format!("{s}: the factor must be finite and {least}"));
+        }
+        Ok(lever)
     }
 }
 
@@ -404,7 +448,7 @@ impl std::str::FromStr for Lever {
 pub struct ImproveOptions {
     /// Equipment types (empty: every type in the line the lever applies to).
     pub types: Vec<String>,
-    /// Levers (empty: a tool more and setups halved).
+    /// Levers (empty: a tool more, and setups, repairs and PMs halved).
     pub levers: Vec<Lever>,
     /// Seeds per case (`Options::seed` and the next ones, paired).
     pub seeds: u32,
@@ -485,7 +529,7 @@ fn new_tool_id(group: &str, mut n: u32, taken: &BTreeSet<&str>) -> String {
 /// Tries each lever on each equipment type in turn and runs the line on the
 /// same seeds: the paired differences in cycle time and lots shipped are
 /// what the lever gains, so a tool more can be weighed against shorter
-/// setups (or one type against another). A new tool stands where its
+/// setups, repairs or PMs (or one type against another). A new tool stands where its
 /// group's last one does and draws its own random numbers; with
 /// `pm_stagger` the group's PMs spread over one tool more. `progress` sees
 /// each case as it ends.
@@ -509,7 +553,11 @@ pub fn improve_line(
     if let Some(t) = options.types.iter().find(|t| !tools.contains_key(t.as_str())) {
         return Err(format!("{t}: not an equipment type in the line").into());
     }
-    let levers = if options.levers.is_empty() { vec![Lever::Tool, Lever::Setups(0.5)] } else { options.levers.clone() };
+    let levers = if options.levers.is_empty() {
+        vec![Lever::Tool, Lever::Setups(0.5), Lever::Repairs(0.5), Lever::Pm(0.5)]
+    } else {
+        options.levers.clone()
+    };
     let chosen = |id: &str| options.types.is_empty() || options.types.iter().any(|t| t == id);
     let taken: BTreeSet<&str> = s.line.placements.iter().map(|p| p.tool_id.as_str()).collect();
     let mut cases: Vec<(String, Lever, usize)> = Vec::new();
@@ -534,6 +582,12 @@ pub fn improve_line(
                     v.line = Some(line);
                     v
                 }
+                Lever::Repairs(_) | Lever::Pm(_) => {
+                    let Some(eq) = s.fab.equipment.get(id).and_then(|e| lever.scale(e)) else { continue };
+                    let mut equipment = s.fab.equipment.clone();
+                    equipment.insert(id.to_string(), eq);
+                    Variant::new(equipment)
+                }
                 Lever::Setups(f) => {
                     let Some(eq) = s.fab.equipment.get(id) else { continue };
                     let groups: BTreeSet<&str> =
@@ -549,10 +603,7 @@ pub fn improve_line(
                     if !timed {
                         continue;
                     }
-                    let mut eq = eq.clone();
-                    for c in &mut eq.setup_changes {
-                        c.setup_min *= f;
-                    }
+                    let Some(eq) = lever.scale(eq) else { continue };
                     let mut equipment = s.fab.equipment.clone();
                     equipment.insert(id.to_string(), eq);
                     let mut v = Variant::new(equipment);

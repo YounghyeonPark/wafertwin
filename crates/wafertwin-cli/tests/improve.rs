@@ -40,6 +40,51 @@ fn levers_parse() {
     assert!("setups:-1".parse::<Lever>().is_err());
     assert!("setups:x".parse::<Lever>().is_err());
     assert!("tools".parse::<Lever>().is_err());
+    assert_eq!("repairs".parse::<Lever>(), Ok(Lever::Repairs(0.5)));
+    assert_eq!("pm:0.25".parse::<Lever>(), Ok(Lever::Pm(0.25)));
+    assert_eq!(Lever::Pm(0.25).name(), "pm:0.25");
+    assert_eq!("setups:0".parse::<Lever>(), Ok(Lever::Setups(0.0)));
+    assert!("pm:0".parse::<Lever>().is_err());
+    assert!("repairs:0".parse::<Lever>().is_err());
+}
+
+/// The mini fab with a PM on ETCH, 2 h every 8 h (a quarter of its time).
+fn pm_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for eq in spec["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["pm"] = json!([{"name": "clean", "every_h": 8.0, "duration_h": 2.0}]);
+        }
+    }
+    let out = dir.join("pm.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn shorter_pms_and_repairs_are_weighed_where_the_type_has_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = pm_spec(dir.path());
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Pm(0.5), Lever::Repairs(0.5)];
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let mut cases: Vec<(String, String)> = d.gains.iter().map(|g| (g.lever.name(), g.type_id.clone())).collect();
+    cases.sort();
+    // a PM only on ETCH, failures on both
+    assert_eq!(
+        cases,
+        [
+            ("pm:0.5".into(), "ETCH".into()),
+            ("repairs:0.5".into(), "ETCH".into()),
+            ("repairs:0.5".into(), "FURNACE".into())
+        ]
+    );
+    // ETCH spends a quarter of its time in PM: halving it shows
+    let pm = d.gains.iter().find(|g| matches!(g.lever, Lever::Pm(_))).unwrap();
+    assert!(pm.cycle_time_h.unwrap() > 0.0, "{pm:?}");
 }
 
 #[test]
@@ -50,13 +95,17 @@ fn a_tool_more_and_shorter_setups_are_weighed_on_the_same_seeds() {
     let options = ImproveOptions::default().with(|o| o.types = vec!["LITHO".into(), "FURNACE".into()]);
     let d = improve_line(&spec, &opts(), &options, &mut |g| seen.push(g.clone())).unwrap();
     assert_eq!(seen.len(), d.gains.len());
-    // a tool for both types, setups only on LITHO
-    let mut cases: Vec<(String, String)> = d.gains.iter().map(|g| (g.lever.name(), g.type_id.clone())).collect();
+    // a tool and repairs for both types, setups only on LITHO, no PMs
+    let mut cases: Vec<(String, &str)> = d.gains.iter().map(|g| (g.lever.name(), g.type_id.as_str())).collect();
     cases.sort();
-    assert_eq!(
-        cases,
-        [("setups:0.5".into(), "LITHO".into()), ("tool".into(), "FURNACE".into()), ("tool".into(), "LITHO".into())]
-    );
+    let want = [
+        ("repairs:0.5", "FURNACE"),
+        ("repairs:0.5", "LITHO"),
+        ("setups:0.5", "LITHO"),
+        ("tool", "FURNACE"),
+        ("tool", "LITHO"),
+    ];
+    assert_eq!(cases, want.map(|(l, t)| (l.to_string(), t)));
     for g in &d.gains {
         assert_eq!(g.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [0, 1, 2]);
     }
