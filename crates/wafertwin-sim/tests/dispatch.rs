@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use wafertwin_core::plugins::{Dispatcher, QueueEntry};
 use wafertwin_core::*;
-use wafertwin_sim::dispatch::{BUILT_IN, CriticalRatio, Edd, Fifo, Lifo, Spt};
+use wafertwin_sim::dispatch::{BUILT_IN, CriticalRatio, Edd, Fifo, LeastSetup, LeastSetupMostLots, Lifo, Spt};
 use wafertwin_sim::{SimInput, run};
 
 fn entry(lot: &str, arrival: f64, due: f64, step: f64, remaining: f64) -> QueueEntry {
@@ -150,4 +150,38 @@ fn lot_ids_name_their_product() {
     assert_eq!(wafertwin_sim::product_of_lot("X-LONG-L00001"), Some("X-LONG"));
     assert_eq!(wafertwin_sim::product_of_lot("X-LONG"), None);
     assert_eq!(wafertwin_sim::product_of_lot("lot-L"), None);
+}
+
+fn setup_entry(lot: &str, arrival: f64, setup: Option<&str>, setup_min: f64) -> QueueEntry {
+    let mut q = QueueEntry::new(lot, arrival);
+    q.setup = setup.map(str::to_owned);
+    q.setup_min = setup_min;
+    q
+}
+
+#[test]
+fn lsm_changes_to_the_setup_state_most_lots_wait_for() {
+    let queue = [
+        setup_entry("a", 0.0, Some("A"), 20.0),
+        setup_entry("b", 1.0, Some("B"), 20.0),
+        setup_entry("c", 2.0, Some("B"), 20.0),
+        setup_entry("d", 3.0, Some("C"), 20.0),
+    ];
+    // ls: the first lot needing the least; lsm: the first of B (2 lots)
+    assert_eq!(LeastSetup.pick(&queue, 0.0), 0);
+    assert_eq!(LeastSetupMostLots.pick(&queue, 0.0), 1);
+    // a lot keeping the tool's state goes first, as with ls
+    let mut kept = queue.clone();
+    kept[3].setup_min = 0.0;
+    assert_eq!(LeastSetupMostLots.pick(&kept, 0.0), 3);
+    // equal counts: the shorter setup, then queue order
+    let mut short = queue.clone();
+    short[3] = setup_entry("d", 3.0, Some("A"), 20.0);
+    assert_eq!(LeastSetupMostLots.pick(&short, 0.0), 0);
+    short[1].setup_min = 10.0;
+    short[2].setup_min = 10.0;
+    assert_eq!(LeastSetupMostLots.pick(&short, 0.0), 1);
+    // no setups: FIFO
+    let plain = [setup_entry("x", 0.0, None, 0.0), setup_entry("y", 1.0, None, 0.0)];
+    assert_eq!(LeastSetupMostLots.pick(&plain, 0.0), 0);
 }

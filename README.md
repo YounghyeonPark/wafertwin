@@ -950,8 +950,10 @@ Reliability and sensors are part of each equipment type in the fab spec:
   time the equipment type's `setup_changes` give for that change
   (sequence-dependent). `setup_always` sets up before every job. Free tools
   already in the right state are used first, and the `ls` dispatcher (least
-  setup) runs the lots of the tool's current state first. `kpis.json` gives
-  each group with setups its `setup_share` of tool time.
+  setup) runs the lots of the tool's current state first; `lsm` does the
+  same and, when every lot needs a setup, changes to the state most lots
+  wait for. `kpis.json` gives each group with setups its `setup_share` of
+  tool time.
 
   ```json
   "steps": [{"id": "S7", "name": "litho M1", "tool_group": "LITHO", "process_time_min": 40,
@@ -1463,6 +1465,16 @@ Reliability and sensors are part of each equipment type in the fab spec:
   h without, 727.1 h at 480 min, 717.3 h at 720; the implanters' mean
   waits 2-4 x longer, their longest not shorter (Implant_91 1,951 ->
   1,597 min on seed 0, 1,433 -> 2,033 on seed 2).
+
+  Larger runs instead: the `lsm` dispatcher (least setup, most lots) is
+  `ls` until every lot in the queue needs a setup, then takes the oldest
+  lot of the setup state most lots wait for (least setup time among equal
+  counts). `QueueEntry.setup` gives dispatchers, Python ones too, each
+  lot's setup state. HVLM 90 days, staggered, 10 seeds (`--dispatch`,
+  all groups): spec 3,030 / 715.5 h, `ls` 3,034 / 714.5, `lsm` 3,035 /
+  715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
+  implanters rarely choose between setup states with more than one lot
+  waiting: nothing to gather.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
@@ -1761,11 +1773,11 @@ Groups: `wafertwin.ingest`, `wafertwin.layout_solvers`, `wafertwin.dispatchers`,
 `wafertwin.maintenance_policies`, `wafertwin.viewers`, `wafertwin.live_sources`. The protocols are in
 `wafertwin.core.plugins`; the Rust crates have the same plugin points as traits
 (`wafertwin_core::plugins`). Besides the built-in dispatchers (`fifo`, `lifo`,
-`spt`, `edd`, `cr`, `ls`, `cqt`, `winq`, run in Rust), the simulator runs
+`spt`, `edd`, `cr`, `ls`, `lsm`, `cqt`, `winq`, run in Rust), the simulator runs
 dispatchers registered from Python: it calls their `pick(queue, now)` once
 per decision with the queue's `QueueEntry` objects (lot id, arrival,
 release, due date, step and remaining process time, priority, setup
-minutes, queue-time deadline, and with `needs_next_work = True` the work
+minutes and state, queue-time deadline, and with `needs_next_work = True` the work
 waiting at the next step's group). `entry[0]`, `entry[1]` still give
 `(lot_id, arrival_t)`. An exception stops the run as `RuntimeError` with it
 as the cause.

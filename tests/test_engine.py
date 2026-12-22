@@ -189,6 +189,40 @@ def test_python_dispatchers_run_in_the_engine(fab, run2):
     assert events("py-edd") != events("fifo")
 
 
+class _MostLots:
+    """Least setup, most lots (the engine's ``lsm``), from ``QueueEntry.setup``."""
+
+    def pick(self, queue, now):
+        i = min(range(len(queue)), key=lambda k: queue[k].setup_min)
+        if queue[i].setup_min <= 0:
+            return i
+        count = Counter(q.setup for q in queue)
+        first = {}
+        for k, q in enumerate(queue):
+            first.setdefault(q.setup, k)
+        return min(first.values(), key=lambda k: (-count[queue[k].setup], queue[k].setup_min, k))
+
+
+def test_python_dispatchers_see_setup_states(fab, run2):
+    groups, line, rails, _ = run2
+    routes = {}
+    for rid, route in fab.routes.items():
+        steps, n = [], 0
+        for s in route.steps:
+            if s.tool_group == "LITHO":
+                s = s.model_copy(update={"setup": "ABC"[n % 3], "setup_min": 30.0})
+                n += 1
+            steps.append(s)
+        routes[rid] = route.model_copy(update={"steps": steps})
+
+    def events(rule):
+        tgs = [g.model_copy(update={"dispatch_rule": rule}) for g in groups]
+        return sim.run(fab.products, routes, tgs, line, Scenario(id="t", horizon_h=72), rails, fab.equipment)
+
+    registry.register("dispatchers", "py-lsm", _MostLots)
+    assert events("py-lsm") == events("lsm")
+
+
 def test_a_failing_python_dispatcher_stops_the_run(fab, run2):
     groups, line, rails, _ = run2
     seen = []
@@ -221,7 +255,7 @@ def test_every_built_in_dispatcher_runs(fab, run2):
         tgs = [g.model_copy(update={"dispatch_rule": d.name}) for g in groups]
         events = sim.run(fab.products, fab.routes, tgs, line, Scenario(id="t", horizon_h=48), rails, fab.equipment)
         shipped[d.name] = sum(e.kind == "lot_ship" for e in events)
-    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr", "ls", "cqt", "winq"}
+    assert set(shipped) == {"fifo", "lifo", "spt", "edd", "cr", "ls", "lsm", "cqt", "winq"}
     assert min(shipped.values()) > 0, shipped
     with pytest.raises(NotImplementedError, match="engine"):
         registry.get("dispatchers", "edd").pick([("L1", 0.0)], 0.0)

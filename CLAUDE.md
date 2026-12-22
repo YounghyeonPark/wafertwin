@@ -57,7 +57,7 @@ wherever the engine takes events). `run.py` takes
 | wafertwin-capacity | M4 | static capacity → tool counts |
 | wafertwin-layout | M5 | `bay-grid` solver, `bay-rows` solver (rows, ordered by lot flow), `bay-spine` solver (rows facing an AMHS aisle), `.usda` export (tools, rails, sensor prims) |
 | wafertwin-amhs | M6 | interbay OHT loop, shortest-path travel time (vehicle contention lives in wafertwin-sim) |
-| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007), bay buffers with stockers |
+| wafertwin-sim | M7 | heap DES: batching w/ max wait, dispatchers (fifo, lifo, spt, edd, cr, ls, lsm, cqt; due = release + `due_flow_factor` x expected process time), AMHS transport, breakdowns (preempt-resume), PM, per-lot sampling, lot priorities / super hot lots, setups (state SETUP, setup matrix, campaigns, `ls`), LTL dedication, rework, critical queue times (violations recorded, start control `max_lots`), random process/PM/release times, condition monitoring + maintenance policies (ADR 0007), bay buffers with stockers |
 | wafertwin-analytics | M9 | KPIs: cycle time, throughput, utilization, availability, failures, MTTR, alarms; delivery (on time, tardiness, lateness) given due dates; failure models (`fit_failures`: Weibull + PM restoration by maximum likelihood) |
 | wafertwin-connect | M10 | live sources (only `replay` so far) |
 | wafertwin-viewer | M8 | `scene.json` export for `apps/viewer/index.html` (Three.js from CDN) |
@@ -722,7 +722,12 @@ for the rest.
    Queue wait limit for `ls` tried 2026-12-22, not kept (README: forcing
    the setup change of a lot waited M min splits ls's runs; HVLM CT
    713.3 -> 727.1 / 717.3 h at 480 / 720 min, waits longer; helps only
-   with rare setups on one tool).
+   with rare setups on one tool). Dispatcher `lsm` done 2026-12-22 (no
+   schema change; `QueueEntry.setup` from the step at enqueue, py
+   `QueueEntry.setup`; `LeastSetupMostLots`: ls while a lot needs no
+   setup, else most lots per state, least setup min, queue order; test
+   `dispatch.rs` lsm_*): HVLM 10 seeds paired lsm - ls +0.9 +/- 3.0 h,
+   +0.7 +/- 13.1 lots: no gain, kept as a rule.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

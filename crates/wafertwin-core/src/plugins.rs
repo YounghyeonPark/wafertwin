@@ -104,6 +104,8 @@ pub struct QueueEntry {
     /// last step. Filled in only for dispatchers whose
     /// [`Dispatcher::needs_next_work`] is true (else 0).
     pub next_work_min: f64,
+    /// Setup state the step it waits for needs (`Step::setup`; `None`: any).
+    pub setup: Option<String>,
 }
 
 impl QueueEntry {
@@ -121,6 +123,7 @@ impl QueueEntry {
             setup_min: 0.0,
             queue_deadline_t: f64::INFINITY,
             next_work_min: 0.0,
+            setup: None,
         }
     }
 }

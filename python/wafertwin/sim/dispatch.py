@@ -80,6 +80,12 @@ class LeastSetup(_EngineOnly):
     name = "ls"
 
 
+class LeastSetupMostLots(_EngineOnly):
+    """As ``ls``; when every lot needs a setup, the oldest lot of the setup state most lots wait for."""
+
+    name = "lsm"
+
+
 class QueueTimeFirst(_EngineOnly):
     """Earliest critical queue time deadline at this step first, FIFO among lots without one."""
 
@@ -92,7 +98,7 @@ class WorkInNextQueue(_EngineOnly):
     name = "winq"
 
 
-BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup, QueueTimeFirst, WorkInNextQueue)
+BUILT_IN = (Fifo, Lifo, Spt, Edd, CriticalRatio, LeastSetup, LeastSetupMostLots, QueueTimeFirst, WorkInNextQueue)
 
 for _d in BUILT_IN:
     registry.register("dispatchers", _d.name, _d)

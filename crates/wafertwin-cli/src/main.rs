@@ -88,7 +88,7 @@ first, so fewer lots ride on after track-in.
 time; --transport-offset O draws each move uniformly within M +/- O (SMT2020:
 7.5 +/- 2.5).
 --dispatch sets every tool group's dispatching rule (fifo, lifo, spt, edd, cr,
-ls, cqt, winq; default: the spec's, else fifo).
+ls, lsm, cqt, winq; default: the spec's, else fifo).
 --batch-policy look_ahead starts a batch that is not full at once unless waiting
 for the lots due before the maximum wait takes fewer tool minutes per lot;
 --look-ahead-steps N also counts lots up to N steps back on their route

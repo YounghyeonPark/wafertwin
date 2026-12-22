@@ -404,6 +404,7 @@ struct QueueEntry {
     setup_min: f64,
     queue_deadline_t: f64,
     next_work_min: f64,
+    setup: Option<String>,
 }
 
 #[pymethods]
@@ -438,6 +439,7 @@ impl From<&Entry> for QueueEntry {
             setup_min: e.setup_min,
             queue_deadline_t: e.queue_deadline_t,
             next_work_min: e.next_work_min,
+            setup: e.setup.clone(),
         }
     }
 }

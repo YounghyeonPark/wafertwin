@@ -40,6 +40,7 @@ class QueueEntry:
     setup_min: float
     queue_deadline_t: float
     next_work_min: float
+    setup: str | None
     def __len__(self) -> int: ...
     def __getitem__(self, i: int) -> str | float: ...
 

@@ -276,6 +276,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Dispatcher `lsm` (least setup, most lots): `ls`, but when every lot
+  needs a setup, the state most lots wait for. `QueueEntry.setup` (Rust
+  plugin API and Python `QueueEntry`): the setup state a lot's step
+  needs. HVLM: lsm - ls +0.9 +/- 3.0 h (10 seeds, paired), no gain.
 - `wafertwin tune-pm --campaigns` / `tune-joint --campaigns` (py
   `campaigns=True`, Rust `Knob::Campaigns`, `scale_campaigns`): the PM
   search on the setup campaigns' minimal runs. HVLM: no effect under the

@@ -9,6 +9,7 @@
 //! | `edd` | the earliest due date | on-time delivery |
 //! | `cr` | the smallest critical ratio, (due - now) / remaining process time | on-time delivery, adapts to progress |
 //! | `ls` | the least setup time on the tool being loaded | setup avoidance: runs lots of the tool's setup state first |
+//! | `lsm` | as `ls`; when every lot needs a setup, the oldest of the setup state most lots wait for | setup avoidance with larger runs |
 //! | `cqt` | the earliest critical queue time deadline, else the earliest arrival | fewer queue time violations |
 //! | `winq` | the least work waiting at its next step's tool group, per tool | starvation avoidance: feeds idle tools downstream |
 //!
@@ -89,6 +90,37 @@ impl Dispatcher for LeastSetup {
     }
 }
 
+/// Least setup, most lots: as [`LeastSetup`] while a lot keeps the tool's
+/// setup state (needs no setup time); when every lot needs one, the setup
+/// state most lots wait for (`QueueEntry::setup`), the least setup time
+/// among equal counts, then the first lot of it in the queue.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LeastSetupMostLots;
+
+impl Dispatcher for LeastSetupMostLots {
+    fn pick(&self, queue: &[QueueEntry], _now: f64) -> usize {
+        let i = argmin(queue, |q| q.setup_min);
+        if queue[i].setup_min <= 0.0 || queue.len() == 1 {
+            return i;
+        }
+        // (first index, lots) per state, in queue order
+        let mut states: Vec<(usize, usize)> = Vec::new();
+        for (k, q) in queue.iter().enumerate() {
+            match states.iter_mut().find(|s| queue[s.0].setup == q.setup) {
+                Some(s) => s.1 += 1,
+                None => states.push((k, 1)),
+            }
+        }
+        let mut best = states[0];
+        for &s in &states[1..] {
+            if s.1 > best.1 || (s.1 == best.1 && queue[s.0].setup_min < queue[best.0].setup_min) {
+                best = s;
+            }
+        }
+        best.0
+    }
+}
+
 /// Critical queue times first: the lot whose window ending at this step runs
 /// out first (`QueueEntry::queue_deadline_t`), FIFO among lots without one.
 /// Lots already past their deadline still go first: they are the most overdue.
@@ -130,7 +162,7 @@ fn argmin(queue: &[QueueEntry], key: impl Fn(&QueueEntry) -> f64) -> usize {
 }
 
 /// Names of the built-in rules.
-pub const BUILT_IN: [&str; 8] = ["fifo", "lifo", "spt", "edd", "cr", "ls", "cqt", "winq"];
+pub const BUILT_IN: [&str; 9] = ["fifo", "lifo", "spt", "edd", "cr", "ls", "lsm", "cqt", "winq"];
 
 /// Registers the built-in rules.
 pub fn register(registry: &mut Registry) {
@@ -140,6 +172,7 @@ pub fn register(registry: &mut Registry) {
     registry.dispatchers.register("edd", |_| Ok(Box::new(Edd)));
     registry.dispatchers.register("cr", |_| Ok(Box::new(CriticalRatio)));
     registry.dispatchers.register("ls", |_| Ok(Box::new(LeastSetup)));
+    registry.dispatchers.register("lsm", |_| Ok(Box::new(LeastSetupMostLots)));
     registry.dispatchers.register("cqt", |_| Ok(Box::new(QueueTimeFirst)));
     registry.dispatchers.register("winq", |_| Ok(Box::new(WorkInNextQueue)));
 }

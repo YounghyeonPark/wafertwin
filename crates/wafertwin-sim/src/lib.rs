@@ -3575,6 +3575,7 @@ impl<'a> Sim<'a> {
         entry.release_t = l.release_t;
         entry.due_t = l.due_t;
         entry.step_process_min = self.routes[l.route].steps[l.step].process_time_min;
+        entry.setup.clone_from(&self.routes[l.route].steps[l.step].setup);
         entry.remaining_process_min = self.remaining[l.route][l.step];
         entry.priority = l.rank.1;
         entry.queue_deadline_t = l.windows.iter().filter(|w| w.1 == l.step).map(|w| w.2).fold(f64::INFINITY, f64::min);
