@@ -18,7 +18,7 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--seeds N]
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N] [--seeds N]
 //! [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
@@ -215,7 +215,8 @@ intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
-                              [--combo TYPE=LEVER+TYPE=LEVER]... [--seeds N] [run options]
+                              [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N] [--seeds N]
+                              [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -226,6 +227,9 @@ most cycle time first. --combo (repeatable) pulls its levers together and
 runs each part alone too: it prints the combination's gain, the sum of its
 parts' and the difference (paired, 95 %: above 0 they help each other,
 below 0 they overlap); without --types and --levers only the parts run alone.
+--greedy N builds a set of at most N levers: those that save cycle time
+clearly alone, most first, each pulled on top of the set so far and kept
+only while it clearly saves more (paired against the set, 95 %).
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
@@ -560,6 +564,7 @@ fn improve(args: &[String]) -> ExitCode {
                     options.combos.push(wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--combo: {e}"))?);
                 }
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 _ => rest.push(a.clone()),
             }
         }
@@ -606,6 +611,19 @@ fn improve(args: &[String]) -> ExitCode {
                     pm(c.shipped_ci95),
                     h(c.parts_cycle_time_h, None),
                     h(c.interaction_h, c.interaction_ci95),
+                );
+            }
+            for g in &d.greedy {
+                let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
+                println!(
+                    "greedy {} {}={}: adds {} h; set saves {} h, shipped {:+.1}{}",
+                    if g.kept { "kept" } else { "left" },
+                    g.part.0,
+                    g.part.1.name(),
+                    h(g.added_h, g.added_ci95),
+                    h(g.cycle_time_h, g.cycle_time_ci95),
+                    g.shipped,
+                    pm(g.shipped_ci95),
                 );
             }
             ExitCode::SUCCESS

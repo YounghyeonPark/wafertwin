@@ -211,3 +211,38 @@ fn combinations_are_checked() {
         assert!(e.contains(msg), "{e}");
     }
 }
+
+#[test]
+fn the_greedy_build_stacks_clear_gains_and_keeps_what_adds() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0)];
+        o.greedy = 3;
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let clear: Vec<&Gain> = d.gains.iter().filter(|g| g.cycle_time_h.unwrap() > g.cycle_time_ci95.unwrap()).collect();
+    assert!(!clear.is_empty());
+    // tried in the order of the gains alone, only the clear ones
+    let tried: Vec<(String, Lever)> = d.greedy.iter().map(|g| g.part.clone()).collect();
+    let order: Vec<(String, Lever)> = clear.iter().map(|g| (g.type_id.clone(), g.lever)).take(tried.len()).collect();
+    assert_eq!(tried, order);
+    // the first on top of nothing is the lever alone, the same runs
+    assert_eq!(d.greedy[0].runs, clear[0].runs);
+    assert!(d.greedy[0].kept);
+    // the set's gain is the gains added up, step by kept step
+    let mut set = 0.0;
+    for g in &d.greedy {
+        let (added, hw) = (g.added_h.unwrap(), g.added_ci95.unwrap());
+        assert_eq!(g.kept, added > hw);
+        assert!((g.cycle_time_h.unwrap() - (set + added)).abs() < 1e-9);
+        if g.kept {
+            set += added;
+        }
+    }
+    assert!(d.greedy_set().len() <= 3);
+    // off by default
+    let d = improve_line(&spec, &opts(), &options.clone().with(|o| o.greedy = 0), &mut |_| {}).unwrap();
+    assert!(d.greedy.is_empty());
+}

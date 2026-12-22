@@ -702,6 +702,13 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
         assert [r["seed"] for r in g["runs"]] == [0, 1]
     with pytest.raises(ValueError, match="levers"):
         e.improve(str(path), levers=["setups:-1"])
+    built = json.loads(
+        e.improve(str(path), types=["LITHO"], levers=["setups:0", "tool"], seeds=3, greedy=2, horizon_h=24.0 * 14)
+    )
+    steps = built["greedy"]
+    assert steps and steps[0]["part"] == ["LITHO", "setups:0"] and steps[0]["kept"]
+    assert steps[0]["added"]["cycle_time_h"] == pytest.approx(steps[0]["cycle_time_h"])
+    assert d["greedy"] == []
 
 
 def test_tune_pm_searches_pm_intervals(tmp_path):

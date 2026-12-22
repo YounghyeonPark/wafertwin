@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1549,6 +1549,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   Planar_FE_77's PMs and the implanters' setups saves 26.9 h (3.8 %) and
   ships 81 lots more (2.7 %); together the interval is narrower than any
   part's, as the noise of separate runs does not add.
+
+  `--greedy N` (Rust `ImproveOptions.greedy`, `GreedyStep`,
+  `Improvement::greedy_set`; py `greedy=N`) builds a set of at most N
+  levers from those clear alone (95 % interval above 0), most gain first:
+  each is pulled on top of the set so far and runs on the same seeds
+  (the set's runs are not run again); it stays only when what it adds is
+  clear of 0. Same 10 seeds, all 106 types and the four levers (325
+  cases, then 11 steps; 17 min on 32 threads):
+
+  | step | lever | adds h | set saves h | lots |
+  | --- | --- | --- | --- | --- |
+  | kept | Planar_FE_77 a tool more | +10.5 +/- 3.3 | +10.5 | +17.8 |
+  | left | Planar_FE_77 PMs x 0.5 | -0.2 +/- 3.3 | | |
+  | kept | Implant_132 setups x 0.5 | +7.2 +/- 2.9 | +17.6 | +50.7 |
+  | kept | Implant_128 setups x 0.5 | +7.7 +/- 2.3 | +25.4 | +58.2 |
+  | left | Implant_132 a tool more | +2.0 +/- 2.3 | | |
+  | left | Implant_91 a tool more | +1.3 +/- 1.7 | | |
+  | kept | Implant_91 setups x 0.5 | +3.0 +/- 2.9 | +28.4 | +80.4 |
+  | kept | Implant_128 a tool more | +3.8 +/- 2.5 | +32.2 +/- 4.2 | +91.0 +/- 18.0 |
+  | left | Implant_128 PMs x 0.5, Planar_FE_77 repairs x 0.5, WE_FE_83 PMs x 0.5 | -0.5 to +0.5 | | |
+
+  Five levers save 32.2 h (4.5 %) and ship 91 lots more (3.0 %), two of
+  them tools. The order matters: the tool on Planar_FE_77 came first, so
+  halving its PMs (+9.0 alone, +26.9 with the implanters' setups in the
+  combination above) adds nothing. A lever left out by a narrow margin
+  (Implant_132 a tool more) may still pay; the build keeps only what the
+  seeds show clearly.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

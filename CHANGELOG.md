@@ -287,7 +287,11 @@ below record schema and project milestones.
   `parse_combo`): levers together vs the sum of their parts alone, paired.
   HVLM: different groups add up (Planar_FE_77 PMs + implanter setups
   halved +26.9 +/- 2.1 h vs parts +25.2), one group overlaps
-  (Planar_FE_77 tool + PMs -9.2 +/- 4.5 h vs the sum).
+  (Planar_FE_77 tool + PMs -9.2 +/- 4.5 h vs the sum). `--greedy N`
+  (py `greedy`, Rust `ImproveOptions.greedy`, `GreedyStep`): the levers
+  clear alone, most gain first, each pulled on top of the set and kept
+  while it clearly adds. HVLM 10 seeds: 5 of 11 kept (Planar_FE_77 tool,
+  the implanters' setups, Implant_128 tool), +32.2 +/- 4.2 h, +91 lots.
 - Dispatcher `lsm` (least setup, most lots): `ls`, but when every lot
   needs a setup, the state most lots wait for. `QueueEntry.setup` (Rust
   plugin API and Python `QueueEntry`): the setup state a lot's step

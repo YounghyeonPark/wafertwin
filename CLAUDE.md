@@ -751,7 +751,13 @@ for the rest.
    `parts_cycle_time_h`, `interaction_h` (per seed together - sum of
    parts, `mean_ci`). HVLM: PM77 pm 0.5 + implanter setups 0.5 +26.9 +/-
    2.1 h (parts 25.2, +1.7 +/- 9.6); 4 tools +22.4 (-1.2); PM77 tool + pm
-   +10.3 (-9.2 +/- 4.5: same group overlaps).
+   +10.3 (-9.2 +/- 4.5: same group overlaps). Greedy build done
+   2026-12-23: `ImproveOptions.greedy` (max kept; CLI `--greedy N`, py
+   `greedy=`), `build_greedy` (gains clear alone in gain order, `pull` on
+   the set's `Variant` clone, `run_paired(.., known: Some(set runs))`,
+   kept when added > its 95 % half-width), `GreedyStep`, `greedy_set()`.
+   HVLM: kept PM77 tool, setups x 0.5 on Implant_132/128/91, Implant_128
+   tool: +32.2 +/- 4.2 h, +91 lots; PM77 pm left (-0.2 after its tool).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

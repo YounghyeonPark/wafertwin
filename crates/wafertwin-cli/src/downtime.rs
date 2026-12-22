@@ -235,7 +235,7 @@ pub fn downtime_costs(
     }
     let variants: Vec<Variant> = cases.iter().map(|c| Variant::new(c.2.clone())).collect();
     let mut costs = Vec::new();
-    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, &mut |c, baseline, without| {
+    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, None, &mut |c, baseline, without| {
         let (ty, cause, _, n) = &cases[c];
         let ct = paired_difference(&without, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &without, |r| Some(r.shipped as f64));
@@ -262,6 +262,7 @@ pub fn downtime_costs(
 }
 
 /// The spec's line with some parts replaced (`None`: the spec's).
+#[derive(Clone)]
 struct Variant {
     routes: Option<BTreeMap<String, Route>>,
     groups: Option<Vec<ToolGroup>>,
@@ -281,12 +282,14 @@ type CaseDone<'a> = dyn FnMut(usize, &[Run], Vec<Run>) + 'a;
 /// Runs the spec's line and each variant on `seeds` seeds from `seed` (the
 /// same in every case: the comparisons are paired), every (case, seed) as
 /// one job on the available threads. `done` sees each variant's runs, by
-/// seed, in order, with the baseline's; returns the baseline's.
+/// seed, in order, with the baseline's; returns the baseline's. A `known`
+/// baseline (the same seeds) is not run again.
 fn run_paired(
     s: &Setup,
     variants: &[Variant],
     seed: u64,
     seeds: u32,
+    known: Option<&[Run]>,
     done: &mut CaseDone<'_>,
 ) -> Result<Vec<Run>, BoxError> {
     let scenarios: Vec<Scenario> = (0..u64::from(seeds))
@@ -304,13 +307,16 @@ fn run_paired(
         variants.iter().map(|v| v.line.as_ref().map(tool_group_of)).collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     // every (case, seed) as one job; case usize::MAX: the baseline
-    let jobs: Vec<(usize, usize)> = std::iter::once(usize::MAX)
+    let jobs: Vec<(usize, usize)> = known
+        .is_none()
+        .then_some(usize::MAX)
+        .into_iter()
         .chain(0..variants.len())
         .flat_map(|c| (0..scenarios.len()).map(move |k| (c, k)))
         .collect();
     let mut runs: Vec<Vec<Option<Run>>> = vec![vec![None; scenarios.len()]; variants.len() + 1];
     let mut reported = 0;
-    let mut baseline: Vec<Run> = Vec::new();
+    let mut baseline: Vec<Run> = known.map(<[Run]>::to_vec).unwrap_or_default();
     for chunk in jobs.chunks(threads) {
         let finished: Vec<Result<Run, BoxError>> = std::thread::scope(|scope| {
             let handles: Vec<_> = chunk
@@ -455,11 +461,15 @@ pub struct ImproveOptions {
     /// Combinations: levers pulled together, each part (type, lever) also
     /// alone. Given without types and levers, only the parts run alone.
     pub combos: Vec<Vec<(String, Lever)>>,
+    /// Greedy build: at most this many levers kept (0: none). The levers
+    /// that gain clearly alone are pulled on top of each other, most gain
+    /// first; each stays only while it clearly adds to the set so far.
+    pub greedy: usize,
 }
 
 impl Default for ImproveOptions {
     fn default() -> Self {
-        Self { types: Vec::new(), levers: Vec::new(), seeds: 3, combos: Vec::new() }
+        Self { types: Vec::new(), levers: Vec::new(), seeds: 3, combos: Vec::new(), greedy: 0 }
     }
 }
 
@@ -505,6 +515,40 @@ pub struct Improvement {
     pub gains: Vec<Gain>,
     /// The combinations, in the order given.
     pub combos: Vec<Combo>,
+    /// The greedy build's steps, in the order tried ([`ImproveOptions::greedy`]).
+    pub greedy: Vec<GreedyStep>,
+}
+
+/// One lever tried in the greedy build.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct GreedyStep {
+    /// The lever: (equipment type, lever).
+    pub part: (String, Lever),
+    /// Whether it stayed in the set (it clearly added to the set before it).
+    pub kept: bool,
+    /// Mean cycle time with the set before it minus with it too, hours (paired).
+    pub added_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub added_ci95: Option<f64>,
+    /// Mean cycle time as given minus with the set and this lever, hours.
+    pub cycle_time_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub cycle_time_ci95: Option<f64>,
+    /// Lots shipped with the set and this lever minus as given.
+    pub shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub shipped_ci95: Option<f64>,
+    /// The runs with the set and this lever, by seed.
+    pub runs: Vec<Run>,
+}
+
+impl Improvement {
+    /// The levers the greedy build kept, in order.
+    #[must_use]
+    pub fn greedy_set(&self) -> Vec<(String, Lever)> {
+        self.greedy.iter().filter(|g| g.kept).map(|g| g.part.clone()).collect()
+    }
 }
 
 /// What levers pulled together gain ([`ImproveOptions::combos`]).
@@ -723,7 +767,7 @@ pub fn improve_line(
     let mut gains = Vec::new();
     let mut combo_runs: Vec<Vec<Run>> = Vec::new();
     let mut part_runs: Vec<Vec<Run>> = Vec::new();
-    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, &mut |c, baseline, with| {
+    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, None, &mut |c, baseline, with| {
         if c >= n_single {
             combo_runs.push(with);
             return;
@@ -788,5 +832,61 @@ pub fn improve_line(
             }
         })
         .collect();
-    Ok(Improvement { baseline, gains, combos })
+    let greedy = if options.greedy > 0 { build_greedy(&s, opts, options, &baseline, &gains)? } else { Vec::new() };
+    Ok(Improvement { baseline, gains, combos, greedy })
+}
+
+/// Whether a gain's 95 % interval lies above 0 (one seed: the gain itself).
+fn clearly_positive(d: Option<(f64, Option<f64>)>) -> bool {
+    d.is_some_and(|(m, hw)| m > hw.unwrap_or(0.0))
+}
+
+/// The greedy build: the levers clear alone (`gains`, most first) pulled on
+/// top of the set so far, kept while they clearly add to it.
+fn build_greedy(
+    s: &Setup,
+    opts: &Options,
+    options: &ImproveOptions,
+    baseline: &[Run],
+    gains: &[Gain],
+) -> Result<Vec<GreedyStep>, BoxError> {
+    let mut steps = Vec::new();
+    let mut set = Variant::new(s.fab.equipment.clone());
+    let mut current = baseline.to_vec();
+    let mut kept = 0;
+    for g in gains {
+        if kept == options.greedy {
+            break;
+        }
+        if !clearly_positive(g.cycle_time_h.map(|m| (m, g.cycle_time_ci95))) {
+            continue;
+        }
+        let mut v = set.clone();
+        if !pull(s, &mut v, &g.type_id, g.lever) {
+            continue;
+        }
+        let mut with = Vec::new();
+        run_paired(s, std::slice::from_ref(&v), opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
+        let added = paired_difference(&with, &current, |r| r.cycle_time_h);
+        let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
+        let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
+        let keep = clearly_positive(added);
+        steps.push(GreedyStep {
+            part: (g.type_id.clone(), g.lever),
+            kept: keep,
+            added_h: added.map(|c| c.0),
+            added_ci95: added.and_then(|c| c.1),
+            cycle_time_h: ct.map(|c| c.0),
+            cycle_time_ci95: ct.and_then(|c| c.1),
+            shipped: sh.map_or(0.0, |c| c.0),
+            shipped_ci95: sh.and_then(|c| c.1),
+            runs: with.clone(),
+        });
+        if keep {
+            set = v;
+            current = with;
+            kept += 1;
+        }
+    }
+    Ok(steps)
 }

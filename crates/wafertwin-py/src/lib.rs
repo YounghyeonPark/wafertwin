@@ -1408,11 +1408,14 @@ fn downtime(
 /// part alone too; `combos` in the JSON with `parts`, the gain, the sum of
 /// the parts' `parts_cycle_time_h` and `interaction` = together minus
 /// parts, paired; without `types` and `levers` only the parts run alone),
+/// `greedy` (at most that many levers: those clear alone, most gain first,
+/// each kept while it clearly adds to the set; `greedy` in the JSON with
+/// `part`, `kept`, `added` and the set's gain),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1422,6 +1425,7 @@ fn improve(
     seeds: u32,
     progress: Option<Py<PyAny>>,
     combos: Option<Vec<String>>,
+    greedy: usize,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1440,7 +1444,10 @@ fn improve(
         .iter()
         .map(|c| wafertwin_cli::parse_combo(c).map_err(|e| PyValueError::new_err(format!("combos: {e}"))))
         .collect::<PyResult<_>>()?;
-    let options = options.with(|o| o.combos = combos);
+    let options = options.with(|o| {
+        o.combos = combos;
+        o.greedy = greedy;
+    });
     let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
         runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
     };
@@ -1478,8 +1485,19 @@ fn improve(
                    "runs": runs_js(&c.runs)})
         })
         .collect();
+    let greedy: Vec<Value> = d
+        .greedy
+        .iter()
+        .map(|g| {
+            json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept,
+                   "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95},
+                   "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
+                   "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+                   "runs": runs_js(&g.runs)})
+        })
+        .collect();
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
-              "gains": gains, "combos": combos})
+              "gains": gains, "combos": combos, "greedy": greedy})
     .to_string())
 }
 

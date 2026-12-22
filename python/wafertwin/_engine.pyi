@@ -390,6 +390,7 @@ def improve(
     seeds: int = 3,
     progress: Callable[[str], object] | None = None,
     combos: list[str] | None = None,
+    greedy: int = 0,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,
