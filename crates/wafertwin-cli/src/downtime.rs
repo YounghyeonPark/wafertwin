@@ -1,11 +1,12 @@
-//! What each cause of downtime costs the line ([`downtime_costs`]).
+//! What each cause of downtime costs the line ([`downtime_costs`]) and
+//! what a tool more or shorter setups gain ([`improve_line`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use wafertwin_core::{EquipmentType, Scenario, SetupChange};
+use wafertwin_core::{EquipmentType, Layout, Route, Scenario, SetupChange, ToolGroup};
 
-use super::{BoxError, Options, Run, mean_of, paired_difference, run_once, setup, shipped_mean};
+use super::{BoxError, Options, Run, Setup, mean_of, paired_difference, run_input, setup, shipped_mean};
 
 /// A cause of downtime that [`downtime_costs`] takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -182,8 +183,6 @@ pub fn downtime_costs(
         return Err("downtime needs at least one seed".into());
     }
     let s = setup(spec, opts)?;
-    let tool_group: BTreeMap<String, String> =
-        s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
     let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
     let mut tools: BTreeMap<&str, usize> = BTreeMap::new();
     for p in &s.line.placements {
@@ -234,61 +233,25 @@ pub fn downtime_costs(
         }
         cases.extend(each);
     }
-    let seeds: Vec<Scenario> = (0..u64::from(options.seeds))
-        .map(|k| {
-            let mut sc = s.scenario.clone();
-            sc.seed = opts.seed + k;
-            sc
-        })
-        .collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    // every (case, seed) as one job; case usize::MAX: the baseline
-    let jobs: Vec<(usize, usize)> =
-        std::iter::once(usize::MAX).chain(0..cases.len()).flat_map(|c| (0..seeds.len()).map(move |k| (c, k))).collect();
-    let mut runs: Vec<Vec<Option<Run>>> = vec![vec![None; seeds.len()]; cases.len() + 1];
+    let variants: Vec<Variant> = cases.iter().map(|c| Variant::new(c.2.clone())).collect();
     let mut costs = Vec::new();
-    let mut reported = 0;
-    let mut baseline: Vec<Run> = Vec::new();
-    for chunk in jobs.chunks(threads) {
-        let done: Vec<Result<Run, BoxError>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|&(c, k)| {
-                    let eq = if c == usize::MAX { &s.fab.equipment } else { &cases[c].2 };
-                    let (s, sc, tool_group) = (&s, &seeds[k], &tool_group);
-                    scope.spawn(move || run_once(s, sc, eq, tool_group).map(|r| r.0))
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
-        });
-        for (&(c, k), r) in chunk.iter().zip(done) {
-            let slot = if c == usize::MAX { 0 } else { c + 1 };
-            runs[slot][k] = Some(r?);
-        }
-        if baseline.is_empty() && runs[0].iter().all(Option::is_some) {
-            baseline = runs[0].iter().flatten().cloned().collect();
-        }
-        // report the cases done, in order
-        while reported < cases.len() && runs[reported + 1].iter().all(Option::is_some) {
-            let without: Vec<Run> = runs[reported + 1].iter().flatten().cloned().collect();
-            let (ty, cause, _, n) = &cases[reported];
-            let ct = paired_difference(&without, &baseline, |r| r.cycle_time_h);
-            let sh = paired_difference(&baseline, &without, |r| Some(r.shipped as f64));
-            let cost = DowntimeCost {
-                type_id: ty.clone(),
-                cause: *cause,
-                tools: *n,
-                cycle_time_h: ct.map(|c| c.0),
-                cycle_time_ci95: ct.and_then(|c| c.1),
-                shipped: sh.map_or(0.0, |c| c.0),
-                shipped_ci95: sh.and_then(|c| c.1),
-                runs: without,
-            };
-            progress(&cost);
-            costs.push(cost);
-            reported += 1;
-        }
-    }
+    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, &mut |c, baseline, without| {
+        let (ty, cause, _, n) = &cases[c];
+        let ct = paired_difference(&without, baseline, |r| r.cycle_time_h);
+        let sh = paired_difference(baseline, &without, |r| Some(r.shipped as f64));
+        let cost = DowntimeCost {
+            type_id: ty.clone(),
+            cause: *cause,
+            tools: *n,
+            cycle_time_h: ct.map(|c| c.0),
+            cycle_time_ci95: ct.and_then(|c| c.1),
+            shipped: sh.map_or(0.0, |c| c.0),
+            shipped_ci95: sh.and_then(|c| c.1),
+            runs: without,
+        };
+        progress(&cost);
+        costs.push(cost);
+    })?;
     // per cause: all first, then the types by cycle time cost
     let key = |c: &DowntimeCost| (c.cause, c.type_id.is_some(), -c.cycle_time_h.unwrap_or(f64::NEG_INFINITY));
     costs.sort_by(|a, b| {
@@ -296,4 +259,337 @@ pub fn downtime_costs(
         x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.total_cmp(&y.2)).then_with(|| a.type_id.cmp(&b.type_id))
     });
     Ok(Downtime { baseline, costs })
+}
+
+/// The spec's line with some parts replaced (`None`: the spec's).
+struct Variant {
+    routes: Option<BTreeMap<String, Route>>,
+    groups: Option<Vec<ToolGroup>>,
+    line: Option<Layout>,
+    equipment: BTreeMap<String, EquipmentType>,
+}
+
+impl Variant {
+    fn new(equipment: BTreeMap<String, EquipmentType>) -> Self {
+        Self { routes: None, groups: None, line: None, equipment }
+    }
+}
+
+/// What [`run_paired`] calls with a case's index, the baseline's runs and the case's.
+type CaseDone<'a> = dyn FnMut(usize, &[Run], Vec<Run>) + 'a;
+
+/// Runs the spec's line and each variant on `seeds` seeds from `seed` (the
+/// same in every case: the comparisons are paired), every (case, seed) as
+/// one job on the available threads. `done` sees each variant's runs, by
+/// seed, in order, with the baseline's; returns the baseline's.
+fn run_paired(
+    s: &Setup,
+    variants: &[Variant],
+    seed: u64,
+    seeds: u32,
+    done: &mut CaseDone<'_>,
+) -> Result<Vec<Run>, BoxError> {
+    let scenarios: Vec<Scenario> = (0..u64::from(seeds))
+        .map(|k| {
+            let mut sc = s.scenario.clone();
+            sc.seed = seed + k;
+            sc
+        })
+        .collect();
+    let tool_group_of = |line: &Layout| -> BTreeMap<String, String> {
+        line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect()
+    };
+    let base_groups = tool_group_of(&s.line);
+    let groups_of: Vec<Option<BTreeMap<String, String>>> =
+        variants.iter().map(|v| v.line.as_ref().map(tool_group_of)).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // every (case, seed) as one job; case usize::MAX: the baseline
+    let jobs: Vec<(usize, usize)> = std::iter::once(usize::MAX)
+        .chain(0..variants.len())
+        .flat_map(|c| (0..scenarios.len()).map(move |k| (c, k)))
+        .collect();
+    let mut runs: Vec<Vec<Option<Run>>> = vec![vec![None; scenarios.len()]; variants.len() + 1];
+    let mut reported = 0;
+    let mut baseline: Vec<Run> = Vec::new();
+    for chunk in jobs.chunks(threads) {
+        let finished: Vec<Result<Run, BoxError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|&(c, k)| {
+                    let sc = &scenarios[k];
+                    let (input, tool_group) = if c == usize::MAX {
+                        (s.input(sc), &base_groups)
+                    } else {
+                        let v = &variants[c];
+                        let mut input = s.input_with(sc, &v.equipment);
+                        if let Some(r) = &v.routes {
+                            input.routes = r;
+                        }
+                        if let Some(g) = &v.groups {
+                            input.tool_groups = g;
+                        }
+                        if let Some(l) = &v.line {
+                            input.layout = l;
+                        }
+                        (input, groups_of[c].as_ref().unwrap_or(&base_groups))
+                    };
+                    scope.spawn(move || run_input(s, input, tool_group).map(|r| r.0))
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a run panicked".into()))).collect()
+        });
+        for (&(c, k), r) in chunk.iter().zip(finished) {
+            let slot = if c == usize::MAX { 0 } else { c + 1 };
+            runs[slot][k] = Some(r?);
+        }
+        if baseline.is_empty() && runs[0].iter().all(Option::is_some) {
+            baseline = runs[0].iter().flatten().cloned().collect();
+        }
+        // report the cases done, in order
+        while !baseline.is_empty() && reported < variants.len() && runs[reported + 1].iter().all(Option::is_some) {
+            done(reported, &baseline, runs[reported + 1].iter().flatten().cloned().collect());
+            reported += 1;
+        }
+    }
+    Ok(baseline)
+}
+
+/// An improvement [`improve_line`] tries on an equipment type.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum Lever {
+    /// One tool more in each of the type's groups, in the bay of the
+    /// group's last tool (the layout and the rails stay).
+    Tool,
+    /// Every setup time of the type (setup matrix and its steps' own) times
+    /// the factor.
+    Setups(f64),
+}
+
+impl Lever {
+    /// The lever's name (`tool`, `setups:F`).
+    #[must_use]
+    pub fn name(self) -> String {
+        match self {
+            Lever::Tool => "tool".into(),
+            Lever::Setups(f) => format!("setups:{f}"),
+        }
+    }
+}
+
+impl std::str::FromStr for Lever {
+    type Err = String;
+
+    /// `tool`, `setups` (times 0.5) or `setups:F`.
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.split_once(':') {
+            None if s == "tool" => Ok(Lever::Tool),
+            None if s == "setups" => Ok(Lever::Setups(0.5)),
+            Some(("setups", f)) => {
+                let f: f64 = f.parse().map_err(|e| format!("setups:{f}: {e}"))?;
+                if f.is_finite() && f >= 0.0 {
+                    Ok(Lever::Setups(f))
+                } else {
+                    Err(format!("setups:{f}: the factor must be finite and at least 0"))
+                }
+            }
+            _ => Err(format!("{s:?} is not tool, setups or setups:F")),
+        }
+    }
+}
+
+/// What [`improve_line`] tries, and on how many seeds.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ImproveOptions {
+    /// Equipment types (empty: every type in the line the lever applies to).
+    pub types: Vec<String>,
+    /// Levers (empty: a tool more and setups halved).
+    pub levers: Vec<Lever>,
+    /// Seeds per case (`Options::seed` and the next ones, paired).
+    pub seeds: u32,
+}
+
+impl Default for ImproveOptions {
+    fn default() -> Self {
+        Self { types: Vec::new(), levers: Vec::new(), seeds: 3 }
+    }
+}
+
+impl ImproveOptions {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
+/// What one lever on one type gains.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Gain {
+    /// The equipment type.
+    pub type_id: String,
+    /// The lever.
+    pub lever: Lever,
+    /// Tools of the type in the line as given.
+    pub tools: usize,
+    /// Mean cycle time as given minus with the lever, hours (paired by seed).
+    pub cycle_time_h: Option<f64>,
+    /// Half-width of its 95 % interval (Student's t over the seeds).
+    pub cycle_time_ci95: Option<f64>,
+    /// Lots shipped with the lever minus as given (mean over the seeds).
+    pub shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub shipped_ci95: Option<f64>,
+    /// The runs with the lever, by seed.
+    pub runs: Vec<Run>,
+}
+
+/// What [`improve_line`] found.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Improvement {
+    /// The runs as given, by seed.
+    pub baseline: Vec<Run>,
+    /// Every lever on every type, most cycle time gained first.
+    pub gains: Vec<Gain>,
+}
+
+impl Improvement {
+    /// Mean cycle time as given, hours.
+    #[must_use]
+    pub fn cycle_time_h(&self) -> Option<f64> {
+        mean_of(self.baseline.iter().map(|r| r.cycle_time_h))
+    }
+
+    /// Mean lots shipped as given.
+    #[must_use]
+    pub fn shipped(&self) -> f64 {
+        shipped_mean(&self.baseline)
+    }
+}
+
+/// A tool id `{group}-{nn}` not in `taken`, from `n` on.
+fn new_tool_id(group: &str, mut n: u32, taken: &BTreeSet<&str>) -> String {
+    loop {
+        let id = format!("{group}-{n:02}");
+        if !taken.contains(id.as_str()) {
+            return id;
+        }
+        n += 1;
+    }
+}
+
+/// Tries each lever on each equipment type in turn and runs the line on the
+/// same seeds: the paired differences in cycle time and lots shipped are
+/// what the lever gains, so a tool more can be weighed against shorter
+/// setups (or one type against another). A new tool stands where its
+/// group's last one does and draws its own random numbers; with
+/// `pm_stagger` the group's PMs spread over one tool more. `progress` sees
+/// each case as it ends.
+pub fn improve_line(
+    spec: &Path,
+    opts: &Options,
+    options: &ImproveOptions,
+    progress: &mut dyn FnMut(&Gain),
+) -> Result<Improvement, BoxError> {
+    if options.seeds == 0 {
+        return Err("improve needs at least one seed".into());
+    }
+    let s = setup(spec, opts)?;
+    let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
+    let mut tools: BTreeMap<&str, usize> = BTreeMap::new();
+    for p in &s.line.placements {
+        if let Some(e) = eq_of.get(p.tool_group.as_str()) {
+            *tools.entry(e).or_default() += 1;
+        }
+    }
+    if let Some(t) = options.types.iter().find(|t| !tools.contains_key(t.as_str())) {
+        return Err(format!("{t}: not an equipment type in the line").into());
+    }
+    let levers = if options.levers.is_empty() { vec![Lever::Tool, Lever::Setups(0.5)] } else { options.levers.clone() };
+    let chosen = |id: &str| options.types.is_empty() || options.types.iter().any(|t| t == id);
+    let taken: BTreeSet<&str> = s.line.placements.iter().map(|p| p.tool_id.as_str()).collect();
+    let mut cases: Vec<(String, Lever, usize)> = Vec::new();
+    let mut variants = Vec::new();
+    for &lever in &levers {
+        for (&id, &n) in tools.iter().filter(|(id, _)| chosen(id)) {
+            let variant = match lever {
+                Lever::Tool => {
+                    let mut groups = s.groups.clone();
+                    let mut line = s.line.clone();
+                    for g in groups.iter_mut().filter(|g| g.equipment_type == id) {
+                        let Some(last) = s.line.placements.iter().rev().find(|p| p.tool_group == g.id) else {
+                            continue;
+                        };
+                        let mut p = last.clone();
+                        p.tool_id = new_tool_id(&g.id, g.count + 1, &taken);
+                        g.count += 1;
+                        line.placements.push(p);
+                    }
+                    let mut v = Variant::new(s.fab.equipment.clone());
+                    v.groups = Some(groups);
+                    v.line = Some(line);
+                    v
+                }
+                Lever::Setups(f) => {
+                    let Some(eq) = s.fab.equipment.get(id) else { continue };
+                    let groups: BTreeSet<&str> =
+                        s.groups.iter().filter(|g| g.equipment_type == id).map(|g| g.id.as_str()).collect();
+                    let mut timed = eq.setup_changes.iter().any(|c| c.setup_min > 0.0);
+                    let mut routes = s.fab.routes.clone();
+                    for step in routes.values_mut().flat_map(|r| &mut r.steps) {
+                        if groups.contains(step.tool_group.as_str()) && step.setup.is_some() {
+                            timed |= step.setup_min > 0.0;
+                            step.setup_min *= f;
+                        }
+                    }
+                    if !timed {
+                        continue;
+                    }
+                    let mut eq = eq.clone();
+                    for c in &mut eq.setup_changes {
+                        c.setup_min *= f;
+                    }
+                    let mut equipment = s.fab.equipment.clone();
+                    equipment.insert(id.to_string(), eq);
+                    let mut v = Variant::new(equipment);
+                    v.routes = Some(routes);
+                    v
+                }
+            };
+            cases.push((id.to_string(), lever, n));
+            variants.push(variant);
+        }
+    }
+    if cases.is_empty() {
+        return Err("no lever applies to the chosen types".into());
+    }
+    let mut gains = Vec::new();
+    let baseline = run_paired(&s, &variants, opts.seed, options.seeds, &mut |c, baseline, with| {
+        let (ty, lever, n) = &cases[c];
+        let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
+        let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
+        let gain = Gain {
+            type_id: ty.clone(),
+            lever: *lever,
+            tools: *n,
+            cycle_time_h: ct.map(|c| c.0),
+            cycle_time_ci95: ct.and_then(|c| c.1),
+            shipped: sh.map_or(0.0, |c| c.0),
+            shipped_ci95: sh.and_then(|c| c.1),
+            runs: with,
+        };
+        progress(&gain);
+        gains.push(gain);
+    })?;
+    gains.sort_by(|a, b| {
+        b.cycle_time_h
+            .unwrap_or(f64::NEG_INFINITY)
+            .total_cmp(&a.cycle_time_h.unwrap_or(f64::NEG_INFINITY))
+            .then_with(|| a.type_id.cmp(&b.type_id))
+    });
+    Ok(Improvement { baseline, gains })
 }

@@ -1396,6 +1396,68 @@ fn downtime(
     .to_string())
 }
 
+/// `wafertwin improve`: what one tool more in each group of an equipment
+/// type, or its setup times times a factor, gains, each type in turn, on the
+/// same `seeds` seeds; returns JSON `{"baseline": {...}, "gains": [...]}`,
+/// each gain with `type`, `lever` ("tool", "setups:F"), `tools`,
+/// `cycle_time_h` (as given minus with the lever, paired), `shipped` (with
+/// minus as given) and their `ci95`, most cycle time first. `levers` ("tool",
+/// "setups" = "setups:0.5", "setups:F") default to a tool and setups halved,
+/// `types` to all; `progress` gets each gain's JSON as it ends, an exception
+/// there is raised after the runs. The other keywords are those of
+/// `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, **kwargs))]
+fn improve(
+    py: Python<'_>,
+    spec: &str,
+    types: Option<Vec<String>>,
+    levers: Option<Vec<String>>,
+    seeds: u32,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let levers: Vec<wafertwin_cli::Lever> = levers
+        .unwrap_or_default()
+        .iter()
+        .map(|c| c.parse().map_err(|e: String| PyValueError::new_err(format!("levers: {e}"))))
+        .collect::<PyResult<_>>()?;
+    let options = wafertwin_cli::ImproveOptions::default().with(|o| {
+        o.types = types.unwrap_or_default();
+        o.levers = levers;
+        o.seeds = seeds;
+    });
+    let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
+        runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
+    };
+    let gain_js = |g: &wafertwin_cli::Gain| {
+        json!({"type": g.type_id, "lever": g.lever.name(), "tools": g.tools,
+               "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
+               "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+               "runs": runs_js(&g.runs)})
+    };
+    let mut failed: Option<PyErr> = None;
+    let done = py.detach(|| {
+        let mut report = |g: &wafertwin_cli::Gain| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = gain_js(g).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::improve_line(Path::new(spec), &opts, &options, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let d = done.map_err(|e| PyValueError::new_err(format!("improve: {e}")))?;
+    let gains: Vec<Value> = d.gains.iter().map(gain_js).collect();
+    Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
+              "gains": gains})
+    .to_string())
+}
+
 /// `wafertwin tune-joint`: searches PM intervals and the release-control
 /// limit in turn against one output target (`1 - max_loss` of the spec's
 /// PMs without control) and returns the baseline, the target, the rounds
@@ -1544,6 +1606,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
     m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
     m.add_function(wrap_pyfunction!(downtime, m)?)?;
+    m.add_function(wrap_pyfunction!(improve, m)?)?;
     m.add_function(wrap_pyfunction!(tune_joint, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;

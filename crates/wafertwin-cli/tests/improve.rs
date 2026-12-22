@@ -1,0 +1,113 @@
+//! `improve_line`: a tool more or shorter setups, paired by seed.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use wafertwin_cli::{Cause, DowntimeOptions, Gain, ImproveOptions, Lever, Options, downtime_costs, improve_line};
+
+/// The mini fab with LITHO steps alternating between setup states A and B
+/// (30 min a change).
+fn setup_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for route in spec["routes"].as_array_mut().unwrap() {
+        let mut n = 0;
+        for step in route["steps"].as_array_mut().unwrap() {
+            if step["tool_group"] == "LITHO" {
+                step["setup"] = json!(if n % 2 == 0 { "A" } else { "B" });
+                step["setup_min"] = json!(30.0);
+                n += 1;
+            }
+        }
+    }
+    let out = dir.join("setups.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+fn opts() -> Options {
+    let mut v = Options::default();
+    v.horizon_h = 24.0 * 14.0;
+    v
+}
+
+#[test]
+fn levers_parse() {
+    assert_eq!("tool".parse::<Lever>(), Ok(Lever::Tool));
+    assert_eq!("setups".parse::<Lever>(), Ok(Lever::Setups(0.5)));
+    assert_eq!("setups:0.25".parse::<Lever>(), Ok(Lever::Setups(0.25)));
+    assert_eq!(Lever::Setups(0.25).name(), "setups:0.25");
+    assert!("setups:-1".parse::<Lever>().is_err());
+    assert!("setups:x".parse::<Lever>().is_err());
+    assert!("tools".parse::<Lever>().is_err());
+}
+
+#[test]
+fn a_tool_more_and_shorter_setups_are_weighed_on_the_same_seeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut seen: Vec<Gain> = Vec::new();
+    let options = ImproveOptions::default().with(|o| o.types = vec!["LITHO".into(), "FURNACE".into()]);
+    let d = improve_line(&spec, &opts(), &options, &mut |g| seen.push(g.clone())).unwrap();
+    assert_eq!(seen.len(), d.gains.len());
+    // a tool for both types, setups only on LITHO
+    let mut cases: Vec<(String, String)> = d.gains.iter().map(|g| (g.lever.name(), g.type_id.clone())).collect();
+    cases.sort();
+    assert_eq!(
+        cases,
+        [("setups:0.5".into(), "LITHO".into()), ("tool".into(), "FURNACE".into()), ("tool".into(), "LITHO".into())]
+    );
+    for g in &d.gains {
+        assert_eq!(g.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [0, 1, 2]);
+    }
+    // most cycle time first
+    let ct: Vec<f64> = d.gains.iter().map(|g| g.cycle_time_h.unwrap()).collect();
+    assert!(ct.windows(2).all(|w| w[0] >= w[1]), "{ct:?}");
+    // LITHO with setups under FIFO is the bottleneck: a tool more helps
+    // (a furnace more does not: it only feeds LITHO faster)
+    let litho = d.gains.iter().find(|g| g.type_id == "LITHO" && g.lever == Lever::Tool).unwrap();
+    assert!(litho.cycle_time_h.unwrap() > 0.0 && litho.shipped > 0.0, "{litho:?}");
+    // the setups halved save time
+    let setups = d.gains.iter().find(|g| matches!(g.lever, Lever::Setups(_))).unwrap();
+    assert!(setups.cycle_time_h.unwrap() > 0.0, "{setups:?}");
+}
+
+#[test]
+fn setups_scaled_to_nothing_cost_what_downtime_says_they_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into()];
+        o.levers = vec![Lever::Setups(0.0)];
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let cost = downtime_costs(
+        &spec,
+        &opts(),
+        &DowntimeOptions::default().with(|o| {
+            o.types = vec!["LITHO".into()];
+            o.causes = vec![Cause::Setups];
+        }),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(d.baseline, cost.baseline);
+    assert_eq!(d.gains[0].runs, cost.costs[0].runs);
+}
+
+#[test]
+fn unknown_types_and_types_without_setups_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let unknown = ImproveOptions::default().with(|o| o.types = vec!["NOPE".into()]);
+    let e = improve_line(&spec, &opts(), &unknown, &mut |_| {}).unwrap_err().to_string();
+    assert!(e.contains("NOPE"), "{e}");
+    let no_setups = ImproveOptions::default().with(|o| {
+        o.types = vec!["FURNACE".into()];
+        o.levers = vec![Lever::Setups(0.5)];
+    });
+    let e = improve_line(&spec, &opts(), &no_setups, &mut |_| {}).unwrap_err().to_string();
+    assert!(e.contains("no lever"), "{e}");
+    let none = ImproveOptions::default().with(|o| o.seeds = 0);
+    assert!(improve_line(&spec, &opts(), &none, &mut |_| {}).is_err());
+}

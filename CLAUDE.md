@@ -41,6 +41,7 @@ wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `tune`, release-control limit search; `tune-pm`, PM interval search;
 `tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
+`downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups scaled;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -727,7 +728,18 @@ for the rest.
    `QueueEntry.setup`; `LeastSetupMostLots`: ls while a lot needs no
    setup, else most lots per state, least setup min, queue order; test
    `dispatch.rs` lsm_*): HVLM 10 seeds paired lsm - ls +0.9 +/- 3.0 h,
-   +0.7 +/- 13.1 lots: no gain, kept as a rule.
+   +0.7 +/- 13.1 lots: no gain, kept as a rule. `wafertwin improve` done
+   2026-12-22 (no schema change): downtime.rs `improve_line`
+   (`ImproveOptions` types/levers/seeds, `Lever` Tool | Setups(f) parsed
+   `tool`/`setups`/`setups:F`, `Gain`, `Improvement`; Tool: count + 1 and
+   a copy of the group's last placement as `{group}-{nn}` free id; Setups:
+   matrix and step setup_min x f, campaigns stay); shared `run_paired`
+   over `Variant` (routes/groups/line/equipment), `run_input` in lib.rs;
+   py `_engine.improve` (tests `tests/improve.rs`,
+   `test_improve_weighs_*`). HVLM staggered 10 seeds: implanters tool
+   +4.8/4.7/3.7 h (132/91/128), setups x 0.5 +6.3/4.6/5.4, x 0
+   +11.9/8.8/7.5; all 106 types: clear only Planar_FE_77 +10.5 +/- 3.3
+   and the implanters.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

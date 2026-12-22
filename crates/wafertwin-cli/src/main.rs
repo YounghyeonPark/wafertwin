@@ -18,6 +18,8 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N] [run options]`
+//!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
@@ -210,6 +212,14 @@ all types at once, and runs the line on the same N seeds (default 3). Prints per
 the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
+
+       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N] [run options]
+
+Weighs improvements: one tool more in each group of an equipment type (in
+the bay of its last tool) or its setup times times F (setups: 0.5), each
+type in turn, on the same N seeds (default 3). Prints per lever and type the
+cycle time it saves and the lots it adds (paired by seed, 95 % intervals),
+most cycle time first.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
@@ -513,6 +523,68 @@ fn downtime(args: &[String]) -> ExitCode {
             );
             for c in &d.costs {
                 println!("{}", line(c));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `wafertwin improve`: what a tool more or shorter setups gain.
+fn improve(args: &[String]) -> ExitCode {
+    let mut options = wafertwin_cli::ImproveOptions::default();
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let list = |s: String| s.split(',').filter(|x| !x.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            match a.as_str() {
+                "--types" => options.types = list(v()?),
+                "--levers" => {
+                    options.levers = list(v()?)
+                        .iter()
+                        .map(|x| x.parse().map_err(|e| format!("--levers: {e}")))
+                        .collect::<Result<_, _>>()?;
+                }
+                "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let pm = |ci: Option<f64>| ci.map_or(String::new(), |c| format!(" ±{c:.1}"));
+    let mut seen = 0usize;
+    match wafertwin_cli::improve_line(&spec, &opts, &options, &mut |_| seen += 1) {
+        Ok(d) => {
+            println!(
+                "as given: shipped {:.1}, cycle time {} h ({} seeds, {} cases)",
+                d.shipped(),
+                d.cycle_time_h().map_or("-".into(), |x| format!("{x:.1}")),
+                d.baseline.len(),
+                seen
+            );
+            for g in &d.gains {
+                println!(
+                    "{:>12} {:>24} {:>5} tools  cycle time saved {:>8} h  shipped {:>+7.1}{}",
+                    g.lever.name(),
+                    g.type_id,
+                    g.tools,
+                    g.cycle_time_h.map_or("-".into(), |x| format!("{x:+.1}{}", pm(g.cycle_time_ci95))),
+                    g.shipped,
+                    pm(g.shipped_ci95),
+                );
             }
             ExitCode::SUCCESS
         }
@@ -930,6 +1002,7 @@ fn main() -> ExitCode {
         Some("tune-pm") => return tune_pms(&args[1..]),
         Some("tune-joint") => return tune_joints(&args[1..]),
         Some("downtime") => return downtime(&args[1..]),
+        Some("improve") => return improve(&args[1..]),
         Some("fit") => return fit(&args[1..]),
         _ => {}
     }

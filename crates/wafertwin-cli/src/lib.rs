@@ -56,7 +56,10 @@ mod downtime;
 mod fit;
 mod joint;
 mod pm;
-pub use downtime::{Cause, Downtime, DowntimeCost, DowntimeOptions, downtime_costs};
+pub use downtime::{
+    Cause, Downtime, DowntimeCost, DowntimeOptions, Gain, ImproveOptions, Improvement, Lever, downtime_costs,
+    improve_line,
+};
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use pm::{Knob, PmTrial, PmTuned, PmTuning, scale_campaigns, scale_pm, tune_pm};
@@ -1186,9 +1189,15 @@ fn run_once(
     equipment: &BTreeMap<String, wafertwin_core::EquipmentType>,
     tool_group: &BTreeMap<String, String>,
 ) -> Result<(Run, i64), BoxError> {
+    run_input(s, s.input_with(scenario, equipment), tool_group)
+}
+
+/// One run of `input` (built from `s`, parts replaced): its KPIs and the most lots in it at once.
+fn run_input(s: &Setup, input: SimInput<'_>, tool_group: &BTreeMap<String, String>) -> Result<(Run, i64), BoxError> {
+    let seed = input.scenario.seed;
     let mut kpi = Kpi::new(Some(tool_group));
     let (mut failed, mut in_line, mut most) = (None, 0i64, 0i64);
-    let run = wafertwin_sim::run_with(s.input_with(scenario, equipment), &s.registry, &mut |batch| {
+    let run = wafertwin_sim::run_with(input, &s.registry, &mut |batch| {
         for e in batch.drain(..) {
             match e.kind {
                 EventKind::LotRelease => in_line += 1,
@@ -1207,13 +1216,7 @@ fn run_once(
     }
     let k = step("KPIs", kpi.finish())?;
     let lead_time_h = k.release_hold.as_ref().map_or(k.mean_cycle_time_h, |h| h.mean_lead_time_h);
-    let run = Run {
-        seed: scenario.seed,
-        shipped: k.lots_shipped,
-        cycle_time_h: k.mean_cycle_time_h,
-        lead_time_h,
-        wip_end: k.wip_end,
-    };
+    let run = Run { seed, shipped: k.lots_shipped, cycle_time_h: k.mean_cycle_time_h, lead_time_h, wip_end: k.wip_end };
     Ok((run, most))
 }
 

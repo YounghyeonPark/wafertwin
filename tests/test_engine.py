@@ -669,6 +669,27 @@ def test_downtime_prices_each_cause(tmp_path):
     assert Scenario(id="s", pm_stagger=True).pm_stagger
 
 
+def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for route in spec["routes"]:
+        litho = [s for s in route["steps"] if s["tool_group"] == "LITHO"]
+        for n, step in enumerate(litho):
+            step["setup"] = "AB"[n % 2]
+            step["setup_min"] = 30.0
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    seen = []
+    d = json.loads(e.improve(str(path), types=["LITHO"], seeds=2, progress=seen.append, horizon_h=24.0 * 10))
+    assert sorted(json.loads(s)["lever"] for s in seen) == ["setups:0.5", "tool"]
+    assert {g["lever"] for g in d["gains"]} == {"tool", "setups:0.5"}
+    for g in d["gains"]:
+        assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
+        assert [r["seed"] for r in g["runs"]] == [0, 1]
+    with pytest.raises(ValueError, match="levers"):
+        e.improve(str(path), levers=["setups:-1"])
+
+
 def test_tune_pm_searches_pm_intervals(tmp_path):
     spec = json.loads(SPEC.read_text())
     for eq in spec["equipment"]:

@@ -1475,6 +1475,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F] [--seeds N]`
+  (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
+  improvements as `downtime` prices causes: one tool more in each group
+  of a type (`tool`: it stands where the group's last tool does, so the
+  layout and the rails stay, and draws its own random numbers) or the
+  type's setup times times F (`setups:F`, `setups` = 0.5: matrix and
+  steps; states still change, campaigns stay), each type in turn on the
+  same seeds; per lever and type the cycle time saved and the lots added,
+  paired, most cycle time first. With `--pm-stagger` a group's PMs
+  spread over one tool more. HVLM 90 days, staggered, 10 seeds (as given
+  3,030 / 715.5 h), the implanters:
+
+  | type | tools | a tool more: CT saved h | setups x 0.5 | setups x 0 |
+  | --- | --- | --- | --- | --- |
+  | Implant_132 | 8 | +4.8 +/- 2.6 | +6.3 +/- 3.3 | +11.9 +/- 3.4 |
+  | Implant_91 | 6 | +4.7 +/- 2.4 | +4.6 +/- 2.2 | +8.8 +/- 3.2 |
+  | Implant_128 | 10 | +3.7 +/- 2.2 | +5.4 +/- 3.5 | +7.5 +/- 2.0 |
+
+  Halving the setups gains about what a ninth, seventh or eleventh tool
+  does (on Implant_132 and _128 more), removing them twice that; lots
+  added +9 to +29, intervals +/- 12 to 23. Setups x 0 differs from
+  `downtime --causes setups` (+10.4 / 8.5 / 8.3 h) because the campaigns
+  stay. A tool more on every type (106 cases, 8 min): only four gain
+  clearly, Planar_FE_77 (2 tools, the costliest PMs when spread) +10.5
+  +/- 3.3 h and the three implanters; the other 102 lie within their
+  intervals of 0 (-1.9 to +2.2 h). In this line a tool helps only
+  where a group of few tools loses much of its time; elsewhere capacity
+  is no lever, as release control and the PM spread showed. Under FIFO
+  on the mini fab with LITHO setups a furnace more costs 5.5 +/- 5.4 h:
+  it feeds the setup-bound LITHO in another order.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
