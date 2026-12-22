@@ -18,7 +18,7 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures] [--seeds N] [run options]`
 //!
-//! `wafertwin fit EVENTS [--key-of MAP.json] [--pm-clock stops|runs] [--restoration R] [--mttr-h H]
+//! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
@@ -207,7 +207,7 @@ the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
-       wafertwin fit EVENTS [--key-of MAP.json] [--pm-clock stops|runs] [--restoration R]
+       wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 
@@ -217,7 +217,10 @@ restoration (fitted unless --restoration), 95 % intervals and the p-value
 of wear-out, and plans each group's PM interval from the mean repair and PM
 hours seen (or --mttr-h / --pm-h). --key-of maps tool id -> key (JSON
 object; default: the id up to its last -); --pm-clock runs ages the tools
-through PMs that restore nothing. --out writes the fits and plans as JSON.
+through PMs that restore nothing. --select chooses per group by AIC among
+the clock stopping with a fitted restoration, running with one, and
+running with restoration 0, and plans with the choice. --out writes the
+fits and plans as JSON.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -547,12 +550,16 @@ fn fit(args: &[String]) -> ExitCode {
                 }
                 "--seed" => run.seed = v()?.parse().map_err(|e| format!("{a}: {e}"))?,
                 "--no-plan" => run.plan = false,
+                "--select" => run.select = true,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
                 s if events.is_none() => events = Some(PathBuf::from(s)),
                 s => return Err(format!("unexpected argument {s:?}")),
             }
+        }
+        if run.select && (run.fit.restoration.is_some() || run.fit.pm_clock != wafertwin_analytics::PmClock::Stops) {
+            return Err("--select chooses the PM clock and restoration: not with --pm-clock or --restoration".into());
         }
         Ok(())
     })();
@@ -588,7 +595,7 @@ fn fit(args: &[String]) -> ExitCode {
     for k in &fitted.keys {
         let (f, d) = (&k.fit, &k.down);
         println!(
-            "{:>24} {:>4} tools {:>5} failures  shape {}{}  scale {} h  restoration {}{}  ageing p {}",
+            "{:>24} {:>4} tools {:>5} failures  shape {}{}  scale {} h  restoration {}{}  ageing p {}{}",
             f.key,
             f.tools,
             f.failures,
@@ -598,6 +605,14 @@ fn fit(args: &[String]) -> ExitCode {
             f2(f.restoration, 2),
             ci(f.restoration_ci95),
             f.ageing_p.map_or("-".into(), |p| format!("{p:.3}")),
+            k.chosen.as_ref().map_or(String::new(), |c| {
+                let clock = match c.pm_clock {
+                    wafertwin_analytics::PmClock::Stops => "stops",
+                    _ => "runs",
+                };
+                let r = c.fixed_restoration.map_or(String::new(), |r| format!(", r = {r}"));
+                format!("  [clock {clock}{r}]")
+            }),
         );
         let plan = match &k.plan {
             Some(p) => {

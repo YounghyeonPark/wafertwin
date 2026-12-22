@@ -1620,6 +1620,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (`--pm-clock runs --restoration 0`) 9 of 98 show ageing at 5 %, but
   litho's shape drops to 1.77: one setting does not fit both, as above.
 
+  `--select` (Rust `select_failure_models`, Python
+  `analytics.select_failure_models`) chooses per group by AIC among four
+  readings of its PMs: the clock stopping or running through them, each
+  with a fitted restoration or with 0. They are likelihoods of the same
+  observations: surviving a PM costs nothing with the clock stopped, and
+  a failure due during a PM (shown at its end, `failures_in_pm`) cannot
+  happen with it stopped, so such a group gets no stopped reading. On
+  HVLM litho no failure falls in a PM (they restore, so the clock
+  stops); the exponential groups' non-restoring PMs hold 5-8 % of their
+  failures. Without that rule the stopped clock won everywhere, by the
+  PM hours it does not pay for. HVLM 90 days, staggered, seeds 0-2:
+
+  | | groups | chosen | p < 0.05 | shape interval holds the truth | shape (mean) |
+  | --- | --- | --- | --- | --- | --- |
+  | exponential, as default | 294 | (stops, fitted) | 39 (13.3 %) | 257 (87.4 %) | 1.06 |
+  | exponential, `--select` | 294 | runs 0: 258, runs fitted: 13, stops 0: 18, stops fitted: 5 | 27 (9.2 %) | 267 (90.8 %) | 1.03 |
+  | litho, as default | 21 | (stops, fitted) | 21 | 19 | 2.18 |
+  | litho, `--select` | 21 | stops fitted: 15, stops 0: 6 | 20 | 17 | 2.13 |
+
+  The choice brings the exponential groups nearer their level; on small
+  litho groups the one parameter less sometimes wins over a restoration
+  of 0.5 (mean 0.38 counting those). It stays an option; the plans are
+  the same advice either way here (litho `no_gain`).
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}

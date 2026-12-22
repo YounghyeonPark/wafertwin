@@ -36,6 +36,8 @@ mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 mod down_times;
 pub use down_times::{DownTimes, down_times};
+mod select;
+pub use select::{ModelChoice, SelectedFit, select_failure_models};
 
 /// `f` over `items` on the available cores, results in the items' order.
 pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {

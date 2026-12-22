@@ -692,7 +692,16 @@ for the rest.
    py `analytics.down_times` (tests `crates/wafertwin-analytics/tests/down_times.rs`,
    `crates/wafertwin-cli/tests/fit.rs`). HVLM 90 days staggered: litho
    shape 2.22 / r 0.50, exponential 1.09 (17 of 98 p < 0.05; runs + r 0:
-   9), mttr seen / spec median 1.01; 41 -> 12 s.
+   9), mttr seen / spec median 1.01; 41 -> 12 s. `--select` done
+   2026-12-22 (no schema change): analytics select.rs
+   `select_failure_models` (4 candidates stops/runs x fitted/0, AIC
+   params 2 + fitted r with PMs; stopped ones get aic None when
+   `FailureFit.failures_in_pm` > 0; first of equal wins), `FitRun.select`,
+   `KeyFit.pm_clock/chosen/candidates`, py `select_failure_models`
+   (tests `crates/wafertwin-analytics/tests/select.rs`). Without the
+   in-PM rule stops won everywhere (no survival paid in PMs). HVLM
+   seeds 0-2: exponential p < 0.05 39 -> 27 of 294, CI holds 1 257 ->
+   267; litho 21 -> 20 aged, 6 of 21 pick stops r 0.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

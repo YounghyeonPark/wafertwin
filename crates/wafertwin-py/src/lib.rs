@@ -910,6 +910,21 @@ fn fit_failures(
     Ok(to_json(&fits))
 }
 
+/// Failure models per key with the PM clock and restoration chosen by AIC
+/// (`wafertwin_analytics::select_failure_models`); `key_of` as for
+/// `fit_failures`. Returns a JSON array.
+#[pyfunction]
+#[pyo3(signature = (events_, key_of=None))]
+fn select_failure_models(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>) -> PyResult<String> {
+    let events = events_of(events_)?;
+    let map: Option<BTreeMap<String, String>> =
+        key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
+    let s = py
+        .detach(|| wafertwin_analytics::select_failure_models(&events, map.as_ref()))
+        .map_err(|e| err("analytics", e))?;
+    Ok(to_json(&s))
+}
+
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
 /// `key_of` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
@@ -1522,6 +1537,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
     m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
+    m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;
     m.add_function(wrap_pyfunction!(scene, m)?)?;

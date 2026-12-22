@@ -81,6 +81,9 @@ pub struct FailureFit {
     pub tools: usize,
     /// Failures observed.
     pub failures: usize,
+    /// Of them, failures shown at the end of a PM (due somewhere in it).
+    #[serde(default)]
+    pub failures_in_pm: usize,
     /// PMs ended (each restores `restoration` of the age).
     pub pms: usize,
     /// Maintenances after condition alarms (each renews the tool).
@@ -373,6 +376,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         key,
         tools: k.tools,
         failures,
+        failures_in_pm: k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count(),
         pms: k.pms,
         maintenances: k.maintenances,
         exposure_h: py_round(exposure_h, 1),

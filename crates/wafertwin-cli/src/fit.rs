@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    DownTimes, FailureFit, FitOptions, PmClock, PmPlan, PmPlanOptions, down_times, fit_failures_with, plan_pm,
+    DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, down_times, fit_failures_with,
+    plan_pm, select_failure_models,
 };
 use wafertwin_core::SimEvent;
 
@@ -18,6 +19,9 @@ use super::BoxError;
 pub struct FitRun {
     /// The fit (PM clock, a known restoration).
     pub fit: FitOptions,
+    /// Choose the PM clock and restoration per key by AIC
+    /// ([`select_failure_models`]) instead of `fit`'s.
+    pub select: bool,
     /// Plan PM intervals (default true).
     pub plan: bool,
     /// Hours a failure keeps a tool down, for every key (`None`: each key's
@@ -41,6 +45,7 @@ impl Default for FitRun {
         let p = PmPlanOptions::new(0.0, 0.0);
         Self {
             fit: FitOptions::default(),
+            select: false,
             plan: true,
             mttr_h: None,
             pm_h: None,
@@ -67,6 +72,14 @@ impl FitRun {
 pub struct KeyFit {
     /// The failure model.
     pub fit: FailureFit,
+    /// The failure clock during PMs it was fitted (and planned) with.
+    pub pm_clock: PmClock,
+    /// The candidate chosen (with `FitRun.select`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<ModelChoice>,
+    /// The candidates compared (with `FitRun.select`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<ModelChoice>,
     /// The mean repair and PM hours seen.
     pub down: DownTimes,
     /// The PM plan (with `FitRun.plan` and known repair and PM hours).
@@ -93,24 +106,30 @@ pub fn fit_events(
     key_of: Option<&BTreeMap<String, String>>,
     run: &FitRun,
 ) -> Result<Fitted, BoxError> {
-    let fits = fit_failures_with(events, key_of, &run.fit)?;
+    type Fit = (FailureFit, Option<ModelChoice>, Vec<ModelChoice>);
+    let fits: Vec<Fit> = if run.select {
+        select_failure_models(events, key_of)?.into_iter().map(|s| (s.fit, Some(s.chosen), s.candidates)).collect()
+    } else {
+        fit_failures_with(events, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
+    };
     let mut down: BTreeMap<String, DownTimes> =
         down_times(events, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
-    let pairs: Vec<(FailureFit, DownTimes)> = fits
+    let pairs: Vec<(Fit, DownTimes)> = fits
         .into_iter()
-        .map(|fit| {
-            let down = down.remove(&fit.key).expect("same keys");
-            (fit, down)
+        .map(|f| {
+            let down = down.remove(&f.0.key).expect("same keys");
+            (f, down)
         })
         .collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(pairs.len()).max(1);
-    let one = |(fit, down): &(FailureFit, DownTimes)| {
+    let one = |((fit, chosen, candidates), down): &(Fit, DownTimes)| {
+        let clock = chosen.as_ref().map_or(run.fit.pm_clock, |c| c.pm_clock);
         let plan = match (run.plan, run.mttr_h.or(down.mttr_h), run.pm_h.or(down.pm_h)) {
             (true, Some(mttr), Some(pm)) => Some(plan_pm(
                 fit,
                 &PmPlanOptions::new(mttr, pm).with(|o| {
                     o.restoration = run.plan_restoration;
-                    o.pm_clock = run.fit.pm_clock;
+                    o.pm_clock = clock;
                     o.alpha = run.alpha;
                     o.cycles = run.cycles;
                     o.seed = run.seed;
@@ -118,7 +137,14 @@ pub fn fit_events(
             )),
             _ => None,
         };
-        KeyFit { fit: fit.clone(), down: down.clone(), plan }
+        KeyFit {
+            fit: fit.clone(),
+            pm_clock: clock,
+            chosen: chosen.clone(),
+            candidates: candidates.clone(),
+            down: down.clone(),
+            plan,
+        }
     };
     let keys: Vec<KeyFit> = std::thread::scope(|s| {
         let one = &one;

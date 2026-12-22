@@ -83,4 +83,11 @@ fn given_hours_plan_every_group_and_no_plan_plans_none() {
     let none = fit_events(&events, None, &FitRun::default().with(|r| r.plan = false)).unwrap();
     assert!(none.keys.iter().all(|k| k.plan.is_none()));
     assert_eq!(f.keys.iter().map(|k| &k.fit).collect::<Vec<_>>(), none.keys.iter().map(|k| &k.fit).collect::<Vec<_>>());
+    // chosen per key: every key compares the four readings and plans with its clock
+    let chosen = fit_events(&events, None, &FitRun::default().with(|r| r.select = true)).unwrap();
+    for k in &chosen.keys {
+        let c = k.chosen.as_ref().unwrap();
+        assert_eq!((k.candidates.len(), k.pm_clock), (4, c.pm_clock), "{k:?}");
+    }
+    assert!(f.keys.iter().all(|k| k.chosen.is_none() && k.candidates.is_empty()));
 }

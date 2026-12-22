@@ -465,6 +465,14 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert down[k].repairs > 0 and down[k].mttr_h > 0, down[k]
     with pytest.raises(KeyError):
         analytics.down_times(events, {next(iter(group_of)): "X"})
+    # the PM reading per group by AIC: these PMs restore nothing
+    chosen = {s.fit.key: s for s in analytics.select_failure_models(events, group_of)}
+    assert sorted(chosen) == sorted(fits)
+    for k in wearing:
+        s = chosen[k]
+        assert len(s.candidates) == 4 and s.chosen in s.candidates, s
+        if s.fit.failures_in_pm:
+            assert s.chosen.pm_clock == "runs", s
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

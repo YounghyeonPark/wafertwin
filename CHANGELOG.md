@@ -276,6 +276,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --select` (Rust `wafertwin_analytics::select_failure_models`,
+  `ModelChoice`, `SelectedFit`; py `analytics.select_failure_models`):
+  per group the PM reading (clock stops / runs, restoration fitted / 0)
+  of least AIC; a group with failures due during PMs gets no stopped
+  reading. `FailureFit.failures_in_pm` (serde default 0). HVLM 3 seeds:
+  exponential groups judged ageing 13.3 -> 9.2 %, their shape interval
+  holds 1 in 87.4 -> 90.8 %; litho keeps its wear-out (20 of 21).
 - `wafertwin fit EVENTS` (Rust `wafertwin_cli::fit_events`,
   `read_event_file`): failure fits and PM plans per tool group from an
   events.parquet / events.jsonl / run folder, with the mean repair and

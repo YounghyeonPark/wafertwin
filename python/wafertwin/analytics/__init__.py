@@ -207,6 +207,8 @@ class FailureFit(BaseModel):
     key: str
     tools: int
     failures: int
+    failures_in_pm: int = 0
+    """Failures shown at the end of a PM (due somewhere in it)."""
     pms: int
     """PMs ended (each restores ``restoration`` of the age)."""
     maintenances: int
@@ -252,6 +254,42 @@ def fit_failures(
     e = engine.get()
     out = engine.call(e.fit_failures, engine.events_js(events), mapping, pm_clock, restoration, error=KeyError)
     return [FailureFit.model_validate(f) for f in json.loads(out)]
+
+
+class ModelChoice(BaseModel):
+    """One reading of a key's PMs and how well it fits (see ``select_failure_models``)."""
+
+    pm_clock: str
+    """``"stops"`` or ``"runs"``: the failure clock during PMs."""
+    fixed_restoration: float | None
+    """The restoration it was fixed at (``None``: fitted)."""
+    log_likelihood: float | None
+    aic: float | None
+    """Akaike's criterion (lower is better); ``None`` without a fit, or for a
+    stopped clock when failures were due during PMs."""
+
+
+class SelectedFit(BaseModel):
+    """The fit of the reading chosen for one key, and all readings compared."""
+
+    fit: FailureFit
+    chosen: ModelChoice
+    candidates: list[ModelChoice]
+
+
+def select_failure_models(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[SelectedFit]:
+    """Failure models per key (``key_of`` as for ``fit_failures``) with the
+    PM reading chosen by AIC among: the clock stopping in PMs with a fitted
+    restoration or restoration 0, and running through them with a fitted
+    restoration or restoration 0. A key with failures due during PMs gets no
+    stopped reading (it cannot produce them); a key without a fit keeps the
+    first.
+
+    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    mapping = json.dumps(key_of) if key_of else None
+    e = engine.get()
+    out = engine.call(e.select_failure_models, engine.events_js(events), mapping, error=KeyError)
+    return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
 
 class DownTimes(BaseModel):
@@ -337,11 +375,14 @@ __all__ = [
     "FailureFit",
     "GroupKpi",
     "Kpis",
+    "ModelChoice",
     "PmPlan",
     "ProductDelivery",
+    "SelectedFit",
     "Transport",
     "compute",
     "down_times",
     "fit_failures",
     "plan_pm",
+    "select_failure_models",
 ]
