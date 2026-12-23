@@ -1,4 +1,5 @@
-//! A failure model per key chosen by AIC ([`select_failure_models`]): how
+//! A failure model per key chosen by AIC or BIC ([`select_failure_models`],
+//! [`select_failure_models_with`]): how
 //! the PMs of that key act on the failure clock is not known from the
 //! events alone, so each key gets the reading that explains its failures
 //! best.
@@ -16,12 +17,16 @@
 //! gets no stopped candidate. AIC = 2 parameters - 2 log-likelihood (shape
 //! and scale, plus the restoration when fitted and PMs were seen). With a
 //! fixed restoration the ageing test holds its level at shape 1, where a
-//! fitted one is not identified.
+//! fitted one is not identified. BIC = parameters x ln(failures) - 2
+//! log-likelihood: the number of failures as the sample size, as for
+//! censored data (Volinsky and Raftery 2000); it charges the fitted
+//! restoration more than AIC once a key has 8 failures or more.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::SimEvent;
+use wafertwin_numeric::math::ln;
 use wafertwin_numeric::py_round;
 
 use crate::{AnalyticsError, FailureFit, FitOptions, PmClock, fit_failures_with};
@@ -39,6 +44,32 @@ pub struct ModelChoice {
     /// Akaike's information criterion (lower is better); none without a
     /// fit or for a stopped clock when failures were due during PMs.
     pub aic: Option<f64>,
+    /// Schwarz's Bayesian criterion, on the same terms (lower is better).
+    #[serde(default)]
+    pub bic: Option<f64>,
+}
+
+/// The criterion [`select_failure_models_with`] chooses by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Criterion {
+    /// Akaike's: 2 parameters - 2 log-likelihood.
+    #[default]
+    Aic,
+    /// Schwarz's: parameters x ln(failures) - 2 log-likelihood.
+    Bic,
+}
+
+impl ModelChoice {
+    /// Its value of `criterion`.
+    #[must_use]
+    pub fn score(&self, criterion: Criterion) -> Option<f64> {
+        match criterion {
+            Criterion::Aic => self.aic,
+            Criterion::Bic => self.bic,
+        }
+    }
 }
 
 /// The fit of the candidate chosen for one key.
@@ -51,6 +82,9 @@ pub struct SelectedFit {
     pub chosen: ModelChoice,
     /// All candidates, in the order of the module docs.
     pub candidates: Vec<ModelChoice>,
+    /// The criterion it was chosen by.
+    #[serde(default)]
+    pub criterion: Criterion,
 }
 
 /// The candidates: (clock, fixed restoration).
@@ -64,6 +98,15 @@ const CANDIDATES: [(PmClock, Option<f64>); 4] =
 pub fn select_failure_models(
     events: &[SimEvent],
     key_of: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<SelectedFit>, AnalyticsError> {
+    select_failure_models_with(events, key_of, Criterion::Aic)
+}
+
+/// [`select_failure_models`] by `criterion`.
+pub fn select_failure_models_with(
+    events: &[SimEvent],
+    key_of: Option<&BTreeMap<String, String>>,
+    criterion: Criterion,
 ) -> Result<Vec<SelectedFit>, AnalyticsError> {
     let fits: Vec<Vec<FailureFit>> = CANDIDATES
         .iter()
@@ -84,23 +127,24 @@ pub fn select_failure_models(
             .map(|(&(pm_clock, fixed_restoration), f)| {
                 let f = &f[i];
                 let params = 2.0 + if fixed_restoration.is_none() && f.restoration.is_some() { 1.0 } else { 0.0 };
+                let ll = f.log_likelihood.filter(|_| pm_clock == PmClock::Runs || f.failures_in_pm == 0);
                 ModelChoice {
                     pm_clock,
                     fixed_restoration,
                     log_likelihood: f.log_likelihood,
-                    aic: f
-                        .log_likelihood
-                        .filter(|_| pm_clock == PmClock::Runs || f.failures_in_pm == 0)
-                        .map(|ll| py_round(2.0 * params - 2.0 * ll, 3)),
+                    aic: ll.map(|ll| py_round(2.0 * params - 2.0 * ll, 3)),
+                    bic: ll.map(|ll| py_round(params * ln(f.failures as f64) - 2.0 * ll, 3)),
                 }
             })
             .collect();
-        let best = (0..candidates.len()).fold(0, |b, j| match (candidates[j].aic, candidates[b].aic) {
-            (Some(x), Some(y)) if x < y => j,
-            (Some(_), None) => j,
-            _ => b,
+        let best = (0..candidates.len()).fold(0, |b, j| {
+            match (candidates[j].score(criterion), candidates[b].score(criterion)) {
+                (Some(x), Some(y)) if x < y => j,
+                (Some(_), None) => j,
+                _ => b,
+            }
         });
-        out.push(SelectedFit { fit: fits[best][i].clone(), chosen: candidates[best].clone(), candidates });
+        out.push(SelectedFit { fit: fits[best][i].clone(), chosen: candidates[best].clone(), candidates, criterion });
     }
     Ok(out)
 }

@@ -267,6 +267,9 @@ class ModelChoice(BaseModel):
     aic: float | None
     """Akaike's criterion (lower is better); ``None`` without a fit, or for a
     stopped clock when failures were due during PMs."""
+    bic: float | None = None
+    """Schwarz's criterion, parameters x ln(failures) - 2 log-likelihood, on
+    the same terms."""
 
 
 class SelectedFit(BaseModel):
@@ -275,20 +278,27 @@ class SelectedFit(BaseModel):
     fit: FailureFit
     chosen: ModelChoice
     candidates: list[ModelChoice]
+    criterion: str = "aic"
+    """``"aic"`` or ``"bic"``: what it was chosen by."""
 
 
-def select_failure_models(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[SelectedFit]:
+def select_failure_models(
+    events: Iterable[SimEvent], key_of: dict[str, str] | None = None, criterion: str = "aic"
+) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
-    PM reading chosen by AIC among: the clock stopping in PMs with a fitted
+    PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
     restoration or restoration 0, and running through them with a fitted
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first.
 
-    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    Raises ``KeyError`` for a tool that ``key_of`` does not map, ``ValueError``
+    for another criterion."""
+    if criterion not in ("aic", "bic"):
+        raise ValueError(f"criterion: aic or bic, not {criterion}")
     mapping = json.dumps(key_of) if key_of else None
     e = engine.get()
-    out = engine.call(e.select_failure_models, engine.events_js(events), mapping, error=KeyError)
+    out = engine.call(e.select_failure_models, engine.events_js(events), mapping, criterion, error=KeyError)
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
 

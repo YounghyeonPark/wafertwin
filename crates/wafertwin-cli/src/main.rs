@@ -22,7 +22,7 @@
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--seeds N] [run options]`
 //!
-//! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
+//! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
@@ -242,7 +242,8 @@ the set's limit must ship on each seed what the line as given ships without
 control, less --max-loss (default 0.01) of its mean, so the gain goes to
 lead time.
 
-       wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
+       wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
+                            [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 
@@ -252,9 +253,10 @@ restoration (fitted unless --restoration), 95 % intervals and the p-value
 of wear-out, and plans each group's PM interval from the mean repair and PM
 hours seen (or --mttr-h / --pm-h). --key-of maps tool id -> key (JSON
 object; default: the id up to its last -); --pm-clock runs ages the tools
-through PMs that restore nothing. --select chooses per group by AIC among
-the clock stopping with a fitted restoration, running with one, and
-running with restoration 0, and plans with the choice. --out writes the
+through PMs that restore nothing. --select chooses per group by AIC (or
+--criterion bic: parameters x ln(failures) - 2 log-likelihood) among the
+clock stopping or running through PMs, each with a fitted restoration or
+restoration 0, and plans with the choice. --out writes the
 fits and plans as JSON.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
@@ -703,6 +705,7 @@ fn improve(args: &[String]) -> ExitCode {
 fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
     let (mut events, mut key_of, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let mut criterion = false;
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
         while let Some(a) = it.next() {
@@ -731,12 +734,23 @@ fn fit(args: &[String]) -> ExitCode {
                 "--seed" => run.seed = v()?.parse().map_err(|e| format!("{a}: {e}"))?,
                 "--no-plan" => run.plan = false,
                 "--select" => run.select = true,
+                "--criterion" => {
+                    run.criterion = match v()?.as_str() {
+                        "aic" => wafertwin_analytics::Criterion::Aic,
+                        "bic" => wafertwin_analytics::Criterion::Bic,
+                        other => return Err(format!("--criterion: aic or bic, not {other}")),
+                    };
+                    criterion = true;
+                }
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
                 s if events.is_none() => events = Some(PathBuf::from(s)),
                 s => return Err(format!("unexpected argument {s:?}")),
             }
+        }
+        if criterion && !run.select {
+            return Err("--criterion needs --select".into());
         }
         if run.select && (run.fit.restoration.is_some() || run.fit.pm_clock != wafertwin_analytics::PmClock::Stops) {
             return Err("--select chooses the PM clock and restoration: not with --pm-clock or --restoration".into());

@@ -507,6 +507,15 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert len(s.candidates) == 4 and s.chosen in s.candidates, s
         if s.fit.failures_in_pm:
             assert s.chosen.pm_clock == "runs", s
+    # by BIC: the same candidates, the least BIC chosen
+    by_bic = {s.fit.key: s for s in analytics.select_failure_models(events, group_of, criterion="bic")}
+    for k, s in by_bic.items():
+        assert s.criterion == "bic" and s.candidates == chosen[k].candidates
+        scores = [c.bic for c in s.candidates if c.bic is not None]
+        if scores:
+            assert s.chosen.bic == min(scores), s
+    with pytest.raises(ValueError, match="aic or bic"):
+        analytics.select_failure_models(events, group_of, criterion="hqc")
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

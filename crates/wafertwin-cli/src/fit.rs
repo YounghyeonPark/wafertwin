@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, down_times, fit_failures_with,
-    plan_pm, select_failure_models,
+    Criterion, DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, down_times,
+    fit_failures_with, plan_pm, select_failure_models_with,
 };
 use wafertwin_core::SimEvent;
 
@@ -19,9 +19,11 @@ use super::BoxError;
 pub struct FitRun {
     /// The fit (PM clock, a known restoration).
     pub fit: FitOptions,
-    /// Choose the PM clock and restoration per key by AIC
-    /// ([`select_failure_models`]) instead of `fit`'s.
+    /// Choose the PM clock and restoration per key by AIC or BIC (`criterion`)
+    /// ([`select_failure_models_with`]) instead of `fit`'s.
     pub select: bool,
+    /// The criterion `select` chooses by (default AIC).
+    pub criterion: Criterion,
     /// Plan PM intervals (default true).
     pub plan: bool,
     /// Hours a failure keeps a tool down, for every key (`None`: each key's
@@ -46,6 +48,7 @@ impl Default for FitRun {
         Self {
             fit: FitOptions::default(),
             select: false,
+            criterion: Criterion::Aic,
             plan: true,
             mttr_h: None,
             pm_h: None,
@@ -108,7 +111,10 @@ pub fn fit_events(
 ) -> Result<Fitted, BoxError> {
     type Fit = (FailureFit, Option<ModelChoice>, Vec<ModelChoice>);
     let fits: Vec<Fit> = if run.select {
-        select_failure_models(events, key_of)?.into_iter().map(|s| (s.fit, Some(s.chosen), s.candidates)).collect()
+        select_failure_models_with(events, key_of, run.criterion)?
+            .into_iter()
+            .map(|s| (s.fit, Some(s.chosen), s.candidates))
+            .collect()
     } else {
         fit_failures_with(events, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
     };

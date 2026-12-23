@@ -276,6 +276,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --select --criterion bic` (py
+  `select_failure_models(criterion="bic")`, Rust
+  `select_failure_models_with`, `Criterion`, `ModelChoice.bic`,
+  `SelectedFit.criterion`): the PM reading by BIC (parameters x
+  ln(failures) - 2 log-likelihood). HVLM seeds 0-2: exponential groups
+  p < 0.05 27 -> 23 of 294, interval holds 1 267 -> 272; litho keeps
+  its restoration on 13 of 21 groups instead of 15.
 - `wafertwin improve` (py `_engine.improve`, Rust `improve_line`,
   `ImproveOptions`, `Lever` tool | setups:F | repairs:F | pm:F, `Gain`,
   `Improvement`): one tool more per type, or its setup times, mean repair

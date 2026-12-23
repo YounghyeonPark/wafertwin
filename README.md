@@ -1844,6 +1844,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   of 0.5 (mean 0.38 counting those). It stays an option; the plans are
   the same advice either way here (litho `no_gain`).
 
+  `--criterion bic` (with `--select`; Rust `select_failure_models_with`,
+  `Criterion`, `ModelChoice.bic`; py `criterion="bic"`) chooses by BIC =
+  parameters x ln(failures) - 2 log-likelihood instead, the failures
+  being the sample size of censored data (Volinsky and Raftery 2000): a
+  fitted restoration costs more than in AIC from 8 failures on. Same runs:
+
+  | | exponential: runs 0 / runs fitted / stops 0 / stops fitted | p < 0.05 | interval holds 1 | litho: stops fitted / stops 0 | litho r (mean) |
+  | --- | --- | --- | --- | --- | --- |
+  | AIC | 258 / 13 / 18 / 5 | 27 | 267 | 15 / 6 | 0.38 |
+  | BIC | 269 / 2 / 18 / 5 | 23 | 272 | 13 / 8 | 0.33 |
+
+  BIC changes 4-5 of 105 groups a seed: it drops most fitted
+  restorations of the exponential groups, which restore nothing, and so
+  brings them nearer their level, but drops litho's true restoration of
+  0.5 on two groups more. Neither fits both kinds; AIC stays the default.
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}

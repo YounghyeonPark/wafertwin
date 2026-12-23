@@ -912,17 +912,27 @@ fn fit_failures(
     Ok(to_json(&fits))
 }
 
-/// Failure models per key with the PM clock and restoration chosen by AIC
-/// (`wafertwin_analytics::select_failure_models`); `key_of` as for
-/// `fit_failures`. Returns a JSON array.
+/// Failure models per key with the PM clock and restoration chosen by
+/// `criterion` ("aic" or "bic"; `wafertwin_analytics::select_failure_models_with`);
+/// `key_of` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None))]
-fn select_failure_models(py: Python<'_>, events_: &Bound<'_, PyAny>, key_of: Option<&str>) -> PyResult<String> {
+#[pyo3(signature = (events_, key_of=None, criterion="aic"))]
+fn select_failure_models(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    key_of: Option<&str>,
+    criterion: &str,
+) -> PyResult<String> {
+    let criterion = match criterion {
+        "aic" => wafertwin_analytics::Criterion::Aic,
+        "bic" => wafertwin_analytics::Criterion::Bic,
+        other => return Err(PyValueError::new_err(format!("criterion: aic or bic, not {other}"))),
+    };
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let s = py
-        .detach(|| wafertwin_analytics::select_failure_models(&events, map.as_ref()))
+        .detach(|| wafertwin_analytics::select_failure_models_with(&events, map.as_ref(), criterion))
         .map_err(|e| err("analytics", e))?;
     Ok(to_json(&s))
 }

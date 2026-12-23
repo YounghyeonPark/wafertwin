@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use wafertwin_analytics::{PmClock, SelectedFit, select_failure_models};
+use wafertwin_analytics::{Criterion, PmClock, SelectedFit, select_failure_models, select_failure_models_with};
 use wafertwin_core::{EquipmentType, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
 use wafertwin_sim::{SimInput, run};
 
@@ -85,4 +85,25 @@ fn a_key_without_a_fit_keeps_the_first_candidate() {
     let few = select(json!({"mtbf_h": 1e9}));
     assert!(few.candidates.iter().all(|c| c.aic.is_none()));
     assert_eq!((few.chosen.pm_clock, few.chosen.fixed_restoration), (PmClock::Stops, None));
+}
+
+#[test]
+fn bic_charges_parameters_by_the_failures_seen() {
+    let events = simulate(json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+        "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 2.0, "restoration": 0.5}]}));
+    let aic = select_failure_models(&events, None).unwrap().remove(0);
+    let bic = select_failure_models_with(&events, None, Criterion::Bic).unwrap().remove(0);
+    assert_eq!((aic.criterion, bic.criterion), (Criterion::Aic, Criterion::Bic));
+    // the same candidates, scored both ways
+    assert_eq!(aic.candidates, bic.candidates);
+    let n = aic.fit.failures as f64;
+    for c in &bic.candidates {
+        let (Some(a), Some(b), Some(ll)) = (c.aic, c.bic, c.log_likelihood) else { continue };
+        let k = (a + 2.0 * ll) / 2.0;
+        assert!((b - (k * n.ln() + -2.0 * ll)).abs() < 2e-3, "{c:?}");
+    }
+    let least = bic.candidates.iter().filter_map(|c| c.bic).fold(f64::INFINITY, f64::min);
+    assert_eq!(bic.chosen.bic, Some(least));
+    // a restoring PM still wins: the restoration is worth its price
+    assert_eq!((bic.chosen.pm_clock, bic.chosen.fixed_restoration), (PmClock::Stops, None), "{bic:?}");
 }

@@ -774,6 +774,13 @@ for the rest.
    (paired best runs); CLI `--tune`, `--max-loss`, `--tolerance`, py
    `tune=`. HVLM priced set: best lead 715.2 (192 h) -> 685.7 h (none,
    3,113 shipped); tightest 109 h: CT 616, lead 713.
+   BIC done 2026-12-23: `Criterion` (Aic default | Bic),
+   `select_failure_models_with`, `ModelChoice.bic` (params x
+   ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
+   `FitRun.criterion`, CLI `fit --select --criterion bic`, py
+   `criterion=`. HVLM 0-2: exp runs-fitted 13 -> 2, p < 0.05 27 -> 23,
+   CI holds 1 267 -> 272; litho stops-fitted 15 -> 13 (r mean 0.38 ->
+   0.33). AIC stays default.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
