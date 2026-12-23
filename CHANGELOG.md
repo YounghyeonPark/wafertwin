@@ -292,6 +292,9 @@ below record schema and project milestones.
   clear alone, most gain first, each pulled on top of the set and kept
   while it clearly adds. HVLM 10 seeds: 5 of 11 kept (Planar_FE_77 tool,
   the implanters' setups, Implant_128 tool), +32.2 +/- 4.2 h, +91 lots.
+  `--cost [TYPE=]LEVER=C`, `--budget B` (py `costs`, `budget`): the build
+  by gain per cost within a budget. HVLM, a tool 10 and a halving 2: five
+  halvings for 10 save 29.9 +/- 3.9 h; no tool adds after them.
 - Dispatcher `lsm` (least setup, most lots): `ls`, but when every lot
   needs a setup, the state most lots wait for. `QueueEntry.setup` (Rust
   plugin API and Python `QueueEntry`): the setup state a lot's step

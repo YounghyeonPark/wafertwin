@@ -391,6 +391,8 @@ def improve(
     progress: Callable[[str], object] | None = None,
     combos: list[str] | None = None,
     greedy: int = 0,
+    costs: dict[str, float] | None = None,
+    budget: float | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

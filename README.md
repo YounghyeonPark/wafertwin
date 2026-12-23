@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1576,6 +1576,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   combination above) adds nothing. A lever left out by a narrow margin
   (Implant_132 a tool more) may still pay; the build keeps only what the
   seeds show clearly.
+
+  `--cost [TYPE=]LEVER=C` (repeatable; LEVER as `tool`, `setups`, ... or
+  with its factor; the most specific key wins; Rust
+  `ImproveOptions.costs`, py `costs={...}`) orders the build by cycle
+  time saved per cost (cost 0 first) and needs a cost for every lever
+  tried; `--budget B` (`budget`) skips a lever that would spend more than
+  B on the set, cheaper ones are still tried; `GreedyStep.cost`,
+  `Improvement::greedy_cost`. The costs below are made up (a tool 10, any
+  lever halving a time 2), on the five types with clear gains (18 cases):
+
+  | step | lever | cost | adds h | set saves h | lots |
+  | --- | --- | --- | --- | --- | --- |
+  | kept | Planar_FE_77 PMs x 0.5 | 2 | +9.0 +/- 4.1 | +9.0 | +15.3 |
+  | kept | Implant_132 setups x 0.5 | 2 | +4.9 +/- 3.2 | +13.9 | +39.4 |
+  | kept | Implant_128 setups x 0.5 | 2 | +6.8 +/- 2.8 | +20.6 | +60.7 |
+  | kept | Implant_91 setups x 0.5 | 2 | +6.3 +/- 3.1 | +26.9 | +80.6 |
+  | kept | Implant_128 PMs x 0.5 | 2 | +2.9 +/- 2.2 | +29.9 +/- 3.9 | +83.4 +/- 25.7 |
+  | left | Planar_FE_77 repairs, WE_FE_83 PMs x 0.5 | 2 each | -0.9, +0.5 | | |
+  | left | a tool more on the four types | 10 each | -0.4 to +3.1 | | |
+
+  For 10 the set saves 29.9 h; the unpriced build's set (two tools,
+  three setups: 26 at these prices) saved 32.2 h. After the cheap levers
+  no tool adds clearly, so budgets of 10 and 20 give the same set.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

@@ -758,6 +758,13 @@ for the rest.
    kept when added > its 95 % half-width), `GreedyStep`, `greedy_set()`.
    HVLM: kept PM77 tool, setups x 0.5 on Implant_132/128/91, Implant_128
    tool: +32.2 +/- 4.2 h, +91 lots; PM77 pm left (-0.2 after its tool).
+   Costs done 2026-12-23: `ImproveOptions.costs` (BTreeMap "LEVER" |
+   "TYPE=LEVER", LEVER kind or name with factor; `cost_of` most specific
+   first; `check_costs`: needs greedy, every case costed, >= 0), `budget`
+   (skip a lever over it, try cheaper); order by gain / cost (0 first);
+   `GreedyStep.cost`, `greedy_cost()`; CLI `--cost`, `--budget`, py
+   `costs=`, `budget=`. HVLM tool 10 / halving 2: five halvings for 10,
+   +29.9 +/- 3.9 h; tools add nothing after them (budget 10 = 20).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

@@ -709,6 +709,22 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     assert steps and steps[0]["part"] == ["LITHO", "setups:0"] and steps[0]["kept"]
     assert steps[0]["added"]["cycle_time_h"] == pytest.approx(steps[0]["cycle_time_h"])
     assert d["greedy"] == []
+    costed = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO"],
+            levers=["setups:0", "tool"],
+            seeds=3,
+            greedy=2,
+            costs={"tool": 10.0, "setups": 1.0},
+            budget=5.0,
+            horizon_h=24.0 * 14,
+        )
+    )
+    assert [s["part"] for s in costed["greedy"]] == [["LITHO", "setups:0"]]
+    assert costed["greedy"][0]["cost"] == 1.0 and costed["greedy_cost"] == 1.0
+    with pytest.raises(ValueError, match="no cost"):
+        e.improve(str(path), types=["LITHO"], levers=["tool"], greedy=1, costs={"setups": 1.0}, seeds=1)
 
 
 def test_tune_pm_searches_pm_intervals(tmp_path):

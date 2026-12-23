@@ -465,11 +465,28 @@ pub struct ImproveOptions {
     /// that gain clearly alone are pulled on top of each other, most gain
     /// first; each stays only while it clearly adds to the set so far.
     pub greedy: usize,
+    /// What pulling a lever costs, by `LEVER` or `TYPE=LEVER` (LEVER as
+    /// `tool`, `setups`, or with its factor, `setups:0.5`; the most
+    /// specific key wins). Given, the greedy build tries the levers by
+    /// cycle time saved per cost (cost 0 first), and every lever tried
+    /// needs a cost.
+    pub costs: BTreeMap<String, f64>,
+    /// Most the greedy build may spend (needs `costs` and `greedy`): a
+    /// lever that would spend more is skipped, cheaper ones still tried.
+    pub budget: Option<f64>,
 }
 
 impl Default for ImproveOptions {
     fn default() -> Self {
-        Self { types: Vec::new(), levers: Vec::new(), seeds: 3, combos: Vec::new(), greedy: 0 }
+        Self {
+            types: Vec::new(),
+            levers: Vec::new(),
+            seeds: 3,
+            combos: Vec::new(),
+            greedy: 0,
+            costs: BTreeMap::new(),
+            budget: None,
+        }
     }
 }
 
@@ -527,6 +544,8 @@ pub struct GreedyStep {
     pub part: (String, Lever),
     /// Whether it stayed in the set (it clearly added to the set before it).
     pub kept: bool,
+    /// What it costs ([`ImproveOptions::costs`]; `None` without costs).
+    pub cost: Option<f64>,
     /// Mean cycle time with the set before it minus with it too, hours (paired).
     pub added_h: Option<f64>,
     /// Half-width of its 95 % interval.
@@ -549,6 +568,50 @@ impl Improvement {
     pub fn greedy_set(&self) -> Vec<(String, Lever)> {
         self.greedy.iter().filter(|g| g.kept).map(|g| g.part.clone()).collect()
     }
+
+    /// What the greedy build's kept levers cost together (0 without costs).
+    #[must_use]
+    pub fn greedy_cost(&self) -> f64 {
+        self.greedy.iter().filter(|g| g.kept).filter_map(|g| g.cost).sum()
+    }
+}
+
+/// The cost of `lever` on type `id`: `TYPE=NAME`, `TYPE=KIND`, `NAME`,
+/// `KIND` (name with its factor, kind without), the first given.
+fn cost_of(costs: &BTreeMap<String, f64>, id: &str, lever: Lever) -> Option<f64> {
+    let name = lever.name();
+    let kind = name.split(':').next().unwrap_or(&name).to_string();
+    [format!("{id}={name}"), format!("{id}={kind}"), name.clone(), kind].iter().find_map(|k| costs.get(k).copied())
+}
+
+/// Checks the costs' keys and values and the budget.
+fn check_costs(options: &ImproveOptions, types: &BTreeMap<&str, usize>) -> Result<(), BoxError> {
+    for (key, &cost) in &options.costs {
+        let (ty, lever) = key.split_once('=').map_or((None, key.as_str()), |(t, l)| (Some(t), l));
+        if let Some(t) = ty {
+            if !types.contains_key(t) {
+                return Err(format!("cost {key}: {t} is not an equipment type in the line").into());
+            }
+        }
+        if !["tool", "setups", "repairs", "pm"].contains(&lever) {
+            lever.parse::<Lever>().map_err(|e| format!("cost {key}: {e}"))?;
+        }
+        if !cost.is_finite() || cost < 0.0 {
+            return Err(format!("cost {key}: {cost} is not a cost (finite, at least 0)").into());
+        }
+    }
+    if !options.costs.is_empty() && options.greedy == 0 {
+        return Err("costs need the greedy build".into());
+    }
+    if let Some(b) = options.budget {
+        if options.costs.is_empty() {
+            return Err("a budget needs costs".into());
+        }
+        if !b.is_finite() || b < 0.0 {
+            return Err(format!("budget {b} is not finite and at least 0").into());
+        }
+    }
+    Ok(())
 }
 
 /// What levers pulled together gain ([`ImproveOptions::combos`]).
@@ -764,6 +827,13 @@ pub fn improve_line(
     if cases.is_empty() {
         return Err("no lever applies to the chosen types".into());
     }
+    check_costs(options, &tools)?;
+    if options.greedy > 0 && !options.costs.is_empty() {
+        if let Some((id, lever, _)) = cases.iter().find(|(id, lever, _)| cost_of(&options.costs, id, *lever).is_none())
+        {
+            return Err(format!("no cost for {id}={}", lever.name()).into());
+        }
+    }
     let mut gains = Vec::new();
     let mut combo_runs: Vec<Vec<Run>> = Vec::new();
     let mut part_runs: Vec<Vec<Run>> = Vec::new();
@@ -854,12 +924,29 @@ fn build_greedy(
     let mut set = Variant::new(s.fab.equipment.clone());
     let mut current = baseline.to_vec();
     let mut kept = 0;
-    for g in gains {
+    let mut spent = 0.0;
+    let costed = !options.costs.is_empty();
+    let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
+    let mut order: Vec<&Gain> =
+        gains.iter().filter(|g| clearly_positive(g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)))).collect();
+    if costed {
+        // most cycle time per cost first (free ones first); ties keep the gain order
+        let per = |g: &Gain| {
+            let c = cost(g).unwrap_or(0.0);
+            let h = g.cycle_time_h.unwrap_or(0.0);
+            if c > 0.0 { h / c } else { f64::INFINITY }
+        };
+        order.sort_by(|a, b| per(b).total_cmp(&per(a)));
+    }
+    for g in order {
         if kept == options.greedy {
             break;
         }
-        if !clearly_positive(g.cycle_time_h.map(|m| (m, g.cycle_time_ci95))) {
-            continue;
+        let c = cost(g);
+        if let (Some(b), Some(c)) = (options.budget, c) {
+            if spent + c > b {
+                continue;
+            }
         }
         let mut v = set.clone();
         if !pull(s, &mut v, &g.type_id, g.lever) {
@@ -874,6 +961,7 @@ fn build_greedy(
         steps.push(GreedyStep {
             part: (g.type_id.clone(), g.lever),
             kept: keep,
+            cost: c,
             added_h: added.map(|c| c.0),
             added_ci95: added.and_then(|c| c.1),
             cycle_time_h: ct.map(|c| c.0),
@@ -886,6 +974,7 @@ fn build_greedy(
             set = v;
             current = with;
             kept += 1;
+            spent += c.unwrap_or(0.0);
         }
     }
     Ok(steps)

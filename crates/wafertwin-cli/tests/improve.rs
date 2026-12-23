@@ -246,3 +246,79 @@ fn the_greedy_build_stacks_clear_gains_and_keeps_what_adds() {
     let d = improve_line(&spec, &opts(), &options.clone().with(|o| o.greedy = 0), &mut |_| {}).unwrap();
     assert!(d.greedy.is_empty());
 }
+
+#[test]
+fn costs_order_the_greedy_build_and_a_budget_caps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let base = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0)];
+        o.greedy = 3;
+        o.costs = [("tool".to_string(), 10.0), ("setups".to_string(), 1.0), ("LITHO=tool".to_string(), 4.0)].into();
+    });
+    let d = improve_line(&spec, &opts(), &base, &mut |_| {}).unwrap();
+    let cost = |ty: &str, l: Lever| match (ty, l) {
+        ("LITHO", Lever::Tool) => 4.0,
+        (_, Lever::Tool) => 10.0,
+        _ => 1.0,
+    };
+    // tried by gain per cost, each step carrying its cost
+    let per: Vec<f64> = d
+        .greedy
+        .iter()
+        .map(|g| {
+            let gain = d.gains.iter().find(|x| (x.type_id.clone(), x.lever) == g.part).unwrap();
+            gain.cycle_time_h.unwrap() / cost(&g.part.0, g.part.1)
+        })
+        .collect();
+    assert!(per.windows(2).all(|w| w[0] >= w[1]), "{per:?}");
+    for g in &d.greedy {
+        assert_eq!(g.cost, Some(cost(&g.part.0, g.part.1)));
+    }
+    let kept: f64 = d.greedy.iter().filter(|g| g.kept).map(|g| g.cost.unwrap()).sum();
+    assert_eq!(d.greedy_cost(), kept);
+    // a budget below a tool's cost tries no tool
+    let capped = improve_line(&spec, &opts(), &base.clone().with(|o| o.budget = Some(3.0)), &mut |_| {}).unwrap();
+    assert!(!capped.greedy.is_empty());
+    assert!(capped.greedy.iter().all(|g| g.part.1 != Lever::Tool));
+    assert!(capped.greedy_cost() <= 3.0);
+    // checked before the runs
+    let refused = |f: &dyn Fn(&mut ImproveOptions)| {
+        let mut o = base.clone();
+        f(&mut o);
+        improve_line(&spec, &opts(), &o, &mut |_| {}).unwrap_err().to_string()
+    };
+    assert!(
+        refused(&|o| {
+            o.costs.remove("setups");
+        })
+        .contains("no cost for")
+    );
+    assert!(refused(&|o| o.greedy = 0).contains("costs need the greedy build"));
+    assert!(
+        refused(&|o| {
+            o.costs.insert("LITHO=tools".into(), 1.0);
+        })
+        .contains("cost LITHO=tools")
+    );
+    assert!(
+        refused(&|o| {
+            o.costs.insert("NOPE=tool".into(), 1.0);
+        })
+        .contains("NOPE")
+    );
+    assert!(
+        refused(&|o| {
+            o.costs.insert("pm".into(), -1.0);
+        })
+        .contains("not a cost")
+    );
+    assert!(
+        refused(&|o| {
+            o.costs.clear();
+            o.budget = Some(1.0);
+        })
+        .contains("a budget needs costs")
+    );
+}

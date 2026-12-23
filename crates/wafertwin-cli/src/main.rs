@@ -18,8 +18,8 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N] [--seeds N]
-//! [run options]`
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
+//! [--greedy N [--cost [T=]L=C]... [--budget B]] [--seeds N] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -215,8 +215,8 @@ intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
-                              [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N] [--seeds N]
-                              [run options]
+                              [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
+                              [--cost [TYPE=]LEVER=C]... [--budget B] [--seeds N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -229,7 +229,11 @@ parts' and the difference (paired, 95 %: above 0 they help each other,
 below 0 they overlap); without --types and --levers only the parts run alone.
 --greedy N builds a set of at most N levers: those that save cycle time
 clearly alone, most first, each pulled on top of the set so far and kept
-only while it clearly saves more (paired against the set, 95 %).
+only while it clearly saves more (paired against the set, 95 %). --cost
+(repeatable; LEVER as tool, setups, or with its factor; TYPE= for one type,
+the most specific wins) orders them by cycle time saved per cost instead;
+every lever tried then needs a cost. --budget B skips a lever that would
+spend more than B on the set.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
@@ -565,6 +569,13 @@ fn improve(args: &[String]) -> ExitCode {
                 }
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
+                "--cost" => {
+                    let s = v()?;
+                    let (key, c) = s.rsplit_once('=').ok_or_else(|| format!("--cost: {s:?} is not [TYPE=]LEVER=C"))?;
+                    let c: f64 = c.parse().map_err(|e| format!("--cost {s}: {e}"))?;
+                    options.costs.insert(key.to_string(), c);
+                }
+                "--budget" => options.budget = Some(v()?.parse().map_err(|e| format!("--budget: {e}"))?),
                 _ => rest.push(a.clone()),
             }
         }
@@ -616,15 +627,19 @@ fn improve(args: &[String]) -> ExitCode {
             for g in &d.greedy {
                 let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
                 println!(
-                    "greedy {} {}={}: adds {} h; set saves {} h, shipped {:+.1}{}",
+                    "greedy {} {}={}{}: adds {} h; set saves {} h, shipped {:+.1}{}",
                     if g.kept { "kept" } else { "left" },
                     g.part.0,
                     g.part.1.name(),
+                    g.cost.map_or(String::new(), |c| format!(" (cost {c})")),
                     h(g.added_h, g.added_ci95),
                     h(g.cycle_time_h, g.cycle_time_ci95),
                     g.shipped,
                     pm(g.shipped_ci95),
                 );
+            }
+            if !options.costs.is_empty() {
+                println!("greedy set costs {}", d.greedy_cost());
             }
             ExitCode::SUCCESS
         }
