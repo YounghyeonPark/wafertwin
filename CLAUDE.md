@@ -765,6 +765,15 @@ for the rest.
    `GreedyStep.cost`, `greedy_cost()`; CLI `--cost`, `--budget`, py
    `costs=`, `budget=`. HVLM tool 10 / halving 2: five halvings for 10,
    +29.9 +/- 3.9 h; tools add nothing after them (budget 10 = 20).
+   Re-tuning done 2026-12-23: `ImproveOptions.tune: Option<Tuning>`
+   (needs greedy; seeds = improve's, no adaptive), lib `tune_on(&Setup)`
+   + `uncontrolled` split out of `tune_release_with`; `tune_set`: tune
+   the given line, then the greedy set's `Variant` written into the
+   Setup with `target_by_seed` = given no-control shipped - loss x mean;
+   `TunedSet` given/with_set, `lead_time_saved`/`cycle_time_saved`
+   (paired best runs); CLI `--tune`, `--max-loss`, `--tolerance`, py
+   `tune=`. HVLM priced set: best lead 715.2 (192 h) -> 685.7 h (none,
+   3,113 shipped); tightest 109 h: CT 616, lead 713.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

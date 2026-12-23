@@ -1246,13 +1246,15 @@ fn tune(
         return Err(e);
     }
     let tuned = tuned.map_err(|e| PyValueError::new_err(format!("tune: {e}")))?;
-    let trials: Vec<Value> = tuned.trials.iter().map(trial_js).collect();
-    Ok(json!({
-        "trials": trials,
+    Ok(tuned_js(&tuned).to_string())
+}
+
+fn tuned_js(tuned: &wafertwin_cli::Tuned) -> Value {
+    json!({
+        "trials": tuned.trials.iter().map(trial_js).collect::<Vec<_>>(),
         "tightest": tuned.tightest.as_ref().map(trial_js),
         "best": trial_js(&tuned.best),
     })
-    .to_string())
 }
 
 fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
@@ -1412,12 +1414,16 @@ fn downtime(
 /// each kept while it clearly adds to the set; `greedy` in the JSON with
 /// `part`, `kept`, `cost`, `added` and the set's gain; `costs` {"LEVER" or
 /// "TYPE=LEVER": cost} order it by gain per cost, `budget` caps the set's
-/// cost, `greedy_cost` in the JSON),
+/// cost, `greedy_cost` in the JSON; `tune` "workload" or "conwip" searches
+/// the release limit on the line as given and with the set, the set's
+/// against the given line's lots shipped without control less `max_loss`,
+/// `tolerance` as `tune`'s; `tuned` in the JSON with `given`, `with_set`
+/// (as `tune`'s result) and the paired `lead_time_saved`, `cycle_time_saved`),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1430,6 +1436,9 @@ fn improve(
     greedy: usize,
     costs: Option<std::collections::BTreeMap<String, f64>>,
     budget: Option<f64>,
+    tune: Option<String>,
+    max_loss: f64,
+    tolerance: f64,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1448,11 +1457,24 @@ fn improve(
         .iter()
         .map(|c| wafertwin_cli::parse_combo(c).map_err(|e| PyValueError::new_err(format!("combos: {e}"))))
         .collect::<PyResult<_>>()?;
+    let control = match tune.as_deref() {
+        None => None,
+        Some("workload") => Some(wafertwin_cli::Control::Workload),
+        Some("conwip") => Some(wafertwin_cli::Control::Conwip),
+        Some(other) => return Err(PyValueError::new_err(format!("tune: workload or conwip, not {other}"))),
+    };
     let options = options.with(|o| {
         o.combos = combos;
         o.greedy = greedy;
         o.costs = costs.unwrap_or_default();
         o.budget = budget;
+        o.tune = control.map(|c| {
+            wafertwin_cli::Tuning::default().with(|t| {
+                t.control = c;
+                t.max_loss = max_loss;
+                t.tolerance = tolerance;
+            })
+        });
     });
     let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
         runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
@@ -1502,9 +1524,14 @@ fn improve(
                    "runs": runs_js(&g.runs)})
         })
         .collect();
+    let saved = |x: Option<(f64, Option<f64>)>| json!({"h": x.map(|c| c.0), "ci95": x.and_then(|c| c.1)});
+    let tuned = d.tuned.as_ref().map(|t| {
+        json!({"given": tuned_js(&t.given), "with_set": tuned_js(&t.with_set),
+               "lead_time_saved": saved(t.lead_time_saved()), "cycle_time_saved": saved(t.cycle_time_saved())})
+    });
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
               "gains": gains, "combos": combos, "greedy": greedy,
-              "greedy_cost": d.greedy_cost()})
+              "greedy_cost": d.greedy_cost(), "tuned": tuned})
     .to_string())
 }
 

@@ -723,6 +723,17 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     )
     assert [s["part"] for s in costed["greedy"]] == [["LITHO", "setups:0"]]
     assert costed["greedy"][0]["cost"] == 1.0 and costed["greedy_cost"] == 1.0
+    tuned = json.loads(
+        e.improve(
+            str(path), types=["LITHO"], levers=["setups:0"], seeds=2, greedy=1, tune="workload", horizon_h=24.0 * 14
+        )
+    )["tuned"]
+    assert tuned["with_set"]["trials"][0]["limit"] is None
+    assert tuned["lead_time_saved"]["h"] == pytest.approx(
+        tuned["given"]["best"]["lead_time_h"] - tuned["with_set"]["best"]["lead_time_h"]
+    )
+    with pytest.raises(ValueError, match="tune"):
+        e.improve(str(path), types=["LITHO"], greedy=1, tune="fifo", seeds=1)
     with pytest.raises(ValueError, match="no cost"):
         e.improve(str(path), types=["LITHO"], levers=["tool"], greedy=1, costs={"setups": 1.0}, seeds=1)
 

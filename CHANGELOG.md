@@ -295,6 +295,11 @@ below record schema and project milestones.
   `--cost [TYPE=]LEVER=C`, `--budget B` (py `costs`, `budget`): the build
   by gain per cost within a budget. HVLM, a tool 10 and a halving 2: five
   halvings for 10 save 29.9 +/- 3.9 h; no tool adds after them.
+  `--tune workload|conwip` (py `tune`, `max_loss`, `tolerance`; Rust
+  `ImproveOptions.tune`, `TunedSet`): the release limit searched on the
+  line as given and with the set, the set's against the given line's
+  output. HVLM: lead time 715.2 -> 685.7 h, best without control; the
+  tightest limit at the old output (109 h) cuts CT to 616 h, lead 713 h.
 - Dispatcher `lsm` (least setup, most lots): `ls`, but when every lot
   needs a setup, the state most lots wait for. `QueueEntry.setup` (Rust
   plugin API and Python `QueueEntry`): the setup state a lot's step

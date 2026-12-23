@@ -6,7 +6,10 @@ use std::path::Path;
 
 use wafertwin_core::{EquipmentType, Layout, Route, Scenario, SetupChange, ToolGroup};
 
-use super::{BoxError, Options, Run, Setup, mean_of, paired_difference, run_input, setup, shipped_mean, t95};
+use super::{
+    BoxError, Options, Run, Setup, Tuned, Tuning, mean_of, paired_difference, run_input, setup, shipped_mean, t95,
+    tune_on, uncontrolled,
+};
 
 /// A cause of downtime that [`downtime_costs`] takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -474,6 +477,12 @@ pub struct ImproveOptions {
     /// Most the greedy build may spend (needs `costs` and `greedy`): a
     /// lever that would spend more is skipped, cheaper ones still tried.
     pub budget: Option<f64>,
+    /// After the greedy build, search the release-control limit on the line
+    /// as given and on it with the set ([`TunedSet`]); `seeds` replaces the
+    /// tuning's seeds (no adaptive seeds), and the set's limit must ship
+    /// on each seed what the line as given ships without control, less
+    /// `max_loss` of its mean (paired), so the gain goes to lead time.
+    pub tune: Option<Tuning>,
 }
 
 impl Default for ImproveOptions {
@@ -486,6 +495,7 @@ impl Default for ImproveOptions {
             greedy: 0,
             costs: BTreeMap::new(),
             budget: None,
+            tune: None,
         }
     }
 }
@@ -534,6 +544,35 @@ pub struct Improvement {
     pub combos: Vec<Combo>,
     /// The greedy build's steps, in the order tried ([`ImproveOptions::greedy`]).
     pub greedy: Vec<GreedyStep>,
+    /// The release-control limit searched with and without the set
+    /// ([`ImproveOptions::tune`]).
+    pub tuned: Option<TunedSet>,
+}
+
+/// The release-control limit on the line as given and with the greedy set.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct TunedSet {
+    /// The search on the line as given.
+    pub given: Tuned,
+    /// The search with the greedy set's levers pulled, against the line as
+    /// given's lots shipped without control.
+    pub with_set: Tuned,
+}
+
+impl TunedSet {
+    /// Mean lead time of the given line's best trial minus the set's best,
+    /// hours, and the 95 % half-width (paired by seed).
+    #[must_use]
+    pub fn lead_time_saved(&self) -> Option<(f64, Option<f64>)> {
+        paired_difference(&self.with_set.best.runs, &self.given.best.runs, |r| r.lead_time_h)
+    }
+
+    /// The same for the mean cycle time.
+    #[must_use]
+    pub fn cycle_time_saved(&self) -> Option<(f64, Option<f64>)> {
+        paired_difference(&self.with_set.best.runs, &self.given.best.runs, |r| r.cycle_time_h)
+    }
 }
 
 /// One lever tried in the greedy build.
@@ -828,6 +867,9 @@ pub fn improve_line(
         return Err("no lever applies to the chosen types".into());
     }
     check_costs(options, &tools)?;
+    if options.tune.is_some() && options.greedy == 0 {
+        return Err("tuning the release limit needs the greedy build".into());
+    }
     if options.greedy > 0 && !options.costs.is_empty() {
         if let Some((id, lever, _)) = cases.iter().find(|(id, lever, _)| cost_of(&options.costs, id, *lever).is_none())
         {
@@ -902,8 +944,46 @@ pub fn improve_line(
             }
         })
         .collect();
-    let greedy = if options.greedy > 0 { build_greedy(&s, opts, options, &baseline, &gains)? } else { Vec::new() };
-    Ok(Improvement { baseline, gains, combos, greedy })
+    let (greedy, set) = if options.greedy > 0 {
+        build_greedy(&s, opts, options, &baseline, &gains)?
+    } else {
+        (Vec::new(), Variant::new(s.fab.equipment.clone()))
+    };
+    drop(s);
+    let tuned = match &options.tune {
+        Some(t) => Some(tune_set(spec, opts, options.seeds, t, set)?),
+        None => None,
+    };
+    Ok(Improvement { baseline, gains, combos, greedy, tuned })
+}
+
+/// The release-limit search on the line as given, then with `set`'s parts
+/// against the given line's lots shipped without control (per seed).
+fn tune_set(spec: &Path, opts: &Options, seeds: u32, tuning: &Tuning, set: Variant) -> Result<TunedSet, BoxError> {
+    let base = uncontrolled(opts);
+    let mut s = setup(spec, &base)?;
+    let mut tuning = tuning.clone();
+    tuning.seeds = seeds;
+    tuning.max_seeds = 0;
+    tuning.target_shipped = None;
+    tuning.target_by_seed = Vec::new();
+    let given = tune_on(&s, &base, &tuning, &mut |_| {})?;
+    let none = &given.trials[0].runs;
+    let mean = shipped_mean(none);
+    tuning.target_by_seed = none.iter().map(|r| r.shipped as f64 - tuning.max_loss * mean).collect();
+    let Variant { routes, groups, line, equipment } = set;
+    if let Some(r) = routes {
+        s.fab.routes = r;
+    }
+    if let Some(g) = groups {
+        s.groups = g;
+    }
+    if let Some(l) = line {
+        s.line = l;
+    }
+    s.fab.equipment = equipment;
+    let with_set = tune_on(&s, &base, &tuning, &mut |_| {})?;
+    Ok(TunedSet { given, with_set })
 }
 
 /// Whether a gain's 95 % interval lies above 0 (one seed: the gain itself).
@@ -919,7 +999,7 @@ fn build_greedy(
     options: &ImproveOptions,
     baseline: &[Run],
     gains: &[Gain],
-) -> Result<Vec<GreedyStep>, BoxError> {
+) -> Result<(Vec<GreedyStep>, Variant), BoxError> {
     let mut steps = Vec::new();
     let mut set = Variant::new(s.fab.equipment.clone());
     let mut current = baseline.to_vec();
@@ -977,5 +1057,5 @@ fn build_greedy(
             spent += c.unwrap_or(0.0);
         }
     }
-    Ok(steps)
+    Ok((steps, set))
 }

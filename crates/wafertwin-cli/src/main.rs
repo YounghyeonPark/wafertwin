@@ -19,7 +19,8 @@
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
-//! [--greedy N [--cost [T=]L=C]... [--budget B]] [--seeds N] [run options]`
+//! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
+//! [--seeds N] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
 //! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -216,7 +217,9 @@ own random numbers, so the other tools see the same ones.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
-                              [--cost [TYPE=]LEVER=C]... [--budget B] [--seeds N] [run options]
+                              [--cost [TYPE=]LEVER=C]... [--budget B]
+                              [--tune workload|conwip [--max-loss X] [--tolerance X]]
+                              [--seeds N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -233,7 +236,11 @@ only while it clearly saves more (paired against the set, 95 %). --cost
 (repeatable; LEVER as tool, setups, or with its factor; TYPE= for one type,
 the most specific wins) orders them by cycle time saved per cost instead;
 every lever tried then needs a cost. --budget B skips a lever that would
-spend more than B on the set.
+spend more than B on the set. --tune then searches the release limit (as
+wafertwin tune, on the same seeds) on the line as given and with the set;
+the set's limit must ship on each seed what the line as given ships without
+control, less --max-loss (default 0.01) of its mean, so the gain goes to
+lead time.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select | --pm-clock stops|runs] [--restoration R]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
@@ -575,6 +582,22 @@ fn improve(args: &[String]) -> ExitCode {
                     let c: f64 = c.parse().map_err(|e| format!("--cost {s}: {e}"))?;
                     options.costs.insert(key.to_string(), c);
                 }
+                "--tune" => {
+                    let control = match v()?.as_str() {
+                        "workload" => wafertwin_cli::Control::Workload,
+                        "conwip" => wafertwin_cli::Control::Conwip,
+                        other => return Err(format!("--tune: workload or conwip, not {other}")),
+                    };
+                    options.tune.get_or_insert_with(wafertwin_cli::Tuning::default).control = control;
+                }
+                "--max-loss" => {
+                    options.tune.get_or_insert_with(wafertwin_cli::Tuning::default).max_loss =
+                        v()?.parse().map_err(|e| format!("--max-loss: {e}"))?;
+                }
+                "--tolerance" => {
+                    options.tune.get_or_insert_with(wafertwin_cli::Tuning::default).tolerance =
+                        v()?.parse().map_err(|e| format!("--tolerance: {e}"))?;
+                }
                 "--budget" => options.budget = Some(v()?.parse().map_err(|e| format!("--budget: {e}"))?),
                 _ => rest.push(a.clone()),
             }
@@ -640,6 +663,32 @@ fn improve(args: &[String]) -> ExitCode {
             }
             if !options.costs.is_empty() {
                 println!("greedy set costs {}", d.greedy_cost());
+            }
+            if let Some(t) = &d.tuned {
+                let show = |name: &str, x: &wafertwin_cli::Tuned| {
+                    let f = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1}"));
+                    let line = |what: &str, b: &wafertwin_cli::Trial| {
+                        println!(
+                            "tuned {name}, {what}: limit {}, shipped {}, cycle time {} h, lead time {} h",
+                            b.limit.map_or("none".into(), |l| format!("{l:.1}")),
+                            b.shipped,
+                            f(b.cycle_time_h),
+                            f(b.lead_time_h),
+                        );
+                    };
+                    line(&format!("best of {} trials", x.trials.len()), &x.best);
+                    if let Some(t) = &x.tightest {
+                        line("tightest", t);
+                    }
+                };
+                show("as given", &t.given);
+                show("with the set", &t.with_set);
+                let h = |x: Option<(f64, Option<f64>)>| x.map_or("-".into(), |(m, ci)| format!("{m:+.1}{}", pm(ci)));
+                println!(
+                    "tuned: lead time saved {} h, cycle time saved {} h",
+                    h(t.lead_time_saved()),
+                    h(t.cycle_time_saved())
+                );
             }
             ExitCode::SUCCESS
         }

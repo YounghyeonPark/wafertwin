@@ -58,7 +58,7 @@ mod joint;
 mod pm;
 pub use downtime::{
     Cause, Combo, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions, Improvement, Lever,
-    downtime_costs, improve_line, parse_combo,
+    TunedSet, downtime_costs, improve_line, parse_combo,
 };
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
@@ -1246,6 +1246,20 @@ pub fn tune_release_with(
     tuning: &Tuning,
     progress: &mut dyn FnMut(&Trial),
 ) -> Result<Tuned, BoxError> {
+    let s = setup(spec, &uncontrolled(opts))?;
+    tune_on(&s, opts, tuning, progress)
+}
+
+/// The options without release control (what the searches start from).
+fn uncontrolled(opts: &Options) -> Options {
+    let mut base = opts.clone();
+    base.conwip = None;
+    base.bottleneck_h = None;
+    base
+}
+
+/// [`tune_release_with`] on a line already set up (without release control).
+fn tune_on(s: &Setup, opts: &Options, tuning: &Tuning, progress: &mut dyn FnMut(&Trial)) -> Result<Tuned, BoxError> {
     let Tuning { control, max_loss, tolerance, seeds, max_seeds, target_shipped, ref target_by_seed } = *tuning;
     let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(&max_loss) {
@@ -1258,10 +1272,6 @@ pub fn tune_release_with(
         return Err("tuning needs at least one seed".into());
     }
     check_targets(target_by_seed, seeds.max(max_seeds))?;
-    let mut base = opts.clone();
-    base.conwip = None;
-    base.bottleneck_h = None;
-    let s = setup(spec, &base)?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -1286,7 +1296,7 @@ pub fn tune_release_with(
                 sc
             })
             .collect();
-        runs_of(&s, &scenarios, &s.fab.equipment, &tool_group, threads)
+        runs_of(s, &scenarios, &s.fab.equipment, &tool_group, threads)
     };
     let trial_of = release_trial;
     let mut simulate = |limit: Option<f64>, trials: &mut Vec<Trial>| -> Result<(bool, i64), BoxError> {

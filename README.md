@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1599,6 +1599,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   For 10 the set saves 29.9 h; the unpriced build's set (two tools,
   three setups: 26 at these prices) saved 32.2 h. After the cheap levers
   no tool adds clearly, so budgets of 10 and 20 give the same set.
+
+  `--tune workload|conwip` (with `--max-loss`, `--tolerance`; Rust
+  `ImproveOptions.tune`, `TunedSet`, py `tune=`, `max_loss=`,
+  `tolerance=`) then searches the release limit as `wafertwin tune` does,
+  on the same seeds, on the line as given and with the set; the set's
+  limit must ship on each seed what the line as given ships without
+  control, less the loss (paired), so the extra capacity may go to a
+  tighter limit. The set above, workload control, 1 % loss (3 min):
+
+  | line | trial | limit h | shipped | CT h | lead time h |
+  | --- | --- | --- | --- | --- | --- |
+  | as given | best | 192.0 | 3,023 | 709.5 | 715.2 |
+  | as given | tightest | 130.0 | 3,004 | 662.8 | 722.9 |
+  | with the set | best | none | 3,113 | 685.7 | 685.7 |
+  | with the set | tightest | 109.3 | 3,012 | 616.3 | 713.2 |
+
+  Lead time saved 29.6 +/- 3.6 h (paired, best vs best). The capacity
+  the set frees buys a tighter limit (109 h) and 93 h less cycle time at
+  the old volume, but the lots then wait before release: lead time is
+  shortest without control, shipping 90 lots more. Release control moves
+  the waiting out of the line; it does not shorten it.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wafertwin_cli::{
-    Cause, DowntimeOptions, Gain, ImproveOptions, Lever, Options, downtime_costs, improve_line, parse_combo,
+    Cause, Control, DowntimeOptions, Gain, ImproveOptions, Lever, Options, Tuning, downtime_costs, improve_line,
+    parse_combo, tune_release_with,
 };
 
 /// The mini fab with LITHO steps alternating between setup states A and B
@@ -321,4 +322,43 @@ fn costs_order_the_greedy_build_and_a_budget_caps_it() {
         })
         .contains("a budget needs costs")
     );
+}
+
+#[test]
+fn the_release_limit_is_searched_again_with_the_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let tuning = Tuning::default().with(|t| {
+        t.control = Control::Workload;
+        t.seeds = 2;
+    });
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into()];
+        o.levers = vec![Lever::Setups(0.0)];
+        o.seeds = 2;
+        o.greedy = 1;
+        o.tune = Some(tuning.clone());
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let t = d.tuned.as_ref().unwrap();
+    // as given: what `tune` finds on the same seeds
+    let alone = tune_release_with(&spec, &opts(), &tuning, &mut |_| {}).unwrap();
+    assert_eq!(t.given, alone);
+    // with the set: its run without control is the greedy set's
+    assert!(d.greedy[0].kept);
+    assert_eq!(t.with_set.trials[0].runs, d.greedy[0].runs);
+    // every feasible limit ships on each seed what the line as given ships less 1 % of its mean
+    let none = &t.given.trials[0].runs;
+    let mean = none.iter().map(|r| r.shipped as f64).sum::<f64>() / none.len() as f64;
+    for trial in t.with_set.trials.iter().filter(|x| x.feasible) {
+        let gap: f64 =
+            trial.runs.iter().zip(none).map(|(r, b)| r.shipped as f64 - (b.shipped as f64 - 0.01 * mean)).sum();
+        assert!(gap >= 0.0);
+    }
+    let (saved, _) = t.lead_time_saved().unwrap();
+    let mean_lead = |x: &wafertwin_cli::Trial| x.lead_time_h.unwrap();
+    assert!((saved - (mean_lead(&t.given.best) - mean_lead(&t.with_set.best))).abs() < 1e-9);
+    // needs the greedy build
+    let err = improve_line(&spec, &opts(), &options.clone().with(|o| o.greedy = 0), &mut |_| {}).unwrap_err();
+    assert!(err.to_string().contains("needs the greedy build"));
 }
