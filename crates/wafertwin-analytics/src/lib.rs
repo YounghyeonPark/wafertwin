@@ -37,7 +37,9 @@ pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 mod down_times;
 pub use down_times::{DownTimes, down_times};
 mod select;
-pub use select::{Criterion, ModelChoice, SelectedFit, select_failure_models, select_failure_models_with};
+pub use select::{
+    Criterion, ModelChoice, SelectOptions, SelectedFit, select_failure_models, select_failure_models_with,
+};
 
 /// `f` over `items` on the available cores, results in the items' order.
 pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
@@ -300,10 +302,14 @@ impl Outcomes {
 
 /// Errors of [`compute`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AnalyticsError {
     /// A tool is missing from the tool-to-group map.
     #[error("tool {0:?} has no tool group")]
     UnknownTool(String),
+    /// A key given a restoration has no tools in the events.
+    #[error("key {0:?} has no tools in the events")]
+    UnknownKey(String),
 }
 
 /// A map that remembers the order keys were first inserted (a Python dict).

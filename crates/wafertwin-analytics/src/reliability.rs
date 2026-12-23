@@ -60,6 +60,10 @@ pub struct FitOptions {
     /// is not identified there and the profile interval of the shape is
     /// too narrow around 1; fix it to test for ageing.
     pub restoration: Option<f64>,
+    /// Known restorations per key, over `restoration` (same rules; NaN:
+    /// fitted). A key not in the events is an error
+    /// ([`AnalyticsError::UnknownKey`]).
+    pub restorations: BTreeMap<String, f64>,
 }
 
 impl FitOptions {
@@ -158,7 +162,8 @@ pub fn fit_failures(
     fit_failures_with(events, key_of, &FitOptions::default())
 }
 
-/// [`fit_failures`] with options: the failure clock during PMs.
+/// [`fit_failures`] with options: the failure clock during PMs and known
+/// restorations.
 pub fn fit_failures_with(
     events: &[SimEvent],
     key_of: Option<&BTreeMap<String, String>>,
@@ -252,9 +257,16 @@ pub fn fit_failures_with(
         k.maintenances += maintenances;
         k.stretches.push(stretches);
     }
-    let fixed = options.restoration.filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
+    if let Some(key) = options.restorations.keys().find(|k| !keys.contains_key(*k)) {
+        return Err(AnalyticsError::UnknownKey(key.clone()));
+    }
+    let known = |r: f64| Some(r).filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
+    let fixed = options.restoration.and_then(known);
     let keys: Vec<(String, Key)> = keys.into_iter().collect();
-    Ok(crate::par_map(&keys, |(key, k)| fit(key.clone(), k, fixed)))
+    Ok(crate::par_map(&keys, |(key, k)| {
+        let fixed = options.restorations.get(key).map_or(fixed, |&r| known(r));
+        fit(key.clone(), k, fixed)
+    }))
 }
 
 /// The data of one key, for the likelihood.

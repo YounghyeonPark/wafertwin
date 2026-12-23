@@ -881,15 +881,17 @@ fn kpis(
 /// Failure models fitted to an event stream (`wafertwin_analytics::fit_failures`);
 /// `key_of` is a JSON object tool id -> key; `pm_clock` "stops" or "runs"
 /// (the failure clock during PMs); `restoration` a known restoration in
-/// 0..=1 (None: fitted). Returns a JSON array.
+/// 0..=1 (None: fitted); `restorations` a JSON object key -> known
+/// restoration, over `restoration`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None))]
+#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None, restorations=None))]
 fn fit_failures(
     py: Python<'_>,
     events_: &Bound<'_, PyAny>,
     key_of: Option<&str>,
     pm_clock: &str,
     restoration: Option<f64>,
+    restorations: Option<&str>,
 ) -> PyResult<String> {
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
@@ -902,9 +904,11 @@ fn fit_failures(
     if restoration.is_some_and(|r| !(0.0..=1.0).contains(&r)) {
         return Err(PyValueError::new_err(format!("restoration {} not in [0, 1]", restoration.unwrap_or_default())));
     }
+    let known = restorations_of(restorations)?;
     let options = wafertwin_analytics::FitOptions::default().with(|o| {
         o.pm_clock = clock;
         o.restoration = restoration;
+        o.restorations = known;
     });
     let fits = py
         .detach(|| wafertwin_analytics::fit_failures_with(&events, map.as_ref(), &options))
@@ -914,14 +918,16 @@ fn fit_failures(
 
 /// Failure models per key with the PM clock and restoration chosen by
 /// `criterion` ("aic" or "bic"; `wafertwin_analytics::select_failure_models_with`);
-/// `key_of` as for `fit_failures`. Returns a JSON array.
+/// `key_of` and `restorations` (a key compares the two clocks at it) as for
+/// `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, criterion="aic"))]
+#[pyo3(signature = (events_, key_of=None, criterion="aic", restorations=None))]
 fn select_failure_models(
     py: Python<'_>,
     events_: &Bound<'_, PyAny>,
     key_of: Option<&str>,
     criterion: &str,
+    restorations: Option<&str>,
 ) -> PyResult<String> {
     let criterion = match criterion {
         "aic" => wafertwin_analytics::Criterion::Aic,
@@ -931,10 +937,25 @@ fn select_failure_models(
     let events = events_of(events_)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
+    let known = restorations_of(restorations)?;
+    let options = wafertwin_analytics::SelectOptions::default().with(|o| {
+        o.criterion = criterion;
+        o.restorations = known;
+    });
     let s = py
-        .detach(|| wafertwin_analytics::select_failure_models_with(&events, map.as_ref(), criterion))
+        .detach(|| wafertwin_analytics::select_failure_models_with(&events, map.as_ref(), &options))
         .map_err(|e| err("analytics", e))?;
     Ok(to_json(&s))
+}
+
+/// Known restorations per key from a JSON object, each in 0..=1.
+fn restorations_of(js: Option<&str>) -> PyResult<BTreeMap<String, f64>> {
+    let known: BTreeMap<String, f64> =
+        js.map(serde_json::from_str).transpose().map_err(|e| err("restorations", e))?.unwrap_or_default();
+    if let Some((k, r)) = known.iter().find(|(_, r)| !(0.0..=1.0).contains(*r)) {
+        return Err(PyValueError::new_err(format!("restoration of {k}: {r} not in [0, 1]")));
+    }
+    Ok(known)
 }
 
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);

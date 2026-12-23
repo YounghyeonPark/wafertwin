@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use wafertwin_analytics::{Criterion, PmClock, SelectedFit, select_failure_models, select_failure_models_with};
+use wafertwin_analytics::{
+    AnalyticsError, Criterion, FitOptions, PmClock, SelectOptions, SelectedFit, fit_failures_with,
+    select_failure_models, select_failure_models_with,
+};
 use wafertwin_core::{EquipmentType, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
 use wafertwin_sim::{SimInput, run};
 
@@ -92,7 +95,10 @@ fn bic_charges_parameters_by_the_failures_seen() {
     let events = simulate(json!({"failure_dist": "weibull", "weibull_shape": 3.0,
         "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 2.0, "restoration": 0.5}]}));
     let aic = select_failure_models(&events, None).unwrap().remove(0);
-    let bic = select_failure_models_with(&events, None, Criterion::Bic).unwrap().remove(0);
+    let bic =
+        select_failure_models_with(&events, None, &SelectOptions::default().with(|o| o.criterion = Criterion::Bic))
+            .unwrap()
+            .remove(0);
     assert_eq!((aic.criterion, bic.criterion), (Criterion::Aic, Criterion::Bic));
     // the same candidates, scored both ways
     assert_eq!(aic.candidates, bic.candidates);
@@ -106,4 +112,37 @@ fn bic_charges_parameters_by_the_failures_seen() {
     assert_eq!(bic.chosen.bic, Some(least));
     // a restoring PM still wins: the restoration is worth its price
     assert_eq!((bic.chosen.pm_clock, bic.chosen.fixed_restoration), (PmClock::Stops, None), "{bic:?}");
+}
+
+#[test]
+fn a_known_restoration_leaves_only_the_two_clocks_at_it() {
+    let events = simulate(json!({"failure_dist": "weibull", "weibull_shape": 3.0,
+        "pm": [{"name": "pm", "every_h": 48.0, "duration_h": 2.0, "restoration": 0.5}]}));
+    let known = BTreeMap::from([("T".to_string(), 0.5)]);
+    let s =
+        select_failure_models_with(&events, None, &SelectOptions::default().with(|o| o.restorations = known.clone()))
+            .unwrap()
+            .remove(0);
+    let readings: Vec<_> = s.candidates.iter().map(|c| (c.pm_clock, c.fixed_restoration)).collect();
+    assert_eq!(readings, [(PmClock::Stops, Some(0.5)), (PmClock::Runs, Some(0.5))]);
+    // two parameters each, and the fit is the one at that restoration
+    for c in &s.candidates {
+        let (Some(a), Some(ll)) = (c.aic, c.log_likelihood) else { continue };
+        assert!((a - (4.0 - 2.0 * ll)).abs() < 2e-3, "{c:?}");
+    }
+    assert_eq!(s.chosen.pm_clock, PmClock::Stops, "{s:?}");
+    let at = fit_failures_with(&events, None, &FitOptions::default().with(|o| o.restorations = known)).unwrap();
+    assert_eq!(s.fit, at[0]);
+    assert_eq!(s.fit.restoration, Some(0.5));
+    assert!(s.fit.restoration_ci95.is_none());
+    // the per-key one wins over the common one; an unknown key is refused
+    let both = FitOptions::default().with(|o| {
+        o.restoration = Some(0.0);
+        o.restorations = BTreeMap::from([("T".to_string(), 0.5)]);
+    });
+    assert_eq!(fit_failures_with(&events, None, &both).unwrap(), at);
+    let stray = SelectOptions::default().with(|o| o.restorations = BTreeMap::from([("X".to_string(), 0.5)]));
+    assert!(
+        matches!(select_failure_models_with(&events, None, &stray), Err(AnalyticsError::UnknownKey(k)) if k == "X")
+    );
 }

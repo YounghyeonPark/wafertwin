@@ -276,6 +276,16 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --restoration-of KEY=R` (repeatable; py
+  `restorations={key: r}` on `fit_failures` and
+  `select_failure_models`; Rust `FitOptions.restorations`,
+  `SelectOptions`, `AnalyticsError::UnknownKey`): a known restoration
+  per key; with `--select` the key compares the two clocks at it.
+  `select_failure_models_with` takes `&SelectOptions` (criterion,
+  restorations). HVLM seeds 0-2, the spec's restorations: exponential
+  groups' interval holds 1 on 279 of 294 (AIC 267, BIC 272), litho's
+  holds 2 on 19 of 21 (17).
+- `wafertwin_analytics::AnalyticsError` is `#[non_exhaustive]`.
 - `wafertwin fit --select --criterion bic` (py
   `select_failure_models(criterion="bic")`, Rust
   `select_failure_models_with`, `Criterion`, `ModelChoice.bic`,

@@ -516,6 +516,17 @@ def test_failure_models_are_fitted_from_events(fab, run2):
             assert s.chosen.bic == min(scores), s
     with pytest.raises(ValueError, match="aic or bic"):
         analytics.select_failure_models(events, group_of, criterion="hqc")
+    # a known restoration per key: fixed in the fit, two clocks to choose from
+    k = wearing[0]
+    known = analytics.fit_failures(events, group_of, restorations={k: 0.3})
+    assert next(f for f in known if f.key == k).restoration in (None, 0.3)
+    at = {s.fit.key: s for s in analytics.select_failure_models(events, group_of, restorations={k: 0.3})}
+    assert [(c.pm_clock, c.fixed_restoration) for c in at[k].candidates] == [("stops", 0.3), ("runs", 0.3)]
+    assert all(at[j] == chosen[j] for j in chosen if j != k)
+    with pytest.raises(ValueError, match="not in"):
+        analytics.select_failure_models(events, group_of, restorations={k: 1.5})
+    with pytest.raises(KeyError):
+        analytics.fit_failures(events, group_of, restorations={"nowhere": 0.5})
 
 
 def test_a_drift_sensor_ages_with_the_drift_and_calibrates_apc(fab, run2):

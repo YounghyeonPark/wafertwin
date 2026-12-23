@@ -90,4 +90,19 @@ fn given_hours_plan_every_group_and_no_plan_plans_none() {
         assert_eq!((k.candidates.len(), k.pm_clock), (4, c.pm_clock), "{k:?}");
     }
     assert!(f.keys.iter().all(|k| k.chosen.is_none() && k.candidates.is_empty()));
+    // a known restoration for one key: only its two clocks at it
+    let key = chosen.keys[0].fit.key.clone();
+    let known = FitRun::default().with(|r| {
+        r.select = true;
+        r.fit.restorations.insert(key.clone(), 0.25);
+    });
+    let k = fit_events(&events, None, &known).unwrap();
+    for (a, b) in k.keys.iter().zip(&chosen.keys) {
+        if a.fit.key == key {
+            assert!(a.candidates.iter().all(|c| c.fixed_restoration == Some(0.25)), "{a:?}");
+            assert_eq!(a.candidates.len(), 2);
+        } else {
+            assert_eq!(a, b);
+        }
+    }
 }

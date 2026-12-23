@@ -21,6 +21,9 @@
 //! log-likelihood: the number of failures as the sample size, as for
 //! censored data (Volinsky and Raftery 2000); it charges the fitted
 //! restoration more than AIC once a key has 8 failures or more.
+//!
+//! A key whose restoration is known ([`SelectOptions::restorations`]) gets
+//! only the two clocks at that restoration (2 parameters each).
 
 use std::collections::BTreeMap;
 
@@ -72,6 +75,27 @@ impl ModelChoice {
     }
 }
 
+/// How [`select_failure_models_with`] chooses.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct SelectOptions {
+    /// The criterion (default AIC).
+    pub criterion: Criterion,
+    /// Known restorations per key (clamped to 0..=1): such a key compares
+    /// the clock stopping and running at it. A key not in the events is
+    /// an error.
+    pub restorations: BTreeMap<String, f64>,
+}
+
+impl SelectOptions {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
 /// The fit of the candidate chosen for one key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -99,21 +123,26 @@ pub fn select_failure_models(
     events: &[SimEvent],
     key_of: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<SelectedFit>, AnalyticsError> {
-    select_failure_models_with(events, key_of, Criterion::Aic)
+    select_failure_models_with(events, key_of, &SelectOptions::default())
 }
 
-/// [`select_failure_models`] by `criterion`.
+/// [`select_failure_models`] by a criterion and with known restorations.
 pub fn select_failure_models_with(
     events: &[SimEvent],
     key_of: Option<&BTreeMap<String, String>>,
-    criterion: Criterion,
+    options: &SelectOptions,
 ) -> Result<Vec<SelectedFit>, AnalyticsError> {
+    let criterion = options.criterion;
+    let known: BTreeMap<String, f64> =
+        options.restorations.iter().map(|(k, &r)| (k.clone(), r.clamp(0.0, 1.0))).collect();
+    // with a known restoration the candidates of restoration 0 fit at it
     let fits: Vec<Vec<FailureFit>> = CANDIDATES
         .iter()
         .map(|&(clock, r)| {
             let o = FitOptions::default().with(|o| {
                 o.pm_clock = clock;
                 o.restoration = r;
+                o.restorations = if r.is_some() { known.clone() } else { BTreeMap::new() };
             });
             fit_failures_with(events, key_of, &o)
         })
@@ -121,9 +150,16 @@ pub fn select_failure_models_with(
     let keys = fits[0].len();
     let mut out = Vec::with_capacity(keys);
     for i in 0..keys {
-        let candidates: Vec<ModelChoice> = CANDIDATES
+        let r_known = known.get(&fits[0][i].key).copied();
+        let (choices, fitted): (Vec<_>, Vec<_>) = CANDIDATES
             .iter()
             .zip(&fits)
+            .filter(|((_, r), _)| r_known.is_none() || r.is_some())
+            .map(|(&(clock, r), f)| ((clock, r_known.or(r)), f))
+            .unzip();
+        let candidates: Vec<ModelChoice> = choices
+            .iter()
+            .zip(&fitted)
             .map(|(&(pm_clock, fixed_restoration), f)| {
                 let f = &f[i];
                 let params = 2.0 + if fixed_restoration.is_none() && f.restoration.is_some() { 1.0 } else { 0.0 };
@@ -144,7 +180,7 @@ pub fn select_failure_models_with(
                 _ => b,
             }
         });
-        out.push(SelectedFit { fit: fits[best][i].clone(), chosen: candidates[best].clone(), candidates, criterion });
+        out.push(SelectedFit { fit: fitted[best][i].clone(), chosen: candidates[best].clone(), candidates, criterion });
     }
     Ok(out)
 }

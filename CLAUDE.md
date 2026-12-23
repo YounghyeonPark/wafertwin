@@ -783,7 +783,14 @@ for the rest.
    `FitRun.criterion`, CLI `fit --select --criterion bic`, py
    `criterion=`. HVLM 0-2: exp runs-fitted 13 -> 2, p < 0.05 27 -> 23,
    CI holds 1 267 -> 272; litho stops-fitted 15 -> 13 (r mean 0.38 ->
-   0.33). AIC stays default.
+   0.33). AIC stays default. Known restorations done 2026-12-23:
+   `FitOptions.restorations` (per key over `restoration`, NaN fitted),
+   `SelectOptions` {criterion, restorations} for
+   `select_failure_models_with` (known key: stops/runs at r only),
+   `AnalyticsError::UnknownKey` (enum now non_exhaustive), CLI `fit
+   --restoration-of KEY=R`, py `restorations=` (tests `select.rs`
+   a_known_restoration_*, `fit.rs`). HVLM 0-2, spec's r: exp CI holds 1
+   279/294, p < 0.05 21; litho CI holds 2 19/21, k 2.17; AIC = BIC.
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

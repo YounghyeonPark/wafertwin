@@ -22,8 +22,8 @@
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--seeds N] [run options]`
 //!
-//! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R] [--mttr-h H]
-//! [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
+//! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -243,7 +243,7 @@ control, less --max-loss (default 0.01) of its mean, so the gain goes to
 lead time.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
-                            [--restoration R]
+                            [--restoration R] [--restoration-of KEY=R]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 
@@ -256,8 +256,9 @@ object; default: the id up to its last -); --pm-clock runs ages the tools
 through PMs that restore nothing. --select chooses per group by AIC (or
 --criterion bic: parameters x ln(failures) - 2 log-likelihood) among the
 clock stopping or running through PMs, each with a fitted restoration or
-restoration 0, and plans with the choice. --out writes the
-fits and plans as JSON.
+restoration 0, and plans with the choice. --restoration-of KEY=R
+(repeatable, also with --select) fixes one key's restoration: --select
+then compares the two clocks at it. --out writes the fits and plans as JSON.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -721,6 +722,11 @@ fn fit(args: &[String]) -> ExitCode {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
                 }
                 "--restoration" => run.fit.restoration = Some(share(num(v()?)?)?),
+                "--restoration-of" => {
+                    let v = v()?;
+                    let (key, r) = v.rsplit_once('=').ok_or_else(|| format!("{a}: KEY=R, not {v:?}"))?;
+                    run.fit.restorations.insert(key.to_string(), share(num(r.to_string())?)?);
+                }
                 "--plan-restoration" => run.plan_restoration = Some(share(num(v()?)?)?),
                 "--mttr-h" => run.mttr_h = Some(hours(num(v()?)?)?),
                 "--pm-h" => run.pm_h = Some(hours(num(v()?)?)?),

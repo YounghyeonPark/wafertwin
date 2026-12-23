@@ -1886,6 +1886,25 @@ Reliability and sensors are part of each equipment type in the fab spec:
   brings them nearer their level, but drops litho's true restoration of
   0.5 on two groups more. Neither fits both kinds; AIC stays the default.
 
+  When the PMs' restoration is known per key (from the maintenance
+  procedure, or a type's history), `--restoration-of KEY=R` (repeatable;
+  Rust `FitOptions.restorations`, `SelectOptions.restorations`; py
+  `restorations={key: r}` on `fit_failures` and `select_failure_models`)
+  fixes it for that key, over `--restoration`; with `--select` such a key
+  compares only the two clocks at it (two parameters each). A key
+  without tools in the events is an error. Same runs, every group given
+  its spec's restoration (litho 0.5, the others 0):
+
+  | | exponential: runs 0 / stops 0 | p < 0.05 | interval holds 1 | litho: interval holds 2 | litho shape (mean) |
+  | --- | --- | --- | --- | --- | --- |
+  | AIC | (above) | 27 | 267 | 17 | 2.13 |
+  | BIC | (above) | 23 | 272 | 17 | 2.09 |
+  | known, AIC or BIC | 271 / 23 | 21 | 279 | 19 | 2.17 |
+
+  Known restorations fit both kinds: the exponential groups' shape
+  interval holds 1 on 279 of 294 (95 %), and litho's holds its true
+  shape 2 on 19 of 21; both criteria then choose the same clocks.
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}
