@@ -773,7 +773,10 @@ for the rest.
    `TunedSet` given/with_set, `lead_time_saved`/`cycle_time_saved`
    (paired best runs); CLI `--tune`, `--max-loss`, `--tolerance`, py
    `tune=`. HVLM priced set: best lead 715.2 (192 h) -> 685.7 h (none,
-   3,113 shipped); tightest 109 h: CT 616, lead 713.
+   3,113 shipped); tightest 109 h: CT 616, lead 713. 360 days (README,
+   10 seeds): given 16,603 / 1,179.4 h; unpriced set +92.6 +/- 9.3 h,
+   +422 lots, priced +88.9, +394; parts add up; Planar_FE_77 tool +61.1,
+   pm 0.5 +57.3 (backlog grows), implanters' setups +5-9 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

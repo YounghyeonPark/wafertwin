@@ -1620,6 +1620,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the old volume, but the lots then wait before release: lead time is
   shortest without control, shipping 90 lots more. Release control moves
   the waiting out of the line; it does not shorten it.
+
+  Over 360 days (10 seeds, 3 min; `--horizon-h 8640 --combo ...`) the
+  line as given ships 16,603 lots at 1,179.4 h, its WIP growing; both
+  sets save more there, and their parts add up:
+
+  | lever or set | CT saved h | lots |
+  | --- | --- | --- |
+  | Planar_FE_77 a tool more | +61.1 +/- 6.8 | +338.8 +/- 30.1 |
+  | Planar_FE_77 PMs x 0.5 | +57.3 +/- 9.1 | +339.4 +/- 37.8 |
+  | Implant_91 setups x 0.5 | +9.1 +/- 3.5 | +15.9 +/- 27.2 |
+  | Implant_132 setups x 0.5 | +9.0 +/- 3.9 | +15.2 +/- 26.6 |
+  | Implant_128 a tool more | +5.9 +/- 4.4 | +35.8 +/- 22.9 |
+  | Implant_128 setups x 0.5 | +5.3 +/- 4.2 | +33.9 +/- 29.1 |
+  | Implant_128 PMs x 0.5 | +4.7 +/- 5.3 | +9.5 +/- 25.8 |
+  | unpriced set (two tools, three setups) | +92.6 +/- 9.3 | +421.6 +/- 35.9 |
+  | priced set (five halvings, 10) | +88.9 +/- 9.7 | +394.3 +/- 32.8 |
+
+  The sets save 7.9 and 7.5 % of the cycle time (4.5 and 4.2 % over 90
+  days) and ship 2.5 and 2.4 % more; together minus parts +2.1 +/- 9.2
+  and +3.4 +/- 13.0 h. Planar_FE_77 carries most of it: the planar
+  group's backlog grows with the horizon (planar groups ~95 % of
+  available time), so a tool or halved PMs there pay about six times
+  their 90-day gain, the implanters' setups only two to three times. Its
+  PM halving now matches the tool. The 90-day build chose levers that
+  still hold over a year, and the cheap set stays within 4 h of the
+  unpriced one.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
