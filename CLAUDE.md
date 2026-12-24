@@ -780,7 +780,9 @@ for the rest.
    again over 360 days (README; screen 3 seeds 27 min, greedy 6 types 10
    seeds): Planar_FE_79 new (+40 alone, pm 0.5 +66.9 after PM77's tool);
    unpriced set 8 levers +181.7 h / +1,053 lots, priced (cost 42) +185.9
-   / +1,074; two planar PM halvings (cost 4) +126.4 h.
+   / +1,074; two planar PM halvings (cost 4) +126.4 h. `--tune
+   workload` on it: given best 192 h 16,934 / CT 876 / lead 1,148 h;
+   set best none 17,677 / 993.5 h; lead saved 154.5 +/- 11.4 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

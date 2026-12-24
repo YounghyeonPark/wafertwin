@@ -1674,6 +1674,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   add nothing once the planar groups' PMs are halved. The line as given
   does not keep up over a year (its WIP grows), so gains measured on it
   grow with the horizon: search on the horizon that is to be planned for.
+
+  The priced 360-day set with `--tune workload` (1 % loss, 24 min with
+  the build):
+
+  | line | trial | limit h | shipped | CT h | lead time h |
+  | --- | --- | --- | --- | --- | --- |
+  | as given | none | | 16,603 | 1,179.4 | 1,179.4 |
+  | as given | best | 192.0 | 16,934 | 876.0 | 1,148.0 |
+  | as given | tightest | 148.1 | 16,456 | 773.3 | 1,214.5 |
+  | with the set | best | none | 17,677 | 993.5 | 993.5 |
+  | with the set | tightest | 119.2 | 16,500 | 696.8 | 1,166.0 |
+
+  Over a year the line as given gains from control (192 h ships 331
+  lots more and cuts the lead time by 31 h: its WIP no longer swamps
+  the bottleneck), as `wafertwin tune` found before; over 90 days it did
+  not. With the set the best is again no control: lead time 154.5 +/-
+  11.4 h shorter than the given line's best, 1,074 lots more than
+  without control. The tightest limit holds the old volume at 697 h
+  cycle time but 1,166 h lead time. The set's cycle time comes out
+  117.5 +/- 8.9 h longer than the controlled given line's: that line
+  waits before release instead.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
