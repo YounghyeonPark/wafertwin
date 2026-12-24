@@ -294,6 +294,6 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
     if !seen_from {
         wip_from = in_line;
     }
-    let cycle_time_h = (shipped > 0).then(|| ct_sum / shipped as f64);
+    let cycle_time_h = (shipped > 0).then_some(ct_sum / shipped as f64);
     Ok(RateRun { seed, released, shipped, shipped_total, wip_from, wip_end: in_line, cycle_time_h })
 }

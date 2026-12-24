@@ -151,7 +151,7 @@ fn engineering_lots(sheets: &BTreeMap<String, Range<Data>>) -> HashMap<String, L
                 first,
                 last,
                 wafers: wafers / lots as f64,
-                allowance_days: (dated > 0).then(|| days / dated as f64),
+                allowance_days: (dated > 0).then_some(days / dated as f64),
             };
             (k, listed)
         })
