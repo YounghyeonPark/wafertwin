@@ -816,7 +816,11 @@ for the rest.
    `improve.rs` shipped_objective, `keep_up.rs` release_factor: 2 x 0.5 =
    same runs). HVLM: planar FE_79/77 PMs, Dielectric_FE_130 PMs,
    Implant_128 setups, Planar_BE_75 repairs, all x 0.5, cost 10: +1,003
-   lots, keep-up 0.956 (= both CT sets, cost 42 + 32).
+   lots, keep-up 0.956 at 360 d. 540-day check 2026-12-25 (seeds 5-14,
+   window 270-540 d): keep-up given 0.894, halvings 0.944, priced 0.944,
+   both 0.963; capacity at 1.0 halvings - priced +53 +/- 65 lots, both -
+   halvings +99 +/- 80. A 90-day window's ratio varies ~+/- 1 %: do not
+   read 0.950 vs 0.956; use half a long horizon.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

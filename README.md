@@ -1800,8 +1800,10 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | both sets | 0.956 | 99.9 % | 899.1 | 96.4 % |
 
   The line as given ships more lots in the year at 0.95 (16,834) than at
-  the full plan (16,602): its excess WIP costs throughput. The four
-  levers behind the priced set buy 0.6 % of plan.
+  the full plan (16,602): its excess WIP costs throughput. The window
+  is short for these factors: over 90 days the ratio varies by about
+  +/- 1 % between sets of seeds, so 0.950 and 0.956 are the same here;
+  the 540-day check below tells the lines apart.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots
@@ -1824,10 +1826,31 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | left | Implant_90, Implant_128, Dielectric_FE_130 tools (10), others | -22 to +23 | | | |
 
   Five halvings for 10 ship 1,003 lots more; `keep-up --base` with them
-  keeps up with 0.956 of the plan, as both sets above together (cost 42
-  + three tools and a halving): by cycle time the build buys tools that
-  shorten queues; by lots it buys the planar PMs that set the line's
-  capacity, and stops there.
+  finds 0.956 on the same seeds and window: by cycle time the build
+  buys tools that shorten queues; by lots it buys the planar PMs that
+  set the line's capacity, and stops there.
+
+  Checked over 540 days on seeds not used before (5-14), window from day
+  270 (`--horizon-h 12960 --from-h 6480 --seed 5 --seeds 10`); shipped
+  at the full plan, where every line is overloaded, is its capacity,
+  paired by seed:
+
+  | line | cost | keeps up with | shipped / released at 1.0 | lots against as given |
+  | --- | --- | --- | --- | --- |
+  | as given | 0 | 0.894 | 88.2 % | |
+  | five halvings (by lots) | 10 | 0.944 | 96.7 % | +1,310 +/- 94 |
+  | priced 360-day set | 42 | 0.944 | 96.3 % | +1,258 +/- 66 |
+  | both sets | 74 | 0.963 | 97.3 % | +1,410 +/- 51 |
+
+  The five halvings match the priced set (+53 +/- 65 lots) at a quarter
+  of its cost; both sets together ship 99 +/- 80 lots more than they do
+  (0.6 % of the plan) for 64 more. The 90-day windows were too kind to
+  three of the lines (0.919, 0.950 and 0.956 there). With the five
+  halvings at 0.956 the WIP goes 2,127, 2,287, 2,331, 2,373, 2,383 at
+  days 180 to 540: the last 90 days add 10 +/- 74 lots, but from day 270
+  on it ships 99.35 +/- 0.35 % of what is released, so it still grows a
+  little. For a plan to rely on, use a window of half a long horizon and
+  several seeds.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
