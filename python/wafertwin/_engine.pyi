@@ -218,6 +218,7 @@ def run_options(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> RunOptions: ...
 def run(
     spec: str,
@@ -272,6 +273,7 @@ def run(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> list[str]: ...
 def tune(
     spec: str,
@@ -331,6 +333,7 @@ def tune(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...
 def downtime(
     spec: str,
@@ -388,6 +391,7 @@ def downtime(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...
 def improve(
     spec: str,
@@ -403,6 +407,7 @@ def improve(
     max_loss: float = 0.01,
     tolerance: float = 0.05,
     base: str | None = None,
+    objective: str = "cycle_time",
     *,
     horizon_h: float = 336.0,
     failures: bool = True,
@@ -453,6 +458,7 @@ def improve(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...
 def keep_up(
     spec: str,
@@ -515,6 +521,7 @@ def keep_up(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...
 def tune_pm(
     spec: str,
@@ -579,6 +586,7 @@ def tune_pm(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...
 def tune_joint(
     spec: str,
@@ -646,4 +654,5 @@ def tune_joint(
     vehicle_decel_m_s2: float | None = None,
     equipment: str | None = None,
     pm_stagger: bool = False,
+    release_factor: float = 1.0,
 ) -> str: ...

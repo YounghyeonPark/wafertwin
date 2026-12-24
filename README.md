@@ -1803,6 +1803,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the full plan (16,602): its excess WIP costs throughput. The four
   levers behind the priced set buy 0.6 % of plan.
 
+  `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
+  py `objective="shipped"`) ranks the gains and builds the set by lots
+  shipped more instead of cycle time saved (each greedy step shows both,
+  `GreedyStep.added_shipped`); on a line that does not keep up, as HVLM
+  over a year, the lots are the capacity a lever adds. `--release-factor
+  F` (every command; `Options.release_factor`, py `release_factor=`)
+  loads the line as planned F times as much, to make one that keeps up
+  overloaded. HVLM 360 days, the ten types found above, all levers, 10
+  seeds, the same prices (19 min):
+
+  | step | lever (cost) | adds lots | adds h | set: lots | set: h |
+  | --- | --- | --- | --- | --- | --- |
+  | kept | Planar_FE_79 PMs x 0.5 (2) | +345.2 +/- 35.2 | +40.4 | +345.2 | +40.4 |
+  | kept | Planar_FE_77 PMs x 0.5 (2) | +521.8 +/- 61.1 | +86.0 | +867.0 | +126.4 |
+  | left | the planar tools (10), repairs x 0.5 (2) | -4 to +37 | | | |
+  | kept | Dielectric_FE_130 PMs x 0.5 (2) | +52.5 +/- 49.2 | +6.0 | +919.5 | +132.4 |
+  | kept | Implant_128 setups x 0.5 (2) | +35.2 +/- 34.0 | +12.3 | +954.7 | +144.7 |
+  | kept | Planar_BE_75 repairs x 0.5 (2) | +48.1 +/- 33.5 | +7.9 | +1,002.8 +/- 50.3 | +152.6 +/- 12.9 |
+  | left | Implant_90, Implant_128, Dielectric_FE_130 tools (10), others | -22 to +23 | | | |
+
+  Five halvings for 10 ship 1,003 lots more; `keep-up --base` with them
+  keeps up with 0.956 of the plan, as both sets above together (cost 42
+  + three tools and a halving): by cycle time the build buys tools that
+  shorten queues; by lots it buys the planar PMs that set the line's
+  capacity, and stops there.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each

@@ -20,7 +20,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--seeds N] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X] [--max-factor F]
 //! [--min-factor F] [--base T=L+T=L] [run options]`
@@ -51,7 +51,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead [--look-ahead-steps N] [--batch-wait-weight W]] [--dispatch RULE] [--conwip N]
-                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead] [--pm-stagger]
+                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead] [--pm-stagger] [--release-factor F]
                    [--deliver-to-tool-bay [--send-to-free-tool | --pre-dispatch]]
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
@@ -73,6 +73,8 @@ each ship lets the oldest waiting order in.
 --bottleneck-h H holds them back while the lots in the line bring more than H
 hours of work per tool to the bottleneck (--bottleneck GROUP, default the group
 of the highest planned utilization) that it has not started yet.
+--release-factor F scales every product's wafer starts after the capacity plan
+and layout: the line planned for the spec, loaded F times as much.
 --pm-stagger spreads the PM phases over each group's tools: of n tools the k-th
 starts k/n of the way into each PM interval (wafers or hours), as in a line
 that has run for a while; otherwise all start at zero and a group's PMs fall
@@ -222,7 +224,8 @@ own random numbers, so the other tools see the same ones.
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
                               [--cost [TYPE=]LEVER=C]... [--budget B]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
-                              [--base TYPE=LEVER+TYPE=LEVER] [--seeds N] [run options]
+                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
+                              [--seeds N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -245,7 +248,10 @@ the set's limit must ship on each seed what the line as given ships without
 control, less --max-loss (default 0.01) of its mean, so the gain goes to
 lead time. --base pulls its levers first: the line as given is then the
 spec's with them, and everything above is measured on it (the next
-bottleneck behind a set already chosen).
+bottleneck behind a set already chosen). --objective shipped ranks the gains
+and builds the set by lots shipped more instead of cycle time saved: with
+--release-factor loading the line past what it ships, the capacity a lever
+adds.
 
        wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X]
                               [--max-factor F] [--min-factor F] [--base TYPE=LEVER+TYPE=LEVER] [run options]
@@ -599,6 +605,7 @@ fn improve(args: &[String]) -> ExitCode {
                     options.combos.push(wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--combo: {e}"))?);
                 }
                 "--base" => options.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
+                "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 "--cost" => {
@@ -675,12 +682,14 @@ fn improve(args: &[String]) -> ExitCode {
             for g in &d.greedy {
                 let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
                 println!(
-                    "greedy {} {}={}{}: adds {} h; set saves {} h, shipped {:+.1}{}",
+                    "greedy {} {}={}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
                     if g.kept { "kept" } else { "left" },
                     g.part.0,
                     g.part.1.name(),
                     g.cost.map_or(String::new(), |c| format!(" (cost {c})")),
                     h(g.added_h, g.added_ci95),
+                    g.added_shipped,
+                    pm(g.added_shipped_ci95),
                     h(g.cycle_time_h, g.cycle_time_ci95),
                     g.shipped,
                     pm(g.shipped_ci95),
@@ -1092,6 +1101,7 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
             "--pm-stagger" => opts.pm_stagger = true,
+            "--release-factor" => opts.release_factor = num(a, value(a)?)?,
             "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
             "--send-to-free-tool" => opts.send_to_free_tool = true,
             "--pre-dispatch" => opts.pre_dispatch = true,

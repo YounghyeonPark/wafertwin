@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve --objective shipped` (py `objective=`, Rust
+  `ImproveOptions.objective`, `Objective`, `GreedyStep.added_shipped`):
+  rank and build by lots shipped more; `--release-factor F` (all
+  commands, `Options.release_factor`, py `release_factor=`) loads the
+  planned line F times as much. HVLM 360 days: five halvings (cost 10)
+  keep up with 0.956 of the plan, as both cycle-time sets together.
 - `wafertwin keep-up SPEC` (py `_engine.keep_up`, Rust `keep_up`,
   `KeepUp`, `KeptUp`, `RateTrial`, `RateRun`): the largest factor on
   every product's wafer starts the line keeps up with (the window's

@@ -1063,7 +1063,7 @@ struct RunOptions(wafertwin_cli::Options);
                     alarms_apart=false, reserve_ahead=false, transport_min=None, transport_offset_min=0.0, deliver_to_tool_bay=false, send_to_free_tool=false, pre_dispatch=false, intrabay_vehicles=0,
                     intrabay_blocking_m=None, intrabay_ports_on_line=false,
                     single_track=false, intrabay_single_track=false, lanes=1, intrabay_lanes=1, port_lanes=None,
-                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None, equipment=None, pm_stagger=false))]
+                    vehicle_accel_m_s2=None, vehicle_decel_m_s2=None, equipment=None, pm_stagger=false, release_factor=1.0))]
 #[allow(clippy::too_many_arguments)]
 fn run_options(
     horizon_h: f64,
@@ -1115,6 +1115,7 @@ fn run_options(
     vehicle_decel_m_s2: Option<f64>,
     equipment: Option<&str>,
     pm_stagger: bool,
+    release_factor: f64,
 ) -> PyResult<RunOptions> {
     let equipment = equipment
         .map(wafertwin_cli::equipment_from_json)
@@ -1159,6 +1160,7 @@ fn run_options(
         v.alarms_apart = alarms_apart;
         v.reserve_ahead = reserve_ahead;
         v.pm_stagger = pm_stagger;
+        v.release_factor = release_factor;
         v.transport_min = transport_min;
         v.transport_offset_min = transport_offset_min;
         v.deliver_to_tool_bay = deliver_to_tool_bay;
@@ -1451,12 +1453,13 @@ fn downtime(
 /// `tolerance` as `tune`'s; `tuned` in the JSON with `given`, `with_set`
 /// (as `tune`'s result) and the paired `lead_time_saved`, `cycle_time_saved`),
 /// `base` ("TYPE=LEVER+TYPE=LEVER": pulled first, the line as given is the
-/// spec's with them),
+/// spec's with them), `objective` ("cycle_time" or "shipped": what gains are
+/// ranked and the set built by; each greedy step's `added` has both),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1473,6 +1476,7 @@ fn improve(
     max_loss: f64,
     tolerance: f64,
     base: Option<&str>,
+    objective: &str,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1481,6 +1485,8 @@ fn improve(
         .transpose()
         .map_err(|e| PyValueError::new_err(format!("base: {e}")))?
         .unwrap_or_default();
+    let objective: wafertwin_cli::Objective =
+        objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
     let levers: Vec<wafertwin_cli::Lever> = levers
         .unwrap_or_default()
         .iter()
@@ -1508,6 +1514,7 @@ fn improve(
         o.costs = costs.unwrap_or_default();
         o.budget = budget;
         o.base = base;
+        o.objective = objective;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;
@@ -1558,7 +1565,8 @@ fn improve(
         .iter()
         .map(|g| {
             json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept, "cost": g.cost,
-                   "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95},
+                   "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95,
+                             "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95},
                    "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
                    "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
                    "runs": runs_js(&g.runs)})

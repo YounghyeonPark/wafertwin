@@ -398,3 +398,29 @@ fn a_base_set_is_the_line_as_given() {
         assert!(e.contains(msg) && e.contains("base"), "{e}");
     }
 }
+
+#[test]
+fn the_shipped_objective_ranks_and_builds_by_lots() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut loaded = opts();
+    loaded.release_factor = 1.4;
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "FURNACE".into(), "ETCH".into()];
+        o.levers = vec![Lever::Tool];
+        o.seeds = 3;
+        o.greedy = 3;
+        o.objective = "shipped".parse().unwrap();
+    });
+    let d = improve_line(&spec, &loaded, &options, &mut |_| {}).unwrap();
+    // most lots first
+    for w in d.gains.windows(2) {
+        assert!(w[0].shipped >= w[1].shipped, "{} {}", w[0].shipped, w[1].shipped);
+    }
+    assert!(!d.greedy.is_empty());
+    for g in &d.greedy {
+        let clear = g.added_shipped > g.added_shipped_ci95.unwrap_or(0.0);
+        assert_eq!(g.kept, clear, "{g:?}");
+    }
+    assert!("fast".parse::<wafertwin_cli::Objective>().is_err());
+}

@@ -808,7 +808,15 @@ for the rest.
    the SimInput products only; step down then bisect; py
    `_engine.keep_up`; tests `tests/keep_up.rs`). HVLM 360 d 5 seeds: given
    0.919, priced 0.950, both 0.956 (2 min each, windows = the manual
-   table).
+   table). Shipped objective done 2026-12-24: `ImproveOptions.objective`
+   (`Objective` CycleTime | Shipped; sort, greedy filter / per-cost /
+   keep), `GreedyStep.added_shipped(_ci95)`, `Options.release_factor`
+   (wsm x F at the end of setup, > 0), CLI `--objective`,
+   `--release-factor`, py `objective=`, `release_factor=` (tests
+   `improve.rs` shipped_objective, `keep_up.rs` release_factor: 2 x 0.5 =
+   same runs). HVLM: planar FE_79/77 PMs, Dielectric_FE_130 PMs,
+   Implant_128 setups, Planar_BE_75 repairs, all x 0.5, cost 10: +1,003
+   lots, keep-up 0.956 (= both CT sets, cost 42 + 32).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

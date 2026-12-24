@@ -487,6 +487,52 @@ pub struct ImproveOptions {
     /// line "as given" is then the spec's with these, and every gain,
     /// combination, build and tuning is measured on it.
     pub base: Vec<(String, Lever)>,
+    /// What the gains are ranked and the greedy build kept by (default
+    /// cycle time saved).
+    pub objective: Objective,
+}
+
+/// What [`improve_line`] ranks gains and builds its set by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Objective {
+    /// Mean cycle time saved.
+    #[default]
+    CycleTime,
+    /// Lots shipped more: on a line loaded past what it ships (say with
+    /// `Options::release_factor`), the capacity a lever adds.
+    Shipped,
+}
+
+impl Objective {
+    /// `cycle-time` or `shipped`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::CycleTime => "cycle-time",
+            Self::Shipped => "shipped",
+        }
+    }
+
+    /// A gain's value of it and its 95 % half-width.
+    fn of(self, g: &Gain) -> Option<(f64, Option<f64>)> {
+        match self {
+            Self::CycleTime => g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)),
+            Self::Shipped => Some((g.shipped, g.shipped_ci95)),
+        }
+    }
+}
+
+impl std::str::FromStr for Objective {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "cycle-time" | "cycle_time" => Ok(Self::CycleTime),
+            "shipped" => Ok(Self::Shipped),
+            other => Err(format!("{other:?} is not cycle-time or shipped")),
+        }
+    }
 }
 
 impl Default for ImproveOptions {
@@ -501,6 +547,7 @@ impl Default for ImproveOptions {
             budget: None,
             tune: None,
             base: Vec::new(),
+            objective: Objective::CycleTime,
         }
     }
 }
@@ -594,6 +641,10 @@ pub struct GreedyStep {
     pub added_h: Option<f64>,
     /// Half-width of its 95 % interval.
     pub added_ci95: Option<f64>,
+    /// Lots shipped with it on top of the set before it minus without (paired).
+    pub added_shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub added_shipped_ci95: Option<f64>,
     /// Mean cycle time as given minus with the set and this lever, hours.
     pub cycle_time_h: Option<f64>,
     /// Half-width of its 95 % interval.
@@ -907,12 +958,8 @@ pub fn improve_line(
         progress(&gain);
         gains.push(gain);
     })?;
-    gains.sort_by(|a, b| {
-        b.cycle_time_h
-            .unwrap_or(f64::NEG_INFINITY)
-            .total_cmp(&a.cycle_time_h.unwrap_or(f64::NEG_INFINITY))
-            .then_with(|| a.type_id.cmp(&b.type_id))
-    });
+    let value = |g: &Gain| options.objective.of(g).map_or(f64::NEG_INFINITY, |v| v.0);
+    gains.sort_by(|a, b| value(b).total_cmp(&value(a)).then_with(|| a.type_id.cmp(&b.type_id)));
     let combos = options
         .combos
         .iter()
@@ -1044,13 +1091,13 @@ fn build_greedy(
     let mut spent = 0.0;
     let costed = !options.costs.is_empty();
     let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
-    let mut order: Vec<&Gain> =
-        gains.iter().filter(|g| clearly_positive(g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)))).collect();
+    let objective = options.objective;
+    let mut order: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
     if costed {
-        // most cycle time per cost first (free ones first); ties keep the gain order
+        // most gain per cost first (free ones first); ties keep the gain order
         let per = |g: &Gain| {
             let c = cost(g).unwrap_or(0.0);
-            let h = g.cycle_time_h.unwrap_or(0.0);
+            let h = objective.of(g).map_or(0.0, |v| v.0);
             if c > 0.0 { h / c } else { f64::INFINITY }
         };
         order.sort_by(|a, b| per(b).total_cmp(&per(a)));
@@ -1072,15 +1119,21 @@ fn build_greedy(
         let mut with = Vec::new();
         run_paired(s, std::slice::from_ref(&v), opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
         let added = paired_difference(&with, &current, |r| r.cycle_time_h);
+        let added_lots = paired_difference(&current, &with, |r| Some(r.shipped as f64));
         let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
-        let keep = clearly_positive(added);
+        let keep = clearly_positive(match objective {
+            Objective::CycleTime => added,
+            Objective::Shipped => added_lots,
+        });
         steps.push(GreedyStep {
             part: (g.type_id.clone(), g.lever),
             kept: keep,
             cost: c,
             added_h: added.map(|c| c.0),
             added_ci95: added.and_then(|c| c.1),
+            added_shipped: added_lots.map_or(0.0, |c| c.0),
+            added_shipped_ci95: added_lots.and_then(|c| c.1),
             cycle_time_h: ct.map(|c| c.0),
             cycle_time_ci95: ct.and_then(|c| c.1),
             shipped: sh.map_or(0.0, |c| c.0),

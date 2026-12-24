@@ -59,7 +59,7 @@ mod keep_up;
 mod pm;
 pub use downtime::{
     Cause, Combo, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions, Improvement, Lever,
-    TunedSet, downtime_costs, improve_line, parse_combo,
+    Objective, TunedSet, downtime_costs, improve_line, parse_combo,
 };
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
@@ -197,6 +197,10 @@ pub struct Options {
     /// `tune-pm` found), after the capacity plan: tool counts stay as
     /// planned with the spec's types.
     pub equipment: BTreeMap<String, wafertwin_core::EquipmentType>,
+    /// Every product's wafer starts times this, after the capacity plan and
+    /// layout: the line as planned for the spec, loaded more or less
+    /// (default 1).
+    pub release_factor: f64,
 }
 
 impl Options {
@@ -244,6 +248,7 @@ impl Default for Options {
             alarms_apart: false,
             reserve_ahead: false,
             pm_stagger: false,
+            release_factor: 1.0,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,
@@ -640,6 +645,14 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         }
         step("equipment", wafertwin_core::Validate::validate(eq))?;
         fab.equipment.insert(id.clone(), eq.clone());
+    }
+    if opts.release_factor != 1.0 {
+        if !(opts.release_factor.is_finite() && opts.release_factor > 0.0) {
+            return Err(format!("release factor {}: must be positive", opts.release_factor).into());
+        }
+        for p in &mut fab.products {
+            p.wafer_starts_per_month *= opts.release_factor;
+        }
     }
     Ok(Setup { registry, fab, scenario, groups, line, rails, amhs_issues })
 }

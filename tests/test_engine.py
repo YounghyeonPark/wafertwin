@@ -745,6 +745,25 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     assert based["combos"][0]["runs"] == c["runs"]
     with pytest.raises(ValueError, match="base"):
         e.improve(str(path), combos=["LITHO=tool"], base="LITHO")
+    # by lots shipped on a line loaded past its plan
+    by_lots = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO", "FURNACE"],
+            levers=["tool"],
+            seeds=2,
+            greedy=2,
+            objective="shipped",
+            release_factor=1.4,
+            horizon_h=24.0 * 10,
+        )
+    )
+    lots = [g["shipped"] for g in by_lots["gains"]]
+    assert lots == sorted(lots, reverse=True)
+    for step in by_lots["greedy"]:
+        assert "shipped" in step["added"]
+    with pytest.raises(ValueError, match="objective"):
+        e.improve(str(path), objective="fast")
     for g in d["gains"]:
         assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
         assert [r["seed"] for r in g["runs"]] == [0, 1]

@@ -68,3 +68,23 @@ fn a_plan_kept_up_with_stops_at_once_and_bad_searches_are_refused() {
         assert!(e.contains(msg), "{e}");
     }
 }
+
+#[test]
+fn the_release_factor_loads_the_planned_line() {
+    // twice the releases at half the factor: the same plan, the same runs
+    let one = KeepUp::default().with(|k| k.seeds = 1);
+    let plain = keep_up(&spec(), &opts(), &one, &mut |_| {}).unwrap();
+    let mut doubled = opts();
+    doubled.release_factor = 2.0;
+    let half = one.clone().with(|k| {
+        k.max_factor = 0.5;
+        k.min_factor = 0.25;
+    });
+    let d = keep_up(&spec(), &doubled, &half, &mut |_| {}).unwrap();
+    assert_eq!(d.trials[0].factor, 0.5);
+    assert_eq!(d.trials[0].runs, plain.trials[0].runs);
+    let mut bad = opts();
+    bad.release_factor = 0.0;
+    let e = keep_up(&spec(), &bad, &one, &mut |_| {}).unwrap_err().to_string();
+    assert!(e.contains("release factor"), "{e}");
+}
