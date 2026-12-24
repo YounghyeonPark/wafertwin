@@ -1751,8 +1751,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | + four levers | tightest | 618.4 | 17,604 | 797.1 | 976.1 |
 
   On both lines no limit gives the shortest lead time (47.4 +/- 8.6 h
-  less with the four levers); a limit takes up to 142 h off the cycle
-  time and puts more than that on the lead time. (The two limits are in
+  less with the four levers); the tightest limit takes 142 and 149 h off
+  the cycle time but adds 21 and 30 h to the lead time. (The two limits are in
   hours of work per tool at the default bottleneck, the group of the
   highest planned utilization, which the added tools change.) With
   20,600 lots released in the year and 17,884 shipped, ~2,700 lots are
