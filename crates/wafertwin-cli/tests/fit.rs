@@ -105,4 +105,31 @@ fn given_hours_plan_every_group_and_no_plan_plans_none() {
             assert_eq!(a, b);
         }
     }
+    // plans: the known restoration, unless one is planned for the key
+    let planned = |f: &dyn Fn(&mut FitRun)| {
+        let run = FitRun::default().with(|r| {
+            r.mttr_h = Some(4.0);
+            r.pm_h = Some(1.0);
+            r.cycles = 200;
+            r.fit.restorations.insert(key.clone(), 0.25);
+            f(r);
+        });
+        fit_events(&events, None, &run)
+    };
+    let restoration_of = |f: &wafertwin_cli::Fitted, k: &str| {
+        f.keys.iter().find(|x| x.fit.key == k).unwrap().plan.as_ref().unwrap().restoration
+    };
+    let other = chosen.keys[1].fit.key.clone();
+    let p = planned(&|_| {}).unwrap();
+    assert_eq!(restoration_of(&p, &key), 0.25);
+    let p = planned(&|r| r.plan_restoration = Some(0.5)).unwrap();
+    assert_eq!((restoration_of(&p, &key), restoration_of(&p, &other)), (0.5, 0.5));
+    let p = planned(&|r| {
+        r.plan_restoration = Some(0.5);
+        r.plan_restorations.insert(key.clone(), 0.75);
+    })
+    .unwrap();
+    assert_eq!((restoration_of(&p, &key), restoration_of(&p, &other)), (0.75, 0.5));
+    let err = planned(&|r| _ = r.plan_restorations.insert("nowhere".into(), 0.5)).unwrap_err();
+    assert!(err.to_string().contains("nowhere"), "{err}");
 }

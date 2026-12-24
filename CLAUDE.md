@@ -797,6 +797,11 @@ for the rest.
    --restoration-of KEY=R`, py `restorations=` (tests `select.rs`
    a_known_restoration_*, `fit.rs`). HVLM 0-2, spec's r: exp CI holds 1
    279/294, p < 0.05 21; litho CI holds 2 19/21, k 2.17; AIC = BIC.
+   Plan restorations done 2026-12-24: `FitRun.plan_restorations` (CLI
+   `--plan-restoration-of`; order per key: it, plan_restoration, known
+   `fit.restorations`, fit's, 1; unknown key an error; test `fit.rs`).
+   HVLM litho seed 0: PM 9 h no_gain at r 0.5 and 1; r 1 pays at 4/2/1
+   h (+0.14/1.76/3.02 % availability), r 0.5 only at 1 h (+1.05 %).
    Releases about weekly (next ~2026-12-26).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`

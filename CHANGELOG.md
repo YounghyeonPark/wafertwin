@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --plan-restoration-of KEY=R` (repeatable; Rust
+  `FitRun.plan_restorations`): plan one key's PM at a restoration of
+  its own, over `--plan-restoration`; without either a key's plan uses
+  its known restoration (`--restoration-of`) before the fit's. HVLM
+  litho (shape ~2, repair 10.8 h): a PM restoring fully pays below
+  ~4 h, the seen r 0.5 only at 1 h.
 - `wafertwin fit --restoration-of KEY=R` (repeatable; py
   `restorations={key: r}` on `fit_failures` and
   `select_failure_models`; Rust `FitOptions.restorations`,

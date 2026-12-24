@@ -33,8 +33,12 @@ pub struct FitRun {
     /// Hours a PM keeps a tool down, for every key (`None`: each key's mean
     /// from the events; keys without PMs then get no plan).
     pub pm_h: Option<f64>,
-    /// Restoration of the planned PM (`None`: the fit's, else 1).
+    /// Restoration of the planned PM, for every key (`None`: a key's known
+    /// one in `fit.restorations`, else the fit's, else 1).
     pub plan_restoration: Option<f64>,
+    /// Restorations of the planned PM per key, over `plan_restoration` (a
+    /// PM procedure planned to restore more or less than the one seen).
+    pub plan_restorations: BTreeMap<String, f64>,
     /// PMs are planned only when the fit's `ageing_p` is below this.
     pub alpha: f64,
     /// Failure-scale lengths run per interval.
@@ -54,6 +58,7 @@ impl Default for FitRun {
             mttr_h: None,
             pm_h: None,
             plan_restoration: None,
+            plan_restorations: BTreeMap::new(),
             alpha: p.alpha,
             cycles: p.cycles,
             seed: p.seed,
@@ -123,6 +128,9 @@ pub fn fit_events(
     } else {
         fit_failures_with(events, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
     };
+    if let Some(k) = run.plan_restorations.keys().find(|k| !fits.iter().any(|f| &f.0.key == *k)) {
+        return Err(format!("plan restoration of {k:?}: no such key in the events").into());
+    }
     let mut down: BTreeMap<String, DownTimes> =
         down_times(events, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
     let pairs: Vec<(Fit, DownTimes)> = fits
@@ -139,7 +147,12 @@ pub fn fit_events(
             (true, Some(mttr), Some(pm)) => Some(plan_pm(
                 fit,
                 &PmPlanOptions::new(mttr, pm).with(|o| {
-                    o.restoration = run.plan_restoration;
+                    o.restoration = run
+                        .plan_restorations
+                        .get(&fit.key)
+                        .copied()
+                        .or(run.plan_restoration)
+                        .or_else(|| run.fit.restorations.get(&fit.key).copied().filter(|r| !r.is_nan()));
                     o.pm_clock = clock;
                     o.alpha = run.alpha;
                     o.cycles = run.cycles;

@@ -1954,6 +1954,24 @@ Reliability and sensors are part of each equipment type in the fab spec:
   interval holds 1 on 279 of 294 (95 %), and litho's holds its true
   shape 2 on 19 of 21; both criteria then choose the same clocks.
 
+  The plans use a key's known restoration (before the fit's, else 1);
+  `--plan-restoration R` plans a PM restoring R for every key and
+  `--plan-restoration-of KEY=R` (repeatable; Rust
+  `FitRun.plan_restorations`) for one, over it: a PM procedure that is
+  to restore more or less than the one seen. HVLM seed 0, the seven
+  Weibull litho groups (shape ~2, repair 10.8 h), seen r 0.5 vs a PM
+  restoring fully, by PM length (`--pm-h`):
+
+  | PM h | r 0.5: advice | availability gain | r 1: advice | availability gain | every h (mean) |
+  | --- | --- | --- | --- | --- | --- |
+  | 9.0 (seen) | 7 no_gain | 0 | 7 no_gain | 0 | |
+  | 4 | 7 no_gain | 0 | 6 pm, 1 no_gain | +0.14 % | 156.6 |
+  | 2 | 7 no_gain | 0 | 7 pm | +1.76 % | 92.9 |
+  | 1 | 7 pm (every 42.1 h) | +1.05 % | 7 pm | +3.02 % | 63.9 |
+
+  A litho PM as long as a repair never pays at shape 2; a full one pays
+  below about 4 h, a half one only at 1 h.
+
   ```json
   {"id": "rf_reflected", "aging_per_day": 0.2,
    "fault": {"per_week": 0.5, "duration_h": 3, "kind": "offset", "offset": 25}}
