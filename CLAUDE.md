@@ -797,6 +797,10 @@ for the rest.
    Planar_FE_77 tool +47.4 +/- 8.6 h, +206 lots. `--tune workload` on
    it: no limit best on both lines (993.5 / 946.0 h lead); tightest
    154.6 / 618.4 h (other bottleneck group); WIP ~2,700 at the end.
+   Release plan scaled (README, both sets, 5 seeds, 270/360 d): last
+   quarter shipped / released 96.4 / 98.2 / 100.2 / 100.5 / 99.7 % at F
+   1 / 0.97 / 0.95 / 0.92 / 0.90; CT 940 / 861 / 809 / 741 / 711 h: the
+   line keeps up with 95 % of the plan.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

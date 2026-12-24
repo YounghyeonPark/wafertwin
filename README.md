@@ -1760,6 +1760,28 @@ Reliability and sensors are part of each equipment type in the fab spec:
   what the line ships, and a limit only moves the excess in front of
   the line.
 
+  What does the line with both sets keep up with? The spec with every
+  product's wafer starts times F, the same 13 levers as `--base`, 5
+  seeds, 270 and 360 days (12 runs a factor; ~25 min): last quarter =
+  shipped from day 270 to 360 against the 5,150 F released.
+
+  | F | shipped (360 d) | last quarter shipped / released | WIP at 360 d | CT 270 -> 360 d h |
+  | --- | --- | --- | --- | --- |
+  | 1.00 | 17,882 | 96.4 % | 2,718 | 883.5 -> 939.9 |
+  | 0.97 | 17,712 | 98.2 % | 2,270 | 822.4 -> 860.9 |
+  | 0.95 | 17,582 | 100.2 % | 1,988 | 784.1 -> 809.3 |
+  | 0.92 | 17,233 | 100.5 % | 1,719 | 728.2 -> 741.1 |
+  | 0.90 | 16,933 | 99.7 % | 1,607 | 702.7 -> 711.1 |
+
+  From F 0.95 the last quarter ships what it releases (~1,630 lots a
+  month): the line keeps up with 95 % of the plan. The mean cycle time
+  still creeps up at 0.90 (+8 h), as the first lots, shipped through an
+  empty line, weigh less. At 0.95 the line ships 300 lots (1.7 %) less
+  than at the full plan, at 809 h cycle and lead time against 940 h
+  uncontrolled and 976 h lead at the tightest workload limit; but 5 % of
+  the orders are then not released at all: a smaller plan, not a better
+  release of the same one.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each
