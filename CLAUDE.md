@@ -783,6 +783,9 @@ for the rest.
    / +1,074; two planar PM halvings (cost 4) +126.4 h. `--tune
    workload` on it: given best 192 h 16,934 / CT 876 / lead 1,148 h;
    set best none 17,677 / 993.5 h; lead saved 154.5 +/- 11.4 h.
+   WIP (README; released 5,151 / 90 d fixed, 5 seeds): given ships 88.5 %
+   a quarter once full, WIP +590/quarter (2,118 -> 3,998); set WIP 1,952
+   -> 2,912, growth +495/+275/+190, last quarter 96.3 %.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

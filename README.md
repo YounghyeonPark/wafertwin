@@ -1695,6 +1695,25 @@ Reliability and sensors are part of each equipment type in the fab spec:
   cycle time but 1,166 h lead time. The set's cycle time comes out
   117.5 +/- 8.9 h longer than the controlled given line's: that line
   waits before release instead.
+
+  Does the set's line keep up? Releases are fixed by the spec (about
+  1,716 lots a month, 5,151 in 90 days), so the WIP at the end is
+  released minus shipped. The same set over 90 to 360 days (5 seeds,
+  `--combo`, 10 min):
+
+  | days | given: shipped | WIP | shipped that quarter | set: shipped | WIP | shipped that quarter |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 90 | 3,033 | 2,118 | 3,033 | 3,199 | 1,952 | 3,199 |
+  | 180 | 7,488 | 2,812 | 4,456 | 7,853 | 2,447 | 4,654 |
+  | 270 | 12,041 | 3,409 | 4,553 | 12,728 | 2,722 | 4,875 |
+  | 360 | 16,602 | 3,998 | 4,561 | 17,688 | 2,912 | 4,960 |
+
+  The line as given ships 88.5 % of each quarter's 5,150 releases once
+  full: its WIP grows by ~590 lots a quarter without end, and the cycle
+  time with it (712 -> 1,180 h). With the set the growth slows (+495,
+  +275, +190) and the last quarter ships 96.3 %; it has not levelled off
+  within the year. About 4 % more capacity at the next bottleneck, or
+  release control, would be needed to hold the WIP.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
