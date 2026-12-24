@@ -281,14 +281,18 @@ below record schema and project milestones.
   rank and build by lots shipped more; `--release-factor F` (all
   commands, `Options.release_factor`, py `release_factor=`) loads the
   planned line F times as much. HVLM 540 days, fresh seeds: five
-  halvings (cost 10) keep up with 0.944 of the plan, as the cycle-time
-  set of cost 42 (both cycle-time sets, cost 74: 0.963).
+  halvings (cost 10) ship as much of the full plan as the cycle-time set
+  of cost 42 (+53 +/- 65 lots).
 - `wafertwin keep-up SPEC` (py `_engine.keep_up`, Rust `keep_up`,
   `KeepUp`, `KeptUp`, `RateTrial`, `RateRun`): the largest factor on
   every product's wafer starts the line keeps up with (the window's
   shipped >= 1 - slack of its released), stepped down then bisected;
-  `--base` as `improve`'s. HVLM 540 days, window from day 270: as given
-  0.894, priced set 0.944, both sets 0.963.
+  `--base` as `improve`'s. The window is the last half of the horizon;
+  each factor shows the 95 % interval of its ratio (`RateTrial.ci95`,
+  `clear`), `--max-seeds K` (py `max_seeds=`) adds seeds while it holds
+  the threshold, and `KeptUp::clearly_kept` / `clearly_over` bound the
+  answer. HVLM 540 days, five halvings: 0.919 to 0.944 by the seeds,
+  clearly 0.900 to 0.925.
 - `wafertwin improve --base TYPE=LEVER+TYPE=LEVER` (py `base=`, Rust
   `ImproveOptions.base`): pull a set first and measure everything on
   that line, for the next bottleneck behind it. HVLM 360 days on the

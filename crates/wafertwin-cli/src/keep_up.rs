@@ -9,7 +9,7 @@ use std::path::Path;
 use wafertwin_core::{EventKind, Name, Scenario};
 
 use super::downtime::{Lever, with_base};
-use super::{BoxError, Options, Setup, mean_of, setup};
+use super::{BoxError, Options, Setup, clear_of, mean_of, setup, t95};
 
 /// How [`keep_up`] searches.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +17,11 @@ use super::{BoxError, Options, Setup, mean_of, setup};
 pub struct KeepUp {
     /// Seeds per factor (`Options::seed` and the next ones).
     pub seeds: u32,
-    /// Start of the window, hours (`None`: three quarters into the horizon).
+    /// Above `seeds`: while the 95 % interval of a factor's ratio holds
+    /// `1 - slack`, it gets `seeds` more seeds, up to this many (then the
+    /// mean decides).
+    pub max_seeds: u32,
+    /// Start of the window, hours (`None`: half the horizon).
     pub from_h: Option<f64>,
     /// A factor keeps up when the window ships at least `1 - slack` of
     /// what it releases (means over the seeds).
@@ -38,6 +42,7 @@ impl Default for KeepUp {
     fn default() -> Self {
         Self {
             seeds: 3,
+            max_seeds: 0,
             from_h: None,
             slack: 0.005,
             step: 0.05,
@@ -88,11 +93,23 @@ pub struct RateTrial {
     pub runs: Vec<RateRun>,
     /// Window shipped / released (means over the seeds).
     pub ratio: f64,
+    /// Half-width of the ratio's 95 % interval over the seeds (Student t on
+    /// each seed's shipped minus `ratio` x released; `None` with one seed).
+    pub ci95: Option<f64>,
     /// Whether `ratio >= 1 - slack`.
     pub keeps_up: bool,
+    /// Whether the 95 % interval leaves `1 - slack` out, so that other seeds
+    /// would hardly change `keeps_up`.
+    pub clear: bool,
 }
 
 impl RateTrial {
+    fn of(factor: f64, runs: Vec<RateRun>, slack: f64) -> Self {
+        let (ratio, ci95) = ratio_ci(&runs);
+        let least = 1.0 - slack;
+        Self { factor, runs, ratio, ci95, keeps_up: ratio >= least, clear: clear_of(ratio, ci95, least) }
+    }
+
     /// Mean lots released in the window.
     #[must_use]
     pub fn released(&self) -> f64 {
@@ -143,13 +160,54 @@ impl KeptUp {
         let f = self.factor?;
         self.trials.iter().find(|t| t.factor == f)
     }
+
+    /// The largest factor tried that keeps up by more than its 95 %
+    /// interval, below every factor that clearly does not: the plan to rely
+    /// on (`None`: no trial is that clear).
+    #[must_use]
+    pub fn clearly_kept(&self) -> Option<f64> {
+        let over = self.clearly_over().unwrap_or(f64::INFINITY);
+        let kept = self.trials.iter().filter(|t| t.clear && t.keeps_up && t.factor < over);
+        kept.map(|t| t.factor).max_by(f64::total_cmp)
+    }
+
+    /// The smallest factor tried that falls short by more than its 95 %
+    /// interval (`None`: no trial does).
+    #[must_use]
+    pub fn clearly_over(&self) -> Option<f64> {
+        self.trials.iter().filter(|t| t.clear && !t.keeps_up).map(|t| t.factor).min_by(f64::total_cmp)
+    }
+}
+
+/// Lots shipped per lot released over all runs, and the half-width of its
+/// 95 % interval: a ratio estimator, its error from the spread of each run's
+/// `shipped - ratio x released`.
+fn ratio_ci(runs: &[RateRun]) -> (f64, Option<f64>) {
+    let (rel, shp) = runs.iter().fold((0.0, 0.0), |(a, b), r| (a + r.released as f64, b + r.shipped as f64));
+    if rel <= 0.0 {
+        return (1.0, None);
+    }
+    let (ratio, n) = (shp / rel, runs.len());
+    let hw = (n >= 2).then(|| {
+        let var = runs
+            .iter()
+            .map(|r| {
+                let d = r.shipped as f64 - ratio * r.released as f64;
+                d * d
+            })
+            .sum::<f64>()
+            / (n - 1) as f64;
+        t95(n - 1) * (var / n as f64).sqrt() / (rel / n as f64)
+    });
+    (ratio, hw)
 }
 
 /// Searches the largest factor on every product's wafer starts (the line,
 /// capacity plan and layout kept as the spec gives them) at which the lots
 /// shipped from `from_h` to the horizon are at least `1 - slack` of those
 /// released in that time: from `max_factor` down by `step` until one keeps
-/// up, then by bisection to `tolerance`. `progress` sees each trial.
+/// up, then by bisection to `tolerance`. A factor whose 95 % interval holds
+/// `1 - slack` gets more seeds, up to `max_seeds`. `progress` sees each trial.
 pub fn keep_up(
     spec: &Path,
     opts: &Options,
@@ -168,7 +226,7 @@ pub fn keep_up(
     }
     let mut s = setup(spec, opts)?;
     with_base(&mut s, &search.base)?;
-    let from_h = search.from_h.unwrap_or(0.75 * s.scenario.horizon_h);
+    let from_h = search.from_h.unwrap_or(0.5 * s.scenario.horizon_h);
     if !(from_h >= 0.0 && from_h < s.scenario.horizon_h) {
         return Err(format!("keep-up: the window must start before the horizon ({} h)", s.scenario.horizon_h).into());
     }
@@ -177,11 +235,14 @@ pub fn keep_up(
         if let Some(t) = trials.iter().find(|t| t.factor == f) {
             return Ok(t.keeps_up);
         }
-        let runs = rate_runs(&s, opts.seed, search.seeds, f, from_h)?;
-        let (rel, shp): (f64, f64) =
-            runs.iter().fold((0.0, 0.0), |(a, b), r| (a + r.released as f64, b + r.shipped as f64));
-        let ratio = if rel > 0.0 { shp / rel } else { 1.0 };
-        let t = RateTrial { factor: f, runs, ratio, keeps_up: ratio >= 1.0 - search.slack };
+        let mut t = RateTrial::of(f, rate_runs(&s, opts.seed, search.seeds, f, from_h)?, search.slack);
+        while !t.clear && (t.runs.len() as u32) < search.max_seeds {
+            let n = t.runs.len() as u32;
+            let more = search.seeds.min(search.max_seeds - n);
+            let mut runs = t.runs;
+            runs.extend(rate_runs(&s, opts.seed + u64::from(n), more, f, from_h)?);
+            t = RateTrial::of(f, runs, search.slack);
+        }
         progress(&t);
         let k = t.keeps_up;
         trials.push(t);
@@ -296,4 +357,42 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
     }
     let cycle_time_h = (shipped > 0).then_some(ct_sum / shipped as f64);
     Ok(RateRun { seed, released, shipped, shipped_total, wip_from, wip_end: in_line, cycle_time_h })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(released: usize, shipped: usize) -> RateRun {
+        let (wip_from, wip_end) = (0, released as i64 - shipped as i64);
+        RateRun { seed: 0, released, shipped, shipped_total: shipped, wip_from, wip_end, cycle_time_h: None }
+    }
+
+    #[test]
+    fn the_interval_of_the_ratio_comes_from_the_spread_over_the_seeds() {
+        // same releases: the interval of the mean of shipped / released
+        let t = RateTrial::of(1.0, vec![run(100, 90), run(100, 94), run(100, 98)], 0.005);
+        assert!((t.ratio - 0.94).abs() < 1e-12);
+        // sd 0.04, t(2) = 4.303
+        assert!((t.ci95.unwrap() - 4.303 * 0.04 / 3f64.sqrt()).abs() < 1e-4, "{:?}", t.ci95);
+        assert!(!t.keeps_up && !t.clear);
+        // runs that ship the same share of different releases have no spread
+        let t = RateTrial::of(1.0, vec![run(100, 90), run(200, 180)], 0.005);
+        assert!(t.ci95.unwrap() < 1e-12 && t.clear && !t.keeps_up);
+        // one run or no release: no interval, never clear
+        assert!(!RateTrial::of(1.0, vec![run(100, 10)], 0.005).clear);
+        let none = RateTrial::of(1.0, vec![run(0, 0), run(0, 0)], 0.005);
+        assert_eq!((none.ratio, none.ci95, none.keeps_up, none.clear), (1.0, None, true, false));
+    }
+
+    #[test]
+    fn only_clear_trials_bound_the_plan_to_rely_on() {
+        let good = |f| RateTrial::of(f, vec![run(100, 100), run(100, 101)], 0.2);
+        let bad = |f| RateTrial::of(f, vec![run(100, 60), run(100, 61)], 0.2);
+        let unclear = |f| RateTrial::of(f, vec![run(100, 70), run(100, 98)], 0.2);
+        let k = KeptUp { from_h: 0.0, trials: vec![bad(1.0), unclear(0.95), good(0.9)], factor: Some(0.95) };
+        assert_eq!((k.clearly_kept(), k.clearly_over()), (Some(0.9), Some(1.0)));
+        let k = KeptUp { from_h: 0.0, trials: vec![unclear(1.0)], factor: Some(1.0) };
+        assert_eq!((k.clearly_kept(), k.clearly_over()), (None, None));
+    }
 }

@@ -697,13 +697,17 @@ def test_keep_up_finds_the_release_plan_the_line_keeps_up_with():
             str(SPEC), seeds=2, max_factor=2.0, step=0.25, tolerance=0.05, progress=seen.append, horizon_h=24.0 * 30
         )
     )
-    assert len(seen) == len(out["trials"]) and out["from_h"] == pytest.approx(0.75 * 24 * 30)
+    assert len(seen) == len(out["trials"]) and out["from_h"] == pytest.approx(0.5 * 24 * 30)
     assert 1.0 <= out["factor"] < 2.0
     best = next(t for t in out["trials"] if t["factor"] == out["factor"])
     assert best["keeps_up"] and best["ratio"] >= 0.995
+    assert out["clearly_over"] is None or out["clearly_over"] > (out["clearly_kept"] or 0)
     for t in out["trials"]:
+        assert t["ci95"] >= 0 and t["clear"] == (abs(t["ratio"] - 0.995) > t["ci95"])
         for r in t["runs"]:
             assert r["wip_end"] - r["wip_from"] == r["released"] - r["shipped"]
+    more = json.loads(e.keep_up(str(SPEC), seeds=2, max_seeds=4, horizon_h=24.0 * 30))
+    assert all(len(t["runs"]) == 4 or t["clear"] for t in more["trials"])
     with pytest.raises(ValueError, match="keep_up"):
         e.keep_up(str(SPEC), seeds=0)
     with pytest.raises(ValueError, match="base"):

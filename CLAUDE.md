@@ -802,7 +802,7 @@ for the rest.
    quarter shipped / released 96.4 / 98.2 / 100.2 / 100.5 / 99.7 % at F
    1 / 0.97 / 0.95 / 0.92 / 0.90; CT 940 / 861 / 809 / 741 / 711 h: the
    line keeps up with 95 % of the plan. `wafertwin keep-up` done
-   2026-12-24 (src/keep_up.rs; `KeepUp` seeds/from_h (0.75 horizon)/slack
+   2026-12-24 (src/keep_up.rs; `KeepUp` seeds/from_h (0.5 horizon since 2026-12-25)/slack
    0.005/step 0.05/tolerance 0.01/max 1/min 0.5/base; `rate_run` counts
    window releases/ships from the stream, `wafer_starts_per_month` x F in
    the SimInput products only; step down then bisect; py
@@ -820,7 +820,13 @@ for the rest.
    window 270-540 d): keep-up given 0.894, halvings 0.944, priced 0.944,
    both 0.963; capacity at 1.0 halvings - priced +53 +/- 65 lots, both -
    halvings +99 +/- 80. A 90-day window's ratio varies ~+/- 1 %: do not
-   read 0.950 vs 0.956; use half a long horizon.
+   read 0.950 vs 0.956; use half a long horizon. Intervals done
+   2026-12-25: `KeepUp.max_seeds`, `RateTrial.ci95` (ratio estimator, `ratio_ci`)
+   / `clear`, `KeptUp::clearly_kept` / `clearly_over`, CLI `--max-seeds`,
+   py `max_seeds=` (after `progress`). HVLM five halvings, 4 -> 16 seeds,
+   seeds from 5 / 100: 540 d 0.9375 / 0.919 (clear 0.925 / 0.900), 360 d
+   half window 0.9125 / 0.919 (0.9125 / 0.900), 360 d last quarter clear
+   nowhere below 1.0; rely on 0.90-0.92, not 0.944.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

@@ -22,8 +22,8 @@
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [run options]`
 //!
-//! `wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X] [--max-factor F]
-//! [--min-factor F] [--base T=L+T=L] [run options]`
+//! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--from-h H] [--slack X] [--step X] [--tolerance X]
+//! [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -253,14 +253,16 @@ and builds the set by lots shipped more instead of cycle time saved: with
 --release-factor loading the line past what it ships, the capacity a lever
 adds.
 
-       wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X]
+       wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--from-h H] [--slack X] [--step X] [--tolerance X]
                               [--max-factor F] [--min-factor F] [--base TYPE=LEVER+TYPE=LEVER] [run options]
 
 Searches the largest factor on every product's wafer starts (default at most
 1: the spec's plan) that the line keeps up with: the lots shipped from
---from-h (default three quarters into the horizon) to the horizon are at
-least 1 - --slack (default 0.005) of those released in that time, means over
---seeds (default 3). It steps down by --step (0.05) until a factor keeps
+--from-h (default half the horizon) to the horizon are at least 1 - --slack
+(default 0.005) of those released in that time, means over --seeds (default
+3). With --max-seeds K a factor whose 95 % interval holds 1 - --slack gets
+--seeds more, up to K; the last line gives the largest factor that clearly
+keeps up and the smallest that clearly does not. It steps down by --step (0.05) until a factor keeps
 up, then bisects to --tolerance (0.01); the line, capacity plan and layout
 stay as the spec (and --base) give them. Prints each factor's window and
 the factor found.
@@ -744,6 +746,7 @@ fn keep_up(args: &[String]) -> ExitCode {
             let num = |v: String| v.parse::<f64>().map_err(|e| format!("{a}: {e}"));
             match a.as_str() {
                 "--seeds" => search.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--max-seeds" => search.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
                 "--from-h" => search.from_h = Some(num(v()?)?),
                 "--slack" => search.slack = num(v()?)?,
                 "--step" => search.step = num(v()?)?,
@@ -767,15 +770,18 @@ fn keep_up(args: &[String]) -> ExitCode {
     let f = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1}"));
     let mut show = |t: &wafertwin_cli::RateTrial| {
         println!(
-            "factor {:.4}: window released {:.1}, shipped {:.1} ({:.1} %), WIP {:+.1}, cycle time {} h, shipped in all {:.1}{}",
+            "factor {:.4}: window released {:.1}, shipped {:.1} ({:.1}{} %, {} seeds), WIP {:+.1}, cycle time {} h, shipped in all {:.1}{}{}",
             t.factor,
             t.released(),
             t.shipped(),
             100.0 * t.ratio,
+            t.ci95.map_or(String::new(), |h| format!(" +/- {:.1}", 100.0 * h)),
+            t.runs.len(),
             t.wip_growth(),
             f(t.cycle_time_h()),
             t.shipped_total(),
             if t.keeps_up { "  keeps up" } else { "" },
+            if t.clear || t.ci95.is_none() { "" } else { "  (unclear)" },
         );
     };
     match wafertwin_cli::keep_up(&spec, &opts, &search, &mut show) {
@@ -785,6 +791,10 @@ fn keep_up(args: &[String]) -> ExitCode {
                 None => {
                     println!("keeps up with no factor down to {} (window from {:.0} h)", search.min_factor, k.from_h)
                 }
+            }
+            if search.seeds.max(search.max_seeds) > 1 {
+                let f = |v: Option<f64>| v.map_or("none tried".into(), |v| format!("{v:.4}"));
+                println!("clear at 95 %: keeps up with {}, does not with {}", f(k.clearly_kept()), f(k.clearly_over()));
             }
             ExitCode::SUCCESS
         }

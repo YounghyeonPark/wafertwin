@@ -25,7 +25,7 @@ fn the_search_brackets_the_plan_the_line_keeps_up_with() {
     let mut seen = 0;
     let k = keep_up(&spec(), &opts(), &search, &mut |_| seen += 1).unwrap();
     assert_eq!(seen, k.trials.len());
-    assert_eq!(k.from_h, 0.75 * 24.0 * 30.0);
+    assert_eq!(k.from_h, 0.5 * 24.0 * 30.0);
     // planned at 85 % utilization: the plan itself is kept up with, twice it not
     let f = k.factor.expect("a factor keeps up");
     assert!((1.0..2.0).contains(&f), "{f}");
@@ -66,6 +66,35 @@ fn a_plan_kept_up_with_stops_at_once_and_bad_searches_are_refused() {
     ] {
         let e = keep_up(&spec(), &opts(), &bad, &mut |_| {}).unwrap_err().to_string();
         assert!(e.contains(msg), "{e}");
+    }
+}
+
+#[test]
+fn an_unclear_factor_gets_more_seeds() {
+    let search = KeepUp::default().with(|k| {
+        k.seeds = 2;
+        k.max_factor = 2.0;
+        k.step = 0.25;
+        k.tolerance = 0.05;
+    });
+    let fixed = keep_up(&spec(), &opts(), &search, &mut |_| {}).unwrap();
+    assert!(fixed.trials.iter().any(|t| !t.clear), "the case must have an unclear factor");
+    let k = keep_up(&spec(), &opts(), &search.clone().with(|k| k.max_seeds = 5), &mut |_| {}).unwrap();
+    for t in &k.trials {
+        // 2, 4, then the one left
+        assert!(matches!(t.runs.len(), 2 | 4 | 5), "{}", t.runs.len());
+        assert!(t.clear || t.runs.len() == 5);
+        assert!(t.runs.iter().enumerate().all(|(i, r)| r.seed == i as u64));
+        // the first seeds are those of the fixed search; clear ones stay as they were
+        if let Some(f) = fixed.trials.iter().find(|f| f.factor == t.factor) {
+            assert_eq!(f.runs[..], t.runs[..2]);
+            assert_eq!(f.clear, t.runs.len() == 2);
+        }
+    }
+    // twice the plan is out of reach whatever the seeds
+    assert!(k.clearly_over().is_some_and(|f| f <= 2.0));
+    if let (Some(kept), Some(over)) = (k.clearly_kept(), k.clearly_over()) {
+        assert!(kept < over);
     }
 }
 

@@ -1586,16 +1586,18 @@ fn improve(
 /// `wafertwin keep-up` (`wafertwin_cli::keep_up`): the largest factor on
 /// every product's wafer starts the line keeps up with: from `max_factor`
 /// down by `step`, then bisected to `tolerance`; a factor keeps up when the
-/// lots shipped from `from_h` (None: three quarters into the horizon) to the
-/// horizon are at least `1 - slack` of those released then (means over
-/// `seeds`). `base` ("TYPE=LEVER+TYPE=LEVER") pulls levers first. Returns
-/// JSON `{"from_h", "factor" (None: none down to `min_factor`), "trials"}`,
-/// each trial with `factor`, `ratio`, `keeps_up`, the window's `released`,
+/// lots shipped from `from_h` (None: half the horizon) to the horizon are at
+/// least `1 - slack` of those released then (means over `seeds`; with
+/// `max_seeds`, `seeds` more while the 95 % interval holds `1 - slack`). `base` ("TYPE=LEVER+TYPE=LEVER") pulls levers first. Returns
+/// JSON `{"from_h", "factor" (None: none down to `min_factor`),
+/// "clearly_kept", "clearly_over" (the largest / smallest factor tried whose
+/// interval is clear, or None), "trials"}`, each trial with `factor`,
+/// `ratio`, `ci95` (half-width; None with one seed), `keeps_up`, `clear`, the window's `released`,
 /// `shipped`, `wip_growth`, `cycle_time_h`, `shipped_total` and its `runs`;
 /// `progress` gets each trial's JSON as it ends, an exception there is
 /// raised after the search. The other keywords are those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, seeds=3, from_h=None, slack=0.005, step=0.05, tolerance=0.01, max_factor=1.0, min_factor=0.5, base=None, progress=None, **kwargs))]
+#[pyo3(signature = (spec, seeds=3, from_h=None, slack=0.005, step=0.05, tolerance=0.01, max_factor=1.0, min_factor=0.5, base=None, progress=None, max_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn keep_up(
     py: Python<'_>,
@@ -1609,6 +1611,7 @@ fn keep_up(
     min_factor: f64,
     base: Option<&str>,
     progress: Option<Py<PyAny>>,
+    max_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1619,6 +1622,7 @@ fn keep_up(
         .unwrap_or_default();
     let search = wafertwin_cli::KeepUp::default().with(|k| {
         k.seeds = seeds;
+        k.max_seeds = max_seeds;
         k.from_h = from_h;
         k.slack = slack;
         k.step = step;
@@ -1637,7 +1641,7 @@ fn keep_up(
                        "cycle_time_h": r.cycle_time_h})
             })
             .collect();
-        json!({"factor": t.factor, "ratio": t.ratio, "keeps_up": t.keeps_up, "released": t.released(),
+        json!({"factor": t.factor, "ratio": t.ratio, "ci95": t.ci95, "keeps_up": t.keeps_up, "clear": t.clear, "released": t.released(),
                "shipped": t.shipped(), "wip_growth": t.wip_growth(), "cycle_time_h": t.cycle_time_h(),
                "shipped_total": t.shipped_total(), "runs": runs})
     };
@@ -1657,7 +1661,9 @@ fn keep_up(
     }
     let k = done.map_err(|e| PyValueError::new_err(format!("keep_up: {e}")))?;
     let trials: Vec<Value> = k.trials.iter().map(trial_js).collect();
-    Ok(json!({"from_h": k.from_h, "factor": k.factor, "trials": trials}).to_string())
+    Ok(json!({"from_h": k.from_h, "factor": k.factor, "clearly_kept": k.clearly_kept(),
+              "clearly_over": k.clearly_over(), "trials": trials})
+    .to_string())
 }
 
 /// `wafertwin tune-joint`: searches PM intervals and the release-control

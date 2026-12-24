@@ -1785,12 +1785,17 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `KeptUp`, `RateTrial`; py `_engine.keep_up`) searches that factor: every
   product's wafer starts times F (line, capacity plan and layout as the
   spec and `--base` give them), and F keeps up when the lots shipped from
-  `--from-h` (default three quarters into the horizon) to the end are at
+  `--from-h` (default half the horizon) to the end are at
   least 1 - `--slack` (0.005) of those released then, means over
   `--seeds`. From `--max-factor` (1) down by `--step` (0.05) until one
   keeps up, then bisected to `--tolerance` (0.01); per trial the window's
-  released, shipped, WIP growth and the cycle time of its lots. HVLM 360
-  days, 5 seeds, 2 min a line with 12 threads (its 1.0 and 0.95 windows
+  released, shipped, WIP growth and the cycle time of its lots, and the
+  95 % interval of shipped / released over the seeds (`RateTrial.ci95`).
+  With `--max-seeds K` a factor whose interval holds 1 - slack gets
+  `--seeds` more, up to K; the last line gives the largest factor that
+  clearly keeps up and the smallest that clearly does not
+  (`KeptUp::clearly_kept`, `clearly_over`). HVLM 360 days, last quarter
+  (`--from-h 6480`), 5 seeds, 2 min a line with 12 threads (its 1.0 and 0.95 windows
   equal the table above to the lot):
 
   | line | keeps up with | window at it: shipped / released | cycle time of the window's lots h | at 1.0: shipped / released |
@@ -1849,8 +1854,39 @@ Reliability and sensors are part of each equipment type in the fab spec:
   halvings at 0.956 the WIP goes 2,127, 2,287, 2,331, 2,373, 2,383 at
   days 180 to 540: the last 90 days add 10 +/- 74 lots, but from day 270
   on it ships 99.35 +/- 0.35 % of what is released, so it still grows a
-  little. For a plan to rely on, use a window of half a long horizon and
-  several seeds.
+  little.
+
+  Even there the intervals are +/- 0.2 to 0.5 %, as wide as the slack, so
+  the factors near the limit are not settled. Clear at 95 % on these 10
+  seeds:
+
+  | line | clearly keeps up with | found | clearly does not with |
+  | --- | --- | --- | --- |
+  | as given | 0.850 | 0.894 | 0.950 |
+  | five halvings | 0.925 | 0.944 | 1.000 |
+  | priced 360-day set | 0.9375 | 0.944 | 1.000 |
+  | both sets | 0.950 | 0.9625 | 0.975 |
+
+  The five halvings again with `--seeds 4 --max-seeds 16`, on two sets of
+  seeds:
+
+  | horizon, window | seeds from | clearly keeps up with | found | clearly does not with | min |
+  | --- | --- | --- | --- | --- | --- |
+  | 540 d, last half | 5 | 0.925 | 0.9375 | 0.950 | 6.4 |
+  | 540 d, last half | 100 | 0.900 | 0.919 | 1.000 | 5.5 |
+  | 360 d, last half | 5 | 0.9125 | 0.9125 | 0.925 | 2.1 |
+  | 360 d, last half | 100 | 0.900 | 0.919 | 0.925 | 3.3 |
+  | 360 d, last quarter | 5 | none tried | 0.9125 | 1.000 | 4.0 |
+
+  The factor found moves by 0.02 with the seeds and 0.944 was at the
+  high end: about 0.90 to 0.92 is a plan to rely on for this line. The
+  last quarter of 360 days settles nothing below the full plan even with
+  16 seeds, hence the default of half the horizon; there 360 days agree
+  with 540 at about half the time. An interval looked at after every few
+  seeds is clear by chance more often than 5 % of the time (0.925 was
+  clear on 8 seeds of the first set, not on 16 of the second), so confirm
+  a plan that matters on seeds of its own. The capacities compared above
+  are paired at the full plan and far from this limit; they stand.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
