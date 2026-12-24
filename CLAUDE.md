@@ -776,7 +776,11 @@ for the rest.
    3,113 shipped); tightest 109 h: CT 616, lead 713. 360 days (README,
    10 seeds): given 16,603 / 1,179.4 h; unpriced set +92.6 +/- 9.3 h,
    +422 lots, priced +88.9, +394; parts add up; Planar_FE_77 tool +61.1,
-   pm 0.5 +57.3 (backlog grows), implanters' setups +5-9 h.
+   pm 0.5 +57.3 (backlog grows), implanters' setups +5-9 h. Searched
+   again over 360 days (README; screen 3 seeds 27 min, greedy 6 types 10
+   seeds): Planar_FE_79 new (+40 alone, pm 0.5 +66.9 after PM77's tool);
+   unpriced set 8 levers +181.7 h / +1,053 lots, priced (cost 42) +185.9
+   / +1,074; two planar PM halvings (cost 4) +126.4 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

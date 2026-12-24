@@ -1646,6 +1646,34 @@ Reliability and sensors are part of each equipment type in the fab spec:
   PM halving now matches the tool. The 90-day build chose levers that
   still hold over a year, and the cheap set stays within 4 h of the
   unpriced one.
+
+  But they are not the year's best. Searched again over 360 days (all
+  types and levers on 3 seeds, 325 cases, 27 min; then the six types with
+  clear gains, `--greedy 10` on 10 seeds, 15 min each), a second planar
+  group shows: Planar_FE_79 (5 tools) a tool more +38.8 +/- 6.0 h or PMs x
+  0.5 +40.4 +/- 5.7 h, ~350 lots, invisible over 90 days. Behind
+  Planar_FE_77 it is the next bottleneck: on top of that group's tool its
+  PM halving adds +66.9 +/- 8.9 h, more than alone.
+
+  | step | unpriced: lever | adds h | priced: lever (cost) | adds h |
+  | --- | --- | --- | --- | --- |
+  | 1 | Planar_FE_77 a tool more | +61.1 | Planar_FE_77 PMs x 0.5 (2) | +57.3 |
+  | 2 | Planar_FE_79 PMs x 0.5 | +66.9 | Planar_FE_79 PMs x 0.5 (2) | +69.1 |
+  | 3 | Planar_FE_79 a tool more | +9.1 | Implant_91 setups x 0.5 (2) | +7.5 |
+  | 4 | Implant_132 setups x 0.5 | +9.0 | Implant_132 setups x 0.5 (2) | +10.4 |
+  | 5 | Implant_91 a tool more | +9.9 | Planar_FE_79 a tool more (10) | +7.2 |
+  | 6 | Implant_132 a tool more | +6.6 | Implant_128 setups x 0.5 (2) | +9.0 |
+  | 7 | Implant_128 a tool more | +7.4 | Implant_91 PMs x 0.5 (2) | +7.3 |
+  | 8 | Implant_128 setups x 0.5 | +11.6 | EPI_38 a tool more (10) | +10.6 |
+  | 9 | | | Implant_128 a tool more (10) | +7.5 |
+  | set | five tools, three halvings (56) | +181.7 +/- 15.8 h, +1,053 lots | three tools, six halvings (42) | +185.9 +/- 14.1 h, +1,074 lots |
+
+  Both sets save about twice the 90-day sets' 89-93 h over the same year
+  (15.4 and 15.8 % of the cycle time, +6.3 and +6.5 % shipped); the two
+  planar PM halvings alone, for 4, save 126.4 +/- 14.3 h. Repairs x 0.5
+  add nothing once the planar groups' PMs are halved. The line as given
+  does not keep up over a year (its WIP grows), so gains measured on it
+  grow with the horizon: search on the horizon that is to be planned for.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at
