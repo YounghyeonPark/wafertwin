@@ -22,6 +22,9 @@
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--seeds N] [run options]`
 //!
+//! `wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X] [--max-factor F]
+//! [--min-factor F] [--base T=L+T=L] [run options]`
+//!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
@@ -243,6 +246,18 @@ control, less --max-loss (default 0.01) of its mean, so the gain goes to
 lead time. --base pulls its levers first: the line as given is then the
 spec's with them, and everything above is measured on it (the next
 bottleneck behind a set already chosen).
+
+       wafertwin keep-up SPEC [--seeds N] [--from-h H] [--slack X] [--step X] [--tolerance X]
+                              [--max-factor F] [--min-factor F] [--base TYPE=LEVER+TYPE=LEVER] [run options]
+
+Searches the largest factor on every product's wafer starts (default at most
+1: the spec's plan) that the line keeps up with: the lots shipped from
+--from-h (default three quarters into the horizon) to the horizon are at
+least 1 - --slack (default 0.005) of those released in that time, means over
+--seeds (default 3). It steps down by --step (0.05) until a factor keeps
+up, then bisects to --tolerance (0.01); the line, capacity plan and layout
+stay as the spec (and --base) give them. Prints each factor's window and
+the factor found.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]...
@@ -709,6 +724,68 @@ fn improve(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin keep-up`: the release plan the line keeps up with.
+fn keep_up(args: &[String]) -> ExitCode {
+    let mut search = wafertwin_cli::KeepUp::default();
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let num = |v: String| v.parse::<f64>().map_err(|e| format!("{a}: {e}"));
+            match a.as_str() {
+                "--seeds" => search.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--from-h" => search.from_h = Some(num(v()?)?),
+                "--slack" => search.slack = num(v()?)?,
+                "--step" => search.step = num(v()?)?,
+                "--tolerance" => search.tolerance = num(v()?)?,
+                "--max-factor" => search.max_factor = num(v()?)?,
+                "--min-factor" => search.min_factor = num(v()?)?,
+                "--base" => search.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let f = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1}"));
+    let mut show = |t: &wafertwin_cli::RateTrial| {
+        println!(
+            "factor {:.4}: window released {:.1}, shipped {:.1} ({:.1} %), WIP {:+.1}, cycle time {} h, shipped in all {:.1}{}",
+            t.factor,
+            t.released(),
+            t.shipped(),
+            100.0 * t.ratio,
+            t.wip_growth(),
+            f(t.cycle_time_h()),
+            t.shipped_total(),
+            if t.keeps_up { "  keeps up" } else { "" },
+        );
+    };
+    match wafertwin_cli::keep_up(&spec, &opts, &search, &mut show) {
+        Ok(k) => {
+            match k.factor {
+                Some(x) => println!("keeps up with {x:.4} of the plan (window from {:.0} h)", k.from_h),
+                None => {
+                    println!("keeps up with no factor down to {} (window from {:.0} h)", search.min_factor, k.from_h)
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `wafertwin fit`: failure models and PM plans from an event file.
 fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
@@ -1140,6 +1217,7 @@ fn main() -> ExitCode {
         Some("downtime") => return downtime(&args[1..]),
         Some("improve") => return improve(&args[1..]),
         Some("fit") => return fit(&args[1..]),
+        Some("keep-up") => return keep_up(&args[1..]),
         _ => {}
     }
     let (spec, out, opts) = match parse(&args) {

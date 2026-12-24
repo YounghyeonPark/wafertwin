@@ -55,6 +55,7 @@ use wafertwin_sim::SimInput;
 mod downtime;
 mod fit;
 mod joint;
+mod keep_up;
 mod pm;
 pub use downtime::{
     Cause, Combo, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions, Improvement, Lever,
@@ -62,6 +63,7 @@ pub use downtime::{
 };
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
+pub use keep_up::{KeepUp, KeptUp, RateRun, RateTrial, keep_up};
 pub use pm::{Knob, PmTrial, PmTuned, PmTuning, scale_campaigns, scale_pm, tune_pm};
 
 /// Any error of the pipeline, with the step it happened in.

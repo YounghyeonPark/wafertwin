@@ -689,6 +689,27 @@ def test_downtime_prices_each_cause(tmp_path):
     assert Scenario(id="s", pm_stagger=True).pm_stagger
 
 
+def test_keep_up_finds_the_release_plan_the_line_keeps_up_with():
+    e = engine.get()
+    seen = []
+    out = json.loads(
+        e.keep_up(
+            str(SPEC), seeds=2, max_factor=2.0, step=0.25, tolerance=0.05, progress=seen.append, horizon_h=24.0 * 30
+        )
+    )
+    assert len(seen) == len(out["trials"]) and out["from_h"] == pytest.approx(0.75 * 24 * 30)
+    assert 1.0 <= out["factor"] < 2.0
+    best = next(t for t in out["trials"] if t["factor"] == out["factor"])
+    assert best["keeps_up"] and best["ratio"] >= 0.995
+    for t in out["trials"]:
+        for r in t["runs"]:
+            assert r["wip_end"] - r["wip_from"] == r["released"] - r["shipped"]
+    with pytest.raises(ValueError, match="keep_up"):
+        e.keep_up(str(SPEC), seeds=0)
+    with pytest.raises(ValueError, match="base"):
+        e.keep_up(str(SPEC), base="LITHO")
+
+
 def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     spec = json.loads(SPEC.read_text())
     for route in spec["routes"]:

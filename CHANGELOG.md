@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin keep-up SPEC` (py `_engine.keep_up`, Rust `keep_up`,
+  `KeepUp`, `KeptUp`, `RateTrial`, `RateRun`): the largest factor on
+  every product's wafer starts the line keeps up with (the window's
+  shipped >= 1 - slack of its released), stepped down then bisected;
+  `--base` as `improve`'s. HVLM 360 days: as given 0.919, priced set
+  0.950, both sets 0.956.
 - `wafertwin improve --base TYPE=LEVER+TYPE=LEVER` (py `base=`, Rust
   `ImproveOptions.base`): pull a set first and measure everything on
   that line, for the next bottleneck behind it. HVLM 360 days on the

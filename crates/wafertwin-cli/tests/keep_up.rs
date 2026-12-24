@@ -1,0 +1,70 @@
+//! `keep_up`: the largest factor on the release plan the line keeps up with.
+
+use std::path::{Path, PathBuf};
+
+use wafertwin_cli::{KeepUp, Options, keep_up, parse_combo};
+
+fn spec() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json")
+}
+
+fn opts() -> Options {
+    let mut v = Options::default();
+    v.horizon_h = 24.0 * 30.0;
+    v
+}
+
+#[test]
+fn the_search_brackets_the_plan_the_line_keeps_up_with() {
+    let search = KeepUp::default().with(|k| {
+        k.seeds = 2;
+        k.max_factor = 2.0;
+        k.step = 0.25;
+        k.tolerance = 0.05;
+    });
+    let mut seen = 0;
+    let k = keep_up(&spec(), &opts(), &search, &mut |_| seen += 1).unwrap();
+    assert_eq!(seen, k.trials.len());
+    assert_eq!(k.from_h, 0.75 * 24.0 * 30.0);
+    // planned at 85 % utilization: the plan itself is kept up with, twice it not
+    let f = k.factor.expect("a factor keeps up");
+    assert!((1.0..2.0).contains(&f), "{f}");
+    let best = k.best().unwrap();
+    assert!(best.keeps_up && best.ratio >= 1.0 - search.slack);
+    // the factor just above it (within the tolerance) does not keep up
+    let above = k.trials.iter().filter(|t| t.factor > f).map(|t| t.factor).fold(f64::INFINITY, f64::min);
+    assert!(above - f <= search.tolerance + 1e-12, "{f} {above}");
+    assert!(!k.trials.iter().find(|t| t.factor == above).unwrap().keeps_up);
+    for t in &k.trials {
+        assert_eq!(t.runs.len(), 2);
+        assert_eq!(t.keeps_up, t.ratio >= 1.0 - search.slack);
+        // the window's WIP growth is what it released minus what it shipped
+        for r in &t.runs {
+            assert_eq!(r.wip_end - r.wip_from, r.released as i64 - r.shipped as i64);
+        }
+    }
+    // more releases, more WIP growth
+    let mut by_factor: Vec<_> = k.trials.iter().collect();
+    by_factor.sort_by(|a, b| a.factor.total_cmp(&b.factor));
+    assert!(by_factor.first().unwrap().released() < by_factor.last().unwrap().released());
+}
+
+#[test]
+fn a_plan_kept_up_with_stops_at_once_and_bad_searches_are_refused() {
+    let one = KeepUp::default().with(|k| k.seeds = 1);
+    let k = keep_up(&spec(), &opts(), &one, &mut |_| {}).unwrap();
+    assert_eq!((k.factor, k.trials.len()), (Some(1.0), 1));
+    // the same with a base: the base's line is the one searched
+    let based = one.clone().with(|k| k.base = parse_combo("FURNACE=tool").unwrap());
+    assert_eq!(keep_up(&spec(), &opts(), &based, &mut |_| {}).unwrap().factor, Some(1.0));
+    for (bad, msg) in [
+        (one.clone().with(|k| k.seeds = 0), "seed"),
+        (one.clone().with(|k| k.step = 0.0), "positive"),
+        (one.clone().with(|k| k.slack = 1.0), "slack"),
+        (one.clone().with(|k| k.from_h = Some(1e9)), "before the horizon"),
+        (one.clone().with(|k| k.base = parse_combo("NOPE=tool").unwrap()), "NOPE"),
+    ] {
+        let e = keep_up(&spec(), &opts(), &bad, &mut |_| {}).unwrap_err().to_string();
+        assert!(e.contains(msg), "{e}");
+    }
+}

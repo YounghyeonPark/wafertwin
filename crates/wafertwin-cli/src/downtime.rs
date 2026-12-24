@@ -1006,7 +1006,7 @@ fn apply(s: &mut Setup, v: Variant) {
 }
 
 /// Pulls the base levers on `s` (each must change something).
-fn with_base(s: &mut Setup, levers: &[(String, Lever)]) -> Result<(), BoxError> {
+pub(crate) fn with_base(s: &mut Setup, levers: &[(String, Lever)]) -> Result<(), BoxError> {
     if levers.is_empty() {
         return Ok(());
     }

@@ -42,6 +42,7 @@ which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`
 `tune`, release-control limit search; `tune-pm`, PM interval search;
 `tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
 `downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, PMs scaled;
+`keep-up`, the release-plan factor the line keeps up with;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -800,7 +801,14 @@ for the rest.
    Release plan scaled (README, both sets, 5 seeds, 270/360 d): last
    quarter shipped / released 96.4 / 98.2 / 100.2 / 100.5 / 99.7 % at F
    1 / 0.97 / 0.95 / 0.92 / 0.90; CT 940 / 861 / 809 / 741 / 711 h: the
-   line keeps up with 95 % of the plan.
+   line keeps up with 95 % of the plan. `wafertwin keep-up` done
+   2026-12-24 (src/keep_up.rs; `KeepUp` seeds/from_h (0.75 horizon)/slack
+   0.005/step 0.05/tolerance 0.01/max 1/min 0.5/base; `rate_run` counts
+   window releases/ships from the stream, `wafer_starts_per_month` x F in
+   the SimInput products only; step down then bisect; py
+   `_engine.keep_up`; tests `tests/keep_up.rs`). HVLM 360 d 5 seeds: given
+   0.919, priced 0.950, both 0.956 (2 min each, windows = the manual
+   table).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

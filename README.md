@@ -1781,6 +1781,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   uncontrolled and 976 h lead at the tightest workload limit; but 5 % of
   the orders are then not released at all: a smaller plan, not a better
   release of the same one.
+- `wafertwin keep-up SPEC` (Rust `wafertwin_cli::keep_up`, `KeepUp`,
+  `KeptUp`, `RateTrial`; py `_engine.keep_up`) searches that factor: every
+  product's wafer starts times F (line, capacity plan and layout as the
+  spec and `--base` give them), and F keeps up when the lots shipped from
+  `--from-h` (default three quarters into the horizon) to the end are at
+  least 1 - `--slack` (0.005) of those released then, means over
+  `--seeds`. From `--max-factor` (1) down by `--step` (0.05) until one
+  keeps up, then bisected to `--tolerance` (0.01); per trial the window's
+  released, shipped, WIP growth and the cycle time of its lots. HVLM 360
+  days, 5 seeds, 2 min a line with 12 threads (its 1.0 and 0.95 windows
+  equal the table above to the lot):
+
+  | line | keeps up with | window at it: shipped / released | cycle time of the window's lots h | at 1.0: shipped / released |
+  | --- | --- | --- | --- | --- |
+  | as given | 0.919 | 99.9 % | 952.7 | 88.6 % |
+  | priced 360-day set | 0.950 | 99.7 % | 927.7 | 96.3 % |
+  | both sets | 0.956 | 99.9 % | 899.1 | 96.4 % |
+
+  The line as given ships more lots in the year at 0.95 (16,834) than at
+  the full plan (16,602): its excess WIP costs throughput. The four
+  levers behind the priced set buy 0.6 % of plan.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

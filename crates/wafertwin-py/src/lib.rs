@@ -1575,6 +1575,83 @@ fn improve(
     .to_string())
 }
 
+/// `wafertwin keep-up` (`wafertwin_cli::keep_up`): the largest factor on
+/// every product's wafer starts the line keeps up with: from `max_factor`
+/// down by `step`, then bisected to `tolerance`; a factor keeps up when the
+/// lots shipped from `from_h` (None: three quarters into the horizon) to the
+/// horizon are at least `1 - slack` of those released then (means over
+/// `seeds`). `base` ("TYPE=LEVER+TYPE=LEVER") pulls levers first. Returns
+/// JSON `{"from_h", "factor" (None: none down to `min_factor`), "trials"}`,
+/// each trial with `factor`, `ratio`, `keeps_up`, the window's `released`,
+/// `shipped`, `wip_growth`, `cycle_time_h`, `shipped_total` and its `runs`;
+/// `progress` gets each trial's JSON as it ends, an exception there is
+/// raised after the search. The other keywords are those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, seeds=3, from_h=None, slack=0.005, step=0.05, tolerance=0.01, max_factor=1.0, min_factor=0.5, base=None, progress=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn keep_up(
+    py: Python<'_>,
+    spec: &str,
+    seeds: u32,
+    from_h: Option<f64>,
+    slack: f64,
+    step: f64,
+    tolerance: f64,
+    max_factor: f64,
+    min_factor: f64,
+    base: Option<&str>,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let base = base
+        .map(wafertwin_cli::parse_combo)
+        .transpose()
+        .map_err(|e| PyValueError::new_err(format!("base: {e}")))?
+        .unwrap_or_default();
+    let search = wafertwin_cli::KeepUp::default().with(|k| {
+        k.seeds = seeds;
+        k.from_h = from_h;
+        k.slack = slack;
+        k.step = step;
+        k.tolerance = tolerance;
+        k.max_factor = max_factor;
+        k.min_factor = min_factor;
+        k.base = base;
+    });
+    let trial_js = |t: &wafertwin_cli::RateTrial| {
+        let runs: Vec<Value> = t
+            .runs
+            .iter()
+            .map(|r| {
+                json!({"seed": r.seed, "released": r.released, "shipped": r.shipped,
+                       "shipped_total": r.shipped_total, "wip_from": r.wip_from, "wip_end": r.wip_end,
+                       "cycle_time_h": r.cycle_time_h})
+            })
+            .collect();
+        json!({"factor": t.factor, "ratio": t.ratio, "keeps_up": t.keeps_up, "released": t.released(),
+               "shipped": t.shipped(), "wip_growth": t.wip_growth(), "cycle_time_h": t.cycle_time_h(),
+               "shipped_total": t.shipped_total(), "runs": runs})
+    };
+    let mut failed: Option<PyErr> = None;
+    let done = py.detach(|| {
+        let mut report = |t: &wafertwin_cli::RateTrial| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = trial_js(t).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::keep_up(Path::new(spec), &opts, &search, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let k = done.map_err(|e| PyValueError::new_err(format!("keep_up: {e}")))?;
+    let trials: Vec<Value> = k.trials.iter().map(trial_js).collect();
+    Ok(json!({"from_h": k.from_h, "factor": k.factor, "trials": trials}).to_string())
+}
+
 /// `wafertwin tune-joint`: searches PM intervals and the release-control
 /// limit in turn against one output target (`1 - max_loss` of the spec's
 /// PMs without control) and returns the baseline, the target, the rounds
@@ -1724,6 +1801,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
     m.add_function(wrap_pyfunction!(downtime, m)?)?;
     m.add_function(wrap_pyfunction!(improve, m)?)?;
+    m.add_function(wrap_pyfunction!(keep_up, m)?)?;
     m.add_function(wrap_pyfunction!(tune_joint, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
