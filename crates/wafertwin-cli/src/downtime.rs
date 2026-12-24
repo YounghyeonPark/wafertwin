@@ -308,7 +308,7 @@ fn run_paired(
     let base_groups = tool_group_of(&s.line);
     let groups_of: Vec<Option<BTreeMap<String, String>>> =
         variants.iter().map(|v| v.line.as_ref().map(tool_group_of)).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = crate::threads();
     // every (case, seed) as one job; case usize::MAX: the baseline
     let jobs: Vec<(usize, usize)> = known
         .is_none()
@@ -483,6 +483,10 @@ pub struct ImproveOptions {
     /// on each seed what the line as given ships without control, less
     /// `max_loss` of its mean (paired), so the gain goes to lead time.
     pub tune: Option<Tuning>,
+    /// Levers pulled on the line before anything else (type, lever): the
+    /// line "as given" is then the spec's with these, and every gain,
+    /// combination, build and tuning is measured on it.
+    pub base: Vec<(String, Lever)>,
 }
 
 impl Default for ImproveOptions {
@@ -496,6 +500,7 @@ impl Default for ImproveOptions {
             costs: BTreeMap::new(),
             budget: None,
             tune: None,
+            base: Vec::new(),
         }
     }
 }
@@ -798,7 +803,8 @@ pub fn improve_line(
     if options.seeds == 0 {
         return Err("improve needs at least one seed".into());
     }
-    let s = setup(spec, opts)?;
+    let mut s = setup(spec, opts)?;
+    with_base(&mut s, &options.base)?;
     let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
     let mut tools: BTreeMap<&str, usize> = BTreeMap::new();
     for p in &s.line.placements {
@@ -951,7 +957,7 @@ pub fn improve_line(
     };
     drop(s);
     let tuned = match &options.tune {
-        Some(t) => Some(tune_set(spec, opts, options.seeds, t, set)?),
+        Some(t) => Some(tune_set(spec, opts, options.seeds, t, &options.base, set)?),
         None => None,
     };
     Ok(Improvement { baseline, gains, combos, greedy, tuned })
@@ -959,9 +965,17 @@ pub fn improve_line(
 
 /// The release-limit search on the line as given, then with `set`'s parts
 /// against the given line's lots shipped without control (per seed).
-fn tune_set(spec: &Path, opts: &Options, seeds: u32, tuning: &Tuning, set: Variant) -> Result<TunedSet, BoxError> {
+fn tune_set(
+    spec: &Path,
+    opts: &Options,
+    seeds: u32,
+    tuning: &Tuning,
+    levers: &[(String, Lever)],
+    set: Variant,
+) -> Result<TunedSet, BoxError> {
     let base = uncontrolled(opts);
     let mut s = setup(spec, &base)?;
+    with_base(&mut s, levers)?;
     let mut tuning = tuning.clone();
     tuning.seeds = seeds;
     tuning.max_seeds = 0;
@@ -971,7 +985,14 @@ fn tune_set(spec: &Path, opts: &Options, seeds: u32, tuning: &Tuning, set: Varia
     let none = &given.trials[0].runs;
     let mean = shipped_mean(none);
     tuning.target_by_seed = none.iter().map(|r| r.shipped as f64 - tuning.max_loss * mean).collect();
-    let Variant { routes, groups, line, equipment } = set;
+    apply(&mut s, set);
+    let with_set = tune_on(&s, &base, &tuning, &mut |_| {})?;
+    Ok(TunedSet { given, with_set })
+}
+
+/// Writes a variant's routes, groups, line and equipment into `s`.
+fn apply(s: &mut Setup, v: Variant) {
+    let Variant { routes, groups, line, equipment } = v;
     if let Some(r) = routes {
         s.fab.routes = r;
     }
@@ -982,8 +1003,24 @@ fn tune_set(spec: &Path, opts: &Options, seeds: u32, tuning: &Tuning, set: Varia
         s.line = l;
     }
     s.fab.equipment = equipment;
-    let with_set = tune_on(&s, &base, &tuning, &mut |_| {})?;
-    Ok(TunedSet { given, with_set })
+}
+
+/// Pulls the base levers on `s` (each must change something).
+fn with_base(s: &mut Setup, levers: &[(String, Lever)]) -> Result<(), BoxError> {
+    if levers.is_empty() {
+        return Ok(());
+    }
+    let mut v = Variant::new(s.fab.equipment.clone());
+    for (id, lever) in levers {
+        if !s.groups.iter().any(|g| &g.equipment_type == id) {
+            return Err(format!("base {id}: not an equipment type in the line").into());
+        }
+        if !pull(s, &mut v, id, *lever) {
+            return Err(format!("base {id}: {} changes nothing", lever.name()).into());
+        }
+    }
+    apply(s, v);
+    Ok(())
 }
 
 /// Whether a gain's 95 % interval lies above 0 (one seed: the gain itself).

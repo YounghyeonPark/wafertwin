@@ -362,3 +362,39 @@ fn the_release_limit_is_searched_again_with_the_set() {
     let err = improve_line(&spec, &opts(), &options.clone().with(|o| o.greedy = 0), &mut |_| {}).unwrap_err();
     assert!(err.to_string().contains("needs the greedy build"));
 }
+
+#[test]
+fn a_base_set_is_the_line_as_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    // without a base: the tool alone and with shorter setups on top
+    let plain = ImproveOptions::default().with(|o| {
+        o.combos = vec![parse_combo("LITHO=tool").unwrap(), parse_combo("LITHO=tool+LITHO=setups").unwrap()];
+    });
+    let p = improve_line(&spec, &opts(), &plain, &mut |_| {}).unwrap();
+    // with the tool as base: the line as given has it, setups gain on top of it
+    let based = ImproveOptions::default().with(|o| {
+        o.base = parse_combo("LITHO=tool").unwrap();
+        o.combos = vec![parse_combo("LITHO=setups").unwrap()];
+    });
+    let b = improve_line(&spec, &opts(), &based, &mut |_| {}).unwrap();
+    assert_eq!(b.baseline, p.combos[0].runs);
+    assert_eq!(b.combos[0].runs, p.combos[1].runs);
+    // a second tool on the base adds a tool to the one already added
+    let twice = ImproveOptions::default().with(|o| {
+        o.base = parse_combo("LITHO=tool").unwrap();
+        o.combos = vec![parse_combo("LITHO=tool").unwrap()];
+    });
+    let t = improve_line(&spec, &opts(), &twice, &mut |_| {}).unwrap();
+    let both = ImproveOptions::default().with(|o| o.combos = vec![parse_combo("LITHO=tool+LITHO=tool").unwrap()]);
+    let two = improve_line(&spec, &opts(), &both, &mut |_| {}).unwrap();
+    assert_eq!(t.combos[0].runs, two.combos[0].runs);
+    for (base, msg) in [("FURNACE=setups", "changes nothing"), ("NOPE=tool", "NOPE")] {
+        let options = ImproveOptions::default().with(|o| {
+            o.base = parse_combo(base).unwrap();
+            o.combos = vec![parse_combo("LITHO=tool").unwrap()];
+        });
+        let e = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap_err().to_string();
+        assert!(e.contains(msg) && e.contains("base"), "{e}");
+    }
+}

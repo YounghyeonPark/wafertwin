@@ -1450,11 +1450,13 @@ fn downtime(
 /// against the given line's lots shipped without control less `max_loss`,
 /// `tolerance` as `tune`'s; `tuned` in the JSON with `given`, `with_set`
 /// (as `tune`'s result) and the paired `lead_time_saved`, `cycle_time_saved`),
+/// `base` ("TYPE=LEVER+TYPE=LEVER": pulled first, the line as given is the
+/// spec's with them),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1470,9 +1472,15 @@ fn improve(
     tune: Option<String>,
     max_loss: f64,
     tolerance: f64,
+    base: Option<&str>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
+    let base = base
+        .map(wafertwin_cli::parse_combo)
+        .transpose()
+        .map_err(|e| PyValueError::new_err(format!("base: {e}")))?
+        .unwrap_or_default();
     let levers: Vec<wafertwin_cli::Lever> = levers
         .unwrap_or_default()
         .iter()
@@ -1499,6 +1507,7 @@ fn improve(
         o.greedy = greedy;
         o.costs = costs.unwrap_or_default();
         o.budget = budget;
+        o.base = base;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;

@@ -140,7 +140,7 @@ pub fn fit_events(
             (f, down)
         })
         .collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(pairs.len()).max(1);
+    let threads = crate::threads().min(pairs.len()).max(1);
     let one = |((fit, chosen, candidates), down): &(Fit, DownTimes)| {
         let clock = chosen.as_ref().map_or(run.fit.pm_clock, |c| c.pm_clock);
         let plan = match (run.plan, run.mttr_h.or(down.mttr_h), run.pm_h.or(down.pm_h)) {

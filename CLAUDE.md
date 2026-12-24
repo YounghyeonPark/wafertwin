@@ -786,6 +786,15 @@ for the rest.
    WIP (README; released 5,151 / 90 d fixed, 5 seeds): given ships 88.5 %
    a quarter once full, WIP +590/quarter (2,118 -> 3,998); set WIP 1,952
    -> 2,912, growth +495/+275/+190, last quarter 96.3 %.
+   `--base` done 2026-12-24: `ImproveOptions.base` (`with_base` pulls
+   into the Setup before everything, `apply` shared with `tune_set`,
+   which pulls it too), CLI `--base`, py `base=` (tests `improve.rs`
+   a_base_*). `wafertwin_cli::threads()` = env `WAFERTWIN_THREADS` else
+   available_parallelism, used by every CLI search (360-day HVLM on 32
+   threads OOMed while other processes held 10 GB). HVLM on the priced
+   set: screen flat (max +16.8 +/- 15.5 h); greedy 8 types 10 seeds:
+   Dielectric_FE_130 tool, Planar_BE_75 pm 0.5, Implant_90 tool,
+   Planar_FE_77 tool +47.4 +/- 8.6 h, +206 lots.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

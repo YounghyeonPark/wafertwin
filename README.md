@@ -1714,6 +1714,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   +275, +190) and the last quarter ships 96.3 %; it has not levelled off
   within the year. About 4 % more capacity at the next bottleneck, or
   release control, would be needed to hold the WIP.
+
+  `--base TYPE=LEVER+TYPE=LEVER` (Rust `ImproveOptions.base`, py
+  `base="..."`) pulls a set first: the line as given is then the spec's
+  with it, and every gain, combination, build and tuning is measured on
+  it, so the next bottleneck behind a chosen set shows. On the priced
+  360-day set (all types and levers on 3 seeds, 41 min with 12 threads)
+  no lever stands out: the largest, Implant_90 a tool more, +16.8 +/-
+  15.5 h; nearly every interval holds 0. The eight types on top, 10
+  seeds, `--greedy 10` (13 min):
+
+  | step | lever | adds h | set saves h | lots |
+  | --- | --- | --- | --- | --- |
+  | kept | Dielectric_FE_130 a tool more | +16.0 +/- 6.9 | +16.0 | +80.5 |
+  | kept | Planar_BE_75 PMs x 0.5 | +11.7 +/- 4.2 | +27.8 | +137.8 |
+  | left | Dielectric_FE_130 PMs x 0.5 | -0.4 +/- 6.3 | | |
+  | kept | Implant_90 a tool more | +11.0 +/- 7.3 | +38.8 | +186.0 |
+  | left | Planar_BE_75 a tool more | -1.9 +/- 3.7 | | |
+  | kept | Planar_FE_77 a tool more | +8.7 +/- 2.9 | +47.4 +/- 8.6 | +206.3 +/- 45.9 |
+  | left | Planar_FE_77 PMs x 0.5 | -2.7 +/- 5.0 | | |
+
+  Four levers more save 47.4 h (4.8 % of the set's 993.5 h) and ship
+  206 lots more (1.2 %): a quarter of the first set's gain for three
+  tools and a halving. The shortfall is spread over many groups now;
+  release control, not another tool, is the lever left for the WIP.
+
+  The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
+  `fit`) run their simulations on as many threads as the machine has;
+  `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each
+  holds its own line: a 360-day HVLM search ran out of memory on 32
+  threads with ~20 GB free and ran on 12.
 - `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python
   `_engine.tune_joint`) searches the PMs and the release-control limit in
   turn: a round runs the PM search at the limit found so far (none at

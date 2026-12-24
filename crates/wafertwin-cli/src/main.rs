@@ -20,7 +20,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--seeds N] [run options]`
+//! [--base T=L+T=L] [--seeds N] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -219,7 +219,7 @@ own random numbers, so the other tools see the same ones.
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
                               [--cost [TYPE=]LEVER=C]... [--budget B]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
-                              [--seeds N] [run options]
+                              [--base TYPE=LEVER+TYPE=LEVER] [--seeds N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -240,7 +240,9 @@ spend more than B on the set. --tune then searches the release limit (as
 wafertwin tune, on the same seeds) on the line as given and with the set;
 the set's limit must ship on each seed what the line as given ships without
 control, less --max-loss (default 0.01) of its mean, so the gain goes to
-lead time.
+lead time. --base pulls its levers first: the line as given is then the
+spec's with them, and everything above is measured on it (the next
+bottleneck behind a set already chosen).
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]...
@@ -581,6 +583,7 @@ fn improve(args: &[String]) -> ExitCode {
                 "--combo" => {
                     options.combos.push(wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--combo: {e}"))?);
                 }
+                "--base" => options.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 "--cost" => {

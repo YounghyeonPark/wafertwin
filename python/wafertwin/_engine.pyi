@@ -402,6 +402,7 @@ def improve(
     tune: str | None = None,
     max_loss: float = 0.01,
     tolerance: float = 0.05,
+    base: str | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

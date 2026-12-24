@@ -1226,9 +1226,24 @@ fn mean_of(xs: impl Iterator<Item = Option<f64>>) -> Option<f64> {
     (!xs.is_empty()).then(|| xs.iter().sum::<f64>() / xs.len() as f64)
 }
 
+/// Threads for parallel simulations (tune, tune-pm, tune-joint, downtime,
+/// improve, fit): the environment variable `WAFERTWIN_THREADS` when it is a
+/// positive number, else the available parallelism. Each simulation holds
+/// its own line state, so fewer threads need less memory on long horizons.
+#[must_use]
+pub fn threads() -> usize {
+    std::env::var("WAFERTWIN_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
 /// Searches the release-control limit that cuts the cycle time most while
 /// shipping at least `1 - max_loss` of the lots the line ships without
 /// control, by simulation only (no sensors, no outputs).
+///
+/// Simulations run in parallel on [`threads`] threads.
 ///
 /// It runs the line without control first, then brackets the limit
 /// (CONWIP: from the most lots seen in the line, halving; workload: from
@@ -1274,7 +1289,7 @@ fn tune_on(s: &Setup, opts: &Options, tuning: &Tuning, progress: &mut dyn FnMut(
     check_targets(target_by_seed, seeds.max(max_seeds))?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = crate::threads();
     let mut trials: Vec<Trial> = Vec::new();
     let mut target = 0.0;
     // the runs of `limit` on seeds `from` .. `from + n`

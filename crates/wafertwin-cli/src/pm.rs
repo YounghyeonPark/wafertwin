@@ -309,7 +309,7 @@ pub fn tune_pm(
         return Err(format!("{t}: not an equipment type in the line with {}", knob.what()).into());
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = crate::threads();
     let adaptive = *max_seeds > *seeds;
     let mut current: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
     // the runs of `factors` on seeds `from` .. `from + n` (None: a plan no longer fits)

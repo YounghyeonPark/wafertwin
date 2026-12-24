@@ -276,6 +276,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve --base TYPE=LEVER+TYPE=LEVER` (py `base=`, Rust
+  `ImproveOptions.base`): pull a set first and measure everything on
+  that line, for the next bottleneck behind it. HVLM 360 days on the
+  priced set: Dielectric_FE_130 tool, Planar_BE_75 PMs x 0.5, Implant_90
+  tool, Planar_FE_77 tool add 47.4 h and 206 lots.
+- `WAFERTWIN_THREADS=N` caps the threads of the simulation searches
+  (`wafertwin_cli::threads`): each run holds its own line, so long
+  horizons on many threads can run out of memory.
 - `wafertwin fit --plan-restoration-of KEY=R` (repeatable; Rust
   `FitRun.plan_restorations`): plan one key's PM at a restoration of
   its own, over `--plan-restoration`; without either a key's plan uses

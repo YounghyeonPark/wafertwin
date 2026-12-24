@@ -143,7 +143,7 @@ pub fn tune_joint(
     let s = setup(spec, &base)?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = crate::threads();
     // the runs of `o` (its equipment and limit) on seeds `from` .. `from + n`
     let runs_with = |o: &Options, from: u64, n: u32| -> Result<Vec<Run>, BoxError> {
         let s = setup(spec, o)?;
