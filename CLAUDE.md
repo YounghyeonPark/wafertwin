@@ -794,7 +794,9 @@ for the rest.
    threads OOMed while other processes held 10 GB). HVLM on the priced
    set: screen flat (max +16.8 +/- 15.5 h); greedy 8 types 10 seeds:
    Dielectric_FE_130 tool, Planar_BE_75 pm 0.5, Implant_90 tool,
-   Planar_FE_77 tool +47.4 +/- 8.6 h, +206 lots.
+   Planar_FE_77 tool +47.4 +/- 8.6 h, +206 lots. `--tune workload` on
+   it: no limit best on both lines (993.5 / 946.0 h lead); tightest
+   154.6 / 618.4 h (other bottleneck group); WIP ~2,700 at the end.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

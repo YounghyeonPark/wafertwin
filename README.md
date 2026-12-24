@@ -1739,6 +1739,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   tools and a halving. The shortfall is spread over many groups now;
   release control, not another tool, is the lever left for the WIP.
 
+  But control does not hold it either. `--base` (the priced set)
+  `--types` the four `--levers tool,pm --greedy 10 --tune workload`
+  (10 seeds, 14 min; the build keeps the same four):
+
+  | line | trial | limit h | shipped | CT h | lead time h |
+  | --- | --- | --- | --- | --- | --- |
+  | priced set | best | none | 17,677 | 993.5 | 993.5 |
+  | priced set | tightest | 154.6 | 17,520 | 851.5 | 1,014.9 |
+  | + four levers | best | none | 17,884 | 946.0 | 946.0 |
+  | + four levers | tightest | 618.4 | 17,604 | 797.1 | 976.1 |
+
+  On both lines no limit gives the shortest lead time (47.4 +/- 8.6 h
+  less with the four levers); a limit takes up to 142 h off the cycle
+  time and puts more than that on the lead time. (The two limits are in
+  hours of work per tool at the default bottleneck, the group of the
+  highest planned utilization, which the added tools change.) With
+  20,600 lots released in the year and 17,884 shipped, ~2,700 lots are
+  still in the line or waiting at its end: the release plan stays above
+  what the line ships, and a limit only moves the excess in front of
+  the line.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each
