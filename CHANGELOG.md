@@ -4,6 +4,46 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.23.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.22.1...v0.23.0) (2026-12-25)
+
+
+### Features
+
+* **analytics:** choose each group's PM reading by AIC ([6217c35](https://github.com/YounghyeonPark/wafertwin/commit/6217c35038f60011772577e8f03920bc835326b5))
+* **analytics:** choose the PM reading by BIC (fit --select --criterion bic) ([9dae660](https://github.com/YounghyeonPark/wafertwin/commit/9dae6600983f6520ec7d97dfa39c348cc15cdcd3))
+* **analytics:** fit failures at a known PM restoration ([628e61d](https://github.com/YounghyeonPark/wafertwin/commit/628e61df0de8b5f8a99b4c3daab59a03c2267157))
+* **analytics:** known restorations per key in the failure fits (fit --restoration-of) ([24ec376](https://github.com/YounghyeonPark/wafertwin/commit/24ec3761531731c7a0147a510d0985e601d37e8c))
+* **analytics:** plan PM intervals from failure fits ([5fdfa53](https://github.com/YounghyeonPark/wafertwin/commit/5fdfa537d1e0b9d0866745709613b408b9aa77e5))
+* **analytics:** test failure fits for ageing ([087dac3](https://github.com/YounghyeonPark/wafertwin/commit/087dac39804545ec17f714b0fa0df48aacee8cb6))
+* **cli:** build a set of levers greedily (improve --greedy) ([502326a](https://github.com/YounghyeonPark/wafertwin/commit/502326a6d795657049ebeaad66a6c10dc6f6b5c8))
+* **cli:** compare lines at the same release plans (wafertwin load-curve) ([60d480f](https://github.com/YounghyeonPark/wafertwin/commit/60d480f1fef2bf0bb2f07cbd9970d283a527f934))
+* **cli:** confirm the plan keep-up finds on later seeds ([5b07a9b](https://github.com/YounghyeonPark/wafertwin/commit/5b07a9bec3359613fd4088cdd18799f4382e5d0b))
+* **cli:** confirm the set improve builds on later seeds ([192888c](https://github.com/YounghyeonPark/wafertwin/commit/192888c43436425a960ee98e90d684353d0fa63d))
+* **cli:** costs and a budget for the greedy build (improve --cost, --budget) ([b067f46](https://github.com/YounghyeonPark/wafertwin/commit/b067f46cc0fc4496d3657f8f58d18a370e9b63ed))
+* **cli:** fit failure models and plan PMs from an event file ([2e7b526](https://github.com/YounghyeonPark/wafertwin/commit/2e7b5263aa0f84f900ceb7296b1fd0beb57fba4c))
+* **cli:** give keep-up intervals, adaptive seeds and a half-horizon window ([61e7e83](https://github.com/YounghyeonPark/wafertwin/commit/61e7e8324112ff44a0c4a942d1ec2f86105b2b62))
+* **cli:** measure improvements on top of a chosen set (improve --base) ([8b012b7](https://github.com/YounghyeonPark/wafertwin/commit/8b012b7dc13d76e2d80b1f63ea8079f63aa81e6c))
+* **cli:** plan a key's PM at a restoration of its own (fit --plan-restoration-of) ([0d996de](https://github.com/YounghyeonPark/wafertwin/commit/0d996deec9878e425478eac111e6fa5a4d5c6a8b))
+* **cli:** plan PMs counted in wafers ([883e546](https://github.com/YounghyeonPark/wafertwin/commit/883e5461574198678a392b1ac3e2a3cb82c6f18d))
+* **cli:** price each cause of downtime by simulation ([d030ba9](https://github.com/YounghyeonPark/wafertwin/commit/d030ba981d168ab689b92fd594f1f0e318439b11))
+* **cli:** price setup times in downtime ([e34892b](https://github.com/YounghyeonPark/wafertwin/commit/e34892b39b6ee37fde6596d02ebd0e8c45527fd0))
+* **cli:** search setup campaigns with tune-pm --campaigns ([3a2f597](https://github.com/YounghyeonPark/wafertwin/commit/3a2f597bad1f378d977b189594c477ec39429eaa))
+* **cli:** search the release limit again with the improved line (improve --tune) ([c4e8a03](https://github.com/YounghyeonPark/wafertwin/commit/c4e8a03e51cc48e062ea0718a1648d9a08b556b9))
+* **cli:** search the release plan a line keeps up with (wafertwin keep-up) ([b2a630e](https://github.com/YounghyeonPark/wafertwin/commit/b2a630e796ceb11358a0b973a342f910ab178c1c))
+* **cli:** start the PM search from fitted plans ([d06547c](https://github.com/YounghyeonPark/wafertwin/commit/d06547c095e393569ee4cbf5cabb9a60e7f99782))
+* **cli:** start tune-joint's PM search from fitted plans ([7ce77a4](https://github.com/YounghyeonPark/wafertwin/commit/7ce77a482e8c6bb0ae62dee9ee8f7295559e500a))
+* **cli:** weigh a tool more against shorter setups (improve) ([c7e05c7](https://github.com/YounghyeonPark/wafertwin/commit/c7e05c7c55afc904ef78f29140aa8cd66f6c4162))
+* **cli:** weigh improvements by lots shipped (improve --objective shipped) ([b9a301c](https://github.com/YounghyeonPark/wafertwin/commit/b9a301cf7d27b0865c80ffd2afcf164c1006c509))
+* **cli:** weigh levers together against their parts (improve --combo) ([e28be5c](https://github.com/YounghyeonPark/wafertwin/commit/e28be5c9dec4857c619190eeaccf5a48e6eb9045))
+* **cli:** weigh shorter PMs and repairs in improve ([6fce642](https://github.com/YounghyeonPark/wafertwin/commit/6fce64252c01e55ac81a3cd11a1419f6db6af497))
+* **sim:** dispatcher lsm, least setup and most lots ([094ae33](https://github.com/YounghyeonPark/wafertwin/commit/094ae339a00a97ee7106fcf93030b292161e3f0b))
+* **sim:** stagger PM phases over a group's tools ([de7f7a7](https://github.com/YounghyeonPark/wafertwin/commit/de7f7a7a88fab380c71a26b93c5f520d42578cad))
+
+
+### Bug Fixes
+
+* satisfy clippy 1.101 (then_some for cheap values) ([91d1019](https://github.com/YounghyeonPark/wafertwin/commit/91d10199fadefcf4639ea45d2db30727d0f52f16))
+
 ## [0.22.1](https://github.com/YounghyeonPark/wafertwin/compare/v0.22.0...v0.22.1) (2026-12-19)
 
 
