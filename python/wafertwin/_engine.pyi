@@ -472,6 +472,7 @@ def keep_up(
     base: str | None = None,
     progress: Callable[[str], object] | None = None,
     max_seeds: int = 0,
+    confirm_seeds: int = 0,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

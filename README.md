@@ -1884,8 +1884,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   16 seeds, hence the default of half the horizon; there 360 days agree
   with 540 at about half the time. An interval looked at after every few
   seeds is clear by chance more often than 5 % of the time (0.925 was
-  clear on 8 seeds of the first set, not on 16 of the second), so confirm
-  a plan that matters on seeds of its own. The capacities compared above
+  clear on 8 seeds of the first set, not on 16 of the second).
+  `--confirm-seeds M` (py `confirm_seeds=`) therefore runs the factor
+  found and the one that clearly keeps up once more, on M seeds after the
+  search's (`KeptUp.confirmed`, `confirmed_kept`): a fixed number of
+  seeds, so chance passes a factor that does not keep up in at most 5 %
+  of searches. 360 days, last half, 4 to 16 seeds, 20 to confirm, 2 to 4
+  min each:
+
+  | line, seeds from | found | clear in the search | later seeds: shipped / released | confirmed |
+  | --- | --- | --- | --- | --- |
+  | five halvings, 5 | 0.9125 | 0.9125 | 99.8 +/- 0.3 % | none |
+  | five halvings, 100 | 0.919 | 0.900 | 99.5 +/- 0.3, 100.2 +/- 0.3 % | 0.900 |
+  | five halvings, 200 | 0.919 | 0.900 | 99.6 +/- 0.4, 100.1 +/- 0.3 % | 0.900 |
+  | as given, 5 | 0.894 | 0.894 | 99.9 +/- 0.4 % | 0.894 |
+
+  0.9125, clear on 4 seeds of the search, is not on 20 new ones: 0.90 is
+  the plan to rely on. That is hardly more than the line as given, though
+  the halvings ship 8 % more at the full plan (9,836 against 9,079 lots
+  in the window, first 4 seeds): the line as given falls off sharply above its limit (99.5 %
+  at 0.90, 94.7 % at 0.95), the improved one slowly (98.5 % at 0.95). So
+  the factor kept up with understates what the levers add; compare lines
+  by lots shipped at one plan, and use `keep-up` for the plan to release.
+  The capacities compared above
   are paired at the full plan and far from this limit; they stand.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,

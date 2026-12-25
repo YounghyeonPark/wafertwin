@@ -291,8 +291,9 @@ below record schema and project milestones.
   each factor shows the 95 % interval of its ratio (`RateTrial.ci95`,
   `clear`), `--max-seeds K` (py `max_seeds=`) adds seeds while it holds
   the threshold, and `KeptUp::clearly_kept` / `clearly_over` bound the
-  answer. HVLM 540 days, five halvings: 0.919 to 0.944 by the seeds,
-  clearly 0.900 to 0.925.
+  answer; `--confirm-seeds M` (py `confirm_seeds=`,
+  `KeptUp.confirmed`, `confirmed_kept`) checks it on M later seeds. HVLM
+  360 days, 20 later seeds: as given 0.894, five halvings 0.900.
 - `wafertwin improve --base TYPE=LEVER+TYPE=LEVER` (py `base=`, Rust
   `ImproveOptions.base`): pull a set first and measure everything on
   that line, for the next bottleneck behind it. HVLM 360 days on the

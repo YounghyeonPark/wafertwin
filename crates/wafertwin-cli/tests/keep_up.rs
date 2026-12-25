@@ -59,6 +59,7 @@ fn a_plan_kept_up_with_stops_at_once_and_bad_searches_are_refused() {
     assert_eq!(keep_up(&spec(), &opts(), &based, &mut |_| {}).unwrap().factor, Some(1.0));
     for (bad, msg) in [
         (one.clone().with(|k| k.seeds = 0), "seed"),
+        (one.clone().with(|k| k.confirm_seeds = 1), "at least 2"),
         (one.clone().with(|k| k.step = 0.0), "positive"),
         (one.clone().with(|k| k.slack = 1.0), "slack"),
         (one.clone().with(|k| k.from_h = Some(1e9)), "before the horizon"),
@@ -96,6 +97,33 @@ fn an_unclear_factor_gets_more_seeds() {
     if let (Some(kept), Some(over)) = (k.clearly_kept(), k.clearly_over()) {
         assert!(kept < over);
     }
+}
+
+#[test]
+fn the_factors_found_run_again_on_later_seeds() {
+    let search = KeepUp::default().with(|k| {
+        k.seeds = 2;
+        k.max_seeds = 5;
+        k.max_factor = 2.0;
+        k.step = 0.25;
+        k.tolerance = 0.05;
+    });
+    let plain = keep_up(&spec(), &opts(), &search, &mut |_| {}).unwrap();
+    assert!(plain.confirmed.is_empty() && plain.confirmed_kept().is_none());
+    let mut seen = 0;
+    let k = keep_up(&spec(), &opts(), &search.clone().with(|k| k.confirm_seeds = 6), &mut |_| seen += 1).unwrap();
+    // the search itself is unchanged
+    assert_eq!((&k.trials, k.factor, seen), (&plain.trials, plain.factor, plain.trials.len()));
+    let mut want: Vec<f64> = k.factor.into_iter().chain(k.clearly_kept()).collect();
+    want.sort_by(|a, b| b.total_cmp(a));
+    want.dedup();
+    assert_eq!(k.confirmed.iter().map(|t| t.factor).collect::<Vec<_>>(), want);
+    for t in &k.confirmed {
+        // seeds 0 to 4 belong to the search
+        assert_eq!(t.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [5, 6, 7, 8, 9, 10]);
+    }
+    let kept = k.confirmed.iter().find(|t| t.clear && t.keeps_up).map(|t| t.factor);
+    assert_eq!(k.confirmed_kept(), kept);
 }
 
 #[test]

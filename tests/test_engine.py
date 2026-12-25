@@ -706,8 +706,11 @@ def test_keep_up_finds_the_release_plan_the_line_keeps_up_with():
         assert t["ci95"] >= 0 and t["clear"] == (abs(t["ratio"] - 0.995) > t["ci95"])
         for r in t["runs"]:
             assert r["wip_end"] - r["wip_from"] == r["released"] - r["shipped"]
-    more = json.loads(e.keep_up(str(SPEC), seeds=2, max_seeds=4, horizon_h=24.0 * 30))
+    more = json.loads(e.keep_up(str(SPEC), seeds=2, max_seeds=4, confirm_seeds=3, horizon_h=24.0 * 30))
     assert all(len(t["runs"]) == 4 or t["clear"] for t in more["trials"])
+    assert more["factor"] in [t["factor"] for t in more["confirmed"]]
+    assert all([r["seed"] for r in t["runs"]] == [4, 5, 6] for t in more["confirmed"])
+    assert more["confirmed_kept"] in [None, *(t["factor"] for t in more["confirmed"])]
     with pytest.raises(ValueError, match="keep_up"):
         e.keep_up(str(SPEC), seeds=0)
     with pytest.raises(ValueError, match="base"):

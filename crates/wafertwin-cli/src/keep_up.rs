@@ -21,6 +21,9 @@ pub struct KeepUp {
     /// `1 - slack`, it gets `seeds` more seeds, up to this many (then the
     /// mean decides).
     pub max_seeds: u32,
+    /// Later seeds, unseen by the search, on which the factor found and the
+    /// one that clearly keeps up run once more (0: none, else at least 2).
+    pub confirm_seeds: u32,
     /// Start of the window, hours (`None`: half the horizon).
     pub from_h: Option<f64>,
     /// A factor keeps up when the window ships at least `1 - slack` of
@@ -43,6 +46,7 @@ impl Default for KeepUp {
         Self {
             seeds: 3,
             max_seeds: 0,
+            confirm_seeds: 0,
             from_h: None,
             slack: 0.005,
             step: 0.05,
@@ -151,6 +155,9 @@ pub struct KeptUp {
     pub trials: Vec<RateTrial>,
     /// The largest factor tried that keeps up (`None`: not even `min_factor`).
     pub factor: Option<f64>,
+    /// `factor` and [`KeptUp::clearly_kept`] (once if they are the same) on
+    /// `confirm_seeds` later seeds, largest first.
+    pub confirmed: Vec<RateTrial>,
 }
 
 impl KeptUp {
@@ -169,6 +176,15 @@ impl KeptUp {
         let over = self.clearly_over().unwrap_or(f64::INFINITY);
         let kept = self.trials.iter().filter(|t| t.clear && t.keeps_up && t.factor < over);
         kept.map(|t| t.factor).max_by(f64::total_cmp)
+    }
+
+    /// The largest factor that keeps up by more than its 95 % interval on
+    /// the later seeds, too: a fixed number of seeds the search did not
+    /// choose on, so chance passes one that does not keep up in at most 5 %
+    /// of searches (`None`: neither does, or no `confirm_seeds`).
+    #[must_use]
+    pub fn confirmed_kept(&self) -> Option<f64> {
+        self.confirmed.iter().filter(|t| t.clear && t.keeps_up).map(|t| t.factor).max_by(f64::total_cmp)
     }
 
     /// The smallest factor tried that falls short by more than its 95 %
@@ -207,7 +223,9 @@ fn ratio_ci(runs: &[RateRun]) -> (f64, Option<f64>) {
 /// shipped from `from_h` to the horizon are at least `1 - slack` of those
 /// released in that time: from `max_factor` down by `step` until one keeps
 /// up, then by bisection to `tolerance`. A factor whose 95 % interval holds
-/// `1 - slack` gets more seeds, up to `max_seeds`. `progress` sees each trial.
+/// `1 - slack` gets more seeds, up to `max_seeds`. With `confirm_seeds` the factor found and the one that clearly
+/// keeps up run again on seeds after all of the search's. `progress` sees
+/// each trial of the search.
 pub fn keep_up(
     spec: &Path,
     opts: &Options,
@@ -224,23 +242,48 @@ pub fn keep_up(
     if !(0.0..1.0).contains(&search.slack) {
         return Err("keep-up: slack must be in [0, 1)".into());
     }
+    if search.confirm_seeds == 1 {
+        return Err("keep-up: one confirming seed gives no interval, take at least 2".into());
+    }
     let mut s = setup(spec, opts)?;
     with_base(&mut s, &search.base)?;
     let from_h = search.from_h.unwrap_or(0.5 * s.scenario.horizon_h);
     if !(from_h >= 0.0 && from_h < s.scenario.horizon_h) {
         return Err(format!("keep-up: the window must start before the horizon ({} h)", s.scenario.horizon_h).into());
     }
+    let (trials, factor) = search_factor(&s, opts.seed, search, from_h, progress)?;
+    let mut k = KeptUp { from_h, trials, factor, confirmed: Vec::new() };
+    if search.confirm_seeds > 0 {
+        let seed = opts.seed + u64::from(search.seeds.max(search.max_seeds));
+        let clear = k.clearly_kept().filter(|&f| Some(f) != k.factor);
+        let mut factors: Vec<f64> = k.factor.into_iter().chain(clear).collect();
+        factors.sort_by(|a, b| b.total_cmp(a));
+        for f in factors {
+            k.confirmed.push(RateTrial::of(f, rate_runs(&s, seed, search.confirm_seeds, f, from_h)?, search.slack));
+        }
+    }
+    Ok(k)
+}
+
+/// The search of [`keep_up`]: its trials and the factor found.
+fn search_factor(
+    s: &Setup,
+    seed: u64,
+    search: &KeepUp,
+    from_h: f64,
+    progress: &mut dyn FnMut(&RateTrial),
+) -> Result<(Vec<RateTrial>, Option<f64>), BoxError> {
     let mut trials: Vec<RateTrial> = Vec::new();
     let mut tried = |f: f64, trials: &mut Vec<RateTrial>| -> Result<bool, BoxError> {
         if let Some(t) = trials.iter().find(|t| t.factor == f) {
             return Ok(t.keeps_up);
         }
-        let mut t = RateTrial::of(f, rate_runs(&s, opts.seed, search.seeds, f, from_h)?, search.slack);
+        let mut t = RateTrial::of(f, rate_runs(s, seed, search.seeds, f, from_h)?, search.slack);
         while !t.clear && (t.runs.len() as u32) < search.max_seeds {
             let n = t.runs.len() as u32;
             let more = search.seeds.min(search.max_seeds - n);
             let mut runs = t.runs;
-            runs.extend(rate_runs(&s, opts.seed + u64::from(n), more, f, from_h)?);
+            runs.extend(rate_runs(s, seed + u64::from(n), more, f, from_h)?);
             t = RateTrial::of(f, runs, search.slack);
         }
         progress(&t);
@@ -251,7 +294,7 @@ pub fn keep_up(
     // step down until a factor keeps up
     let mut hi = search.max_factor;
     if tried(hi, &mut trials)? {
-        return Ok(KeptUp { from_h, trials, factor: Some(hi) });
+        return Ok((trials, Some(hi)));
     }
     let lo = loop {
         let f = (hi - search.step).max(search.min_factor);
@@ -259,7 +302,7 @@ pub fn keep_up(
             break f;
         }
         if f <= search.min_factor {
-            return Ok(KeptUp { from_h, trials, factor: None });
+            return Ok((trials, None));
         }
         hi = f;
     };
@@ -272,7 +315,7 @@ pub fn keep_up(
             hi = mid;
         }
     }
-    Ok(KeptUp { from_h, trials, factor: Some(lo) })
+    Ok((trials, Some(lo)))
 }
 
 /// The runs of one factor on `seeds` seeds from `seed`, in parallel.
@@ -390,9 +433,14 @@ mod tests {
         let good = |f| RateTrial::of(f, vec![run(100, 100), run(100, 101)], 0.2);
         let bad = |f| RateTrial::of(f, vec![run(100, 60), run(100, 61)], 0.2);
         let unclear = |f| RateTrial::of(f, vec![run(100, 70), run(100, 98)], 0.2);
-        let k = KeptUp { from_h: 0.0, trials: vec![bad(1.0), unclear(0.95), good(0.9)], factor: Some(0.95) };
+        let k = KeptUp {
+            from_h: 0.0,
+            trials: vec![bad(1.0), unclear(0.95), good(0.9)],
+            factor: Some(0.95),
+            confirmed: vec![],
+        };
         assert_eq!((k.clearly_kept(), k.clearly_over()), (Some(0.9), Some(1.0)));
-        let k = KeptUp { from_h: 0.0, trials: vec![unclear(1.0)], factor: Some(1.0) };
+        let k = KeptUp { from_h: 0.0, trials: vec![unclear(1.0)], factor: Some(1.0), confirmed: vec![] };
         assert_eq!((k.clearly_kept(), k.clearly_over()), (None, None));
     }
 }

@@ -1591,13 +1591,15 @@ fn improve(
 /// `max_seeds`, `seeds` more while the 95 % interval holds `1 - slack`). `base` ("TYPE=LEVER+TYPE=LEVER") pulls levers first. Returns
 /// JSON `{"from_h", "factor" (None: none down to `min_factor`),
 /// "clearly_kept", "clearly_over" (the largest / smallest factor tried whose
-/// interval is clear, or None), "trials"}`, each trial with `factor`,
+/// interval is clear, or None), "trials", "confirmed" (the factor found and
+/// the clearly kept one on `confirm_seeds` later seeds, as trials),
+/// "confirmed_kept" (the largest of them clearly kept, or None)}`, each trial with `factor`,
 /// `ratio`, `ci95` (half-width; None with one seed), `keeps_up`, `clear`, the window's `released`,
 /// `shipped`, `wip_growth`, `cycle_time_h`, `shipped_total` and its `runs`;
 /// `progress` gets each trial's JSON as it ends, an exception there is
 /// raised after the search. The other keywords are those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, seeds=3, from_h=None, slack=0.005, step=0.05, tolerance=0.01, max_factor=1.0, min_factor=0.5, base=None, progress=None, max_seeds=0, **kwargs))]
+#[pyo3(signature = (spec, seeds=3, from_h=None, slack=0.005, step=0.05, tolerance=0.01, max_factor=1.0, min_factor=0.5, base=None, progress=None, max_seeds=0, confirm_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn keep_up(
     py: Python<'_>,
@@ -1612,6 +1614,7 @@ fn keep_up(
     base: Option<&str>,
     progress: Option<Py<PyAny>>,
     max_seeds: u32,
+    confirm_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1623,6 +1626,7 @@ fn keep_up(
     let search = wafertwin_cli::KeepUp::default().with(|k| {
         k.seeds = seeds;
         k.max_seeds = max_seeds;
+        k.confirm_seeds = confirm_seeds;
         k.from_h = from_h;
         k.slack = slack;
         k.step = step;
@@ -1661,8 +1665,10 @@ fn keep_up(
     }
     let k = done.map_err(|e| PyValueError::new_err(format!("keep_up: {e}")))?;
     let trials: Vec<Value> = k.trials.iter().map(trial_js).collect();
+    let confirmed: Vec<Value> = k.confirmed.iter().map(trial_js).collect();
     Ok(json!({"from_h": k.from_h, "factor": k.factor, "clearly_kept": k.clearly_kept(),
-              "clearly_over": k.clearly_over(), "trials": trials})
+              "clearly_over": k.clearly_over(), "trials": trials,
+              "confirmed": confirmed, "confirmed_kept": k.confirmed_kept()})
     .to_string())
 }
 

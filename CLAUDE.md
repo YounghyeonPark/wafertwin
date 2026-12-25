@@ -826,7 +826,12 @@ for the rest.
    py `max_seeds=` (after `progress`). HVLM five halvings, 4 -> 16 seeds,
    seeds from 5 / 100: 540 d 0.9375 / 0.919 (clear 0.925 / 0.900), 360 d
    half window 0.9125 / 0.919 (0.9125 / 0.900), 360 d last quarter clear
-   nowhere below 1.0; rely on 0.90-0.92, not 0.944.
+   nowhere below 1.0; not 0.944. `KeepUp.confirm_seeds` (0 or >= 2;
+   `KeptUp.confirmed`, `confirmed_kept`; factor found + clearly kept, once
+   on seeds after max(seeds, max_seeds)). 360 d, 20 later seeds: halvings
+   0.900 (0.9125 clear on 4 search seeds, not confirmed), given 0.894:
+   the improved line saturates slowly (98.5 % at 0.95 vs 94.7 %), so
+   compare lines by lots at one plan, not by the factor.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

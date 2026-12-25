@@ -22,8 +22,8 @@
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [run options]`
 //!
-//! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--from-h H] [--slack X] [--step X] [--tolerance X]
-//! [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
+//! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
+//! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
@@ -253,7 +253,8 @@ and builds the set by lots shipped more instead of cycle time saved: with
 --release-factor loading the line past what it ships, the capacity a lever
 adds.
 
-       wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--from-h H] [--slack X] [--step X] [--tolerance X]
+       wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
+                              [--step X] [--tolerance X]
                               [--max-factor F] [--min-factor F] [--base TYPE=LEVER+TYPE=LEVER] [run options]
 
 Searches the largest factor on every product's wafer starts (default at most
@@ -262,7 +263,8 @@ Searches the largest factor on every product's wafer starts (default at most
 (default 0.005) of those released in that time, means over --seeds (default
 3). With --max-seeds K a factor whose 95 % interval holds 1 - --slack gets
 --seeds more, up to K; the last line gives the largest factor that clearly
-keeps up and the smallest that clearly does not. It steps down by --step (0.05) until a factor keeps
+keeps up and the smallest that clearly does not. --confirm-seeds M runs the
+factor found and the one that clearly keeps up on M later seeds. It steps down by --step (0.05) until a factor keeps
 up, then bisects to --tolerance (0.01); the line, capacity plan and layout
 stay as the spec (and --base) give them. Prints each factor's window and
 the factor found.
@@ -747,6 +749,9 @@ fn keep_up(args: &[String]) -> ExitCode {
             match a.as_str() {
                 "--seeds" => search.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--max-seeds" => search.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
+                "--confirm-seeds" => {
+                    search.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?
+                }
                 "--from-h" => search.from_h = Some(num(v()?)?),
                 "--slack" => search.slack = num(v()?)?,
                 "--step" => search.step = num(v()?)?,
@@ -768,7 +773,7 @@ fn keep_up(args: &[String]) -> ExitCode {
         Err(e) => return usage_error(&e),
     };
     let f = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1}"));
-    let mut show = |t: &wafertwin_cli::RateTrial| {
+    let show = |t: &wafertwin_cli::RateTrial| {
         println!(
             "factor {:.4}: window released {:.1}, shipped {:.1} ({:.1}{} %, {} seeds), WIP {:+.1}, cycle time {} h, shipped in all {:.1}{}{}",
             t.factor,
@@ -784,7 +789,7 @@ fn keep_up(args: &[String]) -> ExitCode {
             if t.clear || t.ci95.is_none() { "" } else { "  (unclear)" },
         );
     };
-    match wafertwin_cli::keep_up(&spec, &opts, &search, &mut show) {
+    match wafertwin_cli::keep_up(&spec, &opts, &search, &mut |t| show(t)) {
         Ok(k) => {
             match k.factor {
                 Some(x) => println!("keeps up with {x:.4} of the plan (window from {:.0} h)", k.from_h),
@@ -795,6 +800,14 @@ fn keep_up(args: &[String]) -> ExitCode {
             if search.seeds.max(search.max_seeds) > 1 {
                 let f = |v: Option<f64>| v.map_or("none tried".into(), |v| format!("{v:.4}"));
                 println!("clear at 95 %: keeps up with {}, does not with {}", f(k.clearly_kept()), f(k.clearly_over()));
+            }
+            if !k.confirmed.is_empty() {
+                println!("on {} later seeds:", search.confirm_seeds);
+                k.confirmed.iter().for_each(show);
+                match k.confirmed_kept() {
+                    Some(x) => println!("confirmed at 95 %: keeps up with {x:.4}"),
+                    None => println!("confirmed at 95 %: no factor"),
+                }
             }
             ExitCode::SUCCESS
         }
