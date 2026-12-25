@@ -1583,6 +1583,101 @@ fn improve(
     .to_string())
 }
 
+/// A `keep_up` / `load_curve` trial as JSON.
+fn rate_trial_js(t: &wafertwin_cli::RateTrial) -> Value {
+    let runs: Vec<Value> = t
+        .runs
+        .iter()
+        .map(|r| {
+            json!({"seed": r.seed, "released": r.released, "shipped": r.shipped,
+                       "shipped_total": r.shipped_total, "wip_from": r.wip_from, "wip_end": r.wip_end,
+                       "cycle_time_h": r.cycle_time_h})
+        })
+        .collect();
+    json!({"factor": t.factor, "ratio": t.ratio, "ci95": t.ci95, "keeps_up": t.keeps_up, "clear": t.clear, "released": t.released(),
+               "shipped": t.shipped(), "wip_growth": t.wip_growth(), "cycle_time_h": t.cycle_time_h(),
+               "shipped_total": t.shipped_total(), "runs": runs})
+}
+
+/// `wafertwin load-curve` (`wafertwin_cli::load_curve`): the line as given
+/// and each of `lines` (name -> "TYPE=LEVER+TYPE=LEVER") at every factor on
+/// the wafer starts, on the same seeds. Returns JSON `{"from_h", "lines"}`,
+/// each line with `name` ("as given" first) and `points`, one per factor: a
+/// trial as `keep_up`'s plus `added_shipped`, `saved_cycle_time_h` and
+/// `saved_wip` against the line as given (`[mean, 95 % half-width]`, paired
+/// by seed; None for that line itself). `base` pulls levers on every line;
+/// `progress` gets each line's JSON as it ends, an exception there is raised
+/// at the end. The other keywords are those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, lines=None, factors=None, seeds=3, from_h=None, slack=0.005, base=None, progress=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn load_curve(
+    py: Python<'_>,
+    spec: &str,
+    lines: Option<&Bound<'_, pyo3::types::PyDict>>,
+    factors: Option<Vec<f64>>,
+    seeds: u32,
+    from_h: Option<f64>,
+    slack: f64,
+    base: Option<&str>,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let levers = |what: &str, text: &str| {
+        wafertwin_cli::parse_combo(text).map_err(|e| PyValueError::new_err(format!("{what}: {e}")))
+    };
+    let mut curve = wafertwin_cli::LoadCurve::default().with(|c| {
+        c.seeds = seeds;
+        c.from_h = from_h;
+        c.slack = slack;
+    });
+    if let Some(f) = factors {
+        curve.factors = f;
+    }
+    if let Some(b) = base {
+        curve.base = levers("base", b)?;
+    }
+    if let Some(d) = lines {
+        for (name, text) in d.iter() {
+            let (name, text): (String, String) = (name.extract()?, text.extract()?);
+            let pulled = levers(&name, &text)?;
+            curve.lines.push((name, pulled));
+        }
+    }
+    let line_js = |l: &wafertwin_cli::LoadLine| {
+        let points: Vec<Value> = l
+            .points
+            .iter()
+            .map(|p| {
+                let mut v = rate_trial_js(&p.trial);
+                v["added_shipped"] = json!(p.added_shipped);
+                v["saved_cycle_time_h"] = json!(p.saved_cycle_time_h);
+                v["saved_wip"] = json!(p.saved_wip);
+                v
+            })
+            .collect();
+        json!({"name": l.name, "points": points})
+    };
+    let mut failed: Option<PyErr> = None;
+    let done = py.detach(|| {
+        let mut report = |l: &wafertwin_cli::LoadLine| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let text = line_js(l).to_string();
+            if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::load_curve(Path::new(spec), &opts, &curve, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let r = done.map_err(|e| PyValueError::new_err(format!("load_curve: {e}")))?;
+    let lines: Vec<Value> = r.lines.iter().map(line_js).collect();
+    Ok(json!({"from_h": r.from_h, "lines": lines}).to_string())
+}
+
 /// `wafertwin keep-up` (`wafertwin_cli::keep_up`): the largest factor on
 /// every product's wafer starts the line keeps up with: from `max_factor`
 /// down by `step`, then bisected to `tolerance`; a factor keeps up when the
@@ -1635,25 +1730,11 @@ fn keep_up(
         k.min_factor = min_factor;
         k.base = base;
     });
-    let trial_js = |t: &wafertwin_cli::RateTrial| {
-        let runs: Vec<Value> = t
-            .runs
-            .iter()
-            .map(|r| {
-                json!({"seed": r.seed, "released": r.released, "shipped": r.shipped,
-                       "shipped_total": r.shipped_total, "wip_from": r.wip_from, "wip_end": r.wip_end,
-                       "cycle_time_h": r.cycle_time_h})
-            })
-            .collect();
-        json!({"factor": t.factor, "ratio": t.ratio, "ci95": t.ci95, "keeps_up": t.keeps_up, "clear": t.clear, "released": t.released(),
-               "shipped": t.shipped(), "wip_growth": t.wip_growth(), "cycle_time_h": t.cycle_time_h(),
-               "shipped_total": t.shipped_total(), "runs": runs})
-    };
     let mut failed: Option<PyErr> = None;
     let done = py.detach(|| {
         let mut report = |t: &wafertwin_cli::RateTrial| {
             let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
-            let text = trial_js(t).to_string();
+            let text = rate_trial_js(t).to_string();
             if let Err(e) = Python::attach(|py| cb.call1(py, (text,)).map(drop)) {
                 failed = Some(e);
             }
@@ -1664,8 +1745,8 @@ fn keep_up(
         return Err(e);
     }
     let k = done.map_err(|e| PyValueError::new_err(format!("keep_up: {e}")))?;
-    let trials: Vec<Value> = k.trials.iter().map(trial_js).collect();
-    let confirmed: Vec<Value> = k.confirmed.iter().map(trial_js).collect();
+    let trials: Vec<Value> = k.trials.iter().map(rate_trial_js).collect();
+    let confirmed: Vec<Value> = k.confirmed.iter().map(rate_trial_js).collect();
     Ok(json!({"from_h": k.from_h, "factor": k.factor, "clearly_kept": k.clearly_kept(),
               "clearly_over": k.clearly_over(), "trials": trials,
               "confirmed": confirmed, "confirmed_kept": k.confirmed_kept()})
@@ -1822,6 +1903,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(downtime, m)?)?;
     m.add_function(wrap_pyfunction!(improve, m)?)?;
     m.add_function(wrap_pyfunction!(keep_up, m)?)?;
+    m.add_function(wrap_pyfunction!(load_curve, m)?)?;
     m.add_function(wrap_pyfunction!(tune_joint, m)?)?;
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;

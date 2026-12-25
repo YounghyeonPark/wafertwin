@@ -43,6 +43,7 @@ which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`
 `tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
 `downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, PMs scaled;
 `keep-up`, the release-plan factor the line keeps up with;
+`load-curve`, lines compared at the same release plans;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -831,7 +832,14 @@ for the rest.
    on seeds after max(seeds, max_seeds)). 360 d, 20 later seeds: halvings
    0.900 (0.9125 clear on 4 search seeds, not confirmed), given 0.894:
    the improved line saturates slowly (98.5 % at 0.95 vs 94.7 %), so
-   compare lines by lots at one plan, not by the factor.
+   compare lines by lots at one plan, not by the factor. `load-curve`
+   done 2026-12-25 (src/load_curve.rs; `LoadCurve` factors/lines/seeds/
+   from_h/slack/base; `LoadPoint` trial + added_shipped,
+   saved_cycle_time_h, saved_wip paired vs `AS_GIVEN`; `rate_jobs` shared
+   with keep_up; py `lines={name: levers}`; tests `tests/load_curve.rs`;
+   mini fab overloaded: the bottleneck is IMPLANT). HVLM 360 d seeds
+   300-309: priced - halvings +133 +/- 64 lots at 0.95, +49 +/- 84 at
+   1.0: equal at the full plan only.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

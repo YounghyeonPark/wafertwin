@@ -25,6 +25,9 @@
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
 //!
+//! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
+//! [--base T=L+T=L] [run options]`
+//!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
 //!
@@ -268,6 +271,17 @@ factor found and the one that clearly keeps up on M later seeds. It steps down b
 up, then bisects to --tolerance (0.01); the line, capacity plan and layout
 stay as the spec (and --base) give them. Prints each factor's window and
 the factor found.
+
+       wafertwin load-curve SPEC [--line NAME=TYPE=LEVER+TYPE=LEVER]... [--factors F,..] [--seeds N]
+                                 [--from-h H] [--slack X] [--base TYPE=LEVER+TYPE=LEVER] [run options]
+
+Compares lines at the same release plans: the line as given and each --line
+(repeatable; its levers as improve's) at every factor on the wafer starts
+(default 0.85,0.9,0.95,1), on the same N seeds (default 3). Prints per
+factor and line the lots shipped from --from-h (default half the horizon) to
+the horizon, their share of the lots released, their cycle time and the WIP
+at the end, with the differences from the line as given (paired by seed,
+95 % intervals). --base pulls its levers on every line first.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]...
@@ -818,6 +832,76 @@ fn keep_up(args: &[String]) -> ExitCode {
     }
 }
 
+/// `wafertwin load-curve`: lines compared at the same release plans.
+fn load_curve(args: &[String]) -> ExitCode {
+    let mut curve = wafertwin_cli::LoadCurve::default();
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let num = |v: &str| v.trim().parse::<f64>().map_err(|e| format!("{a}: {e}"));
+            match a.as_str() {
+                "--line" => {
+                    let v = v()?;
+                    let (name, levers) = v.split_once('=').ok_or_else(|| format!("{a}: NAME=TYPE=LEVER, not {v:?}"))?;
+                    let levers = wafertwin_cli::parse_combo(levers).map_err(|e| format!("{a} {name}: {e}"))?;
+                    curve.lines.push((name.trim().to_string(), levers));
+                }
+                "--factors" => curve.factors = v()?.split(',').map(num).collect::<Result<_, _>>()?,
+                "--seeds" => curve.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--from-h" => curve.from_h = Some(num(&v()?)?),
+                "--slack" => curve.slack = num(&v()?)?,
+                "--base" => curve.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    match wafertwin_cli::load_curve(&spec, &opts, &curve, &mut |l| eprintln!("ran {}", l.name)) {
+        Ok(r) => {
+            let ci = |d: Option<wafertwin_cli::Paired>| match d {
+                None => String::new(),
+                Some((m, None)) => format!(" ({m:+.1})"),
+                Some((m, Some(h))) => format!(" ({m:+.1} +/- {h:.1})"),
+            };
+            let less = |d: Option<wafertwin_cli::Paired>| ci(d.map(|(m, h)| (-m, h)));
+            println!("window from {:.0} h, {} seeds; in brackets: against the line as given", r.from_h, curve.seeds);
+            for (i, f) in curve.factors.iter().enumerate() {
+                println!("factor {f:.4}: released {:.1}", r.lines[0].points[i].trial.released());
+                for l in &r.lines {
+                    let (p, t) = (&l.points[i], &l.points[i].trial);
+                    let wip = t.runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / t.runs.len() as f64;
+                    println!(
+                        "  {}: shipped {:.1}{}, {:.1}{} % of released, cycle time {} h{}, WIP {wip:.1}{}",
+                        l.name,
+                        t.shipped(),
+                        ci(p.added_shipped),
+                        100.0 * t.ratio,
+                        t.ci95.map_or(String::new(), |h| format!(" +/- {:.1}", 100.0 * h)),
+                        t.cycle_time_h().map_or("-".into(), |v| format!("{v:.1}")),
+                        less(p.saved_cycle_time_h),
+                        less(p.saved_wip),
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `wafertwin fit`: failure models and PM plans from an event file.
 fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
@@ -1250,6 +1334,7 @@ fn main() -> ExitCode {
         Some("downtime") => return downtime(&args[1..]),
         Some("improve") => return improve(&args[1..]),
         Some("fit") => return fit(&args[1..]),
+        Some("load-curve") => return load_curve(&args[1..]),
         Some("keep-up") => return keep_up(&args[1..]),
         _ => {}
     }

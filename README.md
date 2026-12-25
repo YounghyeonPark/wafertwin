@@ -1909,6 +1909,38 @@ Reliability and sensors are part of each equipment type in the fab spec:
   The capacities compared above
   are paired at the full plan and far from this limit; they stand.
 
+  `wafertwin load-curve SPEC --line NAME=TYPE=LEVER+TYPE=LEVER` (Rust
+  `wafertwin_cli::load_curve`, `LoadCurve`; py `_engine.load_curve`,
+  `lines={name: levers}`) compares lines at the same release plans: the
+  line as given and each `--line` (repeatable) at every `--factors`
+  (0.85,0.9,0.95,1) on the wafer starts, on the same `--seeds`, with the
+  window of `keep-up`; lots shipped, cycle time and WIP at the end, and
+  their differences from the line as given, paired by seed. HVLM 360
+  days, last half, 10 fresh seeds (300-309), 7 min:
+
+  | plan | as given: shipped / released | five halvings (10) | priced set (42) | both sets (74) |
+  | --- | --- | --- | --- | --- |
+  | 0.85 | 100.5 % | 100.4 %, -5 +/- 43 lots | 99.7 %, -66 +/- 44 | 99.8 %, -60 +/- 37 |
+  | 0.90 | 99.6 % | 99.9 %, +36 +/- 37 | 99.7 %, +10 +/- 72 | 100.0 %, +37 +/- 51 |
+  | 0.95 | 94.9 % | 97.8 %, +284 +/- 70 | 99.2 %, +418 +/- 84 | 99.5 %, +446 +/- 71 |
+  | 1.00 | 88.4 % | 95.1 %, +685 +/- 86 | 95.5 %, +734 +/- 75 | 96.6 %, +846 +/- 64 |
+
+  | plan | as given: cycle time h | five halvings saves h | priced set | both sets |
+  | --- | --- | --- | --- | --- |
+  | 0.85 | 766 | 40 +/- 8 | 76 +/- 9 | 97 +/- 10 |
+  | 0.90 | 877 | 63 +/- 14 | 111 +/- 15 | 144 +/- 16 |
+  | 0.95 | 1,116 | 153 +/- 13 | 203 +/- 14 | 253 +/- 13 |
+  | 1.00 | 1,411 | 242 +/- 17 | 285 +/- 14 | 345 +/- 9 |
+
+  Up to 0.90 every line ships what is released, so the levers buy cycle
+  time only (at 0.85 the lines ship fewer lots in the window as they
+  carry less WIP into it). Above it they ship more, and what the dearer
+  sets add depends on the plan: against the five halvings the priced set
+  ships 133 +/- 64 lots more at 0.95 but 49 +/- 84 at 1.00, and is
+  50 +/- 15 and 44 +/- 17 h faster. That the two are equal, as measured
+  above, holds at the full plan only: weigh sets at the plan the line
+  will run.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each

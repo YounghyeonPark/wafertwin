@@ -750,7 +750,7 @@ pub fn parse_combo(s: &str) -> Result<Vec<(String, Lever)>, String> {
 }
 
 /// Mean and 95 % half-width (Student's t; `None` below two values).
-fn mean_ci(xs: &[f64]) -> (Option<f64>, Option<f64>) {
+pub(crate) fn mean_ci(xs: &[f64]) -> (Option<f64>, Option<f64>) {
     let n = xs.len();
     if n == 0 {
         return (None, None);

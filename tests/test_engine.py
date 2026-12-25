@@ -717,6 +717,34 @@ def test_keep_up_finds_the_release_plan_the_line_keeps_up_with():
         e.keep_up(str(SPEC), base="LITHO")
 
 
+def test_load_curve_compares_lines_at_the_same_release_plans():
+    e = engine.get()
+    seen = []
+    out = json.loads(
+        e.load_curve(
+            str(SPEC),
+            lines={"implant": "IMPLANT=tool"},
+            factors=[0.8, 1.6],
+            seeds=2,
+            progress=seen.append,
+            horizon_h=24.0 * 30,
+        )
+    )
+    given, implant = out["lines"]
+    assert [json.loads(t) for t in seen] == [given, implant]
+    assert (given["name"], implant["name"], out["from_h"]) == ("as given", "implant", 360.0)
+    assert [p["factor"] for p in implant["points"]] == [0.8, 1.6]
+    assert given["points"][0]["added_shipped"] is None
+    for g, f in zip(given["points"], implant["points"], strict=True):
+        assert f["added_shipped"][0] == pytest.approx(f["shipped"] - g["shipped"])
+        assert f["added_shipped"][1] >= 0
+    assert implant["points"][1]["added_shipped"][0] > 20
+    with pytest.raises(ValueError, match="load_curve"):
+        e.load_curve(str(SPEC), factors=[])
+    with pytest.raises(ValueError, match="a: "):
+        e.load_curve(str(SPEC), lines={"a": "LITHO"})
+
+
 def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     spec = json.loads(SPEC.read_text())
     for route in spec["routes"]:

@@ -276,6 +276,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin load-curve SPEC --line NAME=TYPE=LEVER+...` (py
+  `_engine.load_curve`, Rust `load_curve`, `LoadCurve`, `LoadCurves`,
+  `LoadLine`, `LoadPoint`): lines at the same release plans, lots
+  shipped, cycle time and WIP paired by seed with the line as given.
+  HVLM 360 days: up to 0.90 of the plan the improved lines only gain
+  cycle time, at 1.00 they ship 685 to 846 lots more in half a year.
 - `wafertwin improve --objective shipped` (py `objective=`, Rust
   `ImproveOptions.objective`, `Objective`, `GreedyStep.added_shipped`):
   rank and build by lots shipped more; `--release-factor F` (all

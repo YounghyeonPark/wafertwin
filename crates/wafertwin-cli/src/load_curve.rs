@@ -1,0 +1,170 @@
+//! Lines compared at the same release plans ([`load_curve`],
+//! `wafertwin load-curve`): what each ships, its cycle time and its WIP at
+//! every factor on the wafer starts, paired by seed with the line as given.
+
+use std::path::Path;
+
+use super::downtime::{Lever, mean_ci, with_base};
+use super::keep_up::{RateRun, RateTrial, rate_jobs};
+use super::{BoxError, Options, setup};
+
+/// What [`load_curve`] runs.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LoadCurve {
+    /// Factors on every product's wafer starts, in the order reported.
+    pub factors: Vec<f64>,
+    /// Lines to compare with the one as given: a name and the levers pulled
+    /// (on top of `base`).
+    pub lines: Vec<(String, Vec<(String, Lever)>)>,
+    /// Seeds per line and factor (`Options::seed` and the next ones).
+    pub seeds: u32,
+    /// Start of the window, hours (`None`: half the horizon).
+    pub from_h: Option<f64>,
+    /// As `KeepUp::slack`, for `RateTrial::keeps_up`.
+    pub slack: f64,
+    /// Levers pulled on every line first, the one as given too.
+    pub base: Vec<(String, Lever)>,
+}
+
+impl Default for LoadCurve {
+    fn default() -> Self {
+        Self {
+            factors: vec![0.85, 0.9, 0.95, 1.0],
+            lines: Vec::new(),
+            seeds: 3,
+            from_h: None,
+            slack: 0.005,
+            base: Vec::new(),
+        }
+    }
+}
+
+impl LoadCurve {
+    /// Returns the value after `f` changed it (the type is `#[non_exhaustive]`).
+    #[must_use]
+    pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+
+/// A mean difference and the half-width of its 95 % interval (`None` with
+/// one seed).
+pub type Paired = (f64, Option<f64>);
+
+/// One line at one factor.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LoadPoint {
+    /// Its runs over the window.
+    pub trial: RateTrial,
+    /// Lots shipped in the window more than the line as given at the same
+    /// factor, paired by seed (`None` for the line as given).
+    pub added_shipped: Option<Paired>,
+    /// Cycle time of the window's lots less than the line as given, hours.
+    pub saved_cycle_time_h: Option<Paired>,
+    /// Lots in the line at the end less than in the line as given.
+    pub saved_wip: Option<Paired>,
+}
+
+/// One line over the factors.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LoadLine {
+    /// Its name (the first line: [`AS_GIVEN`]).
+    pub name: String,
+    /// One point per factor.
+    pub points: Vec<LoadPoint>,
+}
+
+/// The name of the first line of a [`LoadCurves`].
+pub const AS_GIVEN: &str = "as given";
+
+/// What [`load_curve`] found.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LoadCurves {
+    /// The window's start, hours.
+    pub from_h: f64,
+    /// The line as given, then the others in their order.
+    pub lines: Vec<LoadLine>,
+}
+
+/// Runs the line as given and each of `curve.lines` at every factor on the
+/// same seeds (capacity plan and layout as the spec gives them, simulation
+/// only). `progress` sees each line as it ends.
+///
+/// # Errors
+///
+/// A bad factor, name or window, no seed, a lever that changes nothing, or
+/// a failed simulation.
+pub fn load_curve(
+    spec: &Path,
+    opts: &Options,
+    curve: &LoadCurve,
+    progress: &mut dyn FnMut(&LoadLine),
+) -> Result<LoadCurves, BoxError> {
+    if curve.seeds == 0 {
+        return Err("load-curve needs at least one seed".into());
+    }
+    if curve.factors.is_empty() || !curve.factors.iter().all(|f| f.is_finite() && *f > 0.0) {
+        return Err("load-curve needs positive factors".into());
+    }
+    if !(0.0..1.0).contains(&curve.slack) {
+        return Err("load-curve: slack must be in [0, 1)".into());
+    }
+    let mut names = vec![AS_GIVEN];
+    for (name, levers) in &curve.lines {
+        if name.is_empty() || names.contains(&name.as_str()) {
+            return Err(format!("load-curve: line name {name:?} is empty or taken").into());
+        }
+        if levers.is_empty() {
+            return Err(format!("load-curve: line {name:?} pulls no lever").into());
+        }
+        names.push(name);
+    }
+    // every line is set up before the first simulation, so a bad lever shows at once
+    let mut setups = Vec::with_capacity(names.len());
+    for levers in std::iter::once(&[][..]).chain(curve.lines.iter().map(|(_, l)| &l[..])) {
+        let mut s = setup(spec, opts)?;
+        with_base(&mut s, &curve.base)?;
+        with_base(&mut s, levers)?;
+        setups.push(s);
+    }
+    let horizon_h = setups[0].scenario.horizon_h;
+    let from_h = curve.from_h.unwrap_or(0.5 * horizon_h);
+    if !(from_h >= 0.0 && from_h < horizon_h) {
+        return Err(format!("load-curve: the window must start before the horizon ({horizon_h} h)").into());
+    }
+    let jobs: Vec<(f64, u64)> =
+        curve.factors.iter().flat_map(|&f| (0..u64::from(curve.seeds)).map(move |k| (f, opts.seed + k))).collect();
+    let mut lines: Vec<LoadLine> = Vec::with_capacity(names.len());
+    for (name, s) in names.iter().zip(&setups) {
+        let runs = rate_jobs(s, &jobs, from_h)?;
+        let points = curve
+            .factors
+            .iter()
+            .zip(runs.chunks(curve.seeds as usize))
+            .enumerate()
+            .map(|(i, (&f, runs))| {
+                let given = lines.first().map(|g| &g.points[i].trial.runs[..]);
+                let diff = |figure: &dyn Fn(&RateRun, &RateRun) -> Option<f64>| {
+                    let ds: Vec<f64> = given?.iter().zip(runs).filter_map(|(g, r)| figure(g, r)).collect();
+                    let (mean, hw) = mean_ci(&ds);
+                    Some((mean?, hw))
+                };
+                LoadPoint {
+                    added_shipped: diff(&|g, r| Some(r.shipped as f64 - g.shipped as f64)),
+                    saved_cycle_time_h: diff(&|g, r| Some(g.cycle_time_h? - r.cycle_time_h?)),
+                    saved_wip: diff(&|g, r| Some((g.wip_end - r.wip_end) as f64)),
+                    trial: RateTrial::of(f, runs.to_vec(), curve.slack),
+                }
+            })
+            .collect();
+        let line = LoadLine { name: (*name).to_string(), points };
+        progress(&line);
+        lines.push(line);
+    }
+    Ok(LoadCurves { from_h, lines })
+}

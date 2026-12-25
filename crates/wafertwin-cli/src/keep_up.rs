@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use wafertwin_core::{EventKind, Name, Scenario};
+use wafertwin_core::{EventKind, Name};
 
 use super::downtime::{Lever, with_base};
 use super::{BoxError, Options, Setup, clear_of, mean_of, setup, t95};
@@ -108,7 +108,7 @@ pub struct RateTrial {
 }
 
 impl RateTrial {
-    fn of(factor: f64, runs: Vec<RateRun>, slack: f64) -> Self {
+    pub(crate) fn of(factor: f64, runs: Vec<RateRun>, slack: f64) -> Self {
         let (ratio, ci95) = ratio_ci(&runs);
         let least = 1.0 - slack;
         Self { factor, runs, ratio, ci95, keeps_up: ratio >= least, clear: clear_of(ratio, ci95, least) }
@@ -320,28 +320,27 @@ fn search_factor(
 
 /// The runs of one factor on `seeds` seeds from `seed`, in parallel.
 fn rate_runs(s: &Setup, seed: u64, seeds: u32, factor: f64, from_h: f64) -> Result<Vec<RateRun>, BoxError> {
-    let mut products = s.fab.products.clone();
-    for p in &mut products {
-        p.wafer_starts_per_month *= factor;
-    }
-    let scenarios: Vec<Scenario> = (0..u64::from(seeds))
-        .map(|k| {
-            let mut sc = s.scenario.clone();
-            sc.seed = seed + k;
-            sc
-        })
-        .collect();
-    let threads = crate::threads();
-    let mut out = Vec::with_capacity(scenarios.len());
-    for chunk in scenarios.chunks(threads) {
+    let jobs: Vec<(f64, u64)> = (0..u64::from(seeds)).map(|k| (factor, seed + k)).collect();
+    rate_jobs(s, &jobs, from_h)
+}
+
+/// One run per (factor, seed), in parallel, in the order of `jobs`.
+pub(crate) fn rate_jobs(s: &Setup, jobs: &[(f64, u64)], from_h: f64) -> Result<Vec<RateRun>, BoxError> {
+    let mut out = Vec::with_capacity(jobs.len());
+    for chunk in jobs.chunks(crate::threads()) {
         let done: Vec<Result<RateRun, BoxError>> = std::thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|sc| {
-                    let products = &products;
+                .map(|&(factor, seed)| {
                     scope.spawn(move || {
-                        let mut input = s.input(sc);
-                        input.products = products;
+                        let mut products = s.fab.products.clone();
+                        for p in &mut products {
+                            p.wafer_starts_per_month *= factor;
+                        }
+                        let mut scenario = s.scenario.clone();
+                        scenario.seed = seed;
+                        let mut input = s.input(&scenario);
+                        input.products = &products;
                         rate_run(s, input, from_h * 60.0)
                     })
                 })
