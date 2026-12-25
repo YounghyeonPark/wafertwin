@@ -59,8 +59,8 @@ mod keep_up;
 mod load_curve;
 mod pm;
 pub use downtime::{
-    Cause, Combo, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions, Improvement, Lever,
-    Objective, TunedSet, downtime_costs, improve_line, parse_combo,
+    Cause, Combo, ConfirmedSet, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions, Improvement,
+    Lever, Objective, TrimmedSet, TunedSet, downtime_costs, improve_line, parse_combo,
 };
 pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};

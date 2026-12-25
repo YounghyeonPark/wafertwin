@@ -844,6 +844,14 @@ for the rest.
    (planar FE_77/79 pm + implanters' setups) - five halvings -4 +/- 38
    lots, -8 +/- 6 h; the two planar PMs (4) give most of the lots; + EPI_38
    tool (20) is within 27 +/- 31 lots / 14 h of the priced set (42).
+   `improve --confirm-seeds` done 2026-12-25 (no schema change):
+   `ImproveOptions.confirm_seeds` (0 or >= 2, needs greedy),
+   `confirm_greedy` (kept levers stacked on seeds after `seeds`,
+   `greedy_step` shared with the build), `Improvement.confirmed`:
+   `ConfirmedSet` steps (`kept` = clear there), `set()`, `cost()`,
+   `trimmed` (`TrimmedSet` + `lost_*`, only when some but not all hold);
+   py `confirm_seeds=` (tests `improve.rs`). HVLM 0.95: 7 of 7 and 3 of 3
+   confirmed on 20 seeds, set 128 -> 124 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

@@ -20,7 +20,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -228,7 +228,7 @@ own random numbers, so the other tools see the same ones.
                               [--cost [TYPE=]LEVER=C]... [--budget B]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
-                              [--seeds N] [run options]
+                              [--seeds N] [--confirm-seeds M] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -254,7 +254,9 @@ spec's with them, and everything above is measured on it (the next
 bottleneck behind a set already chosen). --objective shipped ranks the gains
 and builds the set by lots shipped more instead of cycle time saved: with
 --release-factor loading the line past what it ships, the capacity a lever
-adds.
+adds. --confirm-seeds M (with --greedy) stacks the kept levers again on the M
+seeds after those, prints which clearly add there too, and what the set
+without the others gains and loses.
 
        wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
                               [--step X] [--tolerance X]
@@ -626,6 +628,9 @@ fn improve(args: &[String]) -> ExitCode {
                 "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
+                "--confirm-seeds" => {
+                    options.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
+                }
                 "--cost" => {
                     let s = v()?;
                     let (key, c) = s.rsplit_once('=').ok_or_else(|| format!("--cost: {s:?} is not [TYPE=]LEVER=C"))?;
@@ -697,11 +702,10 @@ fn improve(args: &[String]) -> ExitCode {
                     h(c.interaction_h, c.interaction_ci95),
                 );
             }
-            for g in &d.greedy {
-                let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
+            let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
+            let step = |what: &str, g: &wafertwin_cli::GreedyStep| {
                 println!(
-                    "greedy {} {}={}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
-                    if g.kept { "kept" } else { "left" },
+                    "{what} {}={}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
                     g.part.0,
                     g.part.1.name(),
                     g.cost.map_or(String::new(), |c| format!(" (cost {c})")),
@@ -712,9 +716,35 @@ fn improve(args: &[String]) -> ExitCode {
                     g.shipped,
                     pm(g.shipped_ci95),
                 );
+            };
+            for g in &d.greedy {
+                step(if g.kept { "greedy kept" } else { "greedy left" }, g);
             }
             if !options.costs.is_empty() {
                 println!("greedy set costs {}", d.greedy_cost());
+            }
+            if let Some(c) = &d.confirmed {
+                for g in &c.steps {
+                    step(if g.kept { "confirmed" } else { "not confirmed" }, g);
+                }
+                let cost = if options.costs.is_empty() { String::new() } else { format!(", cost {}", c.cost()) };
+                println!(
+                    "{} of {} levers confirmed on {} later seeds{cost}",
+                    c.set().len(),
+                    c.steps.len(),
+                    c.baseline.len()
+                );
+                if let Some(t) = &c.trimmed {
+                    println!(
+                        "confirmed ones alone: save {} h, shipped {:+.1}{}; the others would add {} h, {:+.1}{} lots",
+                        h(t.cycle_time_h, t.cycle_time_ci95),
+                        t.shipped,
+                        pm(t.shipped_ci95),
+                        h(t.lost_h, t.lost_ci95),
+                        t.lost_shipped,
+                        pm(t.lost_shipped_ci95),
+                    );
+                }
             }
             if let Some(t) = &d.tuned {
                 let show = |name: &str, x: &wafertwin_cli::Tuned| {

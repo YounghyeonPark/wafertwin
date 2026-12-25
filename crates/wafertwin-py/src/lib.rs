@@ -1455,11 +1455,16 @@ fn downtime(
 /// `base` ("TYPE=LEVER+TYPE=LEVER": pulled first, the line as given is the
 /// spec's with them), `objective` ("cycle_time" or "shipped": what gains are
 /// ranked and the set built by; each greedy step's `added` has both),
+/// `confirm_seeds` (0 or at least 2: the kept levers stacked again on that
+/// many seeds after `seeds`; `confirmed` in the JSON with `baseline`,
+/// `steps` as `greedy`'s, `kept` when the lever clearly adds there too,
+/// `cost` of those and `trimmed`, the set of those alone with `lost`, what
+/// the others would add; null when that is all of them or none),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1477,6 +1482,7 @@ fn improve(
     tolerance: f64,
     base: Option<&str>,
     objective: &str,
+    confirm_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1515,6 +1521,7 @@ fn improve(
         o.budget = budget;
         o.base = base;
         o.objective = objective;
+        o.confirm_seeds = confirm_seeds;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;
@@ -1560,18 +1567,26 @@ fn improve(
                    "runs": runs_js(&c.runs)})
         })
         .collect();
-    let greedy: Vec<Value> = d
-        .greedy
-        .iter()
-        .map(|g| {
-            json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept, "cost": g.cost,
-                   "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95,
-                             "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95},
-                   "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
-                   "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
-                   "runs": runs_js(&g.runs)})
-        })
-        .collect();
+    let step_js = |g: &wafertwin_cli::GreedyStep| {
+        json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept, "cost": g.cost,
+               "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95,
+                         "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95},
+               "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
+               "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+               "runs": runs_js(&g.runs)})
+    };
+    let greedy: Vec<Value> = d.greedy.iter().map(step_js).collect();
+    let confirmed = d.confirmed.as_ref().map(|c| {
+        let trimmed = c.trimmed.as_ref().map(|t| {
+            json!({"cycle_time_h": t.cycle_time_h, "shipped": t.shipped,
+                   "ci95": {"cycle_time_h": t.cycle_time_ci95, "shipped": t.shipped_ci95},
+                   "lost": {"cycle_time_h": t.lost_h, "ci95": t.lost_ci95,
+                            "shipped": t.lost_shipped, "shipped_ci95": t.lost_shipped_ci95},
+                   "runs": runs_js(&t.runs)})
+        });
+        json!({"baseline": runs_js(&c.baseline), "steps": c.steps.iter().map(step_js).collect::<Vec<_>>(),
+               "cost": c.cost(), "trimmed": trimmed})
+    });
     let saved = |x: Option<(f64, Option<f64>)>| json!({"h": x.map(|c| c.0), "ci95": x.and_then(|c| c.1)});
     let tuned = d.tuned.as_ref().map(|t| {
         json!({"given": tuned_js(&t.given), "with_set": tuned_js(&t.with_set),
@@ -1579,7 +1594,7 @@ fn improve(
     });
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
               "gains": gains, "combos": combos, "greedy": greedy,
-              "greedy_cost": d.greedy_cost(), "tuned": tuned})
+              "greedy_cost": d.greedy_cost(), "confirmed": confirmed, "tuned": tuned})
     .to_string())
 }
 

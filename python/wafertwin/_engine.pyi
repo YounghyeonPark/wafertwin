@@ -408,6 +408,7 @@ def improve(
     tolerance: float = 0.05,
     base: str | None = None,
     objective: str = "cycle_time",
+    confirm_seeds: int = 0,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

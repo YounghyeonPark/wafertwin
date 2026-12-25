@@ -276,6 +276,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve --greedy N --confirm-seeds M` (py `confirm_seeds=`,
+  Rust `ImproveOptions.confirm_seeds`, `Improvement.confirmed`,
+  `ConfirmedSet`, `TrimmedSet`): the kept levers stacked again on M later
+  seeds, which of them clearly add there too, and the set of those alone.
+  HVLM at 95 % of the plan: all seven levers of a set hold on 20 seeds.
 - `wafertwin load-curve SPEC --line NAME=TYPE=LEVER+...` (py
   `_engine.load_curve`, Rust `load_curve`, `LoadCurve`, `LoadCurves`,
   `LoadLine`, `LoadPoint`): lines at the same release plans, lots

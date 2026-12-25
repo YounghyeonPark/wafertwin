@@ -810,7 +810,22 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     steps = built["greedy"]
     assert steps and steps[0]["part"] == ["LITHO", "setups:0"] and steps[0]["kept"]
     assert steps[0]["added"]["cycle_time_h"] == pytest.approx(steps[0]["cycle_time_h"])
-    assert d["greedy"] == []
+    assert d["greedy"] == [] and d["confirmed"] is None
+    again = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO"],
+            levers=["setups:0"],
+            seeds=3,
+            greedy=1,
+            confirm_seeds=2,
+            horizon_h=24.0 * 14,
+        )
+    )["confirmed"]
+    assert [r["seed"] for r in again["baseline"]] == [3, 4]
+    assert again["steps"][0]["part"] == ["LITHO", "setups:0"] and again["trimmed"] is None
+    with pytest.raises(ValueError, match="needs the greedy build"):
+        e.improve(str(path), types=["LITHO"], levers=["setups:0"], seeds=1, confirm_seeds=2)
     costed = json.loads(
         e.improve(
             str(path),

@@ -424,3 +424,86 @@ fn the_shipped_objective_ranks_and_builds_by_lots() {
     }
     assert!("fast".parse::<wafertwin_cli::Objective>().is_err());
 }
+
+#[test]
+fn the_greedy_set_is_confirmed_on_later_seeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0)];
+        o.greedy = 3;
+        o.confirm_seeds = 4;
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let c = d.confirmed.as_ref().unwrap();
+    // the kept levers in their order, on the four seeds after the build's three
+    assert_eq!(c.steps.iter().map(|g| g.part.clone()).collect::<Vec<_>>(), d.greedy_set());
+    assert_eq!(c.baseline.iter().map(|r| r.seed).collect::<Vec<_>>(), [3, 4, 5, 6]);
+    let mut set = 0.0;
+    for g in &c.steps {
+        let (added, hw) = (g.added_h.unwrap(), g.added_ci95.unwrap());
+        assert_eq!(g.kept, added > hw);
+        // each on top of all before it, confirmed or not
+        set += added;
+        assert!((g.cycle_time_h.unwrap() - set).abs() < 1e-9);
+    }
+    // the runs are those of the same levers pulled together on those seeds
+    let mut later = opts();
+    later.seed = 3;
+    let combo = ImproveOptions::default().with(|o| {
+        o.combos = vec![d.greedy_set()];
+        o.seeds = 4;
+    });
+    let same = improve_line(&spec, &later, &combo, &mut |_| {}).unwrap();
+    assert_eq!(same.baseline, c.baseline);
+    assert_eq!(same.combos[0].runs, c.steps.last().unwrap().runs);
+    // the build itself is unchanged, and confirming is off by default
+    let mut plain = improve_line(&spec, &opts(), &options.clone().with(|o| o.confirm_seeds = 0), &mut |_| {}).unwrap();
+    assert!(plain.confirmed.is_none());
+    plain.confirmed.clone_from(&d.confirmed);
+    assert_eq!(plain, d);
+    for (n, greedy, what) in [(1, 3, "at least 2 seeds"), (4, 0, "needs the greedy build")] {
+        let bad = options.clone().with(|o| {
+            o.confirm_seeds = n;
+            o.greedy = greedy;
+        });
+        let err = improve_line(&spec, &opts(), &bad, &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains(what), "{err}");
+    }
+}
+
+/// Three later seeds leave some kept levers unconfirmed; the set without
+/// them is run again.
+#[test]
+fn levers_not_confirmed_are_left_out_of_the_trimmed_set() {
+    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut trimmed = 0;
+    for seed in [0, 200, 300] {
+        let mut opts = opts();
+        opts.seed = seed;
+        let options = ImproveOptions::default().with(|o| {
+            o.greedy = 4;
+            o.confirm_seeds = 3;
+        });
+        let d = improve_line(&spec, &opts, &options, &mut |_| {}).unwrap();
+        let Some(c) = d.confirmed else { continue };
+        let all = c.set().len() == c.steps.len() || c.set().is_empty();
+        assert_eq!(c.trimmed.is_none(), all);
+        if let Some(t) = &c.trimmed {
+            trimmed += 1;
+            // what it saves and what it loses add up to the whole set's gain
+            let whole = c.steps.last().unwrap();
+            assert!((t.cycle_time_h.unwrap() + t.lost_h.unwrap() - whole.cycle_time_h.unwrap()).abs() < 1e-9);
+            assert!((t.shipped + t.lost_shipped - whole.shipped).abs() < 1e-9);
+            opts.seed += 3;
+            let combo = ImproveOptions::default().with(|o| {
+                o.combos = vec![c.set()];
+                o.seeds = 3;
+            });
+            let same = improve_line(&spec, &opts, &combo, &mut |_| {}).unwrap();
+            assert_eq!(same.combos[0].runs, t.runs);
+        }
+    }
+    assert!(trimmed > 0);
+}

@@ -490,6 +490,10 @@ pub struct ImproveOptions {
     /// What the gains are ranked and the greedy build kept by (default
     /// cycle time saved).
     pub objective: Objective,
+    /// Runs the greedy set once more on this many seeds after `seeds`
+    /// ([`Improvement::confirmed`]; 0: not, else at least 2): a lever that
+    /// only just passed on the seeds it was chosen on may add nothing.
+    pub confirm_seeds: u32,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by.
@@ -548,6 +552,7 @@ impl Default for ImproveOptions {
             tune: None,
             base: Vec::new(),
             objective: Objective::CycleTime,
+            confirm_seeds: 0,
         }
     }
 }
@@ -596,9 +601,66 @@ pub struct Improvement {
     pub combos: Vec<Combo>,
     /// The greedy build's steps, in the order tried ([`ImproveOptions::greedy`]).
     pub greedy: Vec<GreedyStep>,
+    /// The greedy set on later seeds ([`ImproveOptions::confirm_seeds`];
+    /// `None` too when the build kept nothing).
+    pub confirmed: Option<ConfirmedSet>,
     /// The release-control limit searched with and without the set
     /// ([`ImproveOptions::tune`]).
     pub tuned: Option<TunedSet>,
+}
+
+/// The greedy set on seeds the build did not see.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ConfirmedSet {
+    /// The line as given on these seeds.
+    pub baseline: Vec<Run>,
+    /// The kept levers in the order pulled, each on top of all before it;
+    /// `kept`: it clearly adds here too. One that does not may still help:
+    /// its interval holds 0.
+    pub steps: Vec<GreedyStep>,
+    /// The set of the confirmed levers alone on the same seeds; `None` when
+    /// that is all of them or none.
+    pub trimmed: Option<TrimmedSet>,
+}
+
+impl ConfirmedSet {
+    /// The levers that clearly add on these seeds too, in order.
+    #[must_use]
+    pub fn set(&self) -> Vec<(String, Lever)> {
+        self.steps.iter().filter(|g| g.kept).map(|g| g.part.clone()).collect()
+    }
+
+    /// What they cost together (0 without costs).
+    #[must_use]
+    pub fn cost(&self) -> f64 {
+        self.steps.iter().filter(|g| g.kept).filter_map(|g| g.cost).sum()
+    }
+}
+
+/// A greedy set without the levers that were not confirmed.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct TrimmedSet {
+    /// Mean cycle time as given minus with it, hours (paired by seed).
+    pub cycle_time_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub cycle_time_ci95: Option<f64>,
+    /// Lots shipped with it minus as given.
+    pub shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub shipped_ci95: Option<f64>,
+    /// Mean cycle time with it minus with the whole set, hours: what
+    /// dropping the others costs.
+    pub lost_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub lost_ci95: Option<f64>,
+    /// Lots shipped with the whole set minus with it.
+    pub lost_shipped: f64,
+    /// Half-width of its 95 % interval.
+    pub lost_shipped_ci95: Option<f64>,
+    /// The runs with it, by seed.
+    pub runs: Vec<Run>,
 }
 
 /// The release-control limit on the line as given and with the greedy set.
@@ -924,6 +986,12 @@ pub fn improve_line(
         return Err("no lever applies to the chosen types".into());
     }
     check_costs(options, &tools)?;
+    if options.confirm_seeds > 0 && options.greedy == 0 {
+        return Err("confirming the set needs the greedy build".into());
+    }
+    if options.confirm_seeds == 1 {
+        return Err("confirming the set needs at least 2 seeds".into());
+    }
     if options.tune.is_some() && options.greedy == 0 {
         return Err("tuning the release limit needs the greedy build".into());
     }
@@ -1002,12 +1070,13 @@ pub fn improve_line(
     } else {
         (Vec::new(), Variant::new(s.fab.equipment.clone()))
     };
+    let confirmed = confirm_greedy(&s, opts, options, &greedy)?;
     drop(s);
     let tuned = match &options.tune {
         Some(t) => Some(tune_set(spec, opts, options.seeds, t, &options.base, set)?),
         None => None,
     };
-    Ok(Improvement { baseline, gains, combos, greedy, tuned })
+    Ok(Improvement { baseline, gains, combos, greedy, confirmed, tuned })
 }
 
 /// The release-limit search on the line as given, then with `set`'s parts
@@ -1075,6 +1144,102 @@ fn clearly_positive(d: Option<(f64, Option<f64>)>) -> bool {
     d.is_some_and(|(m, hw)| m > hw.unwrap_or(0.0))
 }
 
+/// A lever's step on top of the set whose runs are `current`; kept when it
+/// clearly adds.
+fn greedy_step(
+    part: (String, Lever),
+    cost: Option<f64>,
+    objective: Objective,
+    baseline: &[Run],
+    current: &[Run],
+    with: Vec<Run>,
+) -> GreedyStep {
+    let added = paired_difference(&with, current, |r| r.cycle_time_h);
+    let added_lots = paired_difference(current, &with, |r| Some(r.shipped as f64));
+    let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
+    let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
+    let kept = clearly_positive(match objective {
+        Objective::CycleTime => added,
+        Objective::Shipped => added_lots,
+    });
+    GreedyStep {
+        part,
+        kept,
+        cost,
+        added_h: added.map(|c| c.0),
+        added_ci95: added.and_then(|c| c.1),
+        added_shipped: added_lots.map_or(0.0, |c| c.0),
+        added_shipped_ci95: added_lots.and_then(|c| c.1),
+        cycle_time_h: ct.map(|c| c.0),
+        cycle_time_ci95: ct.and_then(|c| c.1),
+        shipped: sh.map_or(0.0, |c| c.0),
+        shipped_ci95: sh.and_then(|c| c.1),
+        runs: with,
+    }
+}
+
+/// The kept levers of `greedy` stacked again in their order on the
+/// `confirm_seeds` seeds after the build's, then the clear ones alone.
+fn confirm_greedy(
+    s: &Setup,
+    opts: &Options,
+    options: &ImproveOptions,
+    greedy: &[GreedyStep],
+) -> Result<Option<ConfirmedSet>, BoxError> {
+    let kept: Vec<&GreedyStep> = greedy.iter().filter(|g| g.kept).collect();
+    if options.confirm_seeds == 0 || kept.is_empty() {
+        return Ok(None);
+    }
+    let seed = opts.seed + u64::from(options.seeds);
+    let mut v = Variant::new(s.fab.equipment.clone());
+    let stacked: Vec<Variant> = kept
+        .iter()
+        .map(|g| {
+            pull(s, &mut v, &g.part.0, g.part.1);
+            v.clone()
+        })
+        .collect();
+    let mut runs: Vec<Vec<Run>> = Vec::new();
+    let baseline = run_paired(s, &stacked, seed, options.confirm_seeds, None, &mut |_, _, w| runs.push(w))?;
+    drop(stacked);
+    let steps: Vec<GreedyStep> = kept
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let before = if i == 0 { &baseline } else { &runs[i - 1] };
+            greedy_step(g.part.clone(), g.cost, options.objective, &baseline, before, runs[i].clone())
+        })
+        .collect();
+    let clear = steps.iter().filter(|g| g.kept).count();
+    let trimmed = if clear == 0 || clear == steps.len() {
+        None
+    } else {
+        let mut v = Variant::new(s.fab.equipment.clone());
+        for g in steps.iter().filter(|g| g.kept) {
+            pull(s, &mut v, &g.part.0, g.part.1);
+        }
+        let mut with = Vec::new();
+        run_paired(s, &[v], seed, options.confirm_seeds, Some(&baseline), &mut |_, _, w| with = w)?;
+        let whole = &runs[runs.len() - 1];
+        let ct = paired_difference(&with, &baseline, |r| r.cycle_time_h);
+        let sh = paired_difference(&baseline, &with, |r| Some(r.shipped as f64));
+        let lost = paired_difference(whole, &with, |r| r.cycle_time_h);
+        let lost_lots = paired_difference(&with, whole, |r| Some(r.shipped as f64));
+        Some(TrimmedSet {
+            cycle_time_h: ct.map(|c| c.0),
+            cycle_time_ci95: ct.and_then(|c| c.1),
+            shipped: sh.map_or(0.0, |c| c.0),
+            shipped_ci95: sh.and_then(|c| c.1),
+            lost_h: lost.map(|c| c.0),
+            lost_ci95: lost.and_then(|c| c.1),
+            lost_shipped: lost_lots.map_or(0.0, |c| c.0),
+            lost_shipped_ci95: lost_lots.and_then(|c| c.1),
+            runs: with,
+        })
+    };
+    Ok(Some(ConfirmedSet { baseline, steps, trimmed }))
+}
+
 /// The greedy build: the levers clear alone (`gains`, most first) pulled on
 /// top of the set so far, kept while they clearly add to it.
 fn build_greedy(
@@ -1118,28 +1283,9 @@ fn build_greedy(
         }
         let mut with = Vec::new();
         run_paired(s, std::slice::from_ref(&v), opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
-        let added = paired_difference(&with, &current, |r| r.cycle_time_h);
-        let added_lots = paired_difference(&current, &with, |r| Some(r.shipped as f64));
-        let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
-        let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
-        let keep = clearly_positive(match objective {
-            Objective::CycleTime => added,
-            Objective::Shipped => added_lots,
-        });
-        steps.push(GreedyStep {
-            part: (g.type_id.clone(), g.lever),
-            kept: keep,
-            cost: c,
-            added_h: added.map(|c| c.0),
-            added_ci95: added.and_then(|c| c.1),
-            added_shipped: added_lots.map_or(0.0, |c| c.0),
-            added_shipped_ci95: added_lots.and_then(|c| c.1),
-            cycle_time_h: ct.map(|c| c.0),
-            cycle_time_ci95: ct.and_then(|c| c.1),
-            shipped: sh.map_or(0.0, |c| c.0),
-            shipped_ci95: sh.and_then(|c| c.1),
-            runs: with.clone(),
-        });
+        let step = greedy_step((g.type_id.clone(), g.lever), c, objective, baseline, &current, with.clone());
+        let keep = step.kept;
+        steps.push(step);
         if keep {
             set = v;
             current = with;

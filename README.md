@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1967,9 +1967,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   tool: at 0.95 it adds 69 +/- 31 lots and saves 25 +/- 10 h over the
   setups, and the set of 20 ships as much as the priced one within the
   noise (that has +27 +/- 31 lots and is 14 +/- 5 h faster, for 22
-  more). The Implant_132 tool, kept on the search's seeds, adds nothing
-  clear on the fresh ones (+1 +/- 28 lots, 5 +/- 6 h): a lever that only
-  just passes a greedy step needs a check on other seeds.
+  more). The Implant_132 tool adds nothing clear in this half-year window
+  (+1 +/- 28 lots, 5 +/- 6 h).
+
+  `--confirm-seeds M` (Rust `ImproveOptions.confirm_seeds`,
+  `Improvement.confirmed`: `ConfirmedSet`, `TrimmedSet`; py
+  `confirm_seeds=`) checks a greedy set on seeds it was not chosen on: the
+  kept levers are stacked again in their order on the M seeds after the
+  search's, and a lever is confirmed when what it adds there is clear of 0
+  too. When only some are, the set of those alone runs as well, with what
+  leaving out the others loses. The set by cycle time at 0.95 again, 10
+  seeds to build, 20 to confirm, over the whole year:
+
+  | lever (cost) | build: adds h | later seeds: adds h | later seeds: adds lots |
+  | --- | --- | --- | --- |
+  | Planar_FE_77 PMs x 0.5 (2) | 39.4 +/- 8.5 | 37.5 +/- 4.4 | +188 +/- 28 |
+  | Planar_FE_79 PMs x 0.5 (2) | 37.5 +/- 8.2 | 32.2 +/- 6.2 | +243 +/- 29 |
+  | Implant_128 setups x 0.5 (2) | 12.0 +/- 6.6 | 10.9 +/- 4.3 | +34 +/- 22 |
+  | Implant_132 setups x 0.5 (2) | 10.3 +/- 4.8 | 7.2 +/- 4.4 | +19 +/- 33 |
+  | Implant_91 setups x 0.5 (2) | 8.9 +/- 5.7 | 11.1 +/- 4.0 | +26 +/- 21 |
+  | EPI_38 tool (10) | 14.1 +/- 5.3 | 17.9 +/- 4.0 | +77 +/- 27 |
+  | Implant_132 tool (10) | 5.9 +/- 4.3 | 6.7 +/- 3.5 | +9 +/- 22 |
+  | the set (30) | 128.1 +/- 9.4 | 123.6 +/- 5.2 | +596 +/- 34 |
+
+  All seven hold, the Implant_132 tool too: it saves hours over the year,
+  if few for its cost. So do the three levers of the set by lots (the
+  last, Implant_132 PMs, with +26 +/- 23 lots). Not confirmed does not
+  mean useless: with few seeds the interval is wide, and on the mini fab
+  with 3 the lever that adds most is often not confirmed. Use at least as
+  many seeds as the build, and read what the trimmed set would lose before
+  dropping a lever. `--tune` works on the whole greedy set.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
