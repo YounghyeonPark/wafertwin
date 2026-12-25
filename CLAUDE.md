@@ -839,7 +839,11 @@ for the rest.
    with keep_up; py `lines={name: levers}`; tests `tests/load_curve.rs`;
    mini fab overloaded: the bottleneck is IMPLANT). HVLM 360 d seeds
    300-309: priced - halvings +133 +/- 64 lots at 0.95, +49 +/- 84 at
-   1.0: equal at the full plan only.
+   1.0: equal at the full plan only. Searched at 0.95 2026-12-25 (README;
+   `improve --release-factor 0.95`, checked on seeds 400-419): cost-10 set
+   (planar FE_77/79 pm + implanters' setups) - five halvings -4 +/- 38
+   lots, -8 +/- 6 h; the two planar PMs (4) give most of the lots; + EPI_38
+   tool (20) is within 27 +/- 31 lots / 14 h of the priced set (42).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

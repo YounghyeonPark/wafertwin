@@ -1941,6 +1941,36 @@ Reliability and sensors are part of each equipment type in the fab spec:
   above, holds at the full plan only: weigh sets at the plan the line
   will run.
 
+  Does searching at that plan find a better set? The same ten types,
+  prices and seeds with `improve --release-factor 0.95`, by lots (19 min)
+  and by cycle time (16 min): both take the PMs of Planar_FE_77 and
+  Planar_FE_79 x 0.5 first, as at the full plan. By lots Implant_132 PMs
+  x 0.5 follow (cost 6 in all); by cycle time the setups x 0.5 of
+  Implant_128, 132 and 91 (10), then a tool for EPI_38 (20) and one for
+  Implant_132 (30). `load-curve`, 360 days, last half, 20 fresh seeds
+  (400-419), 14 min, against the line as given:
+
+  | set (cost) | lots at 0.95 | hours saved at 0.95 | lots at 1.00 | hours saved at 1.00 |
+  | --- | --- | --- | --- | --- |
+  | two planar PMs (4) | +310 +/- 39 | 124 +/- 10 | +679 +/- 53 | 221 +/- 8 |
+  | 0.95, by lots (6) | +333 +/- 44 | 138 +/- 10 | +694 +/- 54 | 232 +/- 9 |
+  | five halvings, found at 1.00 (10) | +330 +/- 41 | 155 +/- 9 | +740 +/- 41 | 252 +/- 10 |
+  | 0.95, by cycle time, setups only (10) | +326 +/- 38 | 163 +/- 8 | +701 +/- 55 | 253 +/- 10 |
+  | with the EPI_38 tool (20) | +395 +/- 38 | 188 +/- 10 | +752 +/- 46 | 266 +/- 10 |
+  | with the Implant_132 tool too (30) | +396 +/- 38 | 193 +/- 9 | +746 +/- 44 | 274 +/- 11 |
+  | priced 360-day set (42) | +421 +/- 40 | 202 +/- 9 | +767 +/- 35 | 289 +/- 10 |
+
+  Hardly, for the same money: at 0.95 the set found there is 8 +/- 6 h
+  faster than the five halvings and ships as much (-4 +/- 38 lots); at
+  1.00 the halvings ship 39 +/- 35 lots more. The two planar PMs (4) are
+  most of any set's lots at either plan. What pays next is the EPI_38
+  tool: at 0.95 it adds 69 +/- 31 lots and saves 25 +/- 10 h over the
+  setups, and the set of 20 ships as much as the priced one within the
+  noise (that has +27 +/- 31 lots and is 14 +/- 5 h faster, for 22
+  more). The Implant_132 tool, kept on the search's seeds, adds nothing
+  clear on the fresh ones (+1 +/- 28 lots, 5 +/- 6 h): a lever that only
+  just passes a greedy step needs a check on other seeds.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each
