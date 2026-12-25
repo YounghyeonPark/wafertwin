@@ -316,6 +316,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve --greedy N --cost ... --budgets 4,10,20` (py
+  `budgets=`, Rust `ImproveOptions.budgets`, `Improvement.curve`,
+  `BudgetPoint`, `SetGain`): the set each budget buys, what it gains and
+  adds to the budget before, on the `--confirm-seeds` too.
 - `wafertwin improve --greedy N --confirm-seeds M` (py `confirm_seeds=`,
   Rust `ImproveOptions.confirm_seeds`, `Improvement.confirmed`,
   `ConfirmedSet`, `TrimmedSet`): the kept levers stacked again on M later

@@ -851,7 +851,13 @@ for the rest.
    `ConfirmedSet` steps (`kept` = clear there), `set()`, `cost()`,
    `trimmed` (`TrimmedSet` + `lost_*`, only when some but not all hold);
    py `confirm_seeds=` (tests `improve.rs`). HVLM 0.95: 7 of 7 and 3 of 3
-   confirmed on 20 seeds, set 128 -> 124 h.
+   confirmed on 20 seeds, set 128 -> 124 h. `--budgets` done 2026-12-26
+   (no schema change): `ImproveOptions.budgets` -> `Improvement.curve`
+   (`budget_curve`: `build_greedy` per budget with the shared run cache
+   `Seen`; worse than the budget before -> its set; `SetGain` more_* vs
+   the budget before; confirmed on the confirm seeds), py `budgets=`,
+   `curve` (test `improve.rs` each_budget_*). HVLM 0.95, h saved at 4 /
+   10 / 20 / 30: 70 / 99 / 117 / 124.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
@@ -871,7 +877,7 @@ for the rest.
    `fit.restorations`, fit's, 1; unknown key an error; test `fit.rs`).
    HVLM litho seed 0: PM 9 h no_gain at r 0.5 and 1; r 1 pays at 4/2/1
    h (+0.14/1.76/3.02 % availability), r 0.5 only at 1 h (+1.05 %).
-   Releases about weekly (next ~2026-12-26).
+   Releases about weekly (next ~2027-01-02).
    Bash: never `python -` (hangs; memory). Context done 2026-12-14
    (no schema change): `AlarmContext` + `tools`, `tools_up`, `pm_in_min`
    (`Tool.pm_next`), `lead_h`, `alarm_age_min` (`.with`);

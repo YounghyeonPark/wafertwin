@@ -840,6 +840,23 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     )
     assert [s["part"] for s in costed["greedy"]] == [["LITHO", "setups:0"]]
     assert costed["greedy"][0]["cost"] == 1.0 and costed["greedy_cost"] == 1.0
+    assert costed["curve"] == []
+    curve = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO"],
+            levers=["setups:0"],
+            seeds=3,
+            greedy=2,
+            costs={"setups": 1.0},
+            budgets=[1.0, 0.0],
+            confirm_seeds=2,
+            horizon_h=24.0 * 14,
+        )
+    )["curve"]
+    assert [(p["budget"], p["cost"], p["set"]) for p in curve] == [(0.0, 0.0, []), (1.0, 1.0, [["LITHO", "setups:0"]])]
+    assert curve[1]["gain"]["more"]["cycle_time_h"] == pytest.approx(curve[1]["gain"]["cycle_time_h"])
+    assert [r["seed"] for r in curve[1]["confirmed"]["runs"]] == [3, 4]
     tuned = json.loads(
         e.improve(
             str(path), types=["LITHO"], levers=["setups:0"], seeds=2, greedy=1, tune="workload", horizon_h=24.0 * 14

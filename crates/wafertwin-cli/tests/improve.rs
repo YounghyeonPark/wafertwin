@@ -507,3 +507,62 @@ fn levers_not_confirmed_are_left_out_of_the_trimmed_set() {
     }
     assert!(trimmed > 0);
 }
+
+#[test]
+fn each_budget_gets_the_set_it_buys() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let base = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0)];
+        o.greedy = 4;
+        o.costs = [("tool".to_string(), 10.0), ("setups".to_string(), 1.0)].into();
+        o.confirm_seeds = 2;
+    });
+    let options = base.clone().with(|o| o.budgets = vec![25.0, 0.5, 1.0, 11.0, 1.0]);
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    // in order, each once
+    assert_eq!(d.curve.iter().map(|p| p.budget).collect::<Vec<_>>(), [0.5, 1.0, 11.0, 25.0]);
+    // nothing is affordable: the line as given
+    let first = &d.curve[0];
+    assert!(first.set.is_empty() && first.cost == 0.0);
+    assert_eq!(first.gain.runs, d.baseline);
+    assert_eq!(first.gain.cycle_time_h, Some(0.0));
+    assert_eq!(d.curve[1].set, [("LITHO".to_string(), Lever::Setups(0.0))]);
+    let mut sum = [0.0, 0.0];
+    for p in &d.curve {
+        assert!(p.cost <= p.budget);
+        // never worse than the budget before; the steps add up
+        assert!(p.gain.more_h.unwrap() >= 0.0);
+        for (sum, g) in sum.iter_mut().zip([&p.gain, p.confirmed.as_ref().unwrap()]) {
+            *sum += g.more_h.unwrap();
+            assert!((g.cycle_time_h.unwrap() - *sum).abs() < 1e-9);
+        }
+        assert_eq!(p.confirmed.as_ref().unwrap().runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [3, 4]);
+        // what the build with that budget alone keeps, or the set before
+        let alone = improve_line(&spec, &opts(), &base.clone().with(|o| o.budget = Some(p.budget)), &mut |_| {});
+        let alone = alone.unwrap();
+        if alone.greedy_set() == p.set {
+            if let (Some(c), Some(q)) = (&alone.confirmed, &p.confirmed) {
+                assert_eq!(c.steps.last().unwrap().runs, q.runs);
+            }
+        } else {
+            let ct = alone.greedy.iter().rfind(|g| g.kept).and_then(|g| g.cycle_time_h).unwrap_or(0.0);
+            assert!(ct < p.gain.cycle_time_h.unwrap());
+        }
+    }
+    // the build itself is unchanged
+    let plain = improve_line(&spec, &opts(), &base, &mut |_| {}).unwrap();
+    assert!(plain.curve.is_empty());
+    assert_eq!((plain.greedy, plain.confirmed), (d.greedy, d.confirmed));
+    for (costs, budget, what) in [(false, 1.0, "a budget needs costs"), (true, -1.0, "not finite and at least 0")] {
+        let bad = base.clone().with(|o| {
+            o.budgets = vec![budget];
+            if !costs {
+                o.costs.clear();
+            }
+        });
+        let err = improve_line(&spec, &opts(), &bad, &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains(what), "{err}");
+    }
+}

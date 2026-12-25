@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1997,6 +1997,31 @@ Reliability and sensors are part of each equipment type in the fab spec:
   with 3 the lever that adds most is often not confirmed. Use at least as
   many seeds as the build, and read what the trimmed set would lose before
   dropping a lever. `--tune` works on the whole greedy set.
+
+  `--budgets 4,10,20` (Rust `ImproveOptions.budgets`,
+  `Improvement.curve`: `BudgetPoint`, `SetGain`; py `budgets=[...]`; needs
+  costs) builds a greedy set for each budget too and prints what it gains
+  and what it adds to the budget before, on the build's seeds and, with
+  `--confirm-seeds`, on later ones. Sets already run are not run again; a
+  build that gains less than the budget before keeps that one's set. HVLM
+  at 0.95 of the plan, as above (one search, 37 min), on the 20 later
+  seeds:
+
+  | budget | spent | bought on top | saves h | adds h | per cost | lots | adds lots |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 2 | 2 | Planar_FE_77 PMs x 0.5 | 37.5 +/- 4.4 | 37.5 +/- 4.4 | 18.8 | +188 | +188 +/- 28 |
+  | 4 | 4 | Planar_FE_79 PMs x 0.5 | 69.7 +/- 7.1 | 32.2 +/- 6.2 | 16.1 | +431 | +243 +/- 29 |
+  | 6 | 6 | Implant_128 setups x 0.5 | 80.7 +/- 6.0 | 10.9 +/- 4.3 | 5.5 | +465 | +34 +/- 22 |
+  | 8 | 8 | Implant_132 setups x 0.5 | 87.9 +/- 6.9 | 7.2 +/- 4.4 | 3.6 | +484 | +19 +/- 33 |
+  | 10 | 10 | Implant_91 setups x 0.5 | 99.0 +/- 7.6 | 11.1 +/- 4.0 | 5.6 | +510 | +26 +/- 21 |
+  | 20 | 20 | EPI_38 tool | 116.9 +/- 6.3 | 17.9 +/- 4.0 | 1.8 | +587 | +77 +/- 27 |
+  | 30 | 30 | Implant_132 tool | 123.6 +/- 5.2 | 6.7 +/- 3.5 | 0.7 | +596 | +9 +/- 22 |
+  | 42 | 30 | nothing clear left | 123.6 +/- 5.2 | 0 | | +596 | 0 |
+
+  Two bends: after the planar PMs (4) an hour costs about four times as
+  much, after the EPI_38 tool (20) more than twice as much again and no
+  lots clear of 0 come with it. The sets are greedy, not the best possible
+  for each budget, and the prices are made up: the bends move with them.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
