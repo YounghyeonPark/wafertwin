@@ -2225,7 +2225,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | the same, repairs x 3 | 5,990 | 13.9 +/- 7.0 | +54 | +412 | 27.9 +/- 9.3 | +103 | +1,005 | 18 % |
   | 5, 1, repairs x 3 | 51,386 | -6.2 +/- 18.7 | -8 | +1,447 | 1.5 +/- 20.1 | +78 | +3,754 | 68 % |
 
-  So with strong wear-out about two thirds of the gain is left at the
+  So with strong wear-out 68 to 75 % of the gain is left at the
   workbook's failure rate, and less where the PMs prevent more (the line
   also has less to gain there: 818 h cycle time as given at 336 h, not 985).
   It is gone, within a wide interval, when a repair takes three times as
@@ -2234,7 +2234,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   each further failure comes with 26 h of PM saved and costs 6 h of repair.
   The simulator charges a failure its repair and nothing else: scrap, or
   parts broken with it, would come off the gain. Covering without grace
-  saves 75 to 87 h in every line but the last (9.9 +/- 16.6).
+  saves 75 to 88 h in every line but the last (9.9 +/- 16.6).
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)
