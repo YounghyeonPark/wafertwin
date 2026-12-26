@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve ... --budgets B,.. --price-factors 0.5,2` (py
+  `price_factors=`, Rust `ImproveOptions.price_factors`,
+  `Improvement.prices`, `PriceCase`, `price_shares`): the budgets' sets
+  built again with one kind of lever cheaper or dearer, and under how many
+  of the prices each lever is bought. HVLM: the planar PMs and the
+  implanters' setups hold, EPI_38's PMs or tool are a matter of price.
 - `wafertwin improve --greedy N --levers pm:0.75,pm:0.5,pm:0.25`: several
   factors of one lever are depths of one cut. The greedy build gives a
   type one of them; a deeper one takes the place and the cost of the

@@ -393,6 +393,17 @@ impl Lever {
         }
     }
 
+    /// The lever's name without its factor.
+    #[must_use]
+    pub fn kind(self) -> &'static str {
+        match self {
+            Lever::Tool => "tool",
+            Lever::Setups(_) => "setups",
+            Lever::Repairs(_) => "repairs",
+            Lever::Pm(_) => "pm",
+        }
+    }
+
     /// Whether both change the same thing by a factor: on one type, one
     /// of them is a deeper cut than the other.
     fn same_kind(self, other: Self) -> bool {
@@ -516,6 +527,11 @@ pub struct ImproveOptions {
     /// Builds a greedy set for each of these budgets too
     /// ([`Improvement::curve`]; needs costs): what more money buys.
     pub budgets: Vec<f64>,
+    /// Builds the budgets' sets again with the costs of one kind of lever
+    /// (tools, setups, repairs, PMs) times each of these, one kind at a
+    /// time ([`Improvement::prices`]; needs budgets): which choices hang on
+    /// the prices.
+    pub price_factors: Vec<f64>,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by.
@@ -576,6 +592,7 @@ impl Default for ImproveOptions {
             objective: Objective::CycleTime,
             confirm_seeds: 0,
             budgets: Vec::new(),
+            price_factors: Vec::new(),
         }
     }
 }
@@ -629,9 +646,39 @@ pub struct Improvement {
     pub confirmed: Option<ConfirmedSet>,
     /// The set each of [`ImproveOptions::budgets`] buys, cheapest first.
     pub curve: Vec<BudgetPoint>,
+    /// The same with other prices ([`ImproveOptions::price_factors`]).
+    pub prices: Vec<PriceCase>,
     /// The release-control limit searched with and without the set
     /// ([`ImproveOptions::tune`]).
     pub tuned: Option<TunedSet>,
+}
+
+/// The budgets' sets with one kind of lever dearer or cheaper.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct PriceCase {
+    /// The kind whose costs change: `tool`, `setups`, `repairs` or `pm`.
+    pub kind: String,
+    /// What they are multiplied by.
+    pub factor: f64,
+    /// The set each budget buys at these prices, on the build's seeds only
+    /// (`confirmed` is `None`).
+    pub curve: Vec<BudgetPoint>,
+}
+
+/// How often a lever is bought as the prices change
+/// ([`Improvement::price_shares`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct PriceShare {
+    /// The equipment type.
+    pub type_id: String,
+    /// The lever's kind, at any depth.
+    pub kind: String,
+    /// The prices, as given and changed, under which the set holds it.
+    pub cases: usize,
+    /// Those by lever: its depths, most often first.
+    pub levers: Vec<(Lever, usize)>,
 }
 
 /// What a budget buys: the greedy build under it, or the set of the budget
@@ -819,6 +866,32 @@ impl Improvement {
         parts_of(&set_of(&self.greedy))
     }
 
+    /// For the budget at `i` of the curve, every lever some prices buy and
+    /// under how many of them (as given and each of `prices`), most first.
+    #[must_use]
+    pub fn price_shares(&self, i: usize) -> Vec<PriceShare> {
+        let mut shares: Vec<PriceShare> = Vec::new();
+        let curves = std::iter::once(&self.curve).chain(self.prices.iter().map(|p| &p.curve));
+        for (id, lever) in curves.filter_map(|c| c.get(i)).flat_map(|p| &p.set) {
+            let at = shares.iter().position(|s| &s.type_id == id && s.kind == lever.kind()).unwrap_or_else(|| {
+                let kind = lever.kind().to_string();
+                shares.push(PriceShare { type_id: id.clone(), kind, cases: 0, levers: Vec::new() });
+                shares.len() - 1
+            });
+            let share = &mut shares[at];
+            share.cases += 1;
+            match share.levers.iter_mut().find(|l| l.0 == *lever) {
+                Some(l) => l.1 += 1,
+                None => share.levers.push((*lever, 1)),
+            }
+        }
+        for s in &mut shares {
+            s.levers.sort_by_key(|l| std::cmp::Reverse(l.1));
+        }
+        shares.sort_by_key(|s| std::cmp::Reverse(s.cases));
+        shares
+    }
+
     /// What the greedy build's set costs (0 without costs).
     #[must_use]
     pub fn greedy_cost(&self) -> f64 {
@@ -844,7 +917,8 @@ fn parts_of(set: &[&GreedyStep]) -> Vec<(String, Lever)> {
 }
 
 fn cost_of_set(set: &[&GreedyStep]) -> f64 {
-    set.iter().filter_map(|g| g.cost).sum()
+    // an empty f64 sum is -0.0
+    set.iter().filter_map(|g| g.cost).sum::<f64>() + 0.0
 }
 
 /// `s` with each lever pulled in turn.
@@ -860,7 +934,7 @@ fn pulled(s: &Setup, levers: &[(String, Lever)]) -> Variant {
 /// `KIND` (name with its factor, kind without), the first given.
 fn cost_of(costs: &BTreeMap<String, f64>, id: &str, lever: Lever) -> Option<f64> {
     let name = lever.name();
-    let kind = name.split(':').next().unwrap_or(&name).to_string();
+    let kind = lever.kind().to_string();
     [format!("{id}={name}"), format!("{id}={kind}"), name.clone(), kind].iter().find_map(|k| costs.get(k).copied())
 }
 
@@ -882,6 +956,12 @@ fn check_costs(options: &ImproveOptions, types: &BTreeMap<&str, usize>) -> Resul
     }
     if !options.costs.is_empty() && options.greedy == 0 {
         return Err("costs need the greedy build".into());
+    }
+    if !options.price_factors.is_empty() && options.budgets.is_empty() {
+        return Err("price factors need budgets".into());
+    }
+    if let Some(f) = options.price_factors.iter().find(|f| !f.is_finite() || **f <= 0.0) {
+        return Err(format!("price factor {f} is not finite and above 0").into());
     }
     for &b in options.budget.iter().chain(&options.budgets) {
         if options.costs.is_empty() {
@@ -1197,12 +1277,13 @@ pub fn improve_line(
     let confirmed = confirm_greedy(&s, opts, options, &greedy)?;
     let later = confirmed.as_ref().map(|c| c.baseline.as_slice());
     let curve = budget_curve(&s, opts, options, &baseline, &gains, &mut seen, later)?;
+    let prices = price_cases(&s, opts, options, &baseline, &gains, &mut seen)?;
     drop(s);
     let tuned = match &options.tune {
         Some(t) => Some(tune_set(spec, opts, options.seeds, t, &options.base, set)?),
         None => None,
     };
-    Ok(Improvement { baseline, gains, combos, greedy, confirmed, curve, tuned })
+    Ok(Improvement { baseline, gains, combos, greedy, confirmed, curve, prices, tuned })
 }
 
 /// The release-limit search on the line as given, then with `set`'s parts
@@ -1358,8 +1439,48 @@ fn confirm_greedy(
     Ok(Some(ConfirmedSet { baseline, steps, trimmed }))
 }
 
-/// Runs of the sets tried so far, by their parts in the order pulled.
+/// Runs of the sets tried so far, by [`set_key`].
 type Seen = BTreeMap<Vec<(String, String)>, Vec<Run>>;
+
+/// What tells one set's line from another's: its tools in the order added
+/// (they stand in the line in it), then the cuts, whose order changes
+/// nothing (a set has one of a kind per type), sorted.
+fn set_key(set: &[&Gain]) -> Vec<(String, String)> {
+    let part = |g: &&Gain| (g.type_id.clone(), g.lever.name());
+    let mut cuts: Vec<_> = set.iter().filter(|g| g.lever != Lever::Tool).map(part).collect();
+    cuts.sort();
+    set.iter().filter(|g| g.lever == Lever::Tool).map(part).chain(cuts).collect()
+}
+
+/// The budgets' sets with one kind's costs times each price factor.
+fn price_cases(
+    s: &Setup,
+    opts: &Options,
+    options: &ImproveOptions,
+    baseline: &[Run],
+    gains: &[Gain],
+    seen: &mut Seen,
+) -> Result<Vec<PriceCase>, BoxError> {
+    let mut cases = Vec::new();
+    for kind in ["tool", "setups", "repairs", "pm"] {
+        if !gains.iter().any(|g| g.lever.kind() == kind) {
+            continue;
+        }
+        for &factor in &options.price_factors {
+            let mut priced = options.clone();
+            priced.confirm_seeds = 0;
+            for (key, cost) in &mut priced.costs {
+                let lever = key.split_once('=').map_or(key.as_str(), |(_, l)| l);
+                if lever.split(':').next() == Some(kind) {
+                    *cost *= factor;
+                }
+            }
+            let curve = budget_curve(s, opts, &priced, baseline, gains, seen, None)?;
+            cases.push(PriceCase { kind: kind.into(), factor, curve });
+        }
+    }
+    Ok(cases)
+}
 
 /// The greedy build under each budget, cheapest first; a set that gains less
 /// than the one before gives way to it. `later`: the line as given on the
@@ -1489,7 +1610,7 @@ fn build_greedy(
         if replaces.is_none() {
             trial.push(g);
         }
-        let parts: Vec<(String, String)> = trial.iter().map(|g| (g.type_id.clone(), g.lever.name())).collect();
+        let parts = set_key(&trial);
         let with = if let Some(w) = seen.get(&parts) {
             w.clone()
         } else {

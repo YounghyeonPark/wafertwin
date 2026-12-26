@@ -867,6 +867,14 @@ for the rest.
    HVLM 0.95, x 0.75/0.5/0.25 for 1/2/4: 56 h at 2 (was 37.5), 134.5 h /
    +654 lots at 26 without a tool (was 124 at 30 with two); planar PMs
    past x 0.5 +1.3 +/- 5.1 h; EPI_38 PMs x 0.25 +13.5 h for 4.
+   `--price-factors` done 2026-12-26 (no schema change):
+   `ImproveOptions.price_factors` (needs budgets) -> `Improvement.prices`
+   (`price_cases`: `budget_curve` per kind x factor, no confirming),
+   `price_shares(i)`; `Seen` keyed by `set_key` (tools in order, cuts
+   sorted) (test `improve.rs` the_sets_are_built_again_*). HVLM 7 prices:
+   planar PMs, implanters' setups robust from budget 10, EPI_38 PMs vs
+   tool 3 : 3. Known: greedy can end worse at lower prices (tools x 0.5,
+   budget 10: 94.8 vs 108.1 h for an affordable set already run).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

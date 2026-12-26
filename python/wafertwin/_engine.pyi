@@ -410,6 +410,7 @@ def improve(
     objective: str = "cycle_time",
     confirm_seeds: int = 0,
     budgets: list[float] | None = None,
+    price_factors: list[float] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

@@ -525,7 +525,7 @@ fn each_budget_gets_the_set_it_buys() {
     assert_eq!(d.curve.iter().map(|p| p.budget).collect::<Vec<_>>(), [0.5, 1.0, 11.0, 25.0]);
     // nothing is affordable: the line as given
     let first = &d.curve[0];
-    assert!(first.set.is_empty() && first.cost == 0.0);
+    assert!(first.set.is_empty() && first.cost == 0.0 && first.cost.is_sign_positive());
     assert_eq!(first.gain.runs, d.baseline);
     assert_eq!(first.gain.cycle_time_h, Some(0.0));
     assert_eq!(d.curve[1].set, [("LITHO".to_string(), Lever::Setups(0.0))]);
@@ -628,4 +628,63 @@ fn a_deeper_cut_takes_the_place_of_the_shallower_one() {
     let d = improve_line(&spec, &opts(), &free, &mut |_| {}).unwrap();
     assert_eq!(d.greedy[0].part.1, d.gains[0].lever);
     assert!(d.greedy.windows(2).all(|w| !w[0].kept || w[1].replaces == Some(w[0].part.1)));
+}
+
+#[test]
+fn the_sets_are_built_again_at_other_prices() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let base = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into(), "ETCH".into(), "FURNACE".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Setups(0.5)];
+        o.greedy = 4;
+        o.costs =
+            [("tool".to_string(), 10.0), ("setups:0".to_string(), 4.0), ("LITHO=setups:0.5".to_string(), 1.0)].into();
+        o.budgets = vec![1.0, 14.0];
+        o.confirm_seeds = 2;
+    });
+    let options = base.clone().with(|o| o.price_factors = vec![0.5, 20.0]);
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let cases: Vec<_> = d.prices.iter().map(|p| (p.kind.as_str(), p.factor)).collect();
+    assert_eq!(cases, [("tool", 0.5), ("tool", 20.0), ("setups", 0.5), ("setups", 20.0)]);
+    for p in &d.prices {
+        // the build with these costs given, less the confirming runs
+        let k = |kind: &str| if p.kind == kind { p.factor } else { 1.0 };
+        let alone = base.clone().with(|o| {
+            o.confirm_seeds = 0;
+            o.costs = [
+                ("tool".to_string(), 10.0 * k("tool")),
+                ("setups:0".to_string(), 4.0 * k("setups")),
+                ("LITHO=setups:0.5".to_string(), k("setups")),
+            ]
+            .into();
+        });
+        assert_eq!(improve_line(&spec, &opts(), &alone, &mut |_| {}).unwrap().curve, p.curve);
+    }
+    // setups past every budget
+    assert!(d.prices[3].curve.iter().all(|p| p.set.iter().all(|(_, l)| *l == Lever::Tool)));
+    for (i, b) in d.curve.iter().enumerate() {
+        let shares = d.price_shares(i);
+        assert!(shares.windows(2).all(|w| w[0].cases >= w[1].cases));
+        let mut bought = 0;
+        for s in &shares {
+            assert!(s.cases <= 5);
+            assert_eq!(s.cases, s.levers.iter().map(|l| l.1).sum::<usize>());
+            bought += s.cases;
+        }
+        let all: usize = b.set.len() + d.prices.iter().map(|p| p.curve[i].set.len()).sum::<usize>();
+        assert_eq!(bought, all);
+    }
+    // nothing else changes
+    let plain = improve_line(&spec, &opts(), &base, &mut |_| {}).unwrap();
+    assert_eq!((plain.curve, plain.confirmed, plain.greedy), (d.curve, d.confirmed, d.greedy));
+    assert!(plain.prices.is_empty());
+    for (budgets, factor, what) in [(vec![], 2.0, "need budgets"), (vec![1.0], 0.0, "above 0")] {
+        let bad = base.clone().with(|o| {
+            o.budgets = budgets;
+            o.price_factors = vec![factor];
+        });
+        let err = improve_line(&spec, &opts(), &bad, &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains(what), "{err}");
+    }
 }

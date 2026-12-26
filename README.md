@@ -2058,6 +2058,38 @@ Reliability and sensors are part of each equipment type in the fab spec:
   to x 0.5 is not (2.2 +/- 5.0 h). The prices are made up, and whether a PM
   can be cut to a quarter is not for the simulator to say.
 
+  `--price-factors 0.5,2` (Rust `ImproveOptions.price_factors`,
+  `Improvement.prices`: `PriceCase`, `price_shares`; py
+  `price_factors=[...]`; needs budgets) builds the budgets' sets again with
+  the costs of one kind of lever (tools, setups, repairs, PMs) times each
+  factor, one kind at a time, on the build's seeds, and counts under how
+  many of the prices a lever is bought: what hangs on made-up prices. The
+  study above with tools, setups and PMs at half and double (7 prices, 10
+  seeds, 46 min), bought under how many of 7, at any depth:
+
+  | lever | budget 4 | 10 | 20 | 30 |
+  | --- | --- | --- | --- | --- |
+  | Planar_FE_77 PMs | 7 | 7 | 7 | 7 |
+  | Planar_FE_79 PMs | 6 | 7 | 7 | 7 |
+  | Implant_128 setups | 3 | 7 | 7 | 7 |
+  | Implant_132 setups | 1 | 5 | 6 | 7 |
+  | Implant_91 setups | 0 | 5 | 7 | 7 |
+  | Implant_132 PMs | 0 | 2 | 4 | 5 |
+  | Implant_91 PMs | 0 | 0 | 3 | 4 |
+  | EPI_38 PMs / tool | 0 / 0 | 0 / 0 | 1 / 1 | 3 / 3 |
+  | Implant_128 PMs | 0 | 0 | 2 | 3 |
+  | Planar_FE_77 / 79 tool | 0 / 0 | 1 / 0 | 2 / 0 | 2 / 1 |
+
+  The planar PMs and the implanters' setups are bought at nearly any of
+  these prices from a budget of 10 on; the planar PMs at x 0.5 under 5 of
+  the 7, at x 0.75 when tools are cheap (77), setups are cheap (79) or PMs
+  dear. The PMs of the implanters come and go with the prices, and
+  EPI_38 gets its PMs cut or a second tool, never both: which of the two
+  is a matter of price, not of the line. The counts say what the greedy
+  build picks, not what is best: with tools at half price it buys the
+  Planar_FE_77 tool early and ends at 94.8 h for 10, though the set at the
+  given prices, 108.1 h, costs 10 there too.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each

@@ -19,7 +19,7 @@
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
-//! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
+//! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
@@ -225,7 +225,7 @@ own random numbers, so the other tools see the same ones.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
-                              [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,..]
+                              [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
                               [--seeds N] [--confirm-seeds M] [run options]
@@ -250,7 +250,10 @@ deeper one takes the place and the cost of the shallower when what it saves
 more clearly adds. --budget B skips a lever that would
 spend more than B on the set. --budgets 4,10,20 builds a set for each of
 them too and prints what each gains and what it adds to the one before (on
-the --confirm-seeds too): what more money buys. --tune then searches the release limit (as
+the --confirm-seeds too): what more money buys. --price-factors 0.5,2 builds
+these sets again with the costs of one kind of lever (tools, setups, repairs,
+PMs) times each factor, one kind at a time, and prints per budget under how
+many of the prices each lever is bought. --tune then searches the release limit (as
 wafertwin tune, on the same seeds) on the line as given and with the set;
 the set's limit must ship on each seed what the line as given ships without
 control, less --max-loss (default 0.01) of its mean, so the gain goes to
@@ -658,6 +661,12 @@ fn improve(args: &[String]) -> ExitCode {
                     options.tune.get_or_insert_with(wafertwin_cli::Tuning::default).tolerance =
                         v()?.parse().map_err(|e| format!("--tolerance: {e}"))?;
                 }
+                "--price-factors" => {
+                    options.price_factors = list(v()?)
+                        .iter()
+                        .map(|x| x.parse().map_err(|e| format!("--price-factors {x}: {e}")))
+                        .collect::<Result<_, _>>()?;
+                }
                 "--budgets" => {
                     options.budgets = list(v()?)
                         .iter()
@@ -780,6 +789,32 @@ fn improve(args: &[String]) -> ExitCode {
                 show("search", &p.gain);
                 if let Some(c) = &p.confirmed {
                     show("later seeds", c);
+                }
+            }
+            for p in &d.prices {
+                for b in &p.curve {
+                    let set: Vec<String> = b.set.iter().map(|(t, l)| format!("{t}={}", l.name())).collect();
+                    println!(
+                        "{} costs x {}, budget {} (cost {}): {}; saves {} h, shipped {:+.1}{}",
+                        p.kind,
+                        p.factor,
+                        b.budget,
+                        b.cost,
+                        if set.is_empty() { "nothing".into() } else { set.join("+") },
+                        h(b.gain.cycle_time_h, b.gain.cycle_time_ci95),
+                        b.gain.shipped,
+                        pm(b.gain.shipped_ci95),
+                    );
+                }
+            }
+            if !d.prices.is_empty() {
+                let n = d.prices.len() + 1;
+                for (i, b) in d.curve.iter().enumerate() {
+                    println!("budget {}: bought under how many of {n} prices", b.budget);
+                    for s in d.price_shares(i) {
+                        let depths: Vec<String> = s.levers.iter().map(|(l, k)| format!("{} {k}", l.name())).collect();
+                        println!("  {:>2} of {n}  {} {}: {}", s.cases, s.type_id, s.kind, depths.join(", "));
+                    }
                 }
             }
             if let Some(t) = &d.tuned {

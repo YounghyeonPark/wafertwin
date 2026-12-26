@@ -868,9 +868,16 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
             costs={"setups": 1.0},
             budgets=[1.0, 0.0],
             confirm_seeds=2,
+            price_factors=[2.0],
             horizon_h=24.0 * 14,
         )
-    )["curve"]
+    )
+    assert [(p["kind"], p["factor"]) for p in curve["prices"]] == [("setups", 2.0)]
+    assert [p["set"] for p in curve["prices"][0]["curve"]] == [[], []]
+    assert curve["price_shares"][1]["levers"] == [
+        {"type": "LITHO", "kind": "setups", "cases": 1, "levers": [["setups:0", 1]]}
+    ]
+    curve = curve["curve"]
     assert [(p["budget"], p["cost"], p["set"]) for p in curve] == [(0.0, 0.0, []), (1.0, 1.0, [["LITHO", "setups:0"]])]
     assert curve[1]["gain"]["more"]["cycle_time_h"] == pytest.approx(curve[1]["gain"]["cycle_time_h"])
     assert [r["seed"] for r in curve[1]["confirmed"]["runs"]] == [3, 4]
