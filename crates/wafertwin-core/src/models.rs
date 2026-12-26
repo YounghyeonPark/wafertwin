@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.54.0";
+pub const SCHEMA_VERSION: &str = "0.55.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1092,6 +1092,13 @@ impl Validate for EquipmentType {
             }
         }
         for (i, m) in self.pm.iter().enumerate() {
+            if let Some(name) = m.covers.iter().find(|&c| self.pm.iter().all(|p| &p.name != c)) {
+                Checker::new(path, issues).fail(&format!("pm[{i}].covers"), format!("no pm plan {name:?}"));
+            }
+            if self.covered_pms(i).contains(&i) {
+                Checker::new(path, issues)
+                    .fail(&format!("pm[{i}].covers"), "a pm plan must not cover itself, nor through others".into());
+            }
             if m.at_drift.is_some() && self.drift.is_none() {
                 Checker::new(path, issues).fail(&format!("pm[{i}].at_drift"), "needs the type's drift".into());
             }
@@ -1144,6 +1151,40 @@ impl Validate for SetupChange {
 }
 
 impl EquipmentType {
+    /// The PM plans (by position in `pm`, ascending) whose work plan `plan`
+    /// includes: those it `covers`, and what they cover in turn.
+    pub fn covered_pms(&self, plan: usize) -> Vec<usize> {
+        let mut covered = vec![false; self.pm.len()];
+        let mut open = vec![plan];
+        while let Some(p) = open.pop() {
+            for (i, m) in self.pm.iter().enumerate() {
+                if !covered[i] && self.pm[p].covers.contains(&m.name) {
+                    covered[i] = true;
+                    open.push(i);
+                }
+            }
+        }
+        (0..covered.len()).filter(|&i| covered[i]).collect()
+    }
+
+    /// Keeps the PM plans `keep` answers true for; the others go from the
+    /// lists of those that cover them too, whose own plans stay covered.
+    pub fn retain_pm(&mut self, keep: impl Fn(&Maintenance) -> bool) {
+        let covers: Vec<Vec<String>> = (0..self.pm.len())
+            .map(|i| {
+                if self.pm[i].covers.iter().all(|c| self.pm.iter().all(|m| &m.name != c || keep(m))) {
+                    return self.pm[i].covers.clone();
+                }
+                let covered = self.covered_pms(i).into_iter().map(|c| &self.pm[c]);
+                covered.filter(|m| keep(m)).map(|m| m.name.clone()).collect()
+            })
+            .collect();
+        for (m, c) in self.pm.iter_mut().zip(covers) {
+            m.covers = c;
+        }
+        self.pm.retain(|m| keep(m));
+    }
+
     /// Minutes to change a tool from setup state `from` to `to`: the entry for
     /// exactly this change, else the one from any state, else `default`.
     pub fn setup_min(&self, from: Option<&str>, to: &str, default: f64) -> f64 {
@@ -1206,6 +1247,9 @@ pub struct Maintenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1))]
     pub restoration: Option<f64>,
+    /// Names of the type's plans whose work this PM includes, and what those cover in turn: they start their interval again with it, and one due at the same time is not done apart. The PM's own duration and restoration stand for all of it. The capacity plan counts the PMs as if apart
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<String>,
 }
 
 impl Maintenance {

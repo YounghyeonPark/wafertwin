@@ -846,6 +846,36 @@ fn merged_pms_stop_the_tool_less_often() {
 }
 
 #[test]
+fn a_long_pm_that_covers_the_short_ones_saves_some_of_them() {
+    assert_eq!("cover".parse::<Lever>(), Ok(Lever::Cover));
+    assert_eq!(Lever::Cover.name(), "cover");
+    let dir = tempfile::tempdir().unwrap();
+    let mut pm = json!([{"name": "weekly", "every_h": 56.0, "duration_h": 8.0},
+                        {"name": "monthly", "every_h": 110.0, "duration_h": 12.0}]);
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.levers = vec![Lever::Cover];
+        o.seeds = 4;
+    });
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let by_lever = improve_line(&etch_pm(dir.path(), "two.json", pm.clone(), None), &o, &options, &mut |_| {}).unwrap();
+    let g = &by_lever.gains[0];
+    assert!(g.cycle_time_h.unwrap() > 0.0, "{g:?}");
+    // a spec that says so runs the same, and leaves the lever nothing to do
+    pm[1]["covers"] = json!(["weekly"]);
+    let spec = etch_pm(dir.path(), "covers.json", pm, None);
+    let err = improve_line(&spec, &o, &options, &mut |_| {}).unwrap_err();
+    assert!(err.to_string().contains("no lever applies"));
+    let options = options.with(|o| o.levers = vec![Lever::Tool]);
+    let by_spec = improve_line(&spec, &o, &options, &mut |_| {}).unwrap();
+    let mean =
+        |runs: &[wafertwin_cli::Run]| runs.iter().map(|r| r.cycle_time_h.unwrap()).sum::<f64>() / runs.len() as f64;
+    let given = mean(&by_lever.baseline) - mean(&by_spec.baseline);
+    assert!((given - g.cycle_time_h.unwrap()).abs() < 1e-9);
+}
+
+#[test]
 fn refining_takes_back_levers_the_later_ones_made_needless() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2154,6 +2154,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   question to ask of a PM plan is what the monthly PM repeats of the weekly
   one, not how to line them up. The workbooks do not say; the import takes
   the plans as separate work.
+
+  Which plan repeats which is said plan by plan: `covers` in a PM plan
+  (schema 0.55.0) names the type's plans whose work it includes, and what
+  those cover comes with them. A covered plan starts its interval again
+  with the PM that covers it, however early that is, and one due at the
+  same time is left out; the longer PM's own duration and restoration stand
+  for the stop. The capacity plan still counts the PMs as if apart, so the
+  tool counts stay. The lever `cover` (Rust `Lever::Cover`) lets every PM of
+  a type cover its shorter ones; `split` leaves a plan that covers others
+  whole. The same line and plan, 20 seeds, differences from PMs that cover
+  nothing (WK, MN, QT: the weekly, monthly and quarterly plan):
+
+  | covers | the two planar types: saves h | lots | all types: saves h | lots |
+  | --- | --- | --- | --- | --- |
+  | MN: WK | 13.6 +/- 2.8 | +92 +/- 24 | 32.5 +/- 4.9 | +148 +/- 30 |
+  | QT: MN | 26.0 +/- 3.9 | +190 +/- 31 | 50.1 +/- 4.6 | +289 +/- 33 |
+  | both | 37.9 +/- 5.5 | +285 +/- 41 | 84.6 +/- 5.0 | +449 +/- 29 |
+
+  The quarterly plan is the one to ask about first: it stands in for a
+  monthly PM of half its length every time, while a monthly one only pushes
+  the weekly ones back by the part of a week since the last. `pm_merge` adds
+  nothing to "both": no shorter plan is left to join. The gains hold only if
+  the longer PM really does the shorter one's work; the workbooks do not say
+  so, and the import sets no `covers`.
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

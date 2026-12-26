@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.54.0"
+SCHEMA_VERSION = "0.55.0"
 
 
 class _Model(BaseModel):
@@ -373,6 +373,12 @@ class Maintenance(_Model):
         description="Imperfect maintenance (Kijima type I): the PM takes this share off the tool's virtual age, and the"
         " next failure is drawn given the age left (1 = as good as new; not with as_good_as_new)",
     )
+    covers: list[str] = Field(
+        default_factory=list,
+        description="Names of the type's plans whose work this PM includes, and what those cover in turn: they start"
+        " their interval again with it, and one due at the same time is not done apart. The PM's own duration and"
+        " restoration stand for all of it. The capacity plan counts the PMs as if apart",
+    )
 
     @model_validator(mode="after")
     def _one_interval(self) -> Maintenance:
@@ -537,6 +543,19 @@ class EquipmentType(_Model):
                     )
         if self.drift is None and any(m.at_drift is not None for m in self.pm):
             raise ValueError("a pm plan's at_drift needs the type's drift")
+        covers: dict[str, set[str]] = {}
+        for m in self.pm:
+            covers.setdefault(m.name, set()).update(m.covers)
+        for name, covered in covers.items():
+            if unknown := covered - covers.keys():
+                raise ValueError(f"pm plan {name!r} covers {min(unknown)!r}: no such plan")
+            seen, todo = set(), list(covered)
+            while todo:
+                if (c := todo.pop()) not in seen:
+                    seen.add(c)
+                    todo += covers[c]
+            if name in seen:
+                raise ValueError(f"pm plan {name!r} must not cover itself, nor through others")
         linked = self.drift.sensor if self.drift is not None else None
         if any(s.id == linked and s.aging_per_day != 0 for s in self.sensors):
             raise ValueError(f"sensor {linked!r} ages with the drift: leave its aging_per_day 0")

@@ -206,16 +206,11 @@ pub struct PmTuned {
 /// plans dropped); `None` when a plan would no longer outlast its duration.
 pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
     let mut out = eq.clone();
-    let mut plans = Vec::with_capacity(eq.pm.len());
-    for m in &eq.pm {
-        if m.every_h.is_none() && m.every_wafers.is_none() {
-            plans.push(m.clone()); // due on drift
-            continue;
-        }
-        if factor == 0.0 {
-            continue;
-        }
-        let mut m = m.clone();
+    if factor == 0.0 {
+        out.retain_pm(|m| m.every_h.is_none() && m.every_wafers.is_none());
+        return Some(out);
+    }
+    for m in &mut out.pm {
         if let Some(h) = m.every_h {
             let every = h * factor;
             if m.duration_h + m.duration_offset_h >= every {
@@ -226,9 +221,7 @@ pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
         if let Some(w) = m.every_wafers {
             m.every_wafers = Some(((f64::from(w) * factor).round() as u32).max(1));
         }
-        plans.push(m);
     }
-    out.pm = plans;
     Some(out)
 }
 

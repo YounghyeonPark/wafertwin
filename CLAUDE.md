@@ -909,6 +909,18 @@ for the rest.
    (tests `improve.rs` refining_*). HVLM 0.95, refined - greedy on 20
    later seeds: budget 10 -3.9 +/- 3.5 h (cost 9), 20 +7.4 +/- 5.2 h /
    +48 lots, 30 no change.
+   Covering PMs done 2026-12-27, schema 0.55.0: `Maintenance.covers` (names;
+   transitive via `EquipmentType::covered_pms`; unknown names and cycles
+   rejected, Rust and pydantic; `EquipmentType::retain_pm` drops plans and
+   hands on covers, used by `scale_pm` and `downtime`). Sim: `Tool.covers`,
+   `drop_covered` before a stop (a covering plan due at this very minute
+   counts as due), covered plans' counters / `restart_calendar` at the
+   stop's start, taken out of merged stops; own restoration only; capacity
+   counts apart. `Lever::Cover` (`cover`, by duration_h; None when nothing
+   new), split leaves covering plans whole (tests `merge.rs` *cover*,
+   `improve.rs` a_long_pm_that_covers_*). HVLM 0.95, 20 seeds: MN covers WK
+   pair 13.6 / all 32.5 h, QT covers MN 26.0 / 50.1, both 37.9 / 84.6 h
+   (+449 lots); a merge window adds nothing to both.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

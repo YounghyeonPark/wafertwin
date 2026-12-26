@@ -1,4 +1,5 @@
-//! PMs done together in one stop (`EquipmentType::pm_merge`) on one tool.
+//! PMs done together in one stop (`EquipmentType::pm_merge`) or including
+//! each other's work (`Maintenance::covers`) on one tool.
 
 use std::collections::BTreeMap;
 
@@ -141,4 +142,65 @@ fn a_merge_is_checked() {
         let t = json!({"id": "T", "name": "T", "footprint_m": [2.0, 3.0], "pm_merge": bad});
         assert!(from_value::<EquipmentType>(t).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_covered_plan_counts_from_the_pm_that_covers_it() {
+    let pm = |covers: Value| {
+        json!({"pm": [{"name": "short", "every_h": 48.0, "duration_h": 4.0},
+            {"name": "long", "every_h": 120.0, "duration_h": 10.0, "covers": covers}]})
+    };
+    let apart = stops(&simulate(pm(json!([])), false));
+    near(&apart[..5], &[(48.0, 4.0), (96.0, 4.0), (120.0, 10.0), (144.0, 4.0), (192.0, 4.0)]);
+    let covered = stops(&simulate(pm(json!(["short"])), false));
+    near(&covered[..5], &[(48.0, 4.0), (96.0, 4.0), (120.0, 10.0), (168.0, 4.0), (216.0, 4.0)]);
+}
+
+#[test]
+fn a_covered_plan_due_at_the_same_time_is_left_out() {
+    // whichever plan comes first, and through one in between
+    let short = json!({"name": "short", "every_h": 30.0, "duration_h": 2.0});
+    let mid = json!({"name": "mid", "every_h": 60.0, "duration_h": 4.0, "covers": ["short"]});
+    let long = json!({"name": "long", "every_h": 120.0, "duration_h": 9.0, "covers": ["mid"]});
+    let want = [(30.0, 2.0), (60.0, 4.0), (90.0, 2.0), (120.0, 9.0), (150.0, 2.0), (180.0, 4.0), (210.0, 2.0)];
+    for pm in [json!([short, mid, long]), json!([long, mid, short])] {
+        near(&stops(&simulate(json!({"pm": pm}), false))[..7], &want);
+    }
+}
+
+#[test]
+fn covered_wafer_counters_start_again() {
+    let pm = json!([{"name": "a", "every_wafers": 500, "duration_h": 5.0},
+        {"name": "b", "every_wafers": 1250, "duration_h": 8.0, "covers": ["a"]}]);
+    let lengths: Vec<f64> = stops(&simulate(json!({"pm": pm}), false)).iter().map(|s| s.1.round()).collect();
+    assert_eq!(lengths[..5], [5.0, 5.0, 8.0, 5.0, 5.0]);
+}
+
+#[test]
+fn a_covered_plan_adds_nothing_to_a_merged_stop() {
+    let pm = json!([{"name": "short", "every_h": 110.0, "duration_h": 3.0},
+        {"name": "long", "every_h": 100.0, "duration_h": 8.0, "covers": ["short"]}]);
+    let merged = stops(&simulate(json!({"pm": pm, "pm_merge": {"window": 0.2}}), false));
+    near(&merged, &[(100.0, 8.0), (200.0, 8.0)]);
+}
+
+#[test]
+fn covers_are_checked() {
+    let a = |covers: Value| json!({"name": "a", "every_h": 50.0, "duration_h": 3.0, "covers": covers});
+    let b = json!({"name": "b", "every_h": 90.0, "duration_h": 5.0, "covers": ["a"]});
+    let of =
+        |pm: Value| from_value::<EquipmentType>(json!({"id": "T", "name": "T", "footprint_m": [2.0, 3.0], "pm": pm}));
+    let mut t = of(json!([a(json!([])), b])).unwrap();
+    for bad in [json!([a(json!(["a"]))]), json!([a(json!(["c"]))]), json!([a(json!(["b"])), b])] {
+        assert!(of(bad.clone()).is_err(), "{bad}");
+    }
+    // a plan taken out hands on what it covers
+    let c: EquipmentType =
+        of(json!([a(json!([])), b, {"name": "c", "every_h": 200.0, "duration_h": 9.0, "covers": ["b"]}])).unwrap();
+    assert_eq!(c.covered_pms(2), [0, 1]);
+    let mut less = c.clone();
+    less.retain_pm(|m| m.name != "b");
+    assert_eq!(less.pm[1].covers, ["a"]);
+    t.retain_pm(|m| m.name != "a");
+    assert!(t.pm[0].covers.is_empty());
 }

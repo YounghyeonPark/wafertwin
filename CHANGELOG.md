@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- PMs that include others (schema 0.55.0): `Maintenance.covers` names the
+  plans whose work a PM does too; they count their interval from it. Lever
+  `cover` in `improve`, `load-curve` and `keep-up`. Without it nothing
+  changes. HVLM, all types: 85 h and 449 lots if the quarterly PM covers the
+  monthly one and that the weekly one, 50 h of it from the quarterly.
 - `improve ... --greedy N --refine M` (py `refine=`, `refined`): up to M
   changes to the finished set: levers out or cut back where that does not
   clearly lose, then others added or traded in where that clearly gains.

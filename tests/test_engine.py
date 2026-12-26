@@ -1600,6 +1600,32 @@ def test_pms_due_soon_join_in_one_stop(tmp_path):
     assert gains["merge:0.2:5"] > 0.0
 
 
+def test_a_pm_that_covers_another(tmp_path):
+    """``Maintenance.covers`` from the pydantic model to the simulator."""
+    from wafertwin.core import EquipmentType
+
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    etch = next(e for e in spec["equipment"] if e["id"] == "ETCH")
+    weekly = {"name": "weekly", "every_h": 56.0, "duration_h": 8.0}
+    monthly = {"name": "monthly", "every_h": 110.0, "duration_h": 12.0, "covers": ["weekly"]}
+    for bad, what in [(["nope"], "no such plan"), (["monthly"], "must not cover itself")]:
+        with pytest.raises(ValueError, match=what):
+            EquipmentType(**{**etch, "pm": [weekly, {**monthly, "covers": bad}]})
+    with pytest.raises(ValueError, match="must not cover itself"):
+        EquipmentType(**{**etch, "pm": [{**weekly, "covers": ["monthly"]}, monthly]})
+    covering = EquipmentType(**{**etch, "pm": [weekly, monthly]})
+    etch.update(json.loads(covering.model_dump_json(exclude_none=True)))
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    e = importlib.import_module("wafertwin._engine")
+    with pytest.raises(ValueError, match="no lever applies"):
+        e.improve(str(path), types=["ETCH"], levers=["cover"], seeds=1)
+    etch["pm"] = [weekly, {k: v for k, v in monthly.items() if k != "covers"}]
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    d = json.loads(e.improve(str(path), types=["ETCH"], levers=["cover"], seeds=2, horizon_h=1440.0))
+    assert d["gains"][0]["cycle_time_h"] > 0.0
+
+
 def test_improve_refines_the_greedy_set(tmp_path):
     """The halved setups go for the tool the budget could not pay beside them."""
     spec = json.loads(SPEC.read_text(encoding="utf-8"))

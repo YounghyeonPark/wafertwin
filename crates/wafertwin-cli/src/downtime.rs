@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use wafertwin_core::{EquipmentType, Layout, PmMerge, Route, Scenario, SetupChange, ToolGroup};
+use wafertwin_core::{EquipmentType, Layout, Maintenance, PmMerge, Route, Scenario, SetupChange, ToolGroup};
 use wafertwin_numeric::math;
 
 use super::{
@@ -51,7 +51,7 @@ impl Cause {
         let mut out = eq.clone();
         match self {
             Cause::Pm => {
-                out.pm.retain(|m| m.every_h.is_none() && m.every_wafers.is_none());
+                out.retain_pm(|m| m.every_h.is_none() && m.every_wafers.is_none());
                 (out.pm.len() < eq.pm.len()).then_some(out)
             }
             Cause::Failures => {
@@ -367,7 +367,7 @@ fn run_paired(
 /// An improvement [`improve_line`] tries on an equipment type (parsed from
 /// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5;
 /// `split:N` or `split:N:H`, without them in 2; `merge:W` or `merge:W:H`,
-/// without them 0.2 and 0).
+/// without them 0.2 and 0; `cover`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Lever {
@@ -386,7 +386,8 @@ pub enum Lever {
     /// time per hour or wafer, plus `extra_h` hours for each part (cooling
     /// down, requalifying). A `restoration` is shared out so that the parts
     /// in a row restore what the whole does. PMs that renew the tool
-    /// (`as_good_as_new`, a restoration of 1) or are due by drift stay whole,
+    /// (`as_good_as_new`, a restoration of 1), cover others (a part does not
+    /// do all their work) or are due by drift stay whole,
     /// and a type with process drift has nothing to split: any of its PMs
     /// restarts the drift, so shorter ones would come free.
     Split {
@@ -406,6 +407,11 @@ pub enum Lever {
         /// Hours each PM that joins another saves.
         saved_h: f64,
     },
+    /// Every PM includes the work of the type's shorter ones
+    /// (`Maintenance::covers`, by `duration_h`): they start their interval
+    /// again with it. What a plan covers already stays. For types with PMs
+    /// of different lengths; plans due by drift are left out.
+    Cover,
 }
 
 impl Lever {
@@ -420,6 +426,7 @@ impl Lever {
             Lever::Split { parts, extra_h: 0.0 } => format!("split:{parts}"),
             Lever::Split { parts, extra_h } => format!("split:{parts}:{extra_h}"),
             Lever::Merge { window, saved_h } => format!("merge:{window}:{saved_h}"),
+            Lever::Cover => "cover".into(),
         }
     }
 
@@ -433,6 +440,7 @@ impl Lever {
             Lever::Pm(_) => "pm",
             Lever::Split { .. } => "split",
             Lever::Merge { .. } => "merge",
+            Lever::Cover => "cover",
         }
     }
 
@@ -448,11 +456,11 @@ impl Lever {
         matches!(self, Lever::Merge { .. }) || self.factor() < held.factor()
     }
 
-    /// The factor on times, a split's on each PM (a tool more and a merge
-    /// have none).
+    /// The factor on times, a split's on each PM (a tool more, a merge and
+    /// covering have none).
     fn factor(self) -> Option<f64> {
         match self {
-            Lever::Tool | Lever::Merge { .. } => None,
+            Lever::Tool | Lever::Merge { .. } | Lever::Cover => None,
             Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
             Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
@@ -490,7 +498,8 @@ impl Lever {
                     return None;
                 }
                 let mut any = false;
-                for m in out.pm.iter_mut().filter(|m| m.at_drift.is_none() && m.restored_share() < 1.0) {
+                let whole = |m: &Maintenance| m.at_drift.is_some() || m.restored_share() >= 1.0 || !m.covers.is_empty();
+                for m in out.pm.iter_mut().filter(|m| !whole(m)) {
                     let mut share = 1.0 / f64::from(parts);
                     if let Some(w) = m.every_wafers {
                         // a counter in whole wafers: the part takes its share of it
@@ -515,6 +524,24 @@ impl Lever {
                 }
                 out.pm_merge = Some(PmMerge::new(window, saved_h));
             }
+            Lever::Cover => {
+                for (i, m) in eq.pm.iter().enumerate().filter(|(_, m)| m.at_drift.is_none()) {
+                    let covered = eq.covered_pms(i);
+                    for (k, shorter) in eq.pm.iter().enumerate() {
+                        // not one that covers it, else they would go round
+                        let new = shorter.duration_h < m.duration_h
+                            && shorter.at_drift.is_none()
+                            && !covered.contains(&k)
+                            && !eq.covered_pms(k).contains(&i);
+                        if new && !out.pm[i].covers.contains(&shorter.name) {
+                            out.pm[i].covers.push(shorter.name.clone());
+                        }
+                    }
+                }
+                if out == *eq || (0..out.pm.len()).any(|i| out.covered_pms(i).contains(&i)) {
+                    return None;
+                }
+            }
         }
         Some(out)
     }
@@ -525,10 +552,14 @@ impl std::str::FromStr for Lever {
 
     /// `tool`, `setups`, `repairs`, `pm` with `:F` (without: times 0.5), or
     /// `split` with `:N` and `:N:H` (without: in 2, no hours more), or
-    /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved).
+    /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved),
+    /// or `cover`.
     fn from_str(s: &str) -> Result<Self, String> {
         if s == "tool" {
             return Ok(Lever::Tool);
+        }
+        if s == "cover" {
+            return Ok(Lever::Cover);
         }
         if s == "split" || s.starts_with("split:") {
             let mut fields = s.split(':').skip(1);
@@ -560,7 +591,7 @@ impl std::str::FromStr for Lever {
             "pm" => Lever::Pm(f),
             _ => {
                 return Err(format!(
-                    "{s:?} is not tool, setups, repairs or pm (with :F), split (:N:H) or merge (:W:H)"
+                    "{s:?} is not tool, cover, setups, repairs or pm (with :F), split (:N:H) or merge (:W:H)"
                 ));
             }
         };
@@ -624,7 +655,7 @@ pub struct ImproveOptions {
     /// ([`Improvement::curve`]; needs costs): what more money buys.
     pub budgets: Vec<f64>,
     /// Builds the budgets' sets again with the costs of one kind of lever
-    /// (tools, setups, repairs, PMs, splits, merges) times each of these, one kind at a
+    /// (tools, setups, repairs, PMs, splits, merges, covering) times each of these, one kind at a
     /// time ([`Improvement::prices`]; needs budgets): which choices hang on
     /// the prices.
     pub price_factors: Vec<f64>,
@@ -1105,7 +1136,7 @@ fn check_costs(options: &ImproveOptions, types: &BTreeMap<&str, usize>) -> Resul
                 return Err(format!("cost {key}: {t} is not an equipment type in the line").into());
             }
         }
-        if !["tool", "setups", "repairs", "pm", "split", "merge"].contains(&lever) {
+        if !["tool", "setups", "repairs", "pm", "split", "merge", "cover"].contains(&lever) {
             lever.parse::<Lever>().map_err(|e| format!("cost {key}: {e}"))?;
         }
         if !cost.is_finite() || cost < 0.0 {
@@ -1206,7 +1237,7 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
             }
             any
         }
-        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } => {
+        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } | Lever::Cover => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true
@@ -1638,7 +1669,7 @@ fn set_key(set: &[(String, Lever)]) -> SetKey {
 /// the gains have.
 fn priced(options: &ImproveOptions, gains: &[Gain]) -> Vec<(&'static str, f64, ImproveOptions)> {
     let mut cases = Vec::new();
-    for kind in ["tool", "setups", "repairs", "pm", "split", "merge"] {
+    for kind in ["tool", "setups", "repairs", "pm", "split", "merge", "cover"] {
         if !gains.iter().any(|g| g.lever.kind() == kind) {
             continue;
         }

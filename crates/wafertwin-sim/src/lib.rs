@@ -655,6 +655,8 @@ struct Tool<'a> {
     job: Option<Job>,
     /// PM plans of the equipment type.
     pm: &'a [Maintenance],
+    /// The plans each one covers (`Maintenance::covers`); empty when none does.
+    covers: Vec<Vec<usize>>,
     /// Plans due and not started, oldest first.
     pm_due: VecDeque<usize>,
     in_pm: bool,
@@ -1381,6 +1383,12 @@ impl<'a> Sim<'a> {
                     epoch: 0,
                     job: None,
                     pm,
+                    covers: match eq {
+                        Some(e) if pm.iter().any(|m| !m.covers.is_empty()) => {
+                            (0..pm.len()).map(|p| e.covered_pms(p)).collect()
+                        }
+                        _ => Vec::new(),
+                    },
                     pm_due: VecDeque::new(),
                     in_pm: false,
                     fail_after_pm: false,
@@ -3648,6 +3656,31 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Before a PM starts: due plans that another due one covers are left to
+    /// it, one that falls due at this very minute included.
+    fn drop_covered(&mut self, tool: usize, now: f64) {
+        let tl = &self.tools[tool];
+        for plan in 0..tl.covers.len() {
+            let tl = &self.tools[tool];
+            if tl.pm_next[plan] <= now && tl.covers[plan].iter().any(|c| tl.pm_due.contains(c)) {
+                self.restart_calendar(tool, plan, now);
+                self.pm_due(tool, plan);
+            }
+        }
+        let tl = &mut self.tools[tool];
+        let covered: Vec<usize> = tl.pm_due.iter().flat_map(|&p| tl.covers.get(p)).flatten().copied().collect();
+        tl.pm_due.retain(|p| !covered.contains(p));
+    }
+
+    /// A time-based plan done before its time: its next interval counts from now.
+    fn restart_calendar(&mut self, tool: usize, plan: usize, now: f64) {
+        if let Some(every) = self.tools[tool].pm[plan].every_h {
+            let next = now + every * 60.0;
+            self.tools[tool].pm_next[plan] = next;
+            self.at(next, Action::PmDue { tool, plan });
+        }
+    }
+
     /// The plans that join `first` in one stop (`EquipmentType::pm_merge`):
     /// the due ones, and those within the window of falling due that take no
     /// longer than the longest due one (a long PM done early for a short one
@@ -3670,17 +3703,12 @@ impl<'a> Sim<'a> {
                 _ => continue,
             };
             if left <= merge.window {
-                early.push((plan, m.every_h));
+                early.push(plan);
             }
         }
-        for (plan, every_h) in early {
+        for plan in early {
             plans.push(plan);
-            if let Some(every) = every_h {
-                // done early: its calendar starts again from here
-                let next = now + every * 60.0;
-                self.tools[tool].pm_next[plan] = next;
-                self.at(next, Action::PmDue { tool, plan });
-            }
+            self.restart_calendar(tool, plan, now);
         }
         plans
     }
@@ -3688,11 +3716,20 @@ impl<'a> Sim<'a> {
     /// Starts the oldest due PM on a tool that is neither free nor busy, with
     /// the plans that join it; a maintenance waiting for it runs in it.
     fn start_pm(&mut self, tool: usize, now: f64) {
+        self.drop_covered(tool, now);
         let tl = &mut self.tools[tool];
         let first = tl.pm_due.pop_front().expect("a PM is due");
         tl.in_pm = true;
         self.unbind_tool(tool, now);
-        let plans = self.joining_pms(tool, first, now);
+        let mut plans = self.joining_pms(tool, first, now);
+        let tl = &mut self.tools[tool];
+        let covered: Vec<usize> = plans.iter().flat_map(|&p| tl.covers.get(p)).flatten().copied().collect();
+        plans.retain(|p| !covered.contains(p));
+        for plan in covered {
+            // its work is done with this stop: it counts from here again
+            self.tools[tool].wafers_since_pm[plan] = 0;
+            self.restart_calendar(tool, plan, now);
+        }
         let tl = &mut self.tools[tool];
         let saved_h = tl.eq.and_then(|e| e.pm_merge.as_ref()).map_or(0.0, |m| m.saved_h);
         // the longest PM in full, the others less what they save
@@ -3982,7 +4019,7 @@ impl<'a> Sim<'a> {
                 }
                 Action::PmDue { tool, plan } => {
                     if self.tools[tool].pm_next[plan] != now {
-                        continue; // done early with another PM (pm_merge)
+                        continue; // done early with another PM (pm_merge, covers)
                     }
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
                     self.tools[tool].pm_next[plan] = now + every * 60.0;
