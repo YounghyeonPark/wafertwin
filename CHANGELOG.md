@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve ... --greedy N --refine M` (py `refine=`, `refined`): up to M
+  changes to the finished set: levers out or cut back where that does not
+  clearly lose, then others added or traded in where that clearly gains.
+  HVLM: 7 h and 48 lots more at a budget of 20, nothing at 30, and at 10 a
+  set cheaper by 1 that loses 4 h on later seeds.
 - Merged PMs (schema 0.54.0): `EquipmentType.pm_merge` (`PmMerge` window,
   saved_h) does the plans that are due, and shorter ones due soon, in one
   stop; levers `merge:W:H` (Rust `Lever::Merge`) in `improve`, `load-curve`

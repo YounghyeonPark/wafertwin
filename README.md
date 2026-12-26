@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2161,6 +2161,35 @@ Reliability and sensors are part of each equipment type in the fab spec:
   its counters, W 0.25, H 2: 6.35 h per 1,000 wafers against 6.07 apart and
   6.03 with the rule kept): the planar types lost 42.2 +/- 5.1 h and 159
   lots at 0.25 and 2 h, all types 78.0 +/- 5.7 h and 289 lots.
+
+  Can a finished set be bettered lever by lever? The greedy build takes
+  back nothing but a shallower cut of the same lever. `--refine N` (Rust
+  `ImproveOptions.refine`, `Improvement.refined`; needs `--greedy`) makes up
+  to N changes to the set. First what saves cost: a lever out, or a
+  shallower cut for it, when the set is not clearly worse without, neither
+  than before nor than when it last gained, so small losses do not add up.
+  When nothing more comes out, a lever is added or traded in, within the
+  budget and the count of `--greedy`, if that clearly gains; then round
+  again. `--tune` tunes the refined set, `--budgets` may choose it. The same
+  line and plan, 10 seeds, the six types and the cuts x 0.75, 0.5, 0.25 for
+  1, 2, 4, a tool for 10; hours saved and lots, on 20 later seeds:
+
+  | budget | greedy set: cost | saves h | lots | refined set: cost | saves h | lots | refined less greedy, h |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 10 | 10 | 99.0 | +510 | 9 | 95.0 | +502 | -3.9 +/- 3.5 |
+  | 20 | 20 | 117.9 | +569 | 20 | 125.3 | +617 | +7.4 +/- 5.2 |
+  | 30 | 26 | 134.5 | +654 | 26 | the same | | |
+
+  At one budget of three. At 20 the build had spent its last 4 on a deeper
+  cut of Implant_128's setups; the refining takes Implant_91's PM cut out
+  again and buys EPI_38's for the 4 it frees: +7.4 h and +48 +/- 22 lots.
+  That is also 3.5 h more than the set of 18 the pool of builds found above
+  (means on the same seeds), for 2 more. At 30 no change passes. At 10 it is
+  a poor saver: Planar_FE_79's PMs back to x 0.75 were not clearly worse on
+  10 seeds (-5.0 +/- 5.8 h), on 20 later ones they are. "Not clearly worse"
+  is no proof of "as good": read the later seeds before taking the cheaper
+  set, or give the search more seeds. A refining with its later seeds took
+  about half an hour a budget, build included (20 threads).
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

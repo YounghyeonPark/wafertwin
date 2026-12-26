@@ -20,7 +20,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [--refine N] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -228,7 +228,7 @@ own random numbers, so the other tools see the same ones.
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
-                              [--seeds N] [--confirm-seeds M] [run options]
+                              [--seeds N] [--confirm-seeds M] [--refine N] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -269,7 +269,12 @@ and builds the set by lots shipped more instead of cycle time saved: with
 --release-factor loading the line past what it ships, the capacity a lever
 adds. --confirm-seeds M (with --greedy) stacks the kept levers again on the M
 seeds after those, prints which clearly add there too, and what the set
-without the others gains and loses.
+without the others gains and loses. --refine N (with --greedy) then changes
+the set at most N times: a lever goes, or is cut less deep for less cost, when
+the set is not clearly worse without it; when none can go, one is traded or
+added within the budget when that is clearly better. Prints every change tried
+and the set it ends with against the greedy one (on the --confirm-seeds too);
+--tune takes that set.
 
        wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
                               [--step X] [--tolerance X]
@@ -641,6 +646,7 @@ fn improve(args: &[String]) -> ExitCode {
                 "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
+                "--refine" => options.refine = v()?.parse().map_err(|e| format!("--refine: {e}"))?,
                 "--confirm-seeds" => {
                     options.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
                 }
@@ -770,6 +776,49 @@ fn improve(args: &[String]) -> ExitCode {
                         t.lost_shipped,
                         pm(t.lost_shipped_ci95),
                     );
+                }
+            }
+            if let Some(r) = &d.refined {
+                let name = |p: &(String, wafertwin_cli::Lever)| format!("{}={}", p.0, p.1.name());
+                let cost = |c: f64| if options.costs.is_empty() { String::new() } else { format!(" (cost {c})") };
+                for x in &r.steps {
+                    let what = match (&x.removed, &x.added) {
+                        (Some(a), Some(b)) => format!("{} for {}", name(b), name(a)),
+                        (Some(a), None) => format!("without {}", name(a)),
+                        (None, b) => format!("with {}", b.as_ref().map_or(String::new(), name)),
+                    };
+                    println!(
+                        "refine {} {what}{}: {} h, {:+.1}{} lots",
+                        if x.taken { "took" } else { "left" },
+                        cost(x.cost),
+                        h(x.gain.more_h, x.gain.more_ci95),
+                        x.gain.more_shipped,
+                        pm(x.gain.more_shipped_ci95),
+                    );
+                }
+                println!(
+                    "refined set{}: {}",
+                    cost(r.cost),
+                    if r.set.is_empty() {
+                        "nothing".into()
+                    } else {
+                        r.set.iter().map(name).collect::<Vec<_>>().join("+")
+                    }
+                );
+                let show = |what: &str, g: &wafertwin_cli::SetGain| {
+                    println!(
+                        "  {what}: saves {} h, shipped {:+.1}{}; more than the greedy set: {} h, {:+.1}{} lots",
+                        h(g.cycle_time_h, g.cycle_time_ci95),
+                        g.shipped,
+                        pm(g.shipped_ci95),
+                        h(g.more_h, g.more_ci95),
+                        g.more_shipped,
+                        pm(g.more_shipped_ci95),
+                    );
+                };
+                show("search", &r.gain);
+                if let Some(c) = &r.confirmed {
+                    show("later seeds", c);
                 }
             }
             for p in &d.curve {

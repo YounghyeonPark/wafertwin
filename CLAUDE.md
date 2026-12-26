@@ -899,6 +899,16 @@ for the rest.
    0.95, 20 seeds, via `load-curve --line`: 0.25/2 h pair +1.7 h, all
    0.0; covered (H 99) pair +36.5, all +75.9 h / +377 lots; first rule
    (longer plans join early too) all -78.0 h, not kept.
+   Refining done 2026-12-27 (no schema change): `ImproveOptions.refine`
+   (max changes, needs greedy; CLI `--refine N`, py `refine=`) ->
+   `Improvement.refined` (`Refined` steps `RefineStep`, set, cost, gain vs
+   the greedy set, confirmed); `refine_set`: savers first (out / shallower,
+   not clearly worse than the current set nor the one last gained), then
+   additions / trades clearly better; each lever once, no set twice;
+   kept sets join `tried.kept`; order greedy, confirm, refine, curves
+   (tests `improve.rs` refining_*). HVLM 0.95, refined - greedy on 20
+   later seeds: budget 10 -3.9 +/- 3.5 h (cost 9), 20 +7.4 +/- 5.2 h /
+   +48 lots, 30 no change.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

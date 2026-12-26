@@ -844,3 +844,91 @@ fn merged_pms_stop_the_tool_less_often() {
     let err = improve_line(&etch_pm(dir.path(), "one.json", json!([pm[0]]), None), &o, &options, &mut |_| {});
     assert!(err.unwrap_err().to_string().contains("no lever applies"));
 }
+
+#[test]
+fn refining_takes_back_levers_the_later_ones_made_needless() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let base = ImproveOptions::default().with(|o| {
+        o.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Setups(0.5), Lever::Repairs(0.5)];
+        o.seeds = 6;
+        o.greedy = 6;
+        o.confirm_seeds = 3;
+        // the tools bought first, cheap setups after
+        o.costs = [("repairs", 1.0), ("LITHO=tool", 1.0), ("tool", 9.0), ("setups", 5.0)]
+            .map(|(k, c)| (k.to_string(), c))
+            .into();
+    });
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let plain = improve_line(&spec, &o, &base, &mut |_| {}).unwrap();
+    assert!(plain.refined.is_none());
+    let d = improve_line(&spec, &o, &base.clone().with(|x| x.refine = 6), &mut |_| {}).unwrap();
+    // the build itself is unchanged
+    assert_eq!((&d.gains, &d.greedy, &d.confirmed), (&plain.gains, &plain.greedy, &plain.confirmed));
+    let r = d.refined.as_ref().unwrap();
+    let taken: Vec<_> = r.steps.iter().filter(|x| x.taken).collect();
+    assert!(taken.iter().any(|x| x.removed.is_some() && x.added.is_none()), "the test needs a lever taken out");
+    let ct = |g: &wafertwin_cli::SetGain| (g.more_h.unwrap(), g.more_ci95.unwrap());
+    for x in &taken {
+        let (more, ci) = ct(&x.gain);
+        // less cost and no clear loss, or a clear gain
+        assert!(-more <= ci || more > ci, "{x:?}");
+        if x.added.is_none() {
+            assert!(-more <= ci);
+        }
+    }
+    // the last round's levers each clearly add, and no change is left
+    let without: Vec<_> = r.steps.iter().filter(|x| x.added.is_none()).collect();
+    let left = &without[without.len() - r.set.len()..];
+    assert_eq!(left.iter().map(|x| x.removed.clone().unwrap()).collect::<Vec<_>>(), r.set);
+    assert!(left.iter().all(|x| -ct(&x.gain).0 > ct(&x.gain).1));
+    // each lever once
+    assert!((1..r.set.len()).all(|i| !r.set[..i].contains(&r.set[i])));
+    assert_eq!(r.gain.runs, taken[taken.len() - 1].gain.runs);
+    assert_eq!(r.cost, taken[taken.len() - 1].cost);
+    // on the later seeds, against the greedy set there
+    let (c, whole) = (r.confirmed.as_ref().unwrap(), &d.confirmed.as_ref().unwrap().steps.last().unwrap().runs);
+    assert_eq!(c.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [6, 7, 8]);
+    let more: f64 = whole.iter().zip(&c.runs).map(|(a, b)| a.cycle_time_h.unwrap() - b.cycle_time_h.unwrap()).sum();
+    assert!((c.more_h.unwrap() - more / 3.0).abs() < 1e-9);
+    // the set's own runs, pulled as a combination
+    let again = ImproveOptions::default().with(|x| {
+        x.seeds = 6;
+        x.combos = vec![r.set.clone()];
+    });
+    assert_eq!(improve_line(&spec, &o, &again, &mut |_| {}).unwrap().combos[0].runs, r.gain.runs);
+    // one change at most
+    let one = improve_line(&spec, &o, &base.clone().with(|x| x.refine = 1), &mut |_| {}).unwrap();
+    assert_eq!(one.refined.unwrap().steps.iter().filter(|x| x.taken).count(), 1);
+    let alone = ImproveOptions::default().with(|x| x.refine = 1);
+    let err = improve_line(&spec, &o, &alone, &mut |_| {});
+    assert!(err.unwrap_err().to_string().contains("needs the greedy build"));
+}
+
+#[test]
+fn refining_trades_within_the_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    // the build buys the halving, most hours per cost, and then cannot pay
+    // the tool beside it, which alone does more
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["LITHO".into()];
+        o.levers = vec![Lever::Tool, Lever::Setups(0.5)];
+        o.seeds = 6;
+        o.greedy = 2;
+        o.costs = [("tool".to_string(), 5.0), ("setups".to_string(), 1.0)].into();
+        o.budget = Some(5.0);
+        o.refine = 3;
+    });
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let d = improve_line(&spec, &o, &options, &mut |_| {}).unwrap();
+    assert_eq!(d.greedy_set(), [("LITHO".to_string(), Lever::Setups(0.5))]);
+    let r = d.refined.unwrap();
+    assert_eq!(r.set, [("LITHO".to_string(), Lever::Tool)]);
+    assert!(r.cost == 5.0 && r.gain.more_h.unwrap() > r.gain.more_ci95.unwrap());
+    assert!(r.steps.iter().filter(|x| x.taken).all(|x| x.cost <= 5.0));
+    assert!(r.confirmed.is_none());
+}

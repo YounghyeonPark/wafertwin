@@ -1598,3 +1598,36 @@ def test_pms_due_soon_join_in_one_stop(tmp_path):
     gains = {g["lever"]: g["cycle_time_h"] for g in d["gains"]}
     assert gains["merge:0.2:2"] == 0.0  # as the spec has it
     assert gains["merge:0.2:5"] > 0.0
+
+
+def test_improve_refines_the_greedy_set(tmp_path):
+    """The halved setups go for the tool the budget could not pay beside them."""
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    for route in spec["routes"]:
+        for n, step in enumerate(s for s in route["steps"] if s["tool_group"] == "LITHO"):
+            step.update(setup="AB"[n % 2], setup_min=30.0)
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    e = importlib.import_module("wafertwin._engine")
+    d = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO"],
+            levers=["tool", "setups:0.5"],
+            seeds=6,
+            greedy=2,
+            costs={"tool": 5.0, "setups": 1.0},
+            budget=5.0,
+            confirm_seeds=2,
+            refine=3,
+            horizon_h=24.0 * 30,
+        )
+    )
+    r = d["refined"]
+    assert r["set"] == [["LITHO", "tool"]] and r["cost"] == 5.0
+    took = [s for s in r["steps"] if s["taken"]]
+    assert took[-1]["removed"] == ["LITHO", "setups:0.5"] and took[-1]["added"] == ["LITHO", "tool"]
+    assert r["gain"]["more"]["cycle_time_h"] > 0
+    assert [x["seed"] for x in r["confirmed"]["runs"]] == [6, 7]
+    with pytest.raises(ValueError, match="greedy build"):
+        e.improve(str(path), refine=1)

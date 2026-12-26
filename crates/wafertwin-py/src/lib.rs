@@ -1475,11 +1475,16 @@ fn downtime(
 /// times each; `prices` in the JSON with `kind`, `factor`, `curve`, and
 /// `price_shares`, per budget the levers with the number of `cases`, prices
 /// as given and changed, that buy them, and that by depth in `levers`),
+/// `refine` (at most this many changes to the greedy set: levers that no
+/// longer clearly add go, others are traded or added when clearly better;
+/// `refined` in the JSON with `steps` (`removed`, `added`, `taken`, `cost`,
+/// `gain`, its `more` against the set before the change), `set`, `cost`,
+/// `gain` and `confirmed`, their `more` against the greedy set),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1500,6 +1505,7 @@ fn improve(
     confirm_seeds: u32,
     budgets: Option<Vec<f64>>,
     price_factors: Option<Vec<f64>>,
+    refine: usize,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1541,6 +1547,7 @@ fn improve(
         o.confirm_seeds = confirm_seeds;
         o.budgets = budgets.unwrap_or_default();
         o.price_factors = price_factors.unwrap_or_default();
+        o.refine = refine;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;
@@ -1614,6 +1621,19 @@ fn improve(
                         "shipped": g.more_shipped, "shipped_ci95": g.more_shipped_ci95},
                "runs": runs_js(&g.runs)})
     };
+    let part_js = |p: &(String, wafertwin_cli::Lever)| json!([p.0, p.1.name()]);
+    let refined = d.refined.as_ref().map(|r| {
+        let steps: Vec<Value> = r
+            .steps
+            .iter()
+            .map(|x| {
+                json!({"removed": x.removed.as_ref().map(part_js), "added": x.added.as_ref().map(part_js),
+                       "taken": x.taken, "cost": x.cost, "gain": set_js(&x.gain)})
+            })
+            .collect();
+        json!({"steps": steps, "set": r.set.iter().map(part_js).collect::<Vec<_>>(), "cost": r.cost,
+               "gain": set_js(&r.gain), "confirmed": r.confirmed.as_ref().map(set_js)})
+    });
     let point_js = |p: &wafertwin_cli::BudgetPoint| {
         json!({"budget": p.budget, "cost": p.cost, "own_build": p.own_build,
                "set": p.set.iter().map(|(t, l)| json!([t, l.name()])).collect::<Vec<_>>(),
@@ -1650,7 +1670,7 @@ fn improve(
     });
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
               "gains": gains, "combos": combos, "greedy": greedy,
-              "greedy_cost": d.greedy_cost(), "confirmed": confirmed, "curve": curve,
+              "greedy_cost": d.greedy_cost(), "confirmed": confirmed, "refined": refined, "curve": curve,
               "prices": prices, "price_shares": shares, "tuned": tuned})
     .to_string())
 }
