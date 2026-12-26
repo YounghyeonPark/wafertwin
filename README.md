@@ -2023,6 +2023,41 @@ Reliability and sensors are part of each equipment type in the fab spec:
   lots clear of 0 come with it. The sets are greedy, not the best possible
   for each budget, and the prices are made up: the bends move with them.
 
+  How deep to cut: several factors of one lever (`--levers
+  pm:0.75,pm:0.5,pm:0.25`) are depths of the same cut in the greedy build
+  (before, they were pulled on top of each other: x 0.5 and x 0.25 gave x
+  0.125). A type gets one of them; a deeper one takes the place and the
+  cost of the shallower (`GreedyStep.replaces`), is tried by what it gains
+  more per cost more (gains alone), and stays when that is clear. One
+  that gains no more alone than the depth held is not tried. The same
+  line, plan and seeds (10 to build, 20 to confirm), PMs and setups x 0.75
+  for 1, x 0.5 for 2, x 0.25 for 4, a tool for 10, the two planar types,
+  the implanters and EPI_38 (52 min), on the 20 later seeds:
+
+  | budget | spent | change to the set | saves h | adds h | lots | halvings only, same money |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1 | 1 | Planar_FE_77 PMs x 0.75 | 30.7 +/- 4.0 | 30.7 +/- 4.0 | +173 | - |
+  | 2 | 2 | Planar_FE_79 PMs x 0.75 | 56.2 +/- 5.2 | 25.5 +/- 3.9 | +374 | 37.5 h, +188 |
+  | 4 | 4 | both x 0.5 | 69.7 +/- 7.1 | 13.5 +/- 4.5 | +431 | the same set |
+  | 10 | 10 | the implanters' setups x 0.5 | 99.0 +/- 7.6 | 29.3 | +510 | the same set |
+  | 14 | 14 | Implant_132 PMs x 0.25 | 108.2 +/- 8.5 | 9.3 +/- 4.3 | +543 | - |
+  | 20 | 20 | Implant_91 PMs, Implant_128 setups x 0.25 | 117.9 +/- 7.4 | 9.7 +/- 4.4 | +569 | 116.9 h, +587 (EPI_38 tool) |
+  | 30 | 26 | EPI_38 PMs, Implant_91 setups x 0.25 | 134.5 +/- 6.5 | 16.6 +/- 4.2 | +654 | 123.6 h, +596 (two tools, 30) |
+
+  The first quarter off the planar PMs is worth most of the halving: 56
+  of its 70 h for half the money. Past x 0.5 they are no lever any more:
+  on the line with both halved, halving them again saves 1.3 +/- 5.1 h
+  and adds 23 +/- 27 lots (20 seeds). The money goes elsewhere: PMs x 0.25
+  on Implant_132, Implant_91 and EPI_38 pay, though the first search had
+  halved PMs among its levers and took none of them there. So the set of
+  26 needs no tool and saves about 11 h and 58 lots more than the one of
+  30 with two (means on the same seeds). EPI_38 is a single tool: its PMs
+  x 0.25 add 13.5 +/- 4.5 h and 67 +/- 29 lots for 4, and its second tool
+  after them only 3.9 +/- 2.8 h for 10. Of the 13 steps of the build
+  without a budget 10 are confirmed; the step of Planar_FE_79 from x 0.75
+  to x 0.5 is not (2.2 +/- 5.0 h). The prices are made up, and whether a PM
+  can be cut to a quarter is not for the simulator to say.
+
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;
   `WAFERTWIN_THREADS=N` (Rust `wafertwin_cli::threads`) caps them. Each

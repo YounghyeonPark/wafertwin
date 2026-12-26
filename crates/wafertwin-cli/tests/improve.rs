@@ -566,3 +566,66 @@ fn each_budget_gets_the_set_it_buys() {
         assert!(err.to_string().contains(what), "{err}");
     }
 }
+
+#[test]
+fn a_deeper_cut_takes_the_place_of_the_shallower_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = pm_spec(dir.path());
+    let depths = [Lever::Pm(0.25), Lever::Pm(0.75), Lever::Pm(0.5)];
+    let base = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.levers = depths.to_vec();
+        o.seeds = 4;
+        // one lever in the set: a deeper cut is no second one
+        o.greedy = 1;
+        o.costs = [("pm:0.75".to_string(), 1.0), ("pm:0.5".to_string(), 10.0), ("pm:0.25".to_string(), 100.0)].into();
+        o.confirm_seeds = 3;
+        o.budgets = vec![1.0, 10.0, 99.0, 100.0];
+    });
+    let d = improve_line(&spec, &opts(), &base, &mut |_| {}).unwrap();
+    let alone = |l: Lever| d.gains.iter().find(|g| g.lever == l).unwrap();
+    // dearer by far as they deepen: tried from the shallowest on
+    assert_eq!(
+        d.greedy.iter().map(|g| g.part.1).collect::<Vec<_>>(),
+        [Lever::Pm(0.75), Lever::Pm(0.5), Lever::Pm(0.25)]
+    );
+    let mut held: Option<Lever> = None;
+    for g in &d.greedy {
+        // the cut alone, not on top of the one before
+        assert_eq!(g.replaces, held);
+        assert_eq!(g.runs, alone(g.part.1).runs);
+        let before = held.map_or(0.0, |h| alone(h).cycle_time_h.unwrap());
+        assert!((g.added_h.unwrap() - (g.cycle_time_h.unwrap() - before)).abs() < 1e-9);
+        if g.kept {
+            held = Some(g.part.1);
+        }
+    }
+    let kept = d.greedy.iter().filter(|g| g.kept).count();
+    assert!(kept >= 2, "the test needs a cut replaced");
+    let last = d.greedy.iter().rfind(|g| g.kept).unwrap();
+    // one lever, at its own cost alone
+    assert_eq!(d.greedy_set(), std::slice::from_ref(&last.part));
+    assert_eq!(d.greedy_cost(), last.cost.unwrap());
+    // confirmed step by step, each against the depth before
+    let c = d.confirmed.as_ref().unwrap();
+    assert_eq!(c.steps.len(), kept);
+    for (g, s) in c.steps.iter().zip(d.greedy.iter().filter(|g| g.kept)) {
+        assert_eq!((&g.part, g.replaces, g.cost), (&s.part, s.replaces, s.cost));
+    }
+    assert_eq!(c.set(), c.steps.iter().rfind(|g| g.kept).map(|g| g.part.clone()).into_iter().collect::<Vec<_>>());
+    // a budget buys the deepest cut it can pay whole
+    assert_eq!(d.curve[0].set, [("ETCH".to_string(), Lever::Pm(0.75))]);
+    for p in &d.curve {
+        assert!(p.set.len() == 1 && p.cost <= p.budget);
+        assert_eq!(p.gain.runs, alone(p.set[0].1).runs);
+    }
+    // without costs the most gain comes first, and no shallower cut after it
+    let free = base.clone().with(|o| {
+        o.costs.clear();
+        o.budgets.clear();
+        o.confirm_seeds = 0;
+    });
+    let d = improve_line(&spec, &opts(), &free, &mut |_| {}).unwrap();
+    assert_eq!(d.greedy[0].part.1, d.gains[0].lever);
+    assert!(d.greedy.windows(2).all(|w| !w[0].kept || w[1].replaces == Some(w[0].part.1)));
+}

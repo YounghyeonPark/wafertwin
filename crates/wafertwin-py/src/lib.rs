@@ -1445,7 +1445,9 @@ fn downtime(
 /// parts, paired; without `types` and `levers` only the parts run alone),
 /// `greedy` (at most that many levers: those clear alone, most gain first,
 /// each kept while it clearly adds to the set; `greedy` in the JSON with
-/// `part`, `kept`, `cost`, `added` and the set's gain; `costs` {"LEVER" or
+/// `part`, `kept`, `cost`, `added` and the set's gain; of several factors of
+/// one lever a type gets one, a deeper one in place of the shallower, which
+/// `replaces` names, else null; `costs` {"LEVER" or
 /// "TYPE=LEVER": cost} order it by gain per cost, `budget` caps the set's
 /// cost, `greedy_cost` in the JSON; `tune` "workload" or "conwip" searches
 /// the release limit on the line as given and with the set, the set's
@@ -1575,6 +1577,7 @@ fn improve(
         .collect();
     let step_js = |g: &wafertwin_cli::GreedyStep| {
         json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept, "cost": g.cost,
+               "replaces": g.replaces.map(wafertwin_cli::Lever::name),
                "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95,
                          "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95},
                "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,

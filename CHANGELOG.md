@@ -316,6 +316,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin improve --greedy N --levers pm:0.75,pm:0.5,pm:0.25`: several
+  factors of one lever are depths of one cut. The greedy build gives a
+  type one of them; a deeper one takes the place and the cost of the
+  shallower (Rust `GreedyStep.replaces`, py `replaces`). Changed: they
+  were pulled on top of each other (x 0.5 and x 0.25 gave x 0.125). With
+  one factor per lever nothing changes. HVLM: a quarter off the planar PMs
+  gives most of what halving them does, past half nothing more.
 - `wafertwin improve --greedy N --cost ... --budgets 4,10,20` (py
   `budgets=`, Rust `ImproveOptions.budgets`, `Improvement.curve`,
   `BudgetPoint`, `SetGain`): the set each budget buys, what it gains and

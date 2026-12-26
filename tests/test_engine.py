@@ -840,7 +840,24 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     )
     assert [s["part"] for s in costed["greedy"]] == [["LITHO", "setups:0"]]
     assert costed["greedy"][0]["cost"] == 1.0 and costed["greedy_cost"] == 1.0
-    assert costed["curve"] == []
+    assert costed["curve"] == [] and costed["greedy"][0]["replaces"] is None
+    depths = json.loads(
+        e.improve(
+            str(path),
+            types=["LITHO"],
+            levers=["setups:0.5", "setups:0"],
+            seeds=3,
+            greedy=1,
+            costs={"setups:0.5": 1.0, "setups:0": 100.0},
+            horizon_h=24.0 * 14,
+        )
+    )
+    assert [(s["part"][1], s["replaces"]) for s in depths["greedy"]] == [
+        ("setups:0.5", None),
+        ("setups:0", "setups:0.5"),
+    ]
+    alone = {g["lever"]: g["runs"] for g in depths["gains"]}
+    assert all(s["runs"] == alone[s["part"][1]] for s in depths["greedy"])
     curve = json.loads(
         e.improve(
             str(path),

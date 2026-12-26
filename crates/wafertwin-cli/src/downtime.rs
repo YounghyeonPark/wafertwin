@@ -393,6 +393,20 @@ impl Lever {
         }
     }
 
+    /// Whether both change the same thing by a factor: on one type, one
+    /// of them is a deeper cut than the other.
+    fn same_kind(self, other: Self) -> bool {
+        self != Lever::Tool && std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+
+    /// The factor on times (a tool more has none).
+    fn factor(self) -> Option<f64> {
+        match self {
+            Lever::Tool => None,
+            Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
+        }
+    }
+
     /// `eq` with the lever pulled on its own fields; `None` when it has
     /// nothing the lever changes (a tool more and the steps' setup times
     /// are not the type's fields: [`improve_line`] handles them).
@@ -467,12 +481,17 @@ pub struct ImproveOptions {
     /// Greedy build: at most this many levers kept (0: none). The levers
     /// that gain clearly alone are pulled on top of each other, most gain
     /// first; each stays only while it clearly adds to the set so far.
+    /// Several factors of one lever (`pm:0.75`, `pm:0.5`, `pm:0.25`) are
+    /// depths of the same cut: on one type the set holds one of them, and a
+    /// deeper one takes the place of the one before
+    /// ([`GreedyStep::replaces`]).
     pub greedy: usize,
     /// What pulling a lever costs, by `LEVER` or `TYPE=LEVER` (LEVER as
     /// `tool`, `setups`, or with its factor, `setups:0.5`; the most
     /// specific key wins). Given, the greedy build tries the levers by
     /// cycle time saved per cost (cost 0 first), and every lever tried
-    /// needs a cost.
+    /// needs a cost. A deeper cut costs its own cost instead of the
+    /// shallower one's, so it is tried by what it saves more per cost more.
     pub costs: BTreeMap<String, f64>,
     /// Most the greedy build may spend (needs `costs` and `greedy`): a
     /// lever that would spend more is skipped, cheaper ones still tried.
@@ -694,16 +713,17 @@ pub struct ConfirmedSet {
 }
 
 impl ConfirmedSet {
-    /// The levers that clearly add on these seeds too, in order.
+    /// The levers that clearly add on these seeds too, in order (of a
+    /// lever's depths the deepest that does).
     #[must_use]
     pub fn set(&self) -> Vec<(String, Lever)> {
-        self.steps.iter().filter(|g| g.kept).map(|g| g.part.clone()).collect()
+        parts_of(&set_of(&self.steps))
     }
 
     /// What they cost together (0 without costs).
     #[must_use]
     pub fn cost(&self) -> f64 {
-        self.steps.iter().filter(|g| g.kept).filter_map(|g| g.cost).sum()
+        cost_of_set(&set_of(&self.steps))
     }
 }
 
@@ -766,7 +786,11 @@ pub struct GreedyStep {
     pub part: (String, Lever),
     /// Whether it stayed in the set (it clearly added to the set before it).
     pub kept: bool,
-    /// What it costs ([`ImproveOptions::costs`]; `None` without costs).
+    /// The shallower cut on the same type it takes the place of (not pulled
+    /// on top of it: its factor counts from the line as given).
+    pub replaces: Option<Lever>,
+    /// What it costs, in place of what `replaces` costs
+    /// ([`ImproveOptions::costs`]; `None` without costs).
     pub cost: Option<f64>,
     /// Mean cycle time with the set before it minus with it too, hours (paired).
     pub added_h: Option<f64>,
@@ -792,14 +816,44 @@ impl Improvement {
     /// The levers the greedy build kept, in order.
     #[must_use]
     pub fn greedy_set(&self) -> Vec<(String, Lever)> {
-        self.greedy.iter().filter(|g| g.kept).map(|g| g.part.clone()).collect()
+        parts_of(&set_of(&self.greedy))
     }
 
-    /// What the greedy build's kept levers cost together (0 without costs).
+    /// What the greedy build's set costs (0 without costs).
     #[must_use]
     pub fn greedy_cost(&self) -> f64 {
-        self.greedy.iter().filter(|g| g.kept).filter_map(|g| g.cost).sum()
+        cost_of_set(&set_of(&self.greedy))
     }
+}
+
+/// The set the kept steps make: a deeper cut stands where the one it
+/// replaces stood.
+fn set_of(steps: &[GreedyStep]) -> Vec<&GreedyStep> {
+    let mut set: Vec<&GreedyStep> = Vec::new();
+    for g in steps.iter().filter(|g| g.kept) {
+        match set.iter_mut().find(|x| x.part.0 == g.part.0 && x.part.1.same_kind(g.part.1)) {
+            Some(x) => *x = g,
+            None => set.push(g),
+        }
+    }
+    set
+}
+
+fn parts_of(set: &[&GreedyStep]) -> Vec<(String, Lever)> {
+    set.iter().map(|g| g.part.clone()).collect()
+}
+
+fn cost_of_set(set: &[&GreedyStep]) -> f64 {
+    set.iter().filter_map(|g| g.cost).sum()
+}
+
+/// `s` with each lever pulled in turn.
+fn pulled(s: &Setup, levers: &[(String, Lever)]) -> Variant {
+    let mut v = Variant::new(s.fab.equipment.clone());
+    for (id, lever) in levers {
+        pull(s, &mut v, id, *lever);
+    }
+    v
 }
 
 /// The cost of `lever` on type `id`: `TYPE=NAME`, `TYPE=KIND`, `NAME`,
@@ -1220,6 +1274,7 @@ fn clearly_positive(d: Option<(f64, Option<f64>)>) -> bool {
 /// clearly adds.
 fn greedy_step(
     part: (String, Lever),
+    replaces: Option<Lever>,
     cost: Option<f64>,
     objective: Objective,
     baseline: &[Run],
@@ -1237,6 +1292,7 @@ fn greedy_step(
     GreedyStep {
         part,
         kept,
+        replaces,
         cost,
         added_h: added.map(|c| c.0),
         added_ci95: added.and_then(|c| c.1),
@@ -1258,19 +1314,12 @@ fn confirm_greedy(
     options: &ImproveOptions,
     greedy: &[GreedyStep],
 ) -> Result<Option<ConfirmedSet>, BoxError> {
-    let kept: Vec<&GreedyStep> = greedy.iter().filter(|g| g.kept).collect();
+    let kept: Vec<GreedyStep> = greedy.iter().filter(|g| g.kept).cloned().collect();
     if options.confirm_seeds == 0 || kept.is_empty() {
         return Ok(None);
     }
     let seed = opts.seed + u64::from(options.seeds);
-    let mut v = Variant::new(s.fab.equipment.clone());
-    let stacked: Vec<Variant> = kept
-        .iter()
-        .map(|g| {
-            pull(s, &mut v, &g.part.0, g.part.1);
-            v.clone()
-        })
-        .collect();
+    let stacked: Vec<Variant> = (1..=kept.len()).map(|n| pulled(s, &parts_of(&set_of(&kept[..n])))).collect();
     let mut runs: Vec<Vec<Run>> = Vec::new();
     let baseline = run_paired(s, &stacked, seed, options.confirm_seeds, None, &mut |_, _, w| runs.push(w))?;
     drop(stacked);
@@ -1279,17 +1328,14 @@ fn confirm_greedy(
         .enumerate()
         .map(|(i, g)| {
             let before = if i == 0 { &baseline } else { &runs[i - 1] };
-            greedy_step(g.part.clone(), g.cost, options.objective, &baseline, before, runs[i].clone())
+            greedy_step(g.part.clone(), g.replaces, g.cost, options.objective, &baseline, before, runs[i].clone())
         })
         .collect();
-    let clear = steps.iter().filter(|g| g.kept).count();
-    let trimmed = if clear == 0 || clear == steps.len() {
+    let clear = parts_of(&set_of(&steps));
+    let trimmed = if clear.is_empty() || clear == parts_of(&set_of(&kept)) {
         None
     } else {
-        let mut v = Variant::new(s.fab.equipment.clone());
-        for g in steps.iter().filter(|g| g.kept) {
-            pull(s, &mut v, &g.part.0, g.part.1);
-        }
+        let v = pulled(s, &clear);
         let mut with = Vec::new();
         run_paired(s, &[v], seed, options.confirm_seeds, Some(&baseline), &mut |_, _, w| with = w)?;
         let whole = &runs[runs.len() - 1];
@@ -1334,9 +1380,9 @@ fn budget_curve(
     let mut sets: Vec<Variant> = Vec::new();
     for budget in budgets {
         let (steps, v) = build_greedy(s, opts, options, Some(budget), baseline, gains, seen)?;
-        let kept: Vec<GreedyStep> = steps.into_iter().filter(|g| g.kept).collect();
+        let set = set_of(&steps);
         let before = curve.last().map_or(baseline, |p| p.gain.runs.as_slice());
-        let runs = kept.last().map_or_else(|| baseline.to_vec(), |g| g.runs.clone());
+        let runs = steps.iter().rfind(|g| g.kept).map_or_else(|| baseline.to_vec(), |g| g.runs.clone());
         let gain = SetGain::new(baseline, before, runs);
         let more = match options.objective {
             Objective::CycleTime => gain.more_h.unwrap_or(0.0),
@@ -1348,13 +1394,7 @@ fn budget_curve(
             }
             _ => {
                 sets.push(v);
-                BudgetPoint {
-                    budget,
-                    cost: kept.iter().filter_map(|g| g.cost).sum(),
-                    set: kept.into_iter().map(|g| g.part).collect(),
-                    gain,
-                    confirmed: None,
-                }
+                BudgetPoint { budget, cost: cost_of_set(&set), set: parts_of(&set), gain, confirmed: None }
             }
         };
         if sets.len() <= curve.len() {
@@ -1391,7 +1431,9 @@ fn budget_curve(
 }
 
 /// The greedy build: the levers clear alone (`gains`, most first) pulled on
-/// top of the set so far, kept while they clearly add to it.
+/// top of the set so far, kept while they clearly add to it. A deeper cut
+/// takes the place of the one the set holds; what it gains and costs more
+/// than that one decides when it is tried.
 fn build_greedy(
     s: &Setup,
     opts: &Options,
@@ -1402,56 +1444,74 @@ fn build_greedy(
     seen: &mut Seen,
 ) -> Result<(Vec<GreedyStep>, Variant), BoxError> {
     let mut steps = Vec::new();
-    let mut set = Variant::new(s.fab.equipment.clone());
+    let mut set: Vec<&Gain> = Vec::new();
     let mut current = baseline.to_vec();
-    let mut kept: Vec<(String, String)> = Vec::new();
     let mut spent = 0.0;
     let costed = !options.costs.is_empty();
     let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
     let objective = options.objective;
-    let mut order: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
-    if costed {
-        // most gain per cost first (free ones first); ties keep the gain order
-        let per = |g: &Gain| {
-            let c = cost(g).unwrap_or(0.0);
-            let h = objective.of(g).map_or(0.0, |v| v.0);
-            if c > 0.0 { h / c } else { f64::INFINITY }
-        };
-        order.sort_by(|a, b| per(b).total_cmp(&per(a)));
-    }
-    for g in order {
-        if kept.len() == options.greedy {
-            break;
-        }
-        let c = cost(g);
-        if let (Some(b), Some(c)) = (budget, c) {
-            if spent + c > b {
+    let value = |g: &Gain| objective.of(g).map_or(0.0, |v| v.0);
+    let mut left: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
+    loop {
+        // the best of what still fits: most gain, or most per cost (free
+        // ones first); the first of equals, so ties keep the gains' order
+        let mut best: Option<(usize, f64, Option<usize>)> = None;
+        for (i, g) in left.iter().enumerate() {
+            let slot = set.iter().position(|h| h.type_id == g.type_id && h.lever.same_kind(g.lever));
+            let held = slot.map(|j| set[j]);
+            let (gain, more) = match held {
+                None if set.len() == options.greedy => continue,
+                None => (value(g), cost(g).unwrap_or(0.0)),
+                Some(h) => (value(g) - value(h), cost(g).unwrap_or(0.0) - cost(h).unwrap_or(0.0)),
+            };
+            // never back to a shallower cut, nor to one that gains no more
+            if held.is_some_and(|h| g.lever.factor() >= h.lever.factor() || gain <= 0.0) {
                 continue;
             }
+            if budget.is_some_and(|b| costed && spent + more > b) {
+                continue;
+            }
+            let rank = if !costed {
+                gain
+            } else if more > 0.0 {
+                gain / more
+            } else {
+                f64::INFINITY
+            };
+            if best.is_none_or(|b| rank.total_cmp(&b.1).is_gt()) {
+                best = Some((i, rank, slot));
+            }
         }
-        let mut v = set.clone();
-        if !pull(s, &mut v, &g.type_id, g.lever) {
-            continue;
+        let Some((i, _, slot)) = best else { break };
+        let g = left.remove(i);
+        let mut trial = set.clone();
+        let replaces = slot.map(|j| std::mem::replace(&mut trial[j], g));
+        if replaces.is_none() {
+            trial.push(g);
         }
-        let mut parts = kept.clone();
-        parts.push((g.type_id.clone(), g.lever.name()));
+        let parts: Vec<(String, String)> = trial.iter().map(|g| (g.type_id.clone(), g.lever.name())).collect();
         let with = if let Some(w) = seen.get(&parts) {
             w.clone()
         } else {
+            let v = variant_of(s, &trial);
             let mut with = Vec::new();
-            run_paired(s, std::slice::from_ref(&v), opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
-            seen.insert(parts.clone(), with.clone());
+            run_paired(s, &[v], opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
+            seen.insert(parts, with.clone());
             with
         };
-        let step = greedy_step((g.type_id.clone(), g.lever), c, objective, baseline, &current, with.clone());
-        let keep = step.kept;
-        steps.push(step);
-        if keep {
-            set = v;
+        let part = (g.type_id.clone(), g.lever);
+        let step = greedy_step(part, replaces.map(|h| h.lever), cost(g), objective, baseline, &current, with.clone());
+        if step.kept {
+            spent += cost(g).unwrap_or(0.0) - replaces.and_then(cost).unwrap_or(0.0);
+            set = trial;
             current = with;
-            kept = parts;
-            spent += c.unwrap_or(0.0);
         }
+        steps.push(step);
     }
-    Ok((steps, set))
+    Ok((steps, variant_of(s, &set)))
+}
+
+/// The line with these gains' levers pulled.
+fn variant_of(s: &Setup, set: &[&Gain]) -> Variant {
+    pulled(s, &set.iter().map(|g| (g.type_id.clone(), g.lever)).collect::<Vec<_>>())
 }

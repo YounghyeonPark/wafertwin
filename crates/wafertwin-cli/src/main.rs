@@ -244,7 +244,10 @@ clearly alone, most first, each pulled on top of the set so far and kept
 only while it clearly saves more (paired against the set, 95 %). --cost
 (repeatable; LEVER as tool, setups, or with its factor; TYPE= for one type,
 the most specific wins) orders them by cycle time saved per cost instead;
-every lever tried then needs a cost. --budget B skips a lever that would
+every lever tried then needs a cost. Several factors of one lever (--levers
+pm:0.75,pm:0.5,pm:0.25) are depths of one cut: a type gets one of them, a
+deeper one takes the place and the cost of the shallower when what it saves
+more clearly adds. --budget B skips a lever that would
 spend more than B on the set. --budgets 4,10,20 builds a set for each of
 them too and prints what each gains and what it adds to the one before (on
 the --confirm-seeds too): what more money buys. --tune then searches the release limit (as
@@ -713,9 +716,10 @@ fn improve(args: &[String]) -> ExitCode {
             let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
             let step = |what: &str, g: &wafertwin_cli::GreedyStep| {
                 println!(
-                    "{what} {}={}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
+                    "{what} {}={}{}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
                     g.part.0,
                     g.part.1.name(),
+                    g.replaces.map_or(String::new(), |l| format!(" instead of {}", l.name())),
                     g.cost.map_or(String::new(), |c| format!(" (cost {c})")),
                     h(g.added_h, g.added_ci95),
                     g.added_shipped,
@@ -738,7 +742,7 @@ fn improve(args: &[String]) -> ExitCode {
                 let cost = if options.costs.is_empty() { String::new() } else { format!(", cost {}", c.cost()) };
                 println!(
                     "{} of {} levers confirmed on {} later seeds{cost}",
-                    c.set().len(),
+                    c.steps.iter().filter(|g| g.kept).count(),
                     c.steps.len(),
                     c.baseline.len()
                 );

@@ -857,7 +857,16 @@ for the rest.
    `Seen`; worse than the budget before -> its set; `SetGain` more_* vs
    the budget before; confirmed on the confirm seeds), py `budgets=`,
    `curve` (test `improve.rs` each_budget_*). HVLM 0.95, h saved at 4 /
-   10 / 20 / 30: 70 / 99 / 117 / 124.
+   10 / 20 / 30: 70 / 99 / 117 / 124. Depths done 2026-12-26 (no schema
+   change): several factors of a lever in the greedy build replace each
+   other on a type (were stacked): `Lever::same_kind`/`factor`,
+   `GreedyStep.replaces`, `set_of` folds steps into the set, `pulled`;
+   rank = (gain alone - held's) / (cost - held's), only deeper and gaining
+   more alone; an upgrade does not count against `greedy`; one factor per
+   lever: output byte-identical (test `improve.rs` a_deeper_cut_*).
+   HVLM 0.95, x 0.75/0.5/0.25 for 1/2/4: 56 h at 2 (was 37.5), 134.5 h /
+   +654 lots at 26 without a tool (was 124 at 30 with two); planar PMs
+   past x 0.5 +1.3 +/- 5.1 h; EPI_38 PMs x 0.25 +13.5 h for 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
