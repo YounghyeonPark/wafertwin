@@ -847,14 +847,20 @@ fn merged_pms_stop_the_tool_less_often() {
 
 #[test]
 fn a_long_pm_that_covers_the_short_ones_saves_some_of_them() {
-    assert_eq!("cover".parse::<Lever>(), Ok(Lever::Cover));
-    assert_eq!(Lever::Cover.name(), "cover");
+    let cover = Lever::Cover { grace: 0.0 };
+    for (text, lever) in [("cover", cover), ("cover:0.3", Lever::Cover { grace: 0.3 })] {
+        assert_eq!(text.parse::<Lever>(), Ok(lever));
+        assert_eq!(lever.name(), text);
+    }
+    for bad in ["cover:1", "cover:-0.1", "cover:x", "covers"] {
+        assert!(bad.parse::<Lever>().is_err(), "{bad}");
+    }
     let dir = tempfile::tempdir().unwrap();
     let mut pm = json!([{"name": "weekly", "every_h": 56.0, "duration_h": 8.0},
                         {"name": "monthly", "every_h": 110.0, "duration_h": 12.0}]);
     let options = ImproveOptions::default().with(|o| {
         o.types = vec!["ETCH".into()];
-        o.levers = vec![Lever::Cover];
+        o.levers = vec![cover];
         o.seeds = 4;
     });
     let mut o = opts();

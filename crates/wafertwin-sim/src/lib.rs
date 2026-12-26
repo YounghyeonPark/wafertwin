@@ -657,6 +657,9 @@ struct Tool<'a> {
     pm: &'a [Maintenance],
     /// The plans each one covers (`Maintenance::covers`); empty when none does.
     covers: Vec<Vec<usize>>,
+    /// Time-based plans that wait for one that covers them
+    /// (`Maintenance::grace`): until when at the latest.
+    held: Vec<Option<f64>>,
     /// Plans due and not started, oldest first.
     pm_due: VecDeque<usize>,
     in_pm: bool,
@@ -1389,6 +1392,7 @@ impl<'a> Sim<'a> {
                         }
                         _ => Vec::new(),
                     },
+                    held: vec![None; pm.len()],
                     pm_due: VecDeque::new(),
                     in_pm: false,
                     fail_after_pm: false,
@@ -3608,8 +3612,63 @@ impl<'a> Sim<'a> {
             }
         }
         for plan in due {
-            self.pm_due(tool, plan);
+            if !self.pm_waits(tool, plan) {
+                self.pm_due(tool, plan);
+            }
         }
+    }
+
+    /// Whether a plan that is due may wait (`Maintenance::grace`) for one
+    /// that covers it, counted the same way: one that is due already and does
+    /// not wait itself, or falls due before the limit.
+    fn pm_waits(&self, tool: usize, plan: usize) -> bool {
+        let tl = &self.tools[tool];
+        let m = &tl.pm[plan];
+        if m.grace <= 0.0 {
+            return false;
+        }
+        (0..tl.covers.len()).filter(|&c| tl.covers[c].contains(&plan)).any(|c| {
+            if tl.pm_due.contains(&c) {
+                return true;
+            }
+            if let (Some(limit), Some(_)) = (tl.held[plan], tl.pm[c].every_h) {
+                return tl.held[c].is_none() && tl.pm_next[c] <= limit;
+            }
+            let (Some(every), Some(other)) = (m.every_wafers, tl.pm[c].every_wafers) else { return false };
+            let (every, other) = (f64::from(every), f64::from(other));
+            let (since, since_other) = (tl.wafers_since_pm[plan] as f64, tl.wafers_since_pm[c] as f64);
+            if since_other >= other {
+                return !self.pm_waits(tool, c);
+            }
+            // both counters run on together
+            other - since_other <= every * (1.0 + m.grace) - since
+        })
+    }
+
+    /// A time-based plan falls due: it waits for one that covers it, or
+    /// starts; so do those that waited for it and cannot wait any longer.
+    fn time_pm_due(&mut self, tool: usize, plan: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        let m = &tl.pm[plan];
+        if m.grace > 0.0 {
+            tl.held[plan] = Some(now + m.grace * m.every_h.unwrap_or(0.0) * 60.0);
+            if self.pm_waits(tool, plan) {
+                let held = &self.tools[tool].held;
+                let over: Vec<usize> =
+                    (0..held.len()).filter(|&p| held[p].is_some() && !self.pm_waits(tool, p)).collect();
+                // all due before one starts, so that one may cover another
+                for &p in &over {
+                    self.tools[tool].held[p] = None;
+                    self.pm_due(tool, p);
+                }
+                if let Some(&p) = over.first() {
+                    self.pm_now(tool, p, now);
+                }
+                return;
+            }
+            self.tools[tool].held[plan] = None;
+        }
+        self.pm_now(tool, plan, now);
     }
 
     /// A PM falls due: it starts at once on a free or blocked tool.
@@ -3676,6 +3735,7 @@ impl<'a> Sim<'a> {
     fn restart_calendar(&mut self, tool: usize, plan: usize, now: f64) {
         if let Some(every) = self.tools[tool].pm[plan].every_h {
             let next = now + every * 60.0;
+            self.tools[tool].held[plan] = None;
             self.tools[tool].pm_next[plan] = next;
             self.at(next, Action::PmDue { tool, plan });
         }
@@ -3699,6 +3759,8 @@ impl<'a> Sim<'a> {
             // the share of its interval left
             let left = match (m.every_h, m.every_wafers) {
                 (Some(every), _) => (tl.pm_next[plan] - now) / (every * 60.0),
+                // over its interval and not due: it waits for one that covers it
+                (_, Some(every)) if tl.wafers_since_pm[plan] >= u64::from(every) => continue,
                 (_, Some(every)) => 1.0 - tl.wafers_since_pm[plan] as f64 / f64::from(every),
                 _ => continue,
             };
@@ -4024,7 +4086,7 @@ impl<'a> Sim<'a> {
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
                     self.tools[tool].pm_next[plan] = now + every * 60.0;
                     self.at(now + every * 60.0, Action::PmDue { tool, plan });
-                    self.pm_now(tool, plan, now);
+                    self.time_pm_due(tool, plan, now);
                 }
                 Action::DriftDue { tool, plan, renewal } => {
                     if renewal == self.tools[tool].renewals {

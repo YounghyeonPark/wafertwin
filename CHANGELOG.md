@@ -316,6 +316,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `Maintenance.grace` (schema 0.56.0): the share of its interval a PM may
+  run over to wait for one that covers it; lever `cover:G`. Without it
+  nothing changes. HVLM, all types, on top of covering: 35 h and 154 lots
+  more at 0.3, 68 h and 319 lots at 0.5, next to nothing at 0.2.
 - PMs that include others (schema 0.55.0): `Maintenance.covers` names the
   plans whose work a PM does too; they count their interval from it. Lever
   `cover` in `improve`, `load-curve` and `keep-up`. Without it nothing

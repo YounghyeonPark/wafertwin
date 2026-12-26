@@ -121,7 +121,7 @@
       ]
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/SimEvent.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/SimEvent.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One event, from simulation or from the real fab (same schema).",
@@ -204,5 +204,5 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "x-wafertwin-schema-version": "0.55.0"
+  "x-wafertwin-schema-version": "0.56.0"
 }

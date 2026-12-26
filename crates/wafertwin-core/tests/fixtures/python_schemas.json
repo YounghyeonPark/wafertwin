@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/Route.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/Route.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -519,6 +519,14 @@
       },
       "title": "Covers",
       "type": "array"
+     },
+     "grace": {
+      "default": 0.0,
+      "description": "Share of its interval the PM may run over to wait for one that covers it: when it falls due and a covering plan, counted the same way (hours or wafers), falls due within that, it is left to it (0: never). If the other then does not come in time, it falls due at the limit at the latest",
+      "exclusiveMaximum": 1,
+      "minimum": 0,
+      "title": "Grace",
+      "type": "number"
      }
     },
     "required": [
@@ -1077,8 +1085,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -1121,8 +1129,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "Layout": {
   "$defs": {
@@ -1251,8 +1259,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/Layout.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/Layout.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1421,8 +1429,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "Scenario": {
   "$defs": {
@@ -1757,8 +1765,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1910,8 +1918,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -2178,8 +2186,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2292,8 +2300,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "Recipe": {
   "$defs": {
@@ -2391,8 +2399,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.56.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2443,7 +2451,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.55.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.56.0"
  }
 }

@@ -191,7 +191,12 @@ fn covers_are_checked() {
     let of =
         |pm: Value| from_value::<EquipmentType>(json!({"id": "T", "name": "T", "footprint_m": [2.0, 3.0], "pm": pm}));
     let mut t = of(json!([a(json!([])), b])).unwrap();
-    for bad in [json!([a(json!(["a"]))]), json!([a(json!(["c"]))]), json!([a(json!(["b"])), b])] {
+    for bad in [
+        json!([a(json!(["a"]))]),
+        json!([a(json!(["c"]))]),
+        json!([a(json!(["b"])), b]),
+        json!([{"name": "a", "every_h": 50.0, "duration_h": 3.0, "grace": 1.0}]),
+    ] {
         assert!(of(bad.clone()).is_err(), "{bad}");
     }
     // a plan taken out hands on what it covers
@@ -203,4 +208,57 @@ fn covers_are_checked() {
     assert_eq!(less.pm[1].covers, ["a"]);
     t.retain_pm(|m| m.name != "a");
     assert!(t.pm[0].covers.is_empty());
+}
+
+#[test]
+fn a_plan_waits_within_its_grace_for_one_that_covers_it() {
+    let pm = |grace: f64| {
+        json!({"pm": [{"name": "short", "every_h": 60.0, "duration_h": 3.0, "grace": grace},
+            {"name": "long", "every_h": 130.0, "duration_h": 8.0, "covers": ["short"]}]})
+    };
+    // due at 120 h, 10 h before the long one: 0.2 x 60 h reaches it
+    near(&stops(&simulate(pm(0.2), false)), &[(60.0, 3.0), (130.0, 8.0), (190.0, 3.0)]);
+    for short_of_it in [0.0, 0.1] {
+        near(&stops(&simulate(pm(short_of_it), false))[..3], &[(60.0, 3.0), (120.0, 3.0), (130.0, 8.0)]);
+    }
+}
+
+#[test]
+fn a_grace_without_a_covering_plan_changes_nothing() {
+    let pm = |grace: f64| {
+        json!({"pm": [{"name": "a", "every_h": 60.0, "duration_h": 3.0, "grace": grace},
+            {"name": "b", "every_h": 62.0, "duration_h": 8.0},
+            {"name": "c", "every_wafers": 500, "duration_h": 2.0, "grace": grace}]})
+    };
+    assert_eq!(simulate(pm(0.0), false), simulate(pm(0.9), false));
+}
+
+#[test]
+fn a_plan_does_not_wait_past_its_grace_when_the_covering_one_waits_too() {
+    // mid falls due at 130 h and waits for long at 150 h; short, due at 120 h,
+    // may wait until 132 h only: it is done when mid is put off
+    let pm = json!([{"name": "short", "every_h": 60.0, "duration_h": 3.0, "grace": 0.2},
+        {"name": "mid", "every_h": 130.0, "duration_h": 5.0, "covers": ["short"], "grace": 0.2},
+        {"name": "long", "every_h": 150.0, "duration_h": 9.0, "covers": ["mid"]}]);
+    near(&stops(&simulate(json!({"pm": pm}), false)), &[(60.0, 3.0), (130.0, 3.0), (150.0, 9.0), (210.0, 3.0)]);
+}
+
+#[test]
+fn wafer_counters_wait_within_their_grace() {
+    // lots of 25 wafers: a at 500 and 1,000, b at 1,150
+    let lengths = |grace: f64, merge: bool| {
+        let mut t = json!({"pm": [{"name": "a", "every_wafers": 500, "duration_h": 5.0, "grace": grace},
+            {"name": "b", "every_wafers": 1150, "duration_h": 8.0, "covers": ["a"]},
+            {"name": "other", "every_wafers": 1050, "duration_h": 6.0}]});
+        if merge {
+            t["pm_merge"] = json!({"window": 0.0});
+        }
+        let s = stops(&simulate(t, false));
+        s.iter().take(4).map(|s| s.1.round()).collect::<Vec<f64>>()
+    };
+    assert_eq!(lengths(0.0, false), [5.0, 5.0, 6.0, 8.0]);
+    assert_eq!(lengths(0.2, false), [5.0, 5.0, 6.0, 8.0]);
+    assert_eq!(lengths(0.3, false)[..3], [5.0, 6.0, 8.0]);
+    // while it waits it does not join another plan's stop
+    assert_eq!(lengths(0.3, true)[..3], [5.0, 6.0, 8.0]);
 }

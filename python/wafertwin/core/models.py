@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.55.0"
+SCHEMA_VERSION = "0.56.0"
 
 
 class _Model(BaseModel):
@@ -378,6 +378,14 @@ class Maintenance(_Model):
         description="Names of the type's plans whose work this PM includes, and what those cover in turn: they start"
         " their interval again with it, and one due at the same time is not done apart. The PM's own duration and"
         " restoration stand for all of it. The capacity plan counts the PMs as if apart",
+    )
+    grace: float = Field(
+        default=0.0,
+        ge=0,
+        lt=1,
+        description="Share of its interval the PM may run over to wait for one that covers it: when it falls due and a"
+        " covering plan, counted the same way (hours or wafers), falls due within that, it is left to it (0: never)."
+        " If the other then does not come in time, it falls due at the limit at the latest",
     )
 
     @model_validator(mode="after")

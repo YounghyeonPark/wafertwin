@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2178,6 +2178,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   nothing to "both": no shorter plan is left to join. The gains hold only if
   the longer PM really does the shorter one's work; the workbooks do not say
   so, and the import sets no `covers`.
+
+  A weekly PM due days before the monthly one that covers it is still done,
+  and its work again days later. `grace` in a PM plan (schema 0.56.0; from 0, the default, to
+  below 1) is the share of its interval it may run over to wait: when it
+  falls due and a covering plan, counted the same way (hours or wafers),
+  falls due within that, it is left to it. The limit holds: if the covering
+  PM is itself put off for a longer one beyond it, the plan falls due then.
+  The lever `cover:G` sets the grace of all covered plans. With both covers
+  above, 20 seeds:
+
+  | grace | the two planar types: saves h | lots | all types: saves h | lots | all types, more than without grace: h |
+  | --- | --- | --- | --- | --- | --- |
+  | 0 | 37.9 +/- 5.5 | +285 +/- 41 | 84.6 +/- 5.0 | +449 +/- 29 | |
+  | 0.1 | 37.9 +/- 5.5 | +285 +/- 41 | 88.3 +/- 5.2 | +458 +/- 32 | 3.7 +/- 2.9 |
+  | 0.2 | 38.4 +/- 5.0 | +285 +/- 36 | 90.7 +/- 6.2 | +462 +/- 37 | 6.1 +/- 3.4 |
+  | 0.3 | 51.5 +/- 6.2 | +363 +/- 38 | 119.5 +/- 5.9 | +603 +/- 28 | 34.9 +/- 5.0 |
+  | 0.5 | 57.2 +/- 6.3 | +396 +/- 43 | 152.5 +/- 6.6 | +768 +/- 28 | 67.9 +/- 5.1 |
+
+  It is a threshold, not a slope: a month is 4.3 to 4.4 weeks here, so the
+  last weekly PM falls due 0.29 to 0.40 of its interval before the monthly
+  one. A grace of 0.3 reaches that on 24 of the 82 types with both plans,
+  0.4 on all; 0.1 or 0.2, on none. A monthly interval of exactly four weeks
+  would need no grace, but does the monthly PM more often. What running over costs is not in these
+  numbers: these PMs prevent nothing in the simulator (they restore the
+  tool only where `restoration` or `drift` says so), so they are the most a
+  grace can gain, to set against what a PM a third of a week late risks.
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

@@ -163,6 +163,14 @@
             "null"
           ]
         },
+        "grace": {
+          "default": 0.0,
+          "description": "Share of its interval the PM may run over to wait for one that covers it: when it falls due and a covering plan, counted the same way (hours or wafers), falls due within that, it is left to it (0: never). If the other then does not come in time, it falls due at the limit at the latest",
+          "exclusiveMaximum": 1,
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        },
         "name": {
           "description": "PM name.",
           "type": "string"
@@ -522,7 +530,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.55.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.56.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -690,5 +698,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.55.0"
+  "x-wafertwin-schema-version": "0.56.0"
 }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.55.0";
+pub const SCHEMA_VERSION: &str = "0.56.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1250,6 +1250,10 @@ pub struct Maintenance {
     /// Names of the type's plans whose work this PM includes, and what those cover in turn: they start their interval again with it, and one due at the same time is not done apart. The PM's own duration and restoration stand for all of it. The capacity plan counts the PMs as if apart
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<String>,
+    /// Share of its interval the PM may run over to wait for one that covers it: when it falls due and a covering plan, counted the same way (hours or wafers), falls due within that, it is left to it (0: never). If the other then does not come in time, it falls due at the limit at the latest
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("minimum" = 0, "exclusiveMaximum" = 1, "default" = 0.0))]
+    pub grace: f64,
 }
 
 impl Maintenance {
@@ -1269,7 +1273,9 @@ impl Validate for Maintenance {
             .gt_opt("restoration", self.restoration, 0.0)
             .gt("duration_h", self.duration_h, 0.0)
             .ge("duration_offset_h", self.duration_offset_h, 0.0)
-            .ge_opt("first_h", self.first_h, 0.0);
+            .ge_opt("first_h", self.first_h, 0.0)
+            .ge("grace", self.grace, 0.0)
+            .lt("grace", self.grace, 1.0);
         if self.duration_offset_h > 0.0 {
             c.lt("duration_offset_h", self.duration_offset_h, self.duration_h);
         }

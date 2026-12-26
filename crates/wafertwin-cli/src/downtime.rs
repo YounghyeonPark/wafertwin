@@ -367,7 +367,7 @@ fn run_paired(
 /// An improvement [`improve_line`] tries on an equipment type (parsed from
 /// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5;
 /// `split:N` or `split:N:H`, without them in 2; `merge:W` or `merge:W:H`,
-/// without them 0.2 and 0; `cover`).
+/// without them 0.2 and 0; `cover` or `cover:G`, without it 0).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Lever {
@@ -411,7 +411,12 @@ pub enum Lever {
     /// (`Maintenance::covers`, by `duration_h`): they start their interval
     /// again with it. What a plan covers already stays. For types with PMs
     /// of different lengths; plans due by drift are left out.
-    Cover,
+    Cover {
+        /// Share of its interval a covered PM may run over to wait for one
+        /// that covers it (`Maintenance::grace`), from 0 to below 1; 0
+        /// leaves the plans' own.
+        grace: f64,
+    },
 }
 
 impl Lever {
@@ -426,7 +431,8 @@ impl Lever {
             Lever::Split { parts, extra_h: 0.0 } => format!("split:{parts}"),
             Lever::Split { parts, extra_h } => format!("split:{parts}:{extra_h}"),
             Lever::Merge { window, saved_h } => format!("merge:{window}:{saved_h}"),
-            Lever::Cover => "cover".into(),
+            Lever::Cover { grace: 0.0 } => "cover".into(),
+            Lever::Cover { grace } => format!("cover:{grace}"),
         }
     }
 
@@ -440,7 +446,7 @@ impl Lever {
             Lever::Pm(_) => "pm",
             Lever::Split { .. } => "split",
             Lever::Merge { .. } => "merge",
-            Lever::Cover => "cover",
+            Lever::Cover { .. } => "cover",
         }
     }
 
@@ -451,16 +457,17 @@ impl Lever {
     }
 
     /// Whether it is a deeper cut than `held`, of the same kind (two merges
-    /// have no order: any other one may take the place of the one held).
+    /// or coverings have no order: any other one may take the place of the
+    /// one held).
     fn deeper_than(self, held: Self) -> bool {
-        matches!(self, Lever::Merge { .. }) || self.factor() < held.factor()
+        matches!(self, Lever::Merge { .. } | Lever::Cover { .. }) || self.factor() < held.factor()
     }
 
     /// The factor on times, a split's on each PM (a tool more, a merge and
     /// covering have none).
     fn factor(self) -> Option<f64> {
         match self {
-            Lever::Tool | Lever::Merge { .. } | Lever::Cover => None,
+            Lever::Tool | Lever::Merge { .. } | Lever::Cover { .. } => None,
             Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
             Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
@@ -524,7 +531,7 @@ impl Lever {
                 }
                 out.pm_merge = Some(PmMerge::new(window, saved_h));
             }
-            Lever::Cover => {
+            Lever::Cover { grace } => {
                 for (i, m) in eq.pm.iter().enumerate().filter(|(_, m)| m.at_drift.is_none()) {
                     let covered = eq.covered_pms(i);
                     for (k, shorter) in eq.pm.iter().enumerate() {
@@ -536,6 +543,12 @@ impl Lever {
                         if new && !out.pm[i].covers.contains(&shorter.name) {
                             out.pm[i].covers.push(shorter.name.clone());
                         }
+                    }
+                }
+                if grace > 0.0 {
+                    let covered: Vec<usize> = (0..out.pm.len()).flat_map(|i| out.covered_pms(i)).collect();
+                    for k in covered {
+                        out.pm[k].grace = grace;
                     }
                 }
                 if out == *eq || (0..out.pm.len()).any(|i| out.covered_pms(i).contains(&i)) {
@@ -553,13 +566,20 @@ impl std::str::FromStr for Lever {
     /// `tool`, `setups`, `repairs`, `pm` with `:F` (without: times 0.5), or
     /// `split` with `:N` and `:N:H` (without: in 2, no hours more), or
     /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved),
-    /// or `cover`.
+    /// or `cover` with `:G` (without: no plan waits).
     fn from_str(s: &str) -> Result<Self, String> {
         if s == "tool" {
             return Ok(Lever::Tool);
         }
         if s == "cover" {
-            return Ok(Lever::Cover);
+            return Ok(Lever::Cover { grace: 0.0 });
+        }
+        if let Some(g) = s.strip_prefix("cover:") {
+            let grace = g.parse::<f64>().map_err(|e| format!("{s}: {e}"))?;
+            if !(0.0..1.0).contains(&grace) {
+                return Err(format!("{s}: cover or cover:G, G from 0 to below 1"));
+            }
+            return Ok(Lever::Cover { grace });
         }
         if s == "split" || s.starts_with("split:") {
             let mut fields = s.split(':').skip(1);
@@ -591,7 +611,7 @@ impl std::str::FromStr for Lever {
             "pm" => Lever::Pm(f),
             _ => {
                 return Err(format!(
-                    "{s:?} is not tool, cover, setups, repairs or pm (with :F), split (:N:H) or merge (:W:H)"
+                    "{s:?} is not tool, setups, repairs or pm (with :F), split (:N:H), merge (:W:H) or cover (:G)"
                 ));
             }
         };
@@ -1237,7 +1257,7 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
             }
             any
         }
-        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } | Lever::Cover => {
+        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } | Lever::Cover { .. } => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true

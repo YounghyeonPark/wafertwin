@@ -1607,7 +1607,7 @@ def test_a_pm_that_covers_another(tmp_path):
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
     etch = next(e for e in spec["equipment"] if e["id"] == "ETCH")
     weekly = {"name": "weekly", "every_h": 56.0, "duration_h": 8.0}
-    monthly = {"name": "monthly", "every_h": 110.0, "duration_h": 12.0, "covers": ["weekly"]}
+    monthly = {"name": "monthly", "every_h": 120.0, "duration_h": 12.0, "covers": ["weekly"]}
     for bad, what in [(["nope"], "no such plan"), (["monthly"], "must not cover itself")]:
         with pytest.raises(ValueError, match=what):
             EquipmentType(**{**etch, "pm": [weekly, {**monthly, "covers": bad}]})
@@ -1622,8 +1622,17 @@ def test_a_pm_that_covers_another(tmp_path):
         e.improve(str(path), types=["ETCH"], levers=["cover"], seeds=1)
     etch["pm"] = [weekly, {k: v for k, v in monthly.items() if k != "covers"}]
     path.write_text(json.dumps(spec), encoding="utf-8")
-    d = json.loads(e.improve(str(path), types=["ETCH"], levers=["cover"], seeds=2, horizon_h=1440.0))
-    assert d["gains"][0]["cycle_time_h"] > 0.0
+    d = json.loads(e.improve(str(path), types=["ETCH"], levers=["cover", "cover:0.2"], seeds=2, horizon_h=1440.0))
+    gains = {g["lever"]: g["cycle_time_h"] for g in d["gains"]}
+    assert gains["cover:0.2"] > max(gains["cover"], 0.0)  # weekly PMs at 112 h wait for the monthly at 120 h
+    # the plan itself may say how long it waits for the other
+    etch["pm"] = [{**weekly, "grace": 0.2}, monthly]
+    EquipmentType(**etch)
+    with pytest.raises(ValueError, match="grace"):
+        EquipmentType(**{**etch, "pm": [{**weekly, "grace": 1.0}, monthly]})
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match="no lever applies"):
+        e.improve(str(path), types=["ETCH"], levers=["cover:0.2"], seeds=1)
 
 
 def test_improve_refines_the_greedy_set(tmp_path):

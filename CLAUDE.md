@@ -921,6 +921,15 @@ for the rest.
    `improve.rs` a_long_pm_that_covers_*). HVLM 0.95, 20 seeds: MN covers WK
    pair 13.6 / all 32.5 h, QT covers MN 26.0 / 50.1, both 37.9 / 84.6 h
    (+449 lots); a merge window adds nothing to both.
+   Grace done 2026-12-27, schema 0.56.0: `Maintenance.grace` ([0, 1), share
+   of the plan's own interval; hours wait for hours, wafers for wafers);
+   sim `pm_waits`, `time_pm_due`, `Tool.held` (limit per time plan; wafer
+   counters are asked again at every job), a hard limit even when the
+   covering plan waits itself; a waiting plan joins no merged stop.
+   `Lever::Cover { grace }` (`cover:G`) (tests `merge.rs` *grace*). HVLM
+   0.95, 20 seeds, all types, both covers: 84.6 h -> 88.3 / 90.7 / 119.5 /
+   152.5 h at 0.1 / 0.2 / 0.3 / 0.5 (MN / WK intervals 4.29-4.40, so 0.4
+   reaches all); the SMT2020 PMs prevent nothing in the sim: upper bound.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
