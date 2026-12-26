@@ -85,6 +85,12 @@ pub struct RateRun {
     pub wip_end: i64,
     /// Mean cycle time of the lots shipped in the window, hours.
     pub cycle_time_h: Option<f64>,
+    /// Tool failures in the window.
+    pub failures: usize,
+    /// Tool-hours in PMs and maintenances (state PM) in the window.
+    pub pm_h: f64,
+    /// Tool-hours under repair (state DOWN) in the window.
+    pub down_h: f64,
 }
 
 /// One factor tried by [`keep_up`].
@@ -136,6 +142,24 @@ impl RateTrial {
     #[must_use]
     pub fn wip_growth(&self) -> f64 {
         self.runs.iter().map(|r| (r.wip_end - r.wip_from) as f64).sum::<f64>() / self.runs.len() as f64
+    }
+
+    /// Mean tool failures in the window.
+    #[must_use]
+    pub fn failures(&self) -> f64 {
+        self.runs.iter().map(|r| r.failures as f64).sum::<f64>() / self.runs.len() as f64
+    }
+
+    /// Mean tool-hours in PMs in the window.
+    #[must_use]
+    pub fn pm_h(&self) -> f64 {
+        self.runs.iter().map(|r| r.pm_h).sum::<f64>() / self.runs.len() as f64
+    }
+
+    /// Mean tool-hours under repair in the window.
+    #[must_use]
+    pub fn down_h(&self) -> f64 {
+        self.runs.iter().map(|r| r.down_h).sum::<f64>() / self.runs.len() as f64
     }
 
     /// Mean cycle time of the window's lots, hours.
@@ -358,6 +382,14 @@ pub(crate) fn rate_jobs(s: &Setup, jobs: &[(f64, u64)], from_h: f64) -> Result<V
 /// times of the lots in the line.
 fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Result<RateRun, BoxError> {
     let seed = input.scenario.seed;
+    let end_t = input.scenario.horizon_h * 60.0;
+    // tools in state PM or DOWN: whether it is a PM, and since when
+    let mut stopped: HashMap<Name, (bool, f64)> = HashMap::new();
+    let (mut failures, mut pm_min, mut down_min) = (0usize, 0.0, 0.0);
+    let mut stop_ends = |(pm, since): (bool, f64), t: f64| {
+        let min = (t.min(end_t) - since.max(from_t)).max(0.0);
+        *(if pm { &mut pm_min } else { &mut down_min }) += min;
+    };
     let mut released_at: HashMap<Name, f64> = HashMap::new();
     let (mut released, mut shipped, mut shipped_total) = (0usize, 0usize, 0usize);
     let (mut in_line, mut wip_from, mut seen_from) = (0i64, 0i64, false);
@@ -389,6 +421,16 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
                         }
                     }
                 }
+                EventKind::Failure if e.t >= from_t => failures += 1,
+                EventKind::ToolState => {
+                    let Some(tool) = &e.tool_id else { continue };
+                    if let Some(stop) = stopped.remove(tool) {
+                        stop_ends(stop, e.t);
+                    }
+                    if let Some(state @ ("PM" | "DOWN")) = e.state.as_deref() {
+                        stopped.insert(tool.clone(), (state == "PM", e.t));
+                    }
+                }
                 _ => {}
             }
         }
@@ -397,8 +439,25 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
     if !seen_from {
         wip_from = in_line;
     }
+    // in the order of the tools: the sum must not depend on the map's order
+    let mut open: Vec<_> = stopped.into_iter().collect();
+    open.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, stop) in open {
+        stop_ends(stop, end_t);
+    }
     let cycle_time_h = (shipped > 0).then_some(ct_sum / shipped as f64);
-    Ok(RateRun { seed, released, shipped, shipped_total, wip_from, wip_end: in_line, cycle_time_h })
+    Ok(RateRun {
+        seed,
+        released,
+        shipped,
+        shipped_total,
+        wip_from,
+        wip_end: in_line,
+        cycle_time_h,
+        failures,
+        pm_h: pm_min / 60.0,
+        down_h: down_min / 60.0,
+    })
 }
 
 #[cfg(test)]
@@ -407,7 +466,18 @@ mod tests {
 
     fn run(released: usize, shipped: usize) -> RateRun {
         let (wip_from, wip_end) = (0, released as i64 - shipped as i64);
-        RateRun { seed: 0, released, shipped, shipped_total: shipped, wip_from, wip_end, cycle_time_h: None }
+        RateRun {
+            seed: 0,
+            released,
+            shipped,
+            shipped_total: shipped,
+            wip_from,
+            wip_end,
+            cycle_time_h: None,
+            failures: 0,
+            pm_h: 0.0,
+            down_h: 0.0,
+        }
     }
 
     #[test]

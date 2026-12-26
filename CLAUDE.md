@@ -930,6 +930,14 @@ for the rest.
    0.95, 20 seeds, all types, both covers: 84.6 h -> 88.3 / 90.7 / 119.5 /
    152.5 h at 0.1 / 0.2 / 0.3 / 0.5 (MN / WK intervals 4.29-4.40, so 0.4
    reaches all); the SMT2020 PMs prevent nothing in the sim: upper bound.
+   Its risk done 2026-12-27 (no schema change): `RateRun.failures` / `pm_h`
+   / `down_h` (state PM / DOWN clipped to the window), `LoadPoint`
+   `added_failures`, `saved_pm_h`, `saved_down_h`, CLI load-curve columns,
+   py (test `load_curve.rs` a_line_shows_its_failures_*). All types Weibull
+   k, PMs restoring r, MTBF scaled to the spec's 51.6k failures, 20 seeds,
+   grace 0.5 vs 0: exponential 67.6 h, k 2 r 0.5 64.0, k 3 r 1 51.0, k 5
+   r 1 46.3; MTBF as new 336 h 28.7; repairs x 3 at 51.4k failures 1.5
+   +/- 20.1 (overloaded). At k 3: 26 h PM saved vs 6 h repair a failure.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

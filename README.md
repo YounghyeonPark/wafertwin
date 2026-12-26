@@ -1915,7 +1915,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   line as given and each `--line` (repeatable) at every `--factors`
   (0.85,0.9,0.95,1) on the wafer starts, on the same `--seeds`, with the
   window of `keep-up`; lots shipped, cycle time and WIP at the end, and
-  their differences from the line as given, paired by seed. HVLM 360
+  their differences from the line as given, paired by seed, with the
+  window's tool failures and the tool-hours in PMs and under repair. HVLM 360
   days, last half, 10 fresh seeds (300-309), 7 min:
 
   | plan | as given: shipped / released | five halvings (10) | priced set (42) | both sets (74) |
@@ -2203,7 +2204,37 @@ Reliability and sensors are part of each equipment type in the fab spec:
   would need no grace, but does the monthly PM more often. What running over costs is not in these
   numbers: these PMs prevent nothing in the simulator (they restore the
   tool only where `restoration` or `drift` says so), so they are the most a
-  grace can gain, to set against what a PM a third of a week late risks.
+  grace can gain.
+
+  What is left when the PMs do prevent failures: every type's failures made
+  Weibull with shape k, every PM taking the share r off the tool's age, no
+  drift, both covers on all types, 20 seeds. In the first five lines the
+  MTBF is scaled (one factor for all) so that the PMs as given leave the
+  51,600 failures a year of the workbook; in the others it is not, and the
+  PMs prevent more. Against the same covers without grace:
+
+  | k, r | failures a year as given | grace 0.3: saves h | lots | more failures | grace 0.5: saves h | lots | more failures | PM hours saved that go into repairs (0.5) |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | exponential, 0 | 51,642 | 33.6 +/- 4.0 | +154 | +10 | 67.6 +/- 4.9 | +333 | +20 | 0 % |
+  | 2, 0.5 | 51,415 | 33.7 +/- 6.7 | +132 | +883 | 64.0 +/- 7.2 | +305 | +1,911 | 13 % |
+  | 2, 1 | 51,398 | 29.4 +/- 5.4 | +137 | +1,341 | 52.9 +/- 5.5 | +279 | +3,217 | 21 % |
+  | 3, 1 | 51,135 | 22.9 +/- 6.3 | +134 | +1,554 | 51.0 +/- 6.5 | +261 | +3,811 | 25 % |
+  | 5, 1 | 51,540 | 23.8 +/- 4.3 | +119 | +1,583 | 46.3 +/- 3.8 | +258 | +4,068 | 25 % |
+  | 3, 1, MTBF as new 168 h | 25,469 | 21.2 +/- 4.1 | +74 | +1,406 | 33.8 +/- 5.1 | +137 | +3,441 | 22 % |
+  | 3, 1, MTBF as new 336 h | 6,006 | 13.6 +/- 2.6 | +69 | +403 | 28.7 +/- 4.1 | +112 | +1,028 | 6 % |
+  | the same, repairs x 3 | 5,990 | 13.9 +/- 7.0 | +54 | +412 | 27.9 +/- 9.3 | +103 | +1,005 | 18 % |
+  | 5, 1, repairs x 3 | 51,386 | -6.2 +/- 18.7 | -8 | +1,447 | 1.5 +/- 20.1 | +78 | +3,754 | 68 % |
+
+  So with strong wear-out about two thirds of the gain is left at the
+  workbook's failure rate, and less where the PMs prevent more (the line
+  also has less to gain there: 818 h cycle time as given at 336 h, not 985).
+  It is gone, within a wide interval, when a repair takes three times as
+  long, on a line which that overloads (1,524 h). The reason is the length
+  of the stops: a weekly PM takes longer than most repairs here, so at k 3
+  each further failure comes with 26 h of PM saved and costs 6 h of repair.
+  The simulator charges a failure its repair and nothing else: scrap, or
+  parts broken with it, would come off the gain. Covering without grace
+  saves 75 to 87 h in every line but the last (9.9 +/- 16.6).
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

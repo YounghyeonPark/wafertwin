@@ -52,6 +52,38 @@ fn lines_are_paired_with_the_one_as_given_at_every_factor() {
 }
 
 #[test]
+fn a_line_shows_its_failures_and_the_hours_its_tools_stand() {
+    let curve = LoadCurve::default().with(|c| {
+        c.factors = vec![0.8];
+        c.seeds = 3;
+        c.from_h = Some(0.0);
+        c.lines = vec![("quick".into(), parse_combo("LITHO=repairs:0.5").unwrap())];
+    });
+    let r = load_curve(&spec(), &opts(), &curve, &mut |_| {}).unwrap();
+    let (given, quick) = (&r.lines[0].points[0], &r.lines[1].points[0]);
+    assert!(given.added_failures.is_none() && given.saved_pm_h.is_none() && given.saved_down_h.is_none());
+    // the spec has no PMs; its repairs show
+    assert!(given.trial.failures() > 0.0 && given.trial.down_h() > 0.0);
+    assert_eq!(given.trial.pm_h(), 0.0);
+    let (saved, _) = quick.saved_down_h.unwrap();
+    assert!(saved > 0.0 && (saved - (given.trial.down_h() - quick.trial.down_h())).abs() < 1e-9);
+    let (added, _) = quick.added_failures.unwrap();
+    assert!((added - (quick.trial.failures() - given.trial.failures())).abs() < 1e-9);
+    // the KPIs of the same run count the same failures and hours not up
+    let mut o = opts();
+    o.release_factor = 0.8;
+    let out = std::env::temp_dir().join(format!("wt-load-curve-{}", std::process::id()));
+    let k = wafertwin_cli::run_example(&spec(), &out, &o).unwrap().kpis;
+    let run = &given.trial.runs[0];
+    assert_eq!(k.groups.iter().map(|g| g.failures).sum::<usize>(), run.failures);
+    let not_up: f64 = k.groups.iter().map(|g| (1.0 - g.availability) * g.tools as f64 * o.horizon_h).sum();
+    // the KPI is rounded to three decimals
+    let tools: usize = k.groups.iter().map(|g| g.tools).sum();
+    assert!((not_up - run.down_h).abs() <= 0.0005 * tools as f64 * o.horizon_h, "{not_up} {}", run.down_h);
+    std::fs::remove_dir_all(&out).ok();
+}
+
+#[test]
 fn a_point_is_the_keep_up_trial_of_its_factor() {
     let curve = LoadCurve::default().with(|c| {
         c.factors = vec![1.0];

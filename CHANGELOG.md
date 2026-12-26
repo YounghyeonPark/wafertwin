@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `load-curve` and `keep-up` runs count the window's tool failures and the
+  tool-hours in PMs and under repair (`RateRun.failures`, `pm_h`, `down_h`;
+  `LoadPoint.added_failures`, `saved_pm_h`, `saved_down_h`). With them, what
+  `grace` costs when PMs prevent failures: HVLM with strong wear-out keeps
+  about two thirds of the gain (README).
 - `Maintenance.grace` (schema 0.56.0): the share of its interval a PM may
   run over to wait for one that covers it; lever `cover:G`. Without it
   nothing changes. HVLM, all types, on top of covering: 35 h and 154 lots

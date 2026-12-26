@@ -740,6 +740,9 @@ def test_load_curve_compares_lines_at_the_same_release_plans():
         assert f["added_shipped"][0] == pytest.approx(f["shipped"] - g["shipped"])
         assert f["added_shipped"][1] >= 0
     assert implant["points"][1]["added_shipped"][0] > 20
+    for p in implant["points"]:
+        assert p["failures"] == pytest.approx(sum(r["failures"] for r in p["runs"]) / 2)
+        assert p["pm_h"] == 0.0 and p["down_h"] > 0 and len(p["saved_down_h"]) == len(p["added_failures"]) == 2
     with pytest.raises(ValueError, match="load_curve"):
         e.load_curve(str(SPEC), factors=[])
     with pytest.raises(ValueError, match="a: "):
