@@ -879,7 +879,7 @@ for the rest.
    `BudgetPoint.own_build`; `confirm_curve`; `Tried.runs` starts with the
    single levers' runs. HVLM: 19 of 49 from another build; budget 20
    given: 18 spent, 121.8 h (own 117.9) on later seeds. Split PMs done
-   2026-12-27 (no schema change): `Lever::Split { parts, extra_h }`
+   2026-12-26 (no schema change): `Lever::Split { parts, extra_h }`
    (`split:N:H`, default 2 and 0, not a default lever): every_h /
    every_wafers (rounded, share follows) / first_h / durations by the
    share, + extra_h, restoration 1 - (1 - r)^share; renewing and at_drift
