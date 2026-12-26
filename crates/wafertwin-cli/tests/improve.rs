@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wafertwin_cli::{
-    Cause, Control, DowntimeOptions, Gain, ImproveOptions, Lever, Options, Tuning, downtime_costs, improve_line,
-    parse_combo, tune_release_with,
+    Cause, Control, DowntimeOptions, Gain, ImproveOptions, Lever, Options, PriceCase, Tuning, downtime_costs,
+    improve_line, parse_combo, tune_release_with,
 };
 
 /// The mini fab with LITHO steps alternating between setup states A and B
@@ -648,7 +648,7 @@ fn the_sets_are_built_again_at_other_prices() {
     let cases: Vec<_> = d.prices.iter().map(|p| (p.kind.as_str(), p.factor)).collect();
     assert_eq!(cases, [("tool", 0.5), ("tool", 20.0), ("setups", 0.5), ("setups", 20.0)]);
     for p in &d.prices {
-        // the build with these costs given, less the confirming runs
+        // at least as good as the build with these costs alone
         let k = |kind: &str| if p.kind == kind { p.factor } else { 1.0 };
         let alone = base.clone().with(|o| {
             o.confirm_seeds = 0;
@@ -659,7 +659,36 @@ fn the_sets_are_built_again_at_other_prices() {
             ]
             .into();
         });
-        assert_eq!(improve_line(&spec, &opts(), &alone, &mut |_| {}).unwrap().curve, p.curve);
+        let alone = improve_line(&spec, &opts(), &alone, &mut |_| {}).unwrap().curve;
+        for (a, b) in alone.iter().zip(&p.curve) {
+            assert!(b.cost <= b.budget && b.confirmed.is_none());
+            assert!(b.gain.cycle_time_h >= a.gain.cycle_time_h);
+            if b.own_build {
+                assert_eq!((&a.set, a.cost), (&b.set, b.cost));
+            }
+        }
+    }
+    // no price leaves a better set, that it can pay, to another
+    let price = |p: &PriceCase, set: &[(String, Lever)]| -> f64 {
+        set.iter()
+            .map(|(_, l)| {
+                let c = match l {
+                    Lever::Tool => 10.0,
+                    Lever::Setups(0.5) => 1.0,
+                    _ => 4.0,
+                };
+                if p.kind == l.kind() { c * p.factor } else { c }
+            })
+            .sum()
+    };
+    for p in &d.prices {
+        for (b, other) in p
+            .curve
+            .iter()
+            .flat_map(|b| d.prices.iter().flat_map(|q| &q.curve).chain(&d.curve).map(move |other| (b, other)))
+        {
+            assert!(price(p, &other.set) > b.budget || other.gain.cycle_time_h <= b.gain.cycle_time_h);
+        }
     }
     // setups past every budget
     assert!(d.prices[3].curve.iter().all(|p| p.set.iter().all(|(_, l)| *l == Lever::Tool)));
@@ -675,9 +704,10 @@ fn the_sets_are_built_again_at_other_prices() {
         let all: usize = b.set.len() + d.prices.iter().map(|p| p.curve[i].set.len()).sum::<usize>();
         assert_eq!(bought, all);
     }
-    // nothing else changes
+    // the build itself is unchanged, and more builds only better a budget
     let plain = improve_line(&spec, &opts(), &base, &mut |_| {}).unwrap();
-    assert_eq!((plain.curve, plain.confirmed, plain.greedy), (d.curve, d.confirmed, d.greedy));
+    assert_eq!((plain.confirmed, plain.greedy), (d.confirmed, d.greedy));
+    assert!(plain.curve.iter().zip(&d.curve).all(|(a, b)| a.gain.cycle_time_h <= b.gain.cycle_time_h));
     assert!(plain.prices.is_empty());
     for (budgets, factor, what) in [(vec![], 2.0, "need budgets"), (vec![1.0], 0.0, "above 0")] {
         let bad = base.clone().with(|o| {

@@ -879,6 +879,7 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     ]
     curve = curve["curve"]
     assert [(p["budget"], p["cost"], p["set"]) for p in curve] == [(0.0, 0.0, []), (1.0, 1.0, [["LITHO", "setups:0"]])]
+    assert all(p["own_build"] for p in curve)
     assert curve[1]["gain"]["more"]["cycle_time_h"] == pytest.approx(curve[1]["gain"]["cycle_time_h"])
     assert [r["seed"] for r in curve[1]["confirmed"]["runs"]] == [3, 4]
     tuned = json.loads(

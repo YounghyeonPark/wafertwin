@@ -869,12 +869,16 @@ for the rest.
    past x 0.5 +1.3 +/- 5.1 h; EPI_38 PMs x 0.25 +13.5 h for 4.
    `--price-factors` done 2026-12-26 (no schema change):
    `ImproveOptions.price_factors` (needs budgets) -> `Improvement.prices`
-   (`price_cases`: `budget_curve` per kind x factor, no confirming),
-   `price_shares(i)`; `Seen` keyed by `set_key` (tools in order, cuts
+   (`priced`: options per kind x factor, no confirming),
+   `price_shares(i)`; `Tried` keyed by `set_key` (tools in order, cuts
    sorted) (test `improve.rs` the_sets_are_built_again_*). HVLM 7 prices:
-   planar PMs, implanters' setups robust from budget 10, EPI_38 PMs vs
-   tool 3 : 3. Known: greedy can end worse at lower prices (tools x 0.5,
-   budget 10: 94.8 vs 108.1 h for an affordable set already run).
+   planar PMs, implanters' setups robust from budget 10, EPI_38 PMs /
+   tool 5 / 0 at 20, 4 / 3 at 30. Pool done 2026-12-26: `curves` runs all
+   builds (budgets x prices) first, then `choose` takes per budget the
+   best affordable of `Tried.kept` (sets a build kept; best mean),
+   `BudgetPoint.own_build`; `confirm_curve`; `Tried.runs` starts with the
+   single levers' runs. HVLM: 19 of 49 from another build; budget 20
+   given: 18 spent, 121.8 h (own 117.9) on later seeds.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

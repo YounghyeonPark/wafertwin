@@ -321,7 +321,11 @@ below record schema and project milestones.
   `Improvement.prices`, `PriceCase`, `price_shares`): the budgets' sets
   built again with one kind of lever cheaper or dearer, and under how many
   of the prices each lever is bought. HVLM: the planar PMs and the
-  implanters' setups hold, EPI_38's PMs or tool are a matter of price.
+  implanters' setups hold at nearly any of them.
+- `--budgets` takes for each budget the best set it can pay of all that the
+  builds under every budget and price kept on their way, not only its own
+  build's end (Rust `BudgetPoint.own_build`, py `own_build`): a lower price
+  no longer gives a worse set.
 - `wafertwin improve --greedy N --levers pm:0.75,pm:0.5,pm:0.25`: several
   factors of one lever are depths of one cut. The greedy build gives a
   type one of them; a deeper one takes the place and the cost of the

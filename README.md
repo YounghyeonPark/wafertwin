@@ -2002,8 +2002,9 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `Improvement.curve`: `BudgetPoint`, `SetGain`; py `budgets=[...]`; needs
   costs) builds a greedy set for each budget too and prints what it gains
   and what it adds to the budget before, on the build's seeds and, with
-  `--confirm-seeds`, on later ones. Sets already run are not run again; a
-  build that gains less than the budget before keeps that one's set. HVLM
+  `--confirm-seeds`, on later ones. Sets already run are not run again, and
+  a budget takes the best set it can pay of all the builds kept (see
+  `--price-factors` below). HVLM
   at 0.95 of the plan, as above (one search, 37 min), on the 20 later
   seeds:
 
@@ -2041,8 +2042,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | 4 | 4 | both x 0.5 | 69.7 +/- 7.1 | 13.5 +/- 4.5 | +431 | the same set |
   | 10 | 10 | the implanters' setups x 0.5 | 99.0 +/- 7.6 | 29.3 | +510 | the same set |
   | 14 | 14 | Implant_132 PMs x 0.25 | 108.2 +/- 8.5 | 9.3 +/- 4.3 | +543 | - |
-  | 20 | 20 | Implant_91 PMs, Implant_128 setups x 0.25 | 117.9 +/- 7.4 | 9.7 +/- 4.4 | +569 | 116.9 h, +587 (EPI_38 tool) |
-  | 30 | 26 | EPI_38 PMs, Implant_91 setups x 0.25 | 134.5 +/- 6.5 | 16.6 +/- 4.2 | +654 | 123.6 h, +596 (two tools, 30) |
+  | 20 | 18 | EPI_38 and Planar_FE_79 PMs, Implant_128 setups x 0.25, without Implant_132 PMs | 121.8 +/- 6.4 | 13.5 +/- 4.4 | +599 | 116.9 h, +587 (EPI_38 tool) |
+  | 30 | 26 | Implant_132 and 91 PMs, Implant_91 setups x 0.25, Planar_FE_79 PMs back to x 0.5 | 134.5 +/- 6.5 | 12.7 +/- 2.9 | +654 | 123.6 h, +596 (two tools, 30) |
 
   The first quarter off the planar PMs is worth most of the halving: 56
   of its 70 h for half the money. Past x 0.5 they are no lever any more:
@@ -2065,30 +2066,40 @@ Reliability and sensors are part of each equipment type in the fab spec:
   factor, one kind at a time, on the build's seeds, and counts under how
   many of the prices a lever is bought: what hangs on made-up prices. The
   study above with tools, setups and PMs at half and double (7 prices, 10
-  seeds, 46 min), bought under how many of 7, at any depth:
+  seeds, 64 min with the confirming runs), bought under how many of 7, at
+  any depth:
 
-  | lever | budget 4 | 10 | 20 | 30 |
-  | --- | --- | --- | --- | --- |
-  | Planar_FE_77 PMs | 7 | 7 | 7 | 7 |
-  | Planar_FE_79 PMs | 6 | 7 | 7 | 7 |
-  | Implant_128 setups | 3 | 7 | 7 | 7 |
-  | Implant_132 setups | 1 | 5 | 6 | 7 |
-  | Implant_91 setups | 0 | 5 | 7 | 7 |
-  | Implant_132 PMs | 0 | 2 | 4 | 5 |
-  | Implant_91 PMs | 0 | 0 | 3 | 4 |
-  | EPI_38 PMs / tool | 0 / 0 | 0 / 0 | 1 / 1 | 3 / 3 |
-  | Implant_128 PMs | 0 | 0 | 2 | 3 |
-  | Planar_FE_77 / 79 tool | 0 / 0 | 1 / 0 | 2 / 0 | 2 / 1 |
+  | lever | budget 2 | 4 | 10 | 20 | 30 |
+  | --- | --- | --- | --- | --- | --- |
+  | Planar_FE_77 PMs | 7 | 7 | 7 | 7 | 7 |
+  | Planar_FE_79 PMs | 6 | 7 | 7 | 7 | 7 |
+  | Implant_128 setups | 0 | 2 | 7 | 7 | 7 |
+  | Implant_132 setups | 0 | 1 | 6 | 7 | 7 |
+  | Implant_91 setups | 0 | 0 | 6 | 7 | 7 |
+  | EPI_38 PMs / tool | 0 / 0 | 0 / 0 | 0 / 0 | 5 / 0 | 4 / 3 |
+  | Implant_132 PMs | 0 | 0 | 2 | 3 | 5 |
+  | Implant_91 PMs | 0 | 0 | 0 | 2 | 5 |
+  | Implant_128 PMs | 0 | 0 | 0 | 0 | 3 |
 
   The planar PMs and the implanters' setups are bought at nearly any of
-  these prices from a budget of 10 on; the planar PMs at x 0.5 under 5 of
-  the 7, at x 0.75 when tools are cheap (77), setups are cheap (79) or PMs
-  dear. The PMs of the implanters come and go with the prices, and
-  EPI_38 gets its PMs cut or a second tool, never both: which of the two
-  is a matter of price, not of the line. The counts say what the greedy
-  build picks, not what is best: with tools at half price it buys the
-  Planar_FE_77 tool early and ends at 94.8 h for 10, though the set at the
-  given prices, 108.1 h, costs 10 there too.
+  these prices from a budget of 10 on. EPI_38 gets its PMs cut or a second
+  tool, never both: the PMs at 20, at 30 the tool where it is paid for by
+  cheaper tools, setups or PMs. No other tool is bought. The implanters'
+  PMs come and go with the prices.
+
+  A build alone can end worse for being cheaper: with tools at half price
+  the one for 10 buys the Planar_FE_77 tool early and ends at 94.8 h, while
+  the set of the given prices, 108.1 h, costs 10 there too. So a budget
+  takes the best set it can pay of all that any of the builds, under every
+  budget and price, kept on its way (`BudgetPoint.own_build` is false when
+  that is not where its own ended); no runs are added. In the study 19 of
+  the 49 budgets and prices take another build's set, at the given prices
+  one: for 20 the set of 18 above. The more builds, the better the sets, so
+  `--price-factors` can better the curve at the given prices too; and the
+  best of many is a little lucky, so read `--confirm-seeds`. That set
+  keeps its lead there over the one its own build ends at: 121.8 against
+  117.9 h and +599 against +569 lots (means on the same 20 seeds), for 2
+  less.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

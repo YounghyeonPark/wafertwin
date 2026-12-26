@@ -249,7 +249,7 @@ pm:0.75,pm:0.5,pm:0.25) are depths of one cut: a type gets one of them, a
 deeper one takes the place and the cost of the shallower when what it saves
 more clearly adds. --budget B skips a lever that would
 spend more than B on the set. --budgets 4,10,20 builds a set for each of
-them too and prints what each gains and what it adds to the one before (on
+them too, takes for each the best it can pay of all sets kept on the way, and prints what each gains and what it adds to the one before (on
 the --confirm-seeds too): what more money buys. --price-factors 0.5,2 builds
 these sets again with the costs of one kind of lever (tools, setups, repairs,
 PMs) times each factor, one kind at a time, and prints per budget under how
@@ -770,9 +770,10 @@ fn improve(args: &[String]) -> ExitCode {
             for p in &d.curve {
                 let set: Vec<String> = p.set.iter().map(|(t, l)| format!("{t}={}", l.name())).collect();
                 println!(
-                    "budget {} (cost {}): {}",
+                    "budget {} (cost {}{}): {}",
                     p.budget,
                     p.cost,
+                    if p.own_build { "" } else { ", from another build" },
                     if set.is_empty() { "nothing".into() } else { set.join("+") }
                 );
                 let show = |what: &str, g: &wafertwin_cli::SetGain| {
@@ -795,11 +796,12 @@ fn improve(args: &[String]) -> ExitCode {
                 for b in &p.curve {
                     let set: Vec<String> = b.set.iter().map(|(t, l)| format!("{t}={}", l.name())).collect();
                     println!(
-                        "{} costs x {}, budget {} (cost {}): {}; saves {} h, shipped {:+.1}{}",
+                        "{} costs x {}, budget {} (cost {}{}): {}; saves {} h, shipped {:+.1}{}",
                         p.kind,
                         p.factor,
                         b.budget,
                         b.cost,
+                        if b.own_build { "" } else { ", from another build" },
                         if set.is_empty() { "nothing".into() } else { set.join("+") },
                         h(b.gain.cycle_time_h, b.gain.cycle_time_ci95),
                         b.gain.shipped,

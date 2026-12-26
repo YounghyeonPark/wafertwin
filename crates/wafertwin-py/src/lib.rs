@@ -1462,7 +1462,9 @@ fn downtime(
 /// `steps` as `greedy`'s, `kept` when the lever clearly adds there too,
 /// `cost` of those and `trimmed`, the set of those alone with `lost`, what
 /// the others would add; null when that is all of them or none),
-/// `budgets` (a greedy set for each, needs `costs`; `curve` in the JSON,
+/// `budgets` (for each the best set it can pay of those the greedy builds
+/// under any of them and `price_factors` kept on their way, `own_build` false
+/// when its own build ended at a worse one; needs `costs`; `curve` in the JSON,
 /// cheapest first, with `budget`, `set`, `cost`, `gain` against the line as
 /// given and `more` against the budget before, `confirmed` the same on the
 /// `confirm_seeds`),
@@ -1610,7 +1612,7 @@ fn improve(
                "runs": runs_js(&g.runs)})
     };
     let point_js = |p: &wafertwin_cli::BudgetPoint| {
-        json!({"budget": p.budget, "cost": p.cost,
+        json!({"budget": p.budget, "cost": p.cost, "own_build": p.own_build,
                "set": p.set.iter().map(|(t, l)| json!([t, l.name()])).collect::<Vec<_>>(),
                "gain": set_js(&p.gain), "confirmed": p.confirmed.as_ref().map(set_js)})
     };
