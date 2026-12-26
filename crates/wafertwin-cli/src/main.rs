@@ -18,7 +18,7 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]...
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [run options]`
 //!
@@ -223,7 +223,7 @@ the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
-       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F]
+       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
@@ -233,7 +233,9 @@ own random numbers, so the other tools see the same ones.
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
 durations times F (without :F 0.5; setups may be 0; default: all four),
-each type in turn, on the same N seeds (default 3). Prints per lever and type the
+each type in turn, on the same N seeds (default 3). split:N:H does every PM in
+N parts, each N times as often, for the same PM time plus H hours a part
+(default 2 parts, 0 h). Prints per lever and type the
 cycle time it saves and the lots it adds (paired by seed, 95 % intervals),
 most cycle time first. --combo (repeatable) pulls its levers together and
 runs each part alone too: it prints the combination's gain, the sum of its

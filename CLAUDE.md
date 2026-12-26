@@ -878,7 +878,15 @@ for the rest.
    best affordable of `Tried.kept` (sets a build kept; best mean),
    `BudgetPoint.own_build`; `confirm_curve`; `Tried.runs` starts with the
    single levers' runs. HVLM: 19 of 49 from another build; budget 20
-   given: 18 spent, 121.8 h (own 117.9) on later seeds.
+   given: 18 spent, 121.8 h (own 117.9) on later seeds. Split PMs done
+   2026-12-27 (no schema change): `Lever::Split { parts, extra_h }`
+   (`split:N:H`, default 2 and 0, not a default lever): every_h /
+   every_wafers (rounded, share follows) / first_h / durations by the
+   share, + extra_h, restoration 1 - (1 - r)^share; renewing and at_drift
+   PMs whole, types with drift None; `splits_last` pulls splits after the
+   cuts (tests `improve.rs` split_*, half_of_a_long_*). HVLM 0.95, 20
+   seeds, planar pair: 4 parts +9.1 h, + 1 h a part -70.0, pm:0.75 +56.5;
+   EPI_38 4 parts = pm:0.5.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

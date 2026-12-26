@@ -316,6 +316,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve`, `load-curve` and `keep-up` levers `split:N:H` (Rust
+  `Lever::Split`): every PM in N parts, N times as often, for the same PM
+  time plus H hours a part. HVLM: four parts save a sixth of what a quarter
+  off the planar PMs does; with an hour more a part they cost 70 h.
 - `wafertwin improve ... --budgets B,.. --price-factors 0.5,2` (py
   `price_factors=`, Rust `ImproveOptions.price_factors`,
   `Improvement.prices`, `PriceCase`, `price_shares`): the budgets' sets

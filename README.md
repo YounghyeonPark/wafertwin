@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2100,6 +2100,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   keeps its lead there over the one its own build ends at: 121.8 against
   117.9 h and +599 against +569 lots (means on the same 20 seeds), for 2
   less.
+
+  Must the PM time go down, or is it enough to cut PMs up? `split:N:H`
+  (Rust `Lever::Split`, not among the default levers) does every PM in N
+  parts, each N times as often, for the same PM time per hour or wafer plus
+  H hours a part (cooling down, requalifying). A `restoration` is shared
+  out over the parts. PMs that renew the tool or are due by drift stay
+  whole, and types with process drift are left out: in the simulator any PM
+  restarts the drift, so shorter ones would come free. The same line and
+  plan, 20 seeds (40 min); planar PMs take 17, 34 and 68 h, the others 13,
+  27 and 53:
+
+  | PMs | the two planar types: saves h | lots | all six types: saves h | lots |
+  | --- | --- | --- | --- | --- |
+  | in 2 parts | 4.1 +/- 4.4 | +15 +/- 21 | 12.9 +/- 4.6 | +11 +/- 29 |
+  | in 4 parts | 9.1 +/- 4.2 | +21 +/- 26 | 23.8 +/- 3.9 | +41 +/- 30 |
+  | in 4 parts, 1 h more each | -70.0 +/- 5.0 | -460 +/- 26 | -64.8 +/- 4.9 | -459 +/- 32 |
+  | x 0.75 | 56.5 +/- 6.2 | +379 +/- 42 | 76.1 +/- 5.6 | +450 +/- 30 |
+  | x 0.5 | 72.4 +/- 6.1 | +438 +/- 35 | 102.5 +/- 5.2 | +545 +/- 36 |
+
+  The time has to go down. Splitting saves waiting, not capacity, and the
+  planar types are short of capacity: four parts give them a sixth of what
+  a quarter off does, and one hour more a part (about 17 % more PM time)
+  costs more than the quarter gains. Only on EPI_38, a single tool that
+  lots wait for while it is down, are four parts as good as halving the
+  PMs, 6.4 +/- 3.4 against 5.5 +/- 3.4 h, and with the hour more still 6.7
+  +/- 2.8 h. The other way round, what each planar PM spends on stopping
+  and requalifying is worth finding: there fewer, longer PMs would pay.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

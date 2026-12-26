@@ -802,8 +802,9 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     for g in d["gains"]:
         assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
         assert [r["seed"] for r in g["runs"]] == [0, 1]
-    with pytest.raises(ValueError, match="levers"):
-        e.improve(str(path), levers=["setups:-1"])
+    for bad in ["setups:-1", "split:1"]:
+        with pytest.raises(ValueError, match="levers"):
+            e.improve(str(path), levers=[bad])
     built = json.loads(
         e.improve(str(path), types=["LITHO"], levers=["setups:0", "tool"], seeds=3, greedy=2, horizon_h=24.0 * 14)
     )

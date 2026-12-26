@@ -49,6 +49,99 @@ fn levers_parse() {
     assert_eq!("setups:0".parse::<Lever>(), Ok(Lever::Setups(0.0)));
     assert!("pm:0".parse::<Lever>().is_err());
     assert!("repairs:0".parse::<Lever>().is_err());
+    let split = |parts, extra_h| Lever::Split { parts, extra_h };
+    for (text, lever) in [("split:2", split(2, 0.0)), ("split:4:0.5", split(4, 0.5))] {
+        assert_eq!(text.parse::<Lever>(), Ok(lever));
+        assert_eq!(lever.name(), text);
+    }
+    assert_eq!("split".parse::<Lever>(), Ok(split(2, 0.0)));
+    for bad in ["split:1", "split:2:-1", "split:2:x", "split:2.5", "split:2:1:1", "splits"] {
+        assert!(bad.parse::<Lever>().is_err(), "{bad}");
+    }
+}
+
+/// The mini fab with `pm` on ETCH.
+fn etch_pm(dir: &Path, name: &str, pm: Value, drift: Option<Value>) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for eq in spec["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["pm"] = pm.clone();
+            if let Some(d) = &drift {
+                eq["drift"] = d.clone();
+            }
+        }
+    }
+    let out = dir.join(name);
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn split_pms_are_shorter_and_as_much_more_frequent() {
+    let dir = tempfile::tempdir().unwrap();
+    let whole = json!([
+        {"name": "clean", "every_h": 24.0, "duration_h": 6.0, "duration_offset_h": 1.0, "first_h": 12.0,
+         "restoration": 0.75},
+        {"name": "wafers", "every_wafers": 1001, "duration_h": 4.0},
+        {"name": "new", "every_h": 90.0, "duration_h": 3.0, "as_good_as_new": true}
+    ]);
+    // as if written so, with half an hour more for each part
+    let share = 501.0 / 1001.0;
+    let parts = json!([
+        {"name": "clean", "every_h": 12.0, "duration_h": 3.5, "duration_offset_h": 0.5, "first_h": 6.0,
+         "restoration": 0.5},
+        {"name": "wafers", "every_wafers": 501, "duration_h": 4.0 * share + 0.5},
+        {"name": "new", "every_h": 90.0, "duration_h": 3.0, "as_good_as_new": true}
+    ]);
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.levers = vec!["split:2:0.5".parse().unwrap(), Lever::Pm(0.5)];
+        // given either way round, the split comes last
+        o.combos = vec![
+            parse_combo("ETCH=split:2:0.5+ETCH=pm:0.5").unwrap(),
+            parse_combo("ETCH=pm:0.5+ETCH=split:2:0.5").unwrap(),
+        ];
+        o.seeds = 2;
+    });
+    let given = improve_line(&etch_pm(dir.path(), "whole.json", whole.clone(), None), &opts(), &options, &mut |_| {});
+    let given = given.unwrap();
+    let written =
+        improve_line(&etch_pm(dir.path(), "parts.json", parts, None), &opts(), &options, &mut |_| {}).unwrap();
+    let split = given.gains.iter().find(|g| g.lever.kind() == "split").unwrap();
+    assert_eq!(split.runs, written.baseline);
+    assert_ne!(split.runs, given.baseline);
+    assert_eq!(given.combos[0].runs, given.combos[1].runs);
+    // nothing to split: a PM that renews, or one on a drifting tool
+    let refused = |name: &str, pm: Value, drift: Option<Value>| {
+        let only = options.clone().with(|o| {
+            o.levers.truncate(1);
+            o.combos.clear();
+        });
+        let err = improve_line(&etch_pm(dir.path(), name, pm, drift), &opts(), &only, &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains("no lever applies"), "{err}");
+    };
+    refused("new.json", json!([whole[2]]), None);
+    refused("drift.json", json!([whole[1]]), Some(json!({"rework_per_day": 0.01})));
+}
+
+#[test]
+fn half_of_a_long_pm_twice_as_often_holds_lots_up_less() {
+    let dir = tempfile::tempdir().unwrap();
+    let pm = json!([{"name": "clean", "every_h": 72.0, "duration_h": 12.0}]);
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.levers = ["split:2", "split:4", "split:4:4"].iter().map(|l| l.parse().unwrap()).collect();
+        o.seeds = 6;
+    });
+    let spec = etch_pm(dir.path(), "long.json", pm, None);
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let d = improve_line(&spec, &o, &options, &mut |_| {}).unwrap();
+    let saved = |l: &str| d.gains.iter().find(|g| g.lever.name() == l).unwrap().cycle_time_h.unwrap();
+    assert!(saved("split:4") > saved("split:2") && saved("split:2") > 0.0);
+    // four hours more a part, 28 h down for 12: no gain left
+    assert!(saved("split:4:4") < saved("split:4"));
 }
 
 /// The mini fab with a PM on ETCH, 2 h every 8 h (a quarter of its time).

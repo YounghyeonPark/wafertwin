@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use wafertwin_core::{EquipmentType, Layout, Route, Scenario, SetupChange, ToolGroup};
+use wafertwin_numeric::math;
 
 use super::{
     BoxError, Options, Run, Setup, Tuned, Tuning, mean_of, paired_difference, run_input, setup, shipped_mean, t95,
@@ -364,7 +365,8 @@ fn run_paired(
 }
 
 /// An improvement [`improve_line`] tries on an equipment type (parsed from
-/// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5).
+/// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5;
+/// `split:N` or `split:N:H`, without them in 2).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Lever {
@@ -379,6 +381,19 @@ pub enum Lever {
     Repairs(f64),
     /// Every PM plan's duration (and its offset) times the factor (above 0).
     Pm(f64),
+    /// Every PM in `parts` shorter ones, as often as the parts: the same PM
+    /// time per hour or wafer, plus `extra_h` hours for each part (cooling
+    /// down, requalifying). A `restoration` is shared out so that the parts
+    /// in a row restore what the whole does. PMs that renew the tool
+    /// (`as_good_as_new`, a restoration of 1) or are due by drift stay whole,
+    /// and a type with process drift has nothing to split: any of its PMs
+    /// restarts the drift, so shorter ones would come free.
+    Split {
+        /// Parts each PM is done in, at least 2.
+        parts: u32,
+        /// Hours each part takes more.
+        extra_h: f64,
+    },
 }
 
 impl Lever {
@@ -390,6 +405,8 @@ impl Lever {
             Lever::Setups(f) => format!("setups:{f}"),
             Lever::Repairs(f) => format!("repairs:{f}"),
             Lever::Pm(f) => format!("pm:{f}"),
+            Lever::Split { parts, extra_h: 0.0 } => format!("split:{parts}"),
+            Lever::Split { parts, extra_h } => format!("split:{parts}:{extra_h}"),
         }
     }
 
@@ -401,20 +418,22 @@ impl Lever {
             Lever::Setups(_) => "setups",
             Lever::Repairs(_) => "repairs",
             Lever::Pm(_) => "pm",
+            Lever::Split { .. } => "split",
         }
     }
 
-    /// Whether both change the same thing by a factor: on one type, one
-    /// of them is a deeper cut than the other.
+    /// Whether both change the same thing by a factor (or split it): on one
+    /// type, one of them is a deeper cut than the other.
     fn same_kind(self, other: Self) -> bool {
         self != Lever::Tool && std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
 
-    /// The factor on times (a tool more has none).
+    /// The factor on times, a split's on each PM (a tool more has none).
     fn factor(self) -> Option<f64> {
         match self {
             Lever::Tool => None,
             Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
+            Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
     }
 
@@ -445,6 +464,30 @@ impl Lever {
                     m.duration_offset_h *= f;
                 }
             }
+            Lever::Split { parts, extra_h } => {
+                if eq.drift.is_some() {
+                    return None;
+                }
+                let mut any = false;
+                for m in out.pm.iter_mut().filter(|m| m.at_drift.is_none() && m.restored_share() < 1.0) {
+                    let mut share = 1.0 / f64::from(parts);
+                    if let Some(w) = m.every_wafers {
+                        // a counter in whole wafers: the part takes its share of it
+                        let part = (f64::from(w) * share).round().max(1.0);
+                        share = part / f64::from(w);
+                        m.every_wafers = Some(part as u32);
+                    }
+                    m.every_h = m.every_h.map(|h| h * share);
+                    m.first_h = m.first_h.map(|h| h * share);
+                    m.duration_h = m.duration_h * share + extra_h;
+                    m.duration_offset_h *= share;
+                    m.restoration = m.restoration.map(|r| 1.0 - math::pow(1.0 - r, share));
+                    any = true;
+                }
+                if !any {
+                    return None;
+                }
+            }
         }
         Some(out)
     }
@@ -453,10 +496,20 @@ impl Lever {
 impl std::str::FromStr for Lever {
     type Err = String;
 
-    /// `tool`, or `setups`, `repairs`, `pm` with `:F` (without: times 0.5).
+    /// `tool`, `setups`, `repairs`, `pm` with `:F` (without: times 0.5), or
+    /// `split` with `:N` and `:N:H` (without: in 2, no hours more).
     fn from_str(s: &str) -> Result<Self, String> {
         if s == "tool" {
             return Ok(Lever::Tool);
+        }
+        if s == "split" || s.starts_with("split:") {
+            let mut fields = s.split(':').skip(1);
+            let parts = fields.next().map_or(Ok(2), |n| n.parse::<u32>().map_err(|e| format!("{s}: {e}")))?;
+            let extra_h = fields.next().map_or(Ok(0.0), |h| h.parse::<f64>().map_err(|e| format!("{s}: {e}")))?;
+            if fields.next().is_some() || parts < 2 || !extra_h.is_finite() || extra_h < 0.0 {
+                return Err(format!("{s}: split:N or split:N:H, N at least 2, H hours at least 0"));
+            }
+            return Ok(Lever::Split { parts, extra_h });
         }
         let (name, f) = match s.split_once(':') {
             Some((name, f)) => (name, f.parse::<f64>().map_err(|e| format!("{s}: {e}"))?),
@@ -466,7 +519,7 @@ impl std::str::FromStr for Lever {
             "setups" => Lever::Setups(f),
             "repairs" => Lever::Repairs(f),
             "pm" => Lever::Pm(f),
-            _ => return Err(format!("{s:?} is not tool, setups, repairs or pm (with :F)")),
+            _ => return Err(format!("{s:?} is not tool, setups, repairs or pm (with :F), or split (:N:H)")),
         };
         if !f.is_finite() || f < 0.0 || (f == 0.0 && name != "setups") {
             let least = if name == "setups" { "at least 0" } else { "above 0" };
@@ -528,7 +581,7 @@ pub struct ImproveOptions {
     /// ([`Improvement::curve`]; needs costs): what more money buys.
     pub budgets: Vec<f64>,
     /// Builds the budgets' sets again with the costs of one kind of lever
-    /// (tools, setups, repairs, PMs) times each of these, one kind at a
+    /// (tools, setups, repairs, PMs, splits) times each of these, one kind at a
     /// time ([`Improvement::prices`]; needs budgets): which choices hang on
     /// the prices.
     pub price_factors: Vec<f64>,
@@ -657,7 +710,7 @@ pub struct Improvement {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PriceCase {
-    /// The kind whose costs change: `tool`, `setups`, `repairs` or `pm`.
+    /// The kind whose costs change: `tool`, `setups`, `repairs`, `pm` or `split`.
     pub kind: String,
     /// What they are multiplied by.
     pub factor: f64,
@@ -924,10 +977,17 @@ fn cost_of_set(set: &[&GreedyStep]) -> f64 {
     set.iter().filter_map(|g| g.cost).sum::<f64>() + 0.0
 }
 
-/// `s` with each lever pulled in turn.
+/// The order levers are pulled in: as given, but PMs are split last, so the
+/// hours a split adds are not scaled by a cut given after it.
+fn splits_last(levers: &[(String, Lever)]) -> impl Iterator<Item = &(String, Lever)> {
+    let split = |l: &&(String, Lever)| matches!(l.1, Lever::Split { .. });
+    levers.iter().filter(move |l| !split(l)).chain(levers.iter().filter(split))
+}
+
+/// `s` with each lever pulled in turn ([`splits_last`]).
 fn pulled(s: &Setup, levers: &[(String, Lever)]) -> Variant {
     let mut v = Variant::new(s.fab.equipment.clone());
-    for (id, lever) in levers {
+    for (id, lever) in splits_last(levers) {
         pull(s, &mut v, id, *lever);
     }
     v
@@ -950,7 +1010,7 @@ fn check_costs(options: &ImproveOptions, types: &BTreeMap<&str, usize>) -> Resul
                 return Err(format!("cost {key}: {t} is not an equipment type in the line").into());
             }
         }
-        if !["tool", "setups", "repairs", "pm"].contains(&lever) {
+        if !["tool", "setups", "repairs", "pm", "split"].contains(&lever) {
             lever.parse::<Lever>().map_err(|e| format!("cost {key}: {e}"))?;
         }
         if !cost.is_finite() || cost < 0.0 {
@@ -1051,7 +1111,7 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
             }
             any
         }
-        Lever::Repairs(_) | Lever::Pm(_) => {
+        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true
@@ -1182,11 +1242,7 @@ pub fn improve_line(
     drop(single);
     let n_single = variants.len();
     for combo in &options.combos {
-        let mut v = Variant::new(s.fab.equipment.clone());
-        for (id, lever) in combo {
-            pull(&s, &mut v, id, *lever);
-        }
-        variants.push(v);
+        variants.push(pulled(&s, combo));
     }
     if cases.is_empty() {
         return Err("no lever applies to the chosen types".into());
@@ -1337,7 +1393,7 @@ pub(crate) fn with_base(s: &mut Setup, levers: &[(String, Lever)]) -> Result<(),
         return Ok(());
     }
     let mut v = Variant::new(s.fab.equipment.clone());
-    for (id, lever) in levers {
+    for (id, lever) in splits_last(levers) {
         if !s.groups.iter().any(|g| &g.equipment_type == id) {
             return Err(format!("base {id}: not an equipment type in the line").into());
         }
@@ -1480,7 +1536,7 @@ fn set_key(set: &[(String, Lever)]) -> SetKey {
 /// the gains have.
 fn priced(options: &ImproveOptions, gains: &[Gain]) -> Vec<(&'static str, f64, ImproveOptions)> {
     let mut cases = Vec::new();
-    for kind in ["tool", "setups", "repairs", "pm"] {
+    for kind in ["tool", "setups", "repairs", "pm", "split"] {
         if !gains.iter().any(|g| g.lever.kind() == kind) {
             continue;
         }
