@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Merged PMs (schema 0.54.0): `EquipmentType.pm_merge` (`PmMerge` window,
+  saved_h) does the plans that are due, and shorter ones due soon, in one
+  stop; levers `merge:W:H` (Rust `Lever::Merge`) in `improve`, `load-curve`
+  and `keep-up`. Without it nothing changes. HVLM: two hours saved per PM
+  joined change next to nothing; where the longer PM covers the shorter
+  one's work, all types together save 76 h and ship 377 lots more.
 - `improve`, `load-curve` and `keep-up` levers `split:N:H` (Rust
   `Lever::Split`): every PM in N parts, N times as often, for the same PM
   time plus H hours a part. HVLM: four parts save a sixth of what a quarter

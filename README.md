@@ -1475,7 +1475,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2127,6 +2127,40 @@ Reliability and sensors are part of each equipment type in the fab spec:
   PMs, 6.4 +/- 3.4 against 5.5 +/- 3.4 h, and with the hour more still 6.7
   +/- 2.8 h. The other way round, what each planar PM spends on stopping
   and requalifying is worth finding: there fewer, longer PMs would pay.
+
+  Would they? `merge:W:H` (Rust `Lever::Merge`; in a spec
+  `EquipmentType.pm_merge`, schema 0.54.0, off without it) does a tool's
+  PMs together: when one starts, the other plans that are due join it, and
+  so do plans no longer than it within the share W of their interval of
+  falling due. The stop takes the longest in full and each other one H
+  hours less than alone. A plan done early counts its next interval from
+  then. The same line and plan, 20 seeds, differences from PMs apart
+  (hours saved, lots more); all types: the 105 with more than one plan:
+
+  | W, H | the two planar types: saves h | lots | all types: saves h | lots |
+  | --- | --- | --- | --- | --- |
+  | 0, 2 h | 2.5 +/- 2.5 | +22 +/- 22 | 5.2 +/- 2.9 | +34 +/- 22 |
+  | 0.25, 0 h | -2.7 +/- 2.6 | -9 +/- 19 | -11.7 +/- 4.6 | -37 +/- 22 |
+  | 0.25, 2 h | 1.7 +/- 2.6 | +13 +/- 18 | 0.0 +/- 3.3 | -2 +/- 23 |
+  | 0.25, 4 h | 4.5 +/- 3.4 | +39 +/- 16 | | |
+  | 0.5, 2 h | -9.3 +/- 4.4 | -45 +/- 26 | | |
+  | 0.25, all of it | 36.5 +/- 4.2 | +252 +/- 31 | 75.9 +/- 4.2 | +377 +/- 34 |
+
+  Hardly, for a few hours saved a stop: a weekly PM meets a monthly or
+  quarterly one only every few weeks, and doing it early wears its interval
+  down, so a wide window eats what it saves. It pays when the long PM
+  covers the short one's work ("all of it": H above the short PM's
+  length): then the weekly PM next to a longer one is simply left out. So the
+  question to ask of a PM plan is what the monthly PM repeats of the weekly
+  one, not how to line them up. The workbooks do not say; the import takes
+  the plans as separate work.
+
+  Tried first and not kept: any plan in the window joins, longer ones too.
+  A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)
+  forward, and the tool spends more time in PMs (one Planar_FE_77 tool by
+  its counters, W 0.25, H 2: 6.35 h per 1,000 wafers against 6.07 apart and
+  6.03 with the rule kept): the planar types lost 42.2 +/- 5.1 h and 159
+  lots at 0.25 and 2 h, all types 78.0 +/- 5.7 h and 289 lots.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

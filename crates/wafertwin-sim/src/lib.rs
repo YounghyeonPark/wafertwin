@@ -3648,22 +3648,74 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Starts the oldest due PM on a tool that is neither free nor busy; a
-    /// maintenance waiting for it runs in it.
+    /// The plans that join `first` in one stop (`EquipmentType::pm_merge`):
+    /// the due ones, and those within the window of falling due that take no
+    /// longer than the longest due one (a long PM done early for a short one
+    /// costs more tool time than the stop saves).
+    fn joining_pms(&mut self, tool: usize, first: usize, now: f64) -> Vec<usize> {
+        let mut plans = vec![first];
+        let tl = &mut self.tools[tool];
+        let Some(merge) = tl.eq.and_then(|e| e.pm_merge.as_ref()) else { return plans };
+        plans.extend(tl.pm_due.drain(..));
+        let longest = plans.iter().map(|&p| tl.pm[p].duration_h).fold(0.0, f64::max);
+        let mut early = Vec::new();
+        for (plan, m) in tl.pm.iter().enumerate() {
+            if plans.contains(&plan) || m.duration_h > longest {
+                continue;
+            }
+            // the share of its interval left
+            let left = match (m.every_h, m.every_wafers) {
+                (Some(every), _) => (tl.pm_next[plan] - now) / (every * 60.0),
+                (_, Some(every)) => 1.0 - tl.wafers_since_pm[plan] as f64 / f64::from(every),
+                _ => continue,
+            };
+            if left <= merge.window {
+                early.push((plan, m.every_h));
+            }
+        }
+        for (plan, every_h) in early {
+            plans.push(plan);
+            if let Some(every) = every_h {
+                // done early: its calendar starts again from here
+                let next = now + every * 60.0;
+                self.tools[tool].pm_next[plan] = next;
+                self.at(next, Action::PmDue { tool, plan });
+            }
+        }
+        plans
+    }
+
+    /// Starts the oldest due PM on a tool that is neither free nor busy, with
+    /// the plans that join it; a maintenance waiting for it runs in it.
     fn start_pm(&mut self, tool: usize, now: f64) {
         let tl = &mut self.tools[tool];
-        let plan = tl.pm_due.pop_front().expect("a PM is due");
+        let first = tl.pm_due.pop_front().expect("a PM is due");
         tl.in_pm = true;
         self.unbind_tool(tool, now);
+        let plans = self.joining_pms(tool, first, now);
         let tl = &mut self.tools[tool];
-        tl.wafers_since_pm[plan] = 0;
-        let m = &tl.pm[plan];
-        let mut hours = if m.duration_offset_h > 0.0 {
-            let rng = tl.pm_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "pm"));
-            uniform(rng, m.duration_h, m.duration_offset_h)
-        } else {
-            m.duration_h
-        };
+        let saved_h = tl.eq.and_then(|e| e.pm_merge.as_ref()).map_or(0.0, |m| m.saved_h);
+        // the longest PM in full, the others less what they save
+        let (mut hours, mut joined_h, mut share) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for (i, &plan) in plans.iter().enumerate() {
+            tl.wafers_since_pm[plan] = 0;
+            let m = &tl.pm[plan];
+            let h = if m.duration_offset_h > 0.0 {
+                let rng = tl.pm_rng.get_or_insert_with(|| tool_rng(self.input.scenario.seed, &tl.id, "pm"));
+                uniform(rng, m.duration_h, m.duration_offset_h)
+            } else {
+                m.duration_h
+            };
+            let r = m.restored_share();
+            if i == 0 {
+                (hours, share) = (h, r);
+            } else {
+                joined_h += (h.min(hours) - saved_h).max(0.0);
+                hours = hours.max(h);
+                share += (1.0 - share) * r;
+            }
+        }
+        hours += joined_h;
         if std::mem::take(&mut tl.maint_with_pm) {
             tl.life += 1;
             tl.renew_at_pm_end = true;
@@ -3674,7 +3726,6 @@ impl<'a> Sim<'a> {
             hours = hours.max(self.monitoring(tool).maintenance_h);
         }
         let tl = &mut self.tools[tool];
-        let share = tl.pm[plan].restored_share();
         if tl.renew_at_pm_end {
             tl.age0_h = 0.0;
         } else if share > 0.0 && self.input.scenario.failures && can_fail(tl.eq) {
@@ -3930,6 +3981,9 @@ impl<'a> Sim<'a> {
                     self.reborn_unless_pm(tool, now);
                 }
                 Action::PmDue { tool, plan } => {
+                    if self.tools[tool].pm_next[plan] != now {
+                        continue; // done early with another PM (pm_merge)
+                    }
                     let every = self.tools[tool].pm[plan].every_h.expect("only time-based plans are scheduled");
                     self.tools[tool].pm_next[plan] = now + every * 60.0;
                     self.at(now + every * 60.0, Action::PmDue { tool, plan });

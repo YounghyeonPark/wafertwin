@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use wafertwin_core::{EquipmentType, Layout, Route, Scenario, SetupChange, ToolGroup};
+use wafertwin_core::{EquipmentType, Layout, PmMerge, Route, Scenario, SetupChange, ToolGroup};
 use wafertwin_numeric::math;
 
 use super::{
@@ -366,7 +366,8 @@ fn run_paired(
 
 /// An improvement [`improve_line`] tries on an equipment type (parsed from
 /// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5;
-/// `split:N` or `split:N:H`, without them in 2).
+/// `split:N` or `split:N:H`, without them in 2; `merge:W` or `merge:W:H`,
+/// without them 0.2 and 0).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Lever {
@@ -394,6 +395,17 @@ pub enum Lever {
         /// Hours each part takes more.
         extra_h: f64,
     },
+    /// The other way round: a tool's PMs done together
+    /// (`EquipmentType::pm_merge`). When one starts, the type's other plans
+    /// that are due, or no longer than it and within `window` of their
+    /// interval of falling due, join it, each `saved_h` hours shorter than alone. For types with at least two
+    /// PM plans; it replaces a merge the spec has.
+    Merge {
+        /// Share of its interval a PM may be done early, from 0 to below 1.
+        window: f64,
+        /// Hours each PM that joins another saves.
+        saved_h: f64,
+    },
 }
 
 impl Lever {
@@ -407,6 +419,7 @@ impl Lever {
             Lever::Pm(f) => format!("pm:{f}"),
             Lever::Split { parts, extra_h: 0.0 } => format!("split:{parts}"),
             Lever::Split { parts, extra_h } => format!("split:{parts}:{extra_h}"),
+            Lever::Merge { window, saved_h } => format!("merge:{window}:{saved_h}"),
         }
     }
 
@@ -419,6 +432,7 @@ impl Lever {
             Lever::Repairs(_) => "repairs",
             Lever::Pm(_) => "pm",
             Lever::Split { .. } => "split",
+            Lever::Merge { .. } => "merge",
         }
     }
 
@@ -428,10 +442,17 @@ impl Lever {
         self != Lever::Tool && std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
 
-    /// The factor on times, a split's on each PM (a tool more has none).
+    /// Whether it is a deeper cut than `held`, of the same kind (two merges
+    /// have no order: any other one may take the place of the one held).
+    fn deeper_than(self, held: Self) -> bool {
+        matches!(self, Lever::Merge { .. }) || self.factor() < held.factor()
+    }
+
+    /// The factor on times, a split's on each PM (a tool more and a merge
+    /// have none).
     fn factor(self) -> Option<f64> {
         match self {
-            Lever::Tool => None,
+            Lever::Tool | Lever::Merge { .. } => None,
             Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
             Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
@@ -488,6 +509,12 @@ impl Lever {
                     return None;
                 }
             }
+            Lever::Merge { window, saved_h } => {
+                if eq.pm.len() < 2 {
+                    return None;
+                }
+                out.pm_merge = Some(PmMerge::new(window, saved_h));
+            }
         }
         Some(out)
     }
@@ -497,7 +524,8 @@ impl std::str::FromStr for Lever {
     type Err = String;
 
     /// `tool`, `setups`, `repairs`, `pm` with `:F` (without: times 0.5), or
-    /// `split` with `:N` and `:N:H` (without: in 2, no hours more).
+    /// `split` with `:N` and `:N:H` (without: in 2, no hours more), or
+    /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved).
     fn from_str(s: &str) -> Result<Self, String> {
         if s == "tool" {
             return Ok(Lever::Tool);
@@ -511,6 +539,17 @@ impl std::str::FromStr for Lever {
             }
             return Ok(Lever::Split { parts, extra_h });
         }
+        if s == "merge" || s.starts_with("merge:") {
+            let number = |x: Option<&str>, without: f64| {
+                x.map_or(Ok(without), |x| x.parse::<f64>().map_err(|e| format!("{s}: {e}")))
+            };
+            let mut fields = s.split(':').skip(1);
+            let (window, saved_h) = (number(fields.next(), 0.2)?, number(fields.next(), 0.0)?);
+            if fields.next().is_some() || !(0.0..1.0).contains(&window) || !saved_h.is_finite() || saved_h < 0.0 {
+                return Err(format!("{s}: merge:W or merge:W:H, W from 0 to below 1, H hours at least 0"));
+            }
+            return Ok(Lever::Merge { window, saved_h });
+        }
         let (name, f) = match s.split_once(':') {
             Some((name, f)) => (name, f.parse::<f64>().map_err(|e| format!("{s}: {e}"))?),
             None => (s, 0.5),
@@ -519,7 +558,11 @@ impl std::str::FromStr for Lever {
             "setups" => Lever::Setups(f),
             "repairs" => Lever::Repairs(f),
             "pm" => Lever::Pm(f),
-            _ => return Err(format!("{s:?} is not tool, setups, repairs or pm (with :F), or split (:N:H)")),
+            _ => {
+                return Err(format!(
+                    "{s:?} is not tool, setups, repairs or pm (with :F), split (:N:H) or merge (:W:H)"
+                ));
+            }
         };
         if !f.is_finite() || f < 0.0 || (f == 0.0 && name != "setups") {
             let least = if name == "setups" { "at least 0" } else { "above 0" };
@@ -581,7 +624,7 @@ pub struct ImproveOptions {
     /// ([`Improvement::curve`]; needs costs): what more money buys.
     pub budgets: Vec<f64>,
     /// Builds the budgets' sets again with the costs of one kind of lever
-    /// (tools, setups, repairs, PMs, splits) times each of these, one kind at a
+    /// (tools, setups, repairs, PMs, splits, merges) times each of these, one kind at a
     /// time ([`Improvement::prices`]; needs budgets): which choices hang on
     /// the prices.
     pub price_factors: Vec<f64>,
@@ -1010,7 +1053,7 @@ fn check_costs(options: &ImproveOptions, types: &BTreeMap<&str, usize>) -> Resul
                 return Err(format!("cost {key}: {t} is not an equipment type in the line").into());
             }
         }
-        if !["tool", "setups", "repairs", "pm", "split"].contains(&lever) {
+        if !["tool", "setups", "repairs", "pm", "split", "merge"].contains(&lever) {
             lever.parse::<Lever>().map_err(|e| format!("cost {key}: {e}"))?;
         }
         if !cost.is_finite() || cost < 0.0 {
@@ -1111,7 +1154,7 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
             }
             any
         }
-        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } => {
+        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true
@@ -1536,7 +1579,7 @@ fn set_key(set: &[(String, Lever)]) -> SetKey {
 /// the gains have.
 fn priced(options: &ImproveOptions, gains: &[Gain]) -> Vec<(&'static str, f64, ImproveOptions)> {
     let mut cases = Vec::new();
-    for kind in ["tool", "setups", "repairs", "pm", "split"] {
+    for kind in ["tool", "setups", "repairs", "pm", "split", "merge"] {
         if !gains.iter().any(|g| g.lever.kind() == kind) {
             continue;
         }
@@ -1706,7 +1749,7 @@ fn build_greedy(
                 Some(h) => (value(g) - value(h), cost(g).unwrap_or(0.0) - cost(h).unwrap_or(0.0)),
             };
             // never back to a shallower cut, nor to one that gains no more
-            if held.is_some_and(|h| g.lever.factor() >= h.lever.factor() || gain <= 0.0) {
+            if held.is_some_and(|h| !g.lever.deeper_than(h.lever) || gain <= 0.0) {
                 continue;
             }
             if budget.is_some_and(|b| costed && spent + more > b) {

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.53.0";
+pub const SCHEMA_VERSION: &str = "0.54.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -881,6 +881,48 @@ pub struct EquipmentType {
     /// Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less what run-to-run control cancels
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<ProcessDrift>,
+    /// PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it (without: each plan has a stop of its own)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pm_merge: Option<PmMerge>,
+}
+
+/// Merged PMs of an equipment type: when a PM starts, the tool's other due
+/// plans, and those no longer than it within `window` of their interval of
+/// falling due, are done in the same stop. The stop takes the longest of them in full and each
+/// other one `saved_h` hours less than alone (stopping, cooling down and
+/// requalifying once; what the longer one covers already), at least 0. A plan
+/// done early counts its next interval from then. Plans by drift
+/// (`at_drift`) join only once due: any PM restarts the drift. The capacity
+/// plan counts the PMs as if apart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct PmMerge {
+    /// Share of a plan's own interval it may be done early to join a PM at least as long (0: only plans already due join)
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("minimum" = 0, "exclusiveMaximum" = 1, "default" = 0.0))]
+    pub window: f64,
+    /// Hours each PM that joins a longer one takes less than alone
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub saved_h: f64,
+}
+
+impl PmMerge {
+    /// Plans join up to `window` of their interval early, each `saved_h` hours shorter.
+    pub fn new(window: f64, saved_h: f64) -> Self {
+        Self { window, saved_h }
+    }
+}
+
+impl Validate for PmMerge {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues).ge("window", self.window, 0.0).lt("window", self.window, 1.0).ge(
+            "saved_h",
+            self.saved_h,
+            0.0,
+        );
+    }
 }
 
 /// Process drift of an equipment type (ADR 0009): from a tool's last
@@ -1053,6 +1095,9 @@ impl Validate for EquipmentType {
             if m.at_drift.is_some() && self.drift.is_none() {
                 Checker::new(path, issues).fail(&format!("pm[{i}].at_drift"), "needs the type's drift".into());
             }
+        }
+        if let Some(m) = &self.pm_merge {
+            m.check(&format!("{path}.pm_merge"), issues);
         }
         if let Some(m) = &self.monitoring {
             m.check(&format!("{path}.monitoring"), issues);

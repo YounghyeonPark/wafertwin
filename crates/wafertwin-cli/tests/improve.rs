@@ -811,3 +811,36 @@ fn the_sets_are_built_again_at_other_prices() {
         assert!(err.to_string().contains(what), "{err}");
     }
 }
+
+#[test]
+fn merged_pms_stop_the_tool_less_often() {
+    let merge = |window, saved_h| Lever::Merge { window, saved_h };
+    for (text, lever) in [("merge:0.25:2", merge(0.25, 2.0)), ("merge:0:1", merge(0.0, 1.0))] {
+        assert_eq!(text.parse::<Lever>(), Ok(lever));
+        assert_eq!(lever.name(), text);
+    }
+    assert_eq!("merge".parse::<Lever>(), Ok(merge(0.2, 0.0)));
+    for bad in ["merge:1", "merge:-0.1", "merge:0.2:-1", "merge:x", "merge:0.2:1:1", "merges"] {
+        assert!(bad.parse::<Lever>().is_err(), "{bad}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pm = json!([{"name": "weekly", "every_h": 56.0, "duration_h": 6.0},
+                    {"name": "monthly", "every_h": 110.0, "duration_h": 10.0}]);
+    let options = ImproveOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.levers = ["merge:0.2:4", "merge:0.2"].iter().map(|l| l.parse().unwrap()).collect();
+        o.seeds = 4;
+        // the merge that gains more alone may take the other's place, never both
+        o.greedy = 3;
+    });
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let d = improve_line(&etch_pm(dir.path(), "two.json", pm.clone(), None), &o, &options, &mut |_| {}).unwrap();
+    let saved = |l: &str| d.gains.iter().find(|g| g.lever.name() == l).unwrap().cycle_time_h.unwrap();
+    assert!(saved("merge:0.2:4") > saved("merge:0.2:0"));
+    assert!(saved("merge:0.2:4") > 0.0);
+    assert!(d.greedy_set().len() <= 1);
+    // a single plan has nothing to merge with
+    let err = improve_line(&etch_pm(dir.path(), "one.json", json!([pm[0]]), None), &o, &options, &mut |_| {});
+    assert!(err.unwrap_err().to_string().contains("no lever applies"));
+}

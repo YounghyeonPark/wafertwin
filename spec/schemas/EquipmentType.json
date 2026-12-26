@@ -177,6 +177,28 @@
       ],
       "type": "object"
     },
+    "PmMerge": {
+      "additionalProperties": false,
+      "description": "Merged PMs of an equipment type: when a PM starts, the tool's other due\nplans, and those no longer than it within `window` of their interval of\nfalling due, are done in the same stop. The stop takes the longest of them in full and each\nother one `saved_h` hours less than alone (stopping, cooling down and\nrequalifying once; what the longer one covers already), at least 0. A plan\ndone early counts its next interval from then. Plans by drift\n(`at_drift`) join only once due: any PM restarts the drift. The capacity\nplan counts the PMs as if apart.",
+      "properties": {
+        "saved_h": {
+          "default": 0.0,
+          "description": "Hours each PM that joins a longer one takes less than alone",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "window": {
+          "default": 0.0,
+          "description": "Share of a plan's own interval it may be done early to join a PM at least as long (0: only plans already due join)",
+          "exclusiveMaximum": 1,
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "ProcessDrift": {
       "additionalProperties": false,
       "description": "Process drift of an equipment type (ADR 0009): from a tool's last\nrenewal (end of a repair, PM or predictive maintenance) its process\nadds `rework_per_day` to the rework probability of the route's rework\nloops it runs in, less the share `apc` that run-to-run control cancels,\nup to `max_rework` in all. With `apc_lag_days` L instead, run-to-run\ncontrol holds the drift at a lag: it adds `rework_per_day` x L x (1 -\nexp(-days / L)), levelling off at `rework_per_day` x L.",
@@ -493,7 +515,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -594,6 +616,17 @@
       },
       "type": "array"
     },
+    "pm_merge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PmMerge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it (without: each plan has a stop of its own)"
+    },
     "repair_cv": {
       "default": 0.5,
       "description": "Coefficient of variation of repair time",
@@ -650,5 +683,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.53.0"
+  "x-wafertwin-schema-version": "0.54.0"
 }

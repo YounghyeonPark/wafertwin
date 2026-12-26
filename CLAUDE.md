@@ -887,6 +887,18 @@ for the rest.
    cuts (tests `improve.rs` split_*, half_of_a_long_*). HVLM 0.95, 20
    seeds, planar pair: 4 parts +9.1 h, + 1 h a part -70.0, pm:0.75 +56.5;
    EPI_38 4 parts = pm:0.5.
+   Merged PMs done 2026-12-26, schema 0.54.0: `EquipmentType.pm_merge`
+   (`PmMerge::new(window, saved_h)`), sim `joining_pms` in `start_pm`: due
+   plans + plans with duration_h <= the longest due one and <= window of
+   their interval left; stop = longest + sum max(0, h - saved_h); early
+   time plan: pm_next = now + every, the old `PmDue` is stale (pm_next !=
+   now); restorations compound; at_drift only once due; capacity counts
+   PMs apart (`fit_failures` sees one PM a stop). `Lever::Merge`
+   (`merge:W:H`, default 0.2 and 0, needs 2 plans; `deeper_than`) (tests
+   `crates/wafertwin-sim/tests/merge.rs`, `improve.rs` merged_*). HVLM
+   0.95, 20 seeds, via `load-curve --line`: 0.25/2 h pair +1.7 h, all
+   0.0; covered (H 99) pair +36.5, all +75.9 h / +377 lots; first rule
+   (longer plans join early too) all -78.0 h, not kept.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

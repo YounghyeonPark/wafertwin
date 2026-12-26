@@ -7,6 +7,7 @@ JSON round trip between pydantic and the engine is checked too.
 """
 
 import hashlib
+import importlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -802,7 +803,7 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     for g in d["gains"]:
         assert g["type"] == "LITHO" and g["tools"] == 2 and g["cycle_time_h"] > 0
         assert [r["seed"] for r in g["runs"]] == [0, 1]
-    for bad in ["setups:-1", "split:1"]:
+    for bad in ["setups:-1", "split:1", "merge:1"]:
         with pytest.raises(ValueError, match="levers"):
             e.improve(str(path), levers=[bad])
     built = json.loads(
@@ -1574,3 +1575,26 @@ def test_conwip_release_control(fab, run2):
     with pytest.raises(KeyError, match="not a planned tool group"):
         bad = scenario.model_copy(update={"release_control": ReleaseControl(bottleneck_h=4, bottleneck="NOPE")})
         sim.run(fab.products, fab.routes, groups, line, bad, rails, fab.equipment)
+
+
+def test_pms_due_soon_join_in_one_stop(tmp_path):
+    """``EquipmentType.pm_merge`` from the pydantic model to the simulator."""
+    from wafertwin.core import EquipmentType, PmMerge
+
+    with pytest.raises(ValueError, match="window"):
+        PmMerge(window=1.0)
+    spec = json.loads((ROOT / "examples" / "minifab" / "fabspec.json").read_text(encoding="utf-8"))
+    etch = next(e for e in spec["equipment"] if e["id"] == "ETCH")
+    etch["pm"] = [
+        {"name": "a", "every_h": 50.0, "duration_h": 8.0},
+        {"name": "b", "every_h": 55.0, "duration_h": 6.0},
+    ]
+    merged = EquipmentType(**etch, pm_merge=PmMerge(window=0.2, saved_h=2.0))
+    etch.update(json.loads(merged.model_dump_json(exclude_none=True)))
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    e = importlib.import_module("wafertwin._engine")
+    d = json.loads(e.improve(str(path), types=["ETCH"], levers=["merge:0.2:2", "merge:0.2:5"], seeds=2))
+    gains = {g["lever"]: g["cycle_time_h"] for g in d["gains"]}
+    assert gains["merge:0.2:2"] == 0.0  # as the spec has it
+    assert gains["merge:0.2:5"] > 0.0

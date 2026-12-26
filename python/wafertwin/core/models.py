@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.53.0"
+SCHEMA_VERSION = "0.54.0"
 
 
 class _Model(BaseModel):
@@ -388,6 +388,24 @@ class Maintenance(_Model):
         return self
 
 
+class PmMerge(_Model):
+    """Merged PMs of an equipment type: when a PM starts, the tool's other due
+    plans, and those no longer than it within ``window`` of their interval of
+    falling due, are done in the same stop. It takes the longest of them in full and each other
+    one ``saved_h`` hours less than alone (at least 0). A plan done early counts
+    its next interval from then. Plans by drift (``at_drift``) join only once
+    due. The capacity plan counts the PMs as if apart."""
+
+    window: float = Field(
+        default=0.0,
+        ge=0,
+        lt=1,
+        description="Share of a plan's own interval it may be done early to join a PM at least as long"
+        " (0: only plans already due join)",
+    )
+    saved_h: float = Field(default=0.0, ge=0, description="Hours each PM that joins a longer one takes less than alone")
+
+
 class SetupChange(_Model):
     """The setup time of one change of setup state on a tool (a setup matrix entry)."""
 
@@ -500,6 +518,11 @@ class EquipmentType(_Model):
         default=None,
         description="Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less"
         " what run-to-run control cancels",
+    )
+    pm_merge: PmMerge | None = Field(
+        default=None,
+        description="PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it"
+        " (without: each plan has a stop of its own)",
     )
 
     @model_validator(mode="after")

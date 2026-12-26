@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/Route.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/Route.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -518,6 +518,29 @@
      "duration_h"
     ],
     "title": "Maintenance",
+    "type": "object"
+   },
+   "PmMerge": {
+    "additionalProperties": false,
+    "description": "Merged PMs of an equipment type: when a PM starts, the tool's other due\nplans, and those no longer than it within ``window`` of their interval of\nfalling due, are done in the same stop. It takes the longest of them in full and each other\none ``saved_h`` hours less than alone (at least 0). A plan done early counts\nits next interval from then. Plans by drift (``at_drift``) join only once\ndue. The capacity plan counts the PMs as if apart.",
+    "properties": {
+     "window": {
+      "default": 0.0,
+      "description": "Share of a plan's own interval it may be done early to join a PM at least as long (0: only plans already due join)",
+      "exclusiveMaximum": 1,
+      "minimum": 0,
+      "title": "Window",
+      "type": "number"
+     },
+     "saved_h": {
+      "default": 0.0,
+      "description": "Hours each PM that joins a longer one takes less than alone",
+      "minimum": 0,
+      "title": "Saved H",
+      "type": "number"
+     }
+    },
+    "title": "PmMerge",
     "type": "object"
    },
    "ProcessDrift": {
@@ -1025,6 +1048,18 @@
     ],
     "default": null,
     "description": "Process drift (ADR 0009): rework its process adds per day since the tool's last renewal, less what run-to-run control cancels"
+   },
+   "pm_merge": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/PmMerge"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "description": "PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it (without: each plan has a stop of its own)"
    }
   },
   "required": [
@@ -1034,8 +1069,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -1078,8 +1113,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "Layout": {
   "$defs": {
@@ -1208,8 +1243,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/Layout.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/Layout.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1378,8 +1413,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "Scenario": {
   "$defs": {
@@ -1714,8 +1749,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1867,8 +1902,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -2135,8 +2170,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2249,8 +2284,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "Recipe": {
   "$defs": {
@@ -2348,8 +2383,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.54.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2400,7 +2435,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.53.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.53.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.54.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.54.0"
  }
 }
