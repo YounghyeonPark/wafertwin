@@ -686,7 +686,8 @@ pub struct ImproveOptions {
     pub refine: usize,
 }
 
-/// What [`improve_line`] ranks gains and builds its set by.
+/// What [`improve_line`] ranks gains and builds its set by, and
+/// [`crate::tune_pm`] keeps a change for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Objective {
@@ -694,7 +695,8 @@ pub enum Objective {
     #[default]
     CycleTime,
     /// Lots shipped more: on a line loaded past what it ships (say with
-    /// `Options::release_factor`), the capacity a lever adds.
+    /// `Options::release_factor`), the capacity a lever adds; with scrap, the
+    /// lots not lost.
     Shipped,
 }
 

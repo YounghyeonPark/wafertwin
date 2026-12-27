@@ -6,8 +6,8 @@ use std::path::Path;
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Control, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, release_trial, runs_of, setup,
-    shipped_mean, tune_pm, tune_release_with,
+    BoxError, Control, Objective, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, release_trial,
+    runs_of, setup, shipped_mean, tune_pm, tune_release_with,
 };
 
 /// What [`tune_joint`] searches: the PM search and the limit search, each
@@ -78,7 +78,9 @@ pub struct JointRound {
 pub struct JointTuned {
     /// The spec's PMs without release control.
     pub baseline: Trial,
-    /// Lots a trial had to ship on average: `1 - max_loss` of the baseline's.
+    /// Lots a trial had to ship on average: `1 - max_loss` of the baseline's
+    /// (with [`Objective::Shipped`], of the most a round's PMs ship without
+    /// control, if that is more).
     pub target_shipped: f64,
     /// The rounds, in order.
     pub rounds: Vec<JointRound>,
@@ -116,8 +118,15 @@ pub struct JointConfirmed {
 /// A round runs the PM search at the limit found so far (none at first),
 /// starting from the PMs found so far, then the limit search with the
 /// PMs it found; the round's limit is the tightest that ships enough. The
-/// search ends after `rounds` or a round that changes neither. A later
-/// round's factors apply to the intervals found before, and a type whose
+/// search ends after `rounds` or a round that changes neither.
+///
+/// With [`Objective::Shipped`] in `pm.objective` the PM search gains lots,
+/// which the limit search would spend on a tighter limit again if it only
+/// had to keep the baseline's: the target rises to `1 - max_loss` of what the
+/// PMs found ship without control (run on the baseline's seeds) when they
+/// ship more. The confirmation judges by the baseline all the same.
+///
+/// A later round's factors apply to the intervals found before, and a type whose
 /// PMs were dropped stays without. The tool counts stay as planned with the
 /// spec's types.
 pub fn tune_joint(
@@ -159,10 +168,13 @@ pub fn tune_joint(
     let n = [*baseline_seeds, release.seeds, release.max_seeds, pm.seeds, pm.max_seeds].into_iter().max().unwrap_or(1);
     let baseline = release_trial(None, runs_with(&base, opts.seed, n)?, true);
     progress(JointTrial::Baseline(&baseline));
-    let mean = shipped_mean(&baseline.runs);
-    let target = (1.0 - release.max_loss) * mean;
+    let mut mean = shipped_mean(&baseline.runs);
+    let mut target = (1.0 - release.max_loss) * mean;
     // each seed's run may lose max_loss of the baseline's mean on that seed
-    let by_seed: Vec<f64> = baseline.runs.iter().map(|r| r.shipped as f64 - release.max_loss * mean).collect();
+    let floor = |runs: &[Run], mean: f64| -> Vec<f64> {
+        runs.iter().map(|r| r.shipped as f64 - release.max_loss * mean).collect()
+    };
+    let mut by_seed = floor(&baseline.runs, mean);
     let mut equipment: BTreeMap<String, EquipmentType> = BTreeMap::new();
     let mut limit: Option<f64> = None;
     let mut done: Vec<JointRound> = Vec::new();
@@ -198,6 +210,16 @@ pub fn tune_joint(
         }
         let mut with = base.clone();
         with.equipment.extend(equipment.clone());
+        if pm.objective == Objective::Shipped && pm_changed {
+            // the lots the PMs gained are not the limit's to spend
+            let runs = runs_with(&with, opts.seed, n)?;
+            let gained = shipped_mean(&runs);
+            if gained > mean {
+                mean = gained;
+                target = (1.0 - release.max_loss) * mean;
+                by_seed = floor(&runs, mean);
+            }
+        }
         let release_tuning = release.clone().with(|t| {
             t.target_shipped = Some(target);
             t.target_by_seed.clone_from(&by_seed);

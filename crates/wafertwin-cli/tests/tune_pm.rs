@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_cli::{Knob, Options, PmTrial, PmTuning, scale_campaigns, scale_pm, tune_pm};
+use wafertwin_cli::{Knob, Objective, Options, PmTrial, PmTuning, scale_campaigns, scale_pm, tune_pm};
 use wafertwin_core::{EquipmentType, from_value};
 
 /// The mini fab with PMs: ETCH 2 h every 8 h (far too often), CMP 1 h a day.
@@ -291,4 +291,55 @@ fn the_search_tunes_setup_campaigns_and_keeps_the_pms() {
     assert!(e.unwrap_err().to_string().contains("setup campaign"));
     let e = tune_pm(&spec, &opts(), &tuning.with(|t| t.from_plan = true), &mut |_| {});
     assert!(e.unwrap_err().to_string().contains("PM intervals only"));
+}
+
+/// The mini fab whose ETCH wears out, scraps the lots a failure hits and is
+/// as good as new after a 3 h PM every 48 h.
+fn scrap_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let etch = spec["equipment"].as_array_mut().unwrap().iter_mut().find(|e| e["id"] == "ETCH").unwrap();
+    etch["failure_dist"] = json!("weibull");
+    etch["weibull_shape"] = json!(4.0);
+    etch["mtbf_h"] = json!(40.0);
+    etch["mttr_h"] = json!(1.0);
+    etch["scrap_on_failure"] = json!(1.0);
+    etch["pm"] = json!([{"name": "clean", "every_h": 48.0, "duration_h": 3.0, "as_good_as_new": true}]);
+    let out = dir.join("scrap.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn with_scrap_the_cycle_time_drops_pms_that_save_lots() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = scrap_spec(dir.path());
+    let mut opts = opts();
+    opts.horizon_h = 720.0;
+    let search = |objective: Objective, max_seeds: u32, min_gain: f64| {
+        let tuning = PmTuning::default().with(|t| {
+            t.types = vec!["ETCH".into()];
+            t.factors = vec![0.0, 0.5, 2.0];
+            t.max_loss = 0.05;
+            t.seeds = 3;
+            t.max_seeds = max_seeds;
+            t.min_gain = min_gain;
+            t.objective = objective;
+        });
+        tune_pm(&path, &opts, &tuning, &mut |_| {}).unwrap()
+    };
+    let (quick, full) = (search(Objective::CycleTime, 0, 0.0), search(Objective::Shipped, 0, 0.0));
+    // the same runs, judged differently: without PMs the lots are fewer and faster
+    let runs = |t: &wafertwin_cli::PmTuned| t.trials.iter().map(|t| t.runs.clone()).collect::<Vec<_>>();
+    assert_eq!(runs(&quick), runs(&full));
+    assert_eq!((quick.best.factors["ETCH"], full.best.factors["ETCH"]), (0.0, 0.5));
+    let given = &full.trials[0];
+    assert!(quick.best.shipped < given.shipped && given.shipped < full.best.shipped);
+    assert!(quick.best.cycle_time_h < given.cycle_time_h && given.cycle_time_h < full.best.cycle_time_h);
+    assert!(full.trials.iter().all(|t| t.shipped <= full.best.shipped));
+    // seeds added until clear: the same choice; the least gain is a share of the lots
+    assert_eq!(search(Objective::Shipped, 12, 0.0).best.factors["ETCH"], 0.5);
+    let gain = full.best.shipped as f64 / given.shipped as f64 - 1.0;
+    assert_eq!(search(Objective::Shipped, 0, 0.5 * gain).best.factors["ETCH"], 0.5);
+    assert_eq!(search(Objective::Shipped, 0, 2.0 * gain).best.factors["ETCH"], 1.0);
 }

@@ -940,6 +940,26 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert planned["wafers_per_h"]["ETCH"] > 0
 
 
+def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for eq in spec["equipment"]:
+        if eq["id"] == "ETCH":
+            eq.update(failure_dist="weibull", weibull_shape=4.0, mtbf_h=40.0, mttr_h=1.0, scrap_on_failure=1.0)
+            eq["pm"] = [{"name": "clean", "every_h": 48.0, "duration_h": 3.0, "as_good_as_new": True}]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    kw = {"types": ["ETCH"], "factors": [0.0, 0.5], "max_loss": 0.05, "seeds": 3, "horizon_h": 720.0}
+    best = {o: json.loads(e.tune_pm(str(path), objective=o, **kw))["best"] for o in ("cycle_time", "shipped")}
+    assert best["cycle_time"]["factors"]["ETCH"] == 0.0 and best["shipped"]["factors"]["ETCH"] == 0.5
+    assert best["shipped"]["shipped"] > best["cycle_time"]["shipped"]
+    joint = json.loads(e.tune_joint(str(path), objective="shipped", rounds=1, **kw))
+    assert joint["target_shipped"] > 0.95 * joint["baseline"]["shipped"] + 1
+    for search in (e.tune_pm, e.tune_joint):
+        with pytest.raises(ValueError, match="objective"):
+            search(str(path), objective="fast")
+
+
 def test_tune_pm_searches_setup_campaigns(tmp_path):
     spec = json.loads(SPEC.read_text())
     for route in spec["routes"]:

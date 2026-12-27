@@ -950,6 +950,15 @@ for the rest.
    p 0.01 / 0.03 / 0.1; k 3 r 1 +163 / +13 / -169. CT falls even then
    (fewer lots): judge by shipped with scrap. A new `EventKind` needs a
    line in core's `events_sample.jsonl`.
+   PM searches by lots done 2026-12-27 (no schema change):
+   `PmTuning.objective` (`Objective`; `figure` = CT or -shipped, minimised;
+   min_gain relative), CLI `--objective` on tune-pm / tune-joint, py
+   `objective=`; joint with Shipped raises target / by_seed to the found
+   PMs' uncontrolled output (`runs_with` on the baseline seeds) when more
+   (tests `tune_pm.rs` with_scrap_*, `tune_joint.rs` the_limit_does_not_*).
+   HVLM 0.95, k 3 r 1, 8 types, 3-12 seeds, confirmed on 20: shipped less
+   CT objective -69 +/- 25 lots at p 0.03 (small gains unclear in lots,
+   clear in hours), +32 +/- 25 at 0.1.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

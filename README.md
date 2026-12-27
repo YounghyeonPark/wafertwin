@@ -1305,6 +1305,46 @@ Reliability and sensors are part of each equipment type in the fab spec:
   interval of +/- 3 h around a 1-2 h cut lies neither below nor above
   -3.9 h.
 
+  `--objective shipped` (Rust `PmTuning.objective`, py
+  `objective="shipped"`; `tune-joint` too) keeps a change for the lots it
+  ships more instead of the hours it cuts; `--min-gain` is then a share of
+  the lots. Where failures scrap lots (`scrap_on_failure`) the two can
+  disagree: on the mini fab, 30 days, ETCH wearing out (Weibull 4, 40 h),
+  each failure scrapping its lots and a 3 h PM renewing the tool, 3 seeds,
+  `--max-loss 0.05`:
+
+  | ETCH's PM | shipped | cycle time h | kept by |
+  | --- | --- | --- | --- |
+  | every 48 h, as given | 768 | 13.85 | |
+  | none | 755 | 13.36 | cycle time |
+  | every 24 h | 785 | 14.40 | lots shipped |
+
+  In `tune-joint` the limit search would spend the lots gained on a tighter
+  limit, so there the target rises to 1 - `--max-loss` of what the PMs
+  found ship without control, when that is more than the baseline's.
+
+  On HVLM the choice matters less and lots are not always the better guide
+  even for lots. 360 days at 95 % of the plan, `--pm-stagger`, every type
+  Weibull 3 with PMs as good as new (`restoration` 1) and scrap p; eight
+  types' PMs, `--seeds 3 --max-seeds 12`, confirmed on the same 20 later
+  seeds, against the PMs as given:
+
+  | p | objective | changes | runs | lots shipped | cycle time h |
+  | --- | --- | --- | --- | --- | --- |
+  | 0.03 | cycle time | 7 (5 PMs dropped, 2 stretched) | 450 | +329 +/- 36 | -96.4 +/- 6.5 |
+  | 0.03 | shipped | 2 (planar FE_77, FE_79 x 3) | 513 | +261 +/- 42 | -58.3 +/- 7.3 |
+  | 0.1 | cycle time | 6 (5 dropped, 1 stretched) | 435 | +49 +/- 28 | -49.9 +/- 2.7 |
+  | 0.1 | shipped | 2 (Planar_FE_77 dropped, Planar_BE_75 x 0.5) | 489 | +80 +/- 27 | -19.5 +/- 1.9 |
+
+  Set against set, the shipped objective ships 69 +/- 25 lots fewer at
+  0.03 and 32 +/- 25 more at 0.1. Most changes move the lots by less than
+  12 seeds can tell, while their hours are clear: judged by lots, the
+  search leaves those small gains out, and at 0.03 they add up. The
+  output limit (`--max-loss`) guards the cycle-time search against the
+  worst. So where scrap is rare, search by cycle time and check the lots of
+  the confirmation; where it is frequent, or PMs prevent much of it, search
+  by lots, or by both and compare.
+
   An early stop for futility was tried (2026-12-19) and not kept: stop
   adding seeds when the distance of the mean from the threshold is below
   F x the 95 % half-width the most seeds would give (spread so far), and
@@ -2262,8 +2302,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   more lots, and a line that loses lots has more tool time to spare, so
   PM hours saved are worth less (the exponential lines). The cycle time
   falls in every line all the same, as a lot scrapped is a lot fewer to
-  wait for: with scrap, judge by lots shipped (`improve --objective
-  shipped`), not by cycle time.
+  wait for: with scrap, compare lines by lots shipped (`improve`,
+  `tune-pm`, `tune-joint --objective shipped`), not by cycle time alone.
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

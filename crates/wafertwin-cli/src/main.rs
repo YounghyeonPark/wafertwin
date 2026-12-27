@@ -9,11 +9,12 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--out EQUIPMENT.json] [run options]`
+//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped]
+//! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--campaigns] [--out EQUIPMENT.json]
+//! [--from-plan] [--campaigns] [--objective cycle-time|shipped] [--out EQUIPMENT.json]
 //! [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
@@ -171,7 +172,8 @@ every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
                               [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
-                              [--campaigns] [--out EQUIPMENT.json] [run options]
+                              [--campaigns] [--objective cycle-time|shipped]
+                              [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
 shortest mean cycle time that ships at least 1 - F (default 0.01) of the lots
@@ -192,13 +194,17 @@ its repair time); the planned factors are tried first and kept as a change
 is, and the factors then multiply each type's planned one. --campaigns
 scales the setup campaigns instead (the minimal runs of the setup changes
 with one, rounded; 0 or below one run: no campaign; types by tools x setup
-minutes), the PMs staying as given. --out writes the tuned types as JSON
+minutes), the PMs staying as given. --objective shipped keeps a change for the
+lots it ships more (--min-gain relative to them) instead of the cycle time it
+cuts: for lines where failures scrap lots (scrap_on_failure), whose cycle time
+falls with every lot lost, or which cannot keep up. --out writes the tuned types as JSON
 (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-                                 [--from-plan] [--campaigns] [--out EQUIPMENT.json] [run options]
+                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped]
+                                 [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
 turn: a round tunes the PMs at the limit found so far (none at first), then
@@ -212,7 +218,9 @@ the best again on M later seeds, with their paired differences.
 trial may get); trials are compared with it seed by seed.
 --from-plan starts each round's PM search from PM plans fitted to a run at
 the limit so far (as tune-pm --from-plan); --campaigns tunes the setup
-campaigns instead of the PMs (as tune-pm --campaigns).
+campaigns instead of the PMs (as tune-pm --campaigns). --objective shipped
+tunes the PMs for lots shipped (as tune-pm --objective); the limit must then
+keep 1 - F of the lots those PMs ship without control, not of the baseline's.
 
        wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]
 
@@ -1253,6 +1261,7 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 }
                 "--from-plan" => tuning.from_plan = true,
                 "--campaigns" => tuning.knob = Knob::Campaigns,
+                "--objective" => tuning.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 _ => rest.push(a.clone()),
             }
@@ -1310,6 +1319,10 @@ fn tune_pms(args: &[String]) -> ExitCode {
                 if let Some((d, hw)) = paired_difference(&given.runs, &best.runs, |r| r.cycle_time_h) {
                     let hw = hw.map_or(String::new(), |h| format!(" ±{h:.1}"));
                     println!("{:>28}  cycle time {d:+.1}{hw} h (seed by seed)", "best - as given");
+                }
+                if let Some((d, hw)) = paired_difference(&given.runs, &best.runs, |r| Some(r.shipped as f64)) {
+                    let hw = hw.map_or(String::new(), |h| format!(" ±{h:.0}"));
+                    println!("{:>28}  shipped {d:+.0}{hw} lots (seed by seed)", "best - as given");
                 }
             }
             if let Some(path) = out {
@@ -1572,6 +1585,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 "--baseline-seeds" => tuning.baseline_seeds = int(v()?)?,
                 "--from-plan" => tuning.pm.from_plan = true,
                 "--campaigns" => tuning.pm.knob = Knob::Campaigns,
+                "--objective" => tuning.pm.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune-joint searches it")),
                 _ => rest.push(a.clone()),
@@ -1658,6 +1672,10 @@ fn tune_joints(args: &[String]) -> ExitCode {
                             let hw = hw.map_or(String::new(), |h| format!(" ±{h:.1}"));
                             println!("{name:>11} - baseline: {what} {d:+.1}{hw} h (seed by seed)");
                         }
+                    }
+                    if let Some((d, hw)) = paired_difference(&c.baseline.runs, &t.runs, |r| Some(r.shipped as f64)) {
+                        let hw = hw.map_or(String::new(), |h| format!(" ±{h:.0}"));
+                        println!("{name:>11} - baseline: shipped {d:+.0}{hw} lots (seed by seed)");
                     }
                 }
             }

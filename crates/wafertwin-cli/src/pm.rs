@@ -7,8 +7,8 @@ use wafertwin_analytics::{FitOptions, PmAdvice, PmClock, PmPlan, PmPlanOptions, 
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Options, Run, Setup, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of, seed_gap,
-    setup, shipped_mean,
+    BoxError, Objective, Options, Run, Setup, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of,
+    seed_gap, setup, shipped_mean,
 };
 
 /// What [`tune_pm`] searches, and how.
@@ -26,7 +26,8 @@ pub struct PmTuning {
     /// Seeds per trial (`Options::seed` and the next ones; the same in
     /// every trial): figures are means over them.
     pub seeds: u32,
-    /// Least relative cut of the mean cycle time a change must bring to be kept.
+    /// Least relative gain of the objective's mean (cycle time cut, lots
+    /// shipped more) a change must bring to be kept.
     pub min_gain: f64,
     /// Rounds over the types (a round without a kept change ends the search).
     pub passes: u32,
@@ -36,8 +37,8 @@ pub struct PmTuning {
     pub confirm_seeds: u32,
     /// Most seeds a trial may get (0 or at most `seeds`: always `seeds`,
     /// means compared). Above `seeds`, a change is kept only when the
-    /// paired 95 % interval (same seeds) of its cycle time minus the best
-    /// so far's lies below `-min_gain` of the best's mean, and the paired
+    /// paired 95 % interval (same seeds) of its gain on the best so far
+    /// lies above `min_gain` of the best's mean, and the paired
     /// mean of lots shipped is at least `-max_loss` of the PMs as given;
     /// while either interval holds its threshold, the trials get `seeds`
     /// more seeds, up to `max_seeds` (then a change not clearly better is
@@ -63,6 +64,19 @@ pub struct PmTuning {
     pub from_plan: bool,
     /// What the factors scale: PM intervals (default) or setup campaigns.
     pub knob: Knob,
+    /// What a change is kept for: a shorter mean cycle time (default) or more
+    /// lots shipped. Where failures scrap lots
+    /// (`EquipmentType::scrap_on_failure`) the cycle time misleads: a
+    /// scrapped lot is one fewer to wait for.
+    pub objective: Objective,
+}
+
+/// The figure of a run `objective` wants small.
+fn figure(objective: Objective, r: &Run) -> Option<f64> {
+    match objective {
+        Objective::CycleTime => r.cycle_time_h,
+        Objective::Shipped => Some(-(r.shipped as f64)),
+    }
 }
 
 /// What [`tune_pm`]'s factors scale.
@@ -139,6 +153,7 @@ impl Default for PmTuning {
             target_by_seed: Vec::new(),
             from_plan: false,
             knob: Knob::PmIntervals,
+            objective: Objective::CycleTime,
         }
     }
 }
@@ -187,7 +202,7 @@ impl PmTrial {
 pub struct PmTuned {
     /// Every set of intervals tried, the PMs as given first.
     pub trials: Vec<PmTrial>,
-    /// The kept one: the shortest mean cycle time that ships enough.
+    /// The kept one: the best by the objective that ships enough.
     pub best: PmTrial,
     /// The tuned types with the best intervals.
     pub equipment: BTreeMap<String, EquipmentType>,
@@ -231,14 +246,14 @@ pub(crate) fn tunable(eq: &EquipmentType) -> bool {
 }
 
 /// Searches each equipment type's PM intervals for the shortest mean cycle
-/// time that still ships at least `1 - max_loss` of the lots the line
+/// time (or, with [`Objective::Shipped`], the most lots shipped) that still ships at least `1 - max_loss` of the lots the line
 /// ships with the PMs as given, by simulation only.
 ///
 /// Coordinate search: the types are visited by their PM hours in the line
 /// (tools x plan durations, most first); for each, every factor is tried
 /// with the other types at their best so far, and the factor of the
-/// shortest feasible cycle time is kept if it cuts the best by more than
-/// `min_gain`. The tool counts stay as planned. `progress` sees each trial
+/// best feasible objective is kept if it betters the best so far by more
+/// than `min_gain`. The tool counts stay as planned. `progress` sees each trial
 /// as it ends. With [`Knob::Campaigns`] the factors scale the types' setup
 /// campaigns instead (ordered by tools x setup minutes of the changes with
 /// a campaign), the PMs staying as given.
@@ -261,6 +276,7 @@ pub fn tune_pm(
         target_by_seed,
         from_plan,
         knob,
+        objective,
     } = tuning;
     if *from_plan && *knob != Knob::PmIntervals {
         return Err("from_plan plans PM intervals only".into());
@@ -341,7 +357,8 @@ pub fn tune_pm(
     progress(&given);
     trials.push(given);
     let mut best = 0;
-    let ct = |t: &PmTrial| t.cycle_time_h.unwrap_or(f64::INFINITY);
+    let value = |r: &Run| figure(*objective, r);
+    let score = |t: &PmTrial| mean_of(t.runs.iter().map(value)).unwrap_or(f64::INFINITY);
     // whether `t` beats `trials[reference]` (and ships enough); sets t.feasible
     let decide = |t: &mut PmTrial, reference: usize, trials: &mut Vec<PmTrial>| -> Result<bool, BoxError> {
         let tried = t.factors.clone();
@@ -363,8 +380,8 @@ pub fn tune_pm(
                     }
                 };
                 t.feasible = ds >= loss;
-                let cut = -min_gain * mean_of(r.iter().map(|r| r.cycle_time_h)).unwrap_or(f64::INFINITY);
-                let Some((dc, hc)) = paired_difference(r, &t.runs, |r| r.cycle_time_h) else { break false };
+                let cut = -min_gain * mean_of(r.iter().map(value)).map_or(f64::INFINITY, f64::abs);
+                let Some((dc, hc)) = paired_difference(r, &t.runs, value) else { break false };
                 let clearly_better = hc.is_some_and(|h| dc + h < cut);
                 let not_better = hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut));
                 let shipping_clear = clear_of(ds, hs, loss);
@@ -384,7 +401,8 @@ pub fn tune_pm(
         } else {
             t.feasible =
                 if by_seed { seed_gap(&t.runs, target_by_seed).0 >= 0.0 } else { shipped_mean(&t.runs) >= target };
-            t.feasible && ct(t) < ct(&trials[reference]) * (1.0 - min_gain)
+            let least = score(&trials[reference]);
+            t.feasible && score(t) < least * (1.0 - min_gain.copysign(least))
         })
     };
     let (start, plans, wafers_per_h) = if *from_plan {

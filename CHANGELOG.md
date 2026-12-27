@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-pm` / `tune-joint --objective shipped` (py `objective=`, Rust
+  `PmTuning.objective`): keep a PM change for the lots it ships more, not
+  the cycle time it cuts; `tune-joint` then holds the limit to the lots the
+  PMs gained. The confirmations print the difference in lots. HVLM with
+  scrap: 32 lots a year more than the cycle-time search at p 0.1, 69 fewer
+  at 0.03 (README).
 - `EquipmentType.scrap_on_failure` (schema 0.57.0): the probability that a
   failure during processing scraps the job's lots; event `lot_scrap`, KPI
   `lots_scrapped`, `RateRun.scrapped`, `LoadPoint.added_scrapped`. Without

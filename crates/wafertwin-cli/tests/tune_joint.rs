@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wafertwin_cli::{
-    JointTrial, JointTuning, Options, equipment_from_json, run_example, scale_pm, tune_joint, tune_pm,
+    JointTrial, JointTuning, Objective, Options, equipment_from_json, run_example, scale_pm, tune_joint, tune_pm,
 };
 
 /// The mini fab with PMs: ETCH 2 h every 8 h (far too often), CMP 1 h a day.
@@ -172,4 +172,51 @@ fn equipment_replaces_the_specs_after_the_plan() {
     let mut o = opts();
     o.equipment.insert("NOPE".into(), bad);
     assert!(run_example(&spec, &out, &o).unwrap_err().to_string().contains("NOPE"));
+}
+
+/// The mini fab whose ETCH wears out, scraps the lots a failure hits and is
+/// as good as new after a 3 h PM every 48 h.
+fn scrap_spec(dir: &Path) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let etch = spec["equipment"].as_array_mut().unwrap().iter_mut().find(|e| e["id"] == "ETCH").unwrap();
+    etch["failure_dist"] = json!("weibull");
+    etch["weibull_shape"] = json!(4.0);
+    etch["mtbf_h"] = json!(40.0);
+    etch["mttr_h"] = json!(1.0);
+    etch["scrap_on_failure"] = json!(1.0);
+    etch["pm"] = json!([{"name": "clean", "every_h": 48.0, "duration_h": 3.0, "as_good_as_new": true}]);
+    let out = dir.join("scrap.json");
+    std::fs::write(&out, spec.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn the_limit_does_not_spend_the_lots_the_pms_gained() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut opts = opts();
+    opts.horizon_h = 720.0;
+    let search = |objective: Objective| {
+        let tuning = JointTuning::default().with(|t| {
+            t.pm.types = vec!["ETCH".into()];
+            t.pm.factors = vec![0.5];
+            t.pm.seeds = 3;
+            t.pm.objective = objective;
+            t.release.seeds = 3;
+            t.rounds = 1;
+        });
+        tune_joint(&scrap_spec(dir.path()), &opts, &tuning, &mut |_| {}).unwrap()
+    };
+    let tuned = search(Objective::Shipped);
+    let round = &tuned.rounds[0];
+    assert_eq!(round.pm.as_ref().unwrap().best.factors["ETCH"], 0.5);
+    let uncontrolled = mean_of(&round.release.trials[0].runs);
+    assert!(uncontrolled > mean_of(&tuned.baseline.runs));
+    assert!((tuned.target_shipped - 0.99 * uncontrolled).abs() < 1e-9);
+    assert!(round.release.trials.iter().all(|t| t.feasible == (mean_of(&t.runs) >= tuned.target_shipped - 1e-9)));
+    assert!(mean_of(&tuned.best.runs) >= tuned.target_shipped - 1e-9);
+    // by cycle time the more frequent PM is not kept and the target stays the baseline's
+    let quick = search(Objective::CycleTime);
+    assert_eq!(quick.rounds[0].pm.as_ref().unwrap().best.factors["ETCH"], 1.0);
+    assert!((quick.target_shipped - 0.99 * mean_of(&quick.baseline.runs)).abs() < 1e-9);
 }

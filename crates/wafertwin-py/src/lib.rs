@@ -1309,11 +1309,12 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// change is unclear) and `from_plan` (start from PM plans fitted to a run
 /// with the PMs as given; `plans` in the result); `campaigns` scales the setup
 /// campaigns' minimal runs instead of the PM intervals (`Knob::Campaigns`);
+/// `objective` ("cycle_time" or "shipped") is what a change is kept for;
 /// `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1329,10 +1330,14 @@ fn tune_pm(
     max_seeds: u32,
     from_plan: bool,
     campaigns: bool,
+    objective: &str,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
+    let objective: wafertwin_cli::Objective =
+        objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
     let tuning = wafertwin_cli::PmTuning::default().with(|t| {
+        t.objective = objective;
         t.from_plan = from_plan;
         if campaigns {
             t.knob = wafertwin_cli::Knob::Campaigns;
@@ -1862,13 +1867,14 @@ fn keep_up(
 /// both), `rounds`, `confirm_seeds` (`confirmed`: baseline, limit_alone,
 /// best on later seeds), `baseline_seeds` (at least the most a trial may get) and `from_plan` (each round's PM search starts from fitted
 /// plans, as `tune_pm`'s), `campaigns` (the setup campaigns instead of the
-/// PMs, as `tune_pm`'s); `progress` gets `[stage, round, trial JSON]` with
+/// PMs, as `tune_pm`'s), `objective` (of the PM search, as `tune_pm`'s;
+/// "shipped" also raises the target to what the PMs found ship); `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release". The other keywords are
 /// those of `run_options` (not `conwip` or `bottleneck_h`).
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, campaigns=false, **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -1887,9 +1893,12 @@ fn tune_joint(
     baseline_seeds: u32,
     from_plan: bool,
     campaigns: bool,
+    objective: &str,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
+    let objective: wafertwin_cli::Objective =
+        objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
     if opts.conwip.is_some() || opts.bottleneck_h.is_some() {
         return Err(PyValueError::new_err("tune_joint sets the limit itself: leave out conwip and bottleneck_h"));
     }
@@ -1907,6 +1916,7 @@ fn tune_joint(
         t.pm.max_seeds = max_seeds;
         t.pm.min_gain = min_gain;
         t.pm.from_plan = from_plan;
+        t.pm.objective = objective;
         if campaigns {
             t.pm.knob = wafertwin_cli::Knob::Campaigns;
         }
