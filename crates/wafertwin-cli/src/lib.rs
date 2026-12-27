@@ -896,6 +896,9 @@ pub fn report(s: &Summary) -> Vec<String> {
             k.queue_time_violations.unwrap_or(0)
         ));
     }
+    if let Some(n) = k.lots_scrapped {
+        lines.push(format!("lots scrapped by failures {n}"));
+    }
     if let Some(t) = &k.transport {
         lines.push(format!(
             "vehicles {}: {} moves, mean wait {} min (max {}), mean empty run {} min, utilization {}",
@@ -1219,7 +1222,7 @@ fn run_input(s: &Setup, input: SimInput<'_>, tool_group: &BTreeMap<String, Strin
         for e in batch.drain(..) {
             match e.kind {
                 EventKind::LotRelease => in_line += 1,
-                EventKind::LotShip => in_line -= 1,
+                EventKind::LotShip | EventKind::LotScrap => in_line -= 1,
                 _ => {}
             }
             most = most.max(in_line);

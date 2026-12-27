@@ -1683,14 +1683,14 @@ fn rate_trial_js(t: &wafertwin_cli::RateTrial) -> Value {
         .runs
         .iter()
         .map(|r| {
-            json!({"seed": r.seed, "released": r.released, "shipped": r.shipped,
+            json!({"seed": r.seed, "released": r.released, "shipped": r.shipped, "scrapped": r.scrapped,
                        "shipped_total": r.shipped_total, "wip_from": r.wip_from, "wip_end": r.wip_end,
                        "cycle_time_h": r.cycle_time_h, "failures": r.failures, "pm_h": r.pm_h, "down_h": r.down_h})
         })
         .collect();
     json!({"factor": t.factor, "ratio": t.ratio, "ci95": t.ci95, "keeps_up": t.keeps_up, "clear": t.clear, "released": t.released(),
                "shipped": t.shipped(), "wip_growth": t.wip_growth(), "cycle_time_h": t.cycle_time_h(),
-               "shipped_total": t.shipped_total(), "failures": t.failures(), "pm_h": t.pm_h(),
+               "shipped_total": t.shipped_total(), "failures": t.failures(), "scrapped": t.scrapped(), "pm_h": t.pm_h(),
                "down_h": t.down_h(), "runs": runs})
 }
 
@@ -1699,7 +1699,7 @@ fn rate_trial_js(t: &wafertwin_cli::RateTrial) -> Value {
 /// the wafer starts, on the same seeds. Returns JSON `{"from_h", "lines"}`,
 /// each line with `name` ("as given" first) and `points`, one per factor: a
 /// trial as `keep_up`'s plus `added_shipped`, `saved_cycle_time_h`,
-/// `saved_wip`, `added_failures`, `saved_pm_h` and `saved_down_h` against the line as given (`[mean, 95 % half-width]`, paired
+/// `saved_wip`, `added_scrapped`, `added_failures`, `saved_pm_h` and `saved_down_h` against the line as given (`[mean, 95 % half-width]`, paired
 /// by seed; None for that line itself). `base` pulls levers on every line;
 /// `progress` gets each line's JSON as it ends, an exception there is raised
 /// at the end. The other keywords are those of `run_options`.
@@ -1749,6 +1749,7 @@ fn load_curve(
                 v["added_shipped"] = json!(p.added_shipped);
                 v["saved_cycle_time_h"] = json!(p.saved_cycle_time_h);
                 v["saved_wip"] = json!(p.saved_wip);
+                v["added_scrapped"] = json!(p.added_scrapped);
                 v["added_failures"] = json!(p.added_failures);
                 v["saved_pm_h"] = json!(p.saved_pm_h);
                 v["saved_down_h"] = json!(p.saved_down_h);
@@ -1788,7 +1789,7 @@ fn load_curve(
 /// the clearly kept one on `confirm_seeds` later seeds, as trials),
 /// "confirmed_kept" (the largest of them clearly kept, or None)}`, each trial with `factor`,
 /// `ratio`, `ci95` (half-width; None with one seed), `keeps_up`, `clear`, the window's `released`,
-/// `shipped`, `wip_growth`, `cycle_time_h`, `failures`, `pm_h` and `down_h`
+/// `shipped`, `wip_growth`, `cycle_time_h`, `scrapped`, `failures`, `pm_h` and `down_h`
 /// (tool-hours in PMs and under repair), `shipped_total` and its `runs`;
 /// `progress` gets each trial's JSON as it ends, an exception there is
 /// raised after the search. The other keywords are those of `run_options`.

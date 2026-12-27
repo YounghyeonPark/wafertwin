@@ -158,6 +158,12 @@
 //! `"false_alarm"`); they have no `value`, and a maintenance after one renews
 //! the tool all the same.
 //!
+//! With `EquipmentType::scrap_on_failure` a failure while a job is processed
+//! scraps it with that probability (one draw per such failure, stream
+//! `"scrap"` per tool): each of its lots leaves the line with a `lot_scrap`
+//! event, and the tool is empty after the repair. No lot replaces them; its
+//! wafers do not count towards PMs.
+//!
 //! The only output is a list of [`SimEvent`]; viewers, analytics and the
 //! sensor model read that.
 //!
@@ -702,6 +708,8 @@ struct Tool<'a> {
     monitor_rng: Option<PyRandom>,
     /// Draws the intervals between false alarms.
     false_alarm_rng: Option<PyRandom>,
+    /// Draws whether a failure scraps the job, made at the first one.
+    scrap_rng: Option<PyRandom>,
     /// Broken down, from failure to repair.
     down: bool,
     /// Minutes from the bay's port to the tool's load port and back, handling
@@ -1414,6 +1422,7 @@ impl<'a> Sim<'a> {
                     pm_next: vec![f64::INFINITY; pm.len()],
                     monitor_rng: None,
                     false_alarm_rng: None,
+                    scrap_rng: None,
                     down: false,
                     intrabay: None,
                     own_in: 0.0,
@@ -1861,6 +1870,39 @@ impl<'a> Sim<'a> {
         }
         self.at(end, Action::Done { tool, epoch });
         true
+    }
+
+    /// Whether the failure at `now` scraps the tool's job
+    /// (`EquipmentType::scrap_on_failure`): only one being processed.
+    fn scraps(&mut self, tool: usize, now: f64) -> bool {
+        let seed = self.input.scenario.seed;
+        let tl = &mut self.tools[tool];
+        let p = tl.eq.map_or(0.0, |e| e.scrap_on_failure);
+        if p <= 0.0 || !tl.job.as_ref().is_some_and(|j| j.waiting == 0 && j.prod_at <= now) {
+            return false;
+        }
+        tl.scrap_rng.get_or_insert_with(|| tool_rng(seed, &tl.id, "scrap")).random() < p
+    }
+
+    /// Scraps the tool's job: its lots leave the line where they are.
+    fn scrap_job(&mut self, tool: usize, now: f64) {
+        let tl = &mut self.tools[tool];
+        tl.epoch += 1; // its Done is stale
+        let job = tl.job.take().expect("a job to scrap");
+        for lot in job.batch {
+            self.emit_lot(now, EventKind::LotScrap, lot, Some(tool), true);
+            self.events.last_mut().expect("just pushed").value = Some(f64::from(self.lots[lot].wafers));
+            self.expect(lot, None, now);
+            self.leave_gates(lot, now, |_| true);
+            self.reserve(lot, None, now);
+            if self.control {
+                self.in_line -= 1;
+                self.bn_load -= std::mem::take(&mut self.lots[lot].bn_left);
+            }
+        }
+        if self.control {
+            self.admit(now);
+        }
     }
 
     /// Takes the tool out of its group's free list; whether it was free.
@@ -3954,7 +3996,9 @@ impl<'a> Sim<'a> {
                     self.events.push(e);
                     self.emit_tool_state(now, tool, "DOWN");
                     // preempt: remaining process time resumes after repair
-                    if !self.pause_job(tool, now, ttr) {
+                    if self.scraps(tool, now) {
+                        self.scrap_job(tool, now);
+                    } else if !self.pause_job(tool, now, ttr) {
                         // an idle tool is free; one whose failure waited for a PM is not
                         if !self.take_free(tool) {
                             self.unblock(tool);

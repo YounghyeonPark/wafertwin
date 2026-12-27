@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.56.0";
+pub const SCHEMA_VERSION: &str = "0.57.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -195,6 +195,8 @@ string_enum! {
         ToolState = "tool_state",
         /// A lot leaves the line.
         LotShip = "lot_ship",
+        /// A failure during processing scraps a lot, which leaves the line (`EquipmentType::scrap_on_failure`); `value` = its wafers.
+        LotScrap = "lot_scrap",
         /// A tool breaks down.
         Failure = "failure",
         /// A tool is repaired.
@@ -884,6 +886,10 @@ pub struct EquipmentType {
     /// PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it (without: each plan has a stop of its own)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pm_merge: Option<PmMerge>,
+    /// Probability that a failure during processing scraps the lots of the job: they leave the line, and the tool is empty after the repair. Otherwise, and in a setup, the job resumes
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0.0))]
+    pub scrap_on_failure: f64,
 }
 
 /// Merged PMs of an equipment type: when a PM starts, the tool's other due
@@ -1079,6 +1085,8 @@ impl Validate for EquipmentType {
             .gt("weibull_shape", self.weibull_shape, 0.0)
             .ge("repair_cv", self.repair_cv, 0.0)
             .ge("degradation_window_h", self.degradation_window_h, 0.0)
+            .ge("scrap_on_failure", self.scrap_on_failure, 0.0)
+            .le("scrap_on_failure", self.scrap_on_failure, 1.0)
             .each("sensors", &self.sensors)
             .each("pm", &self.pm)
             .each("setup_changes", &self.setup_changes);

@@ -77,6 +77,8 @@ pub struct RateRun {
     pub released: usize,
     /// Lots shipped in the window.
     pub shipped: usize,
+    /// Lots scrapped in the window (`EquipmentType::scrap_on_failure`).
+    pub scrapped: usize,
     /// Lots shipped over the whole horizon.
     pub shipped_total: usize,
     /// Lots in the line at the window's start.
@@ -101,7 +103,8 @@ pub struct RateTrial {
     pub factor: f64,
     /// Its runs, by seed.
     pub runs: Vec<RateRun>,
-    /// Window shipped / released (means over the seeds).
+    /// Window shipped / released less scrapped (means over the seeds): lots
+    /// lost to failures do not count as a line falling behind.
     pub ratio: f64,
     /// Half-width of the ratio's 95 % interval over the seeds (Student t on
     /// each seed's shipped minus `ratio` x released; `None` with one seed).
@@ -142,6 +145,12 @@ impl RateTrial {
     #[must_use]
     pub fn wip_growth(&self) -> f64 {
         self.runs.iter().map(|r| (r.wip_end - r.wip_from) as f64).sum::<f64>() / self.runs.len() as f64
+    }
+
+    /// Mean lots scrapped in the window.
+    #[must_use]
+    pub fn scrapped(&self) -> f64 {
+        self.runs.iter().map(|r| r.scrapped as f64).sum::<f64>() / self.runs.len() as f64
     }
 
     /// Mean tool failures in the window.
@@ -223,7 +232,8 @@ impl KeptUp {
 /// 95 % interval: a ratio estimator, its error from the spread of each run's
 /// `shipped - ratio x released`.
 fn ratio_ci(runs: &[RateRun]) -> (f64, Option<f64>) {
-    let (rel, shp) = runs.iter().fold((0.0, 0.0), |(a, b), r| (a + r.released as f64, b + r.shipped as f64));
+    let to_ship = |r: &RateRun| r.released as f64 - r.scrapped as f64;
+    let (rel, shp) = runs.iter().fold((0.0, 0.0), |(a, b), r| (a + to_ship(r), b + r.shipped as f64));
     if rel <= 0.0 {
         return (1.0, None);
     }
@@ -232,7 +242,7 @@ fn ratio_ci(runs: &[RateRun]) -> (f64, Option<f64>) {
         let var = runs
             .iter()
             .map(|r| {
-                let d = r.shipped as f64 - ratio * r.released as f64;
+                let d = r.shipped as f64 - ratio * to_ship(r);
                 d * d
             })
             .sum::<f64>()
@@ -391,7 +401,7 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
         *(if pm { &mut pm_min } else { &mut down_min }) += min;
     };
     let mut released_at: HashMap<Name, f64> = HashMap::new();
-    let (mut released, mut shipped, mut shipped_total) = (0usize, 0usize, 0usize);
+    let (mut released, mut shipped, mut scrapped, mut shipped_total) = (0usize, 0usize, 0usize, 0usize);
     let (mut in_line, mut wip_from, mut seen_from) = (0i64, 0i64, false);
     let mut ct_sum = 0.0;
     wafertwin_sim::run_with(input, &s.registry, &mut |batch| {
@@ -419,6 +429,13 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
                         if let Some(t0) = start {
                             ct_sum += (e.t - t0) / 60.0;
                         }
+                    }
+                }
+                EventKind::LotScrap => {
+                    in_line -= 1;
+                    scrapped += usize::from(e.t >= from_t);
+                    if let Some(id) = &e.lot_id {
+                        released_at.remove(id);
                     }
                 }
                 EventKind::Failure if e.t >= from_t => failures += 1,
@@ -450,6 +467,7 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
         seed,
         released,
         shipped,
+        scrapped,
         shipped_total,
         wip_from,
         wip_end: in_line,
@@ -470,6 +488,7 @@ mod tests {
             seed: 0,
             released,
             shipped,
+            scrapped: 0,
             shipped_total: shipped,
             wip_from,
             wip_end,

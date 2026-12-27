@@ -539,6 +539,15 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
 - The simulator breaks tools down at random (calendar-time MTBF, sampled per
   tool from a reproducible seed); a batch in process resumes after repair.
+  With an equipment type's `scrap_on_failure` (schema 0.57.0; 0 to 1,
+  default 0) a failure during processing scraps the job with that
+  probability: each of its lots leaves the line with a `lot_scrap` event
+  (`value` = its wafers) and the tool is empty after the repair. A failure
+  in a setup, a PM or an idle tool scraps nothing, no lot is released in
+  its place, and the capacity plan does not allow for the loss. KPI
+  `lots_scrapped`, in all and per group; `wip_end` leaves scrapped lots
+  out, and `keep-up` and `load-curve` compare the lots shipped with those
+  released and not scrapped.
 - Preventive maintenance: an equipment type's `pm` plans stop each tool for
   `duration_h`, every `every_h` calendar hours (first after `first_h`) or
   every `every_wafers` wafers. A PM that falls due during processing or a
@@ -2232,9 +2241,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   long, on a line which that overloads (1,524 h). The reason is the length
   of the stops: a weekly PM takes longer than most repairs here, so at k 3
   each further failure comes with 26 h of PM saved and costs 6 h of repair.
-  The simulator charges a failure its repair and nothing else: scrap, or
-  parts broken with it, would come off the gain. Covering without grace
-  saves 75 to 88 h in every line but the last (9.9 +/- 16.6).
+  These lines charge a failure its repair and nothing else. Covering
+  without grace saves 75 to 88 h in every line but the last (9.9 +/- 16.6).
+
+  With scrap: `scrap_on_failure` p on every type, the same 20 seeds, lots
+  shipped a year (of 19,564 released). Failures are frequent on this line,
+  about 2.6 a lot released, so p 0.01 already scraps 2 to 3 % of the lots:
+
+  | k, r | p | shipped / scrapped as given | covers: lots shipped | grace 0.5 on top: lots shipped | lots scrapped | cycle time h |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | exponential, 0 | 0.01 | 16,527 / 451 | +422 +/- 35 | +277 +/- 25 | +5 +/- 5 | -61.5 +/- 5.0 |
+  | exponential, 0 | 0.03 | 16,006 / 1,310 | +327 +/- 37 | +144 +/- 30 | +9 +/- 8 | -45.6 +/- 4.9 |
+  | exponential, 0 | 0.1 | 13,945 / 4,075 | +94 +/- 16 | +34 +/- 16 | +12 +/- 18 | -22.8 +/- 2.4 |
+  | 3, 1 | 0.01 | 16,540 / 533 | +412 +/- 31 | +163 +/- 33 | +27 +/- 6 | -43.1 +/- 6.8 |
+  | 3, 1 | 0.03 | 15,932 / 1,545 | +252 +/- 28 | +13 +/- 24 | +68 +/- 10 | -30.4 +/- 3.4 |
+  | 3, 1 | 0.1 | 13,341 / 4,792 | -45 +/- 25 | -169 +/- 23 | +207 +/- 23 | -13.6 +/- 2.4 |
+
+  So with wear-out the grace gains no lots at p 0.03 and loses them at 0.1,
+  where covering alone loses some too. Two effects: the later PMs scrap
+  more lots, and a line that loses lots has more tool time to spare, so
+  PM hours saved are worth less (the exponential lines). The cycle time
+  falls in every line all the same, as a lot scrapped is a lot fewer to
+  wait for: with scrap, judge by lots shipped (`improve --objective
+  shipped`), not by cycle time.
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

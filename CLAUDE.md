@@ -938,6 +938,18 @@ for the rest.
    grace 0.5 vs 0: exponential 67.6 h, k 2 r 0.5 64.0, k 3 r 1 51.0, k 5
    r 1 46.3; MTBF as new 336 h 28.7; repairs x 3 at 51.4k failures 1.5
    +/- 20.1 (overloaded). At k 3: 26 h PM saved vs 6 h repair a failure.
+   Scrap done 2026-12-27, schema 0.57.0: `EquipmentType.scrap_on_failure`
+   (one draw per failure while a job is in PROD, stream "scrap" per tool;
+   not in setup / LOAD); sim `scraps`, `scrap_job` (epoch += 1, frees
+   gates, reservation, look-ahead due, CONWIP / `bn_load`; its wafers count
+   for no PM), event `lot_scrap` (value = wafers), `Kpis.lots_scrapped`,
+   `GroupKpi.lots_scrapped`, `wip_end` without them, `RateRun.scrapped`,
+   keep-up ratio = shipped / (released - scrapped) (tests
+   `crates/wafertwin-sim/tests/scrap.rs`, `keep_up.rs` scrapped_*). HVLM
+   0.95, 20 seeds, grace 0.5 vs 0, lots: exponential +277 / +144 / +34 at
+   p 0.01 / 0.03 / 0.1; k 3 r 1 +163 / +13 / -169. CT falls even then
+   (fewer lots): judge by shipped with scrap. A new `EventKind` needs a
+   line in core's `events_sample.jsonl`.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

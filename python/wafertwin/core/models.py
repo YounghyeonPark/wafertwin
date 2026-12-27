@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.56.0"
+SCHEMA_VERSION = "0.57.0"
 
 
 class _Model(BaseModel):
@@ -538,6 +538,13 @@ class EquipmentType(_Model):
         description="PMs done together in one stop: when one starts, the due plans and shorter ones due soon join it"
         " (without: each plan has a stop of its own)",
     )
+    scrap_on_failure: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description="Probability that a failure during processing scraps the lots of the job: they leave the line, and"
+        " the tool is empty after the repair. Otherwise, and in a setup, the job resumes",
+    )
 
     @model_validator(mode="after")
     def _common_causes_agree(self) -> EquipmentType:
@@ -920,6 +927,7 @@ EventKind = Literal[
     "move_end",
     "tool_state",
     "lot_ship",
+    "lot_scrap",
     "failure",
     "repair",
     "alarm",

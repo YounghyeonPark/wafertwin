@@ -98,6 +98,9 @@ pub struct GroupKpi {
     /// the tool's latest condition alarm had no `value`); only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub false_alarm_maintenances: Option<usize>,
+    /// Lots scrapped by failures here (`lot_scrap`); only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lots_scrapped: Option<usize>,
 }
 
 /// Fab KPIs.
@@ -110,7 +113,7 @@ pub struct Kpis {
     pub lots_released: usize,
     /// Lots shipped.
     pub lots_shipped: usize,
-    /// Released minus shipped.
+    /// Released minus shipped and scrapped.
     pub wip_end: i64,
     /// Mean release-to-ship time in hours (2 decimals).
     pub mean_cycle_time_h: Option<f64>,
@@ -123,6 +126,9 @@ pub struct Kpis {
     /// Rework events; only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reworks: Option<usize>,
+    /// Lots scrapped (`lot_scrap`); only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lots_scrapped: Option<usize>,
     /// Critical queue time violations; only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_time_violations: Option<usize>,
@@ -393,6 +399,7 @@ pub struct Kpi {
     waits: Vec<Vec<f64>>,
     repairs: Vec<Vec<f64>>,
     failures: Vec<usize>,
+    scrapped: Vec<usize>,
     alarms: Vec<usize>,
     reworks: Vec<usize>,
     violations: Vec<usize>,
@@ -443,6 +450,7 @@ impl Kpi {
             waits: Vec::new(),
             repairs: Vec::new(),
             failures: Vec::new(),
+            scrapped: Vec::new(),
             alarms: Vec::new(),
             reworks: Vec::new(),
             violations: Vec::new(),
@@ -487,6 +495,7 @@ impl Kpi {
                 }
             }
             EventKind::LotShip => self.ship.insert(lot, e.t),
+            EventKind::LotScrap => *slot(&mut self.scrapped, self.groups.of(&tool)?) += 1,
             EventKind::ToolState => {
                 let g = self.groups.of(&tool)?;
                 slot(&mut self.tools_in, g).get_or_insert_with(HashSet::new).insert(tool.clone());
@@ -603,6 +612,8 @@ impl Kpi {
         let condition_alarms: HashMap<String, usize> = by_name(&names, self.condition_alarms);
         let maintenances: HashMap<String, usize> = by_name(&names, self.maintenances);
         let false_maintenances: HashMap<String, usize> = by_name(&names, self.false_maintenances);
+        let scrap_total = self.scrapped.iter().sum::<usize>();
+        let scrapped: HashMap<String, usize> = by_name(&names, self.scrapped);
         let some = |n: usize| (n > 0).then_some(n);
 
         let share = |g: &str, state: &str, n: usize| -> f64 {
@@ -642,6 +653,7 @@ impl Kpi {
                     condition_alarms: condition_alarms.get(g).copied().and_then(some),
                     predictive_maintenances: maintenances.get(g).copied().and_then(some),
                     false_alarm_maintenances: false_maintenances.get(g).copied().and_then(some),
+                    lots_scrapped: scrapped.get(g).copied().and_then(some),
                 }
             })
             .collect();
@@ -711,12 +723,13 @@ impl Kpi {
             release_hold,
             lots_released: release.len(),
             lots_shipped: ship.items.len(),
-            wip_end: release.len() as i64 - ship.items.len() as i64,
+            wip_end: release.len() as i64 - ship.items.len() as i64 - scrap_total as i64,
             mean_cycle_time_h: (!cts.is_empty()).then(|| py_round(mean(&cts) / 60.0, 2)),
             throughput_lots_per_day: if days != 0.0 { py_round(ship.items.len() as f64 / days, 2) } else { 0.0 },
             bottleneck: bottleneck.map(|b| b.tool_group.clone()),
             groups,
             reworks: some(rework_total),
+            lots_scrapped: some(scrap_total),
             queue_time_violations: some(violation_total),
             delivery,
         })

@@ -1669,3 +1669,20 @@ def test_improve_refines_the_greedy_set(tmp_path):
     assert [x["seed"] for x in r["confirmed"]["runs"]] == [6, 7]
     with pytest.raises(ValueError, match="greedy build"):
         e.improve(str(path), refine=1)
+
+
+def test_failures_scrap_the_lots_they_hit(fab, run2):
+    groups, line, rails, _ = run2
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    lossy = {k: v.model_copy(update={"scrap_on_failure": 1.0}) for k, v in fab.equipment.items()}
+    scenario = Scenario(id="t", horizon_h=24 * 30)
+    events = sim.run(fab.products, fab.routes, groups, line, scenario, rails, lossy)
+    lost = [e for e in events if e.kind == "lot_scrap"]
+    assert lost and all(e.lot_id and e.tool_id and e.value > 0 for e in lost)
+    kpis = analytics.compute(events, tg)
+    assert kpis.lots_scrapped == len(lost) == sum(g.lots_scrapped or 0 for g in kpis.groups)
+    assert kpis.wip_end == kpis.lots_released - kpis.lots_shipped - kpis.lots_scrapped
+    plain = analytics.compute(sim.run(fab.products, fab.routes, groups, line, scenario, rails, fab.equipment), tg)
+    assert plain.lots_scrapped is None and "lots_scrapped" not in plain.model_dump_json()
+    with pytest.raises(ValueError):
+        EquipmentType(id="X", name="X", footprint_m=(1, 1), scrap_on_failure=1.5)

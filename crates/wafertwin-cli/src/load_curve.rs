@@ -66,6 +66,8 @@ pub struct LoadPoint {
     pub saved_cycle_time_h: Option<Paired>,
     /// Lots in the line at the end less than in the line as given.
     pub saved_wip: Option<Paired>,
+    /// Lots scrapped in the window more than in the line as given.
+    pub added_scrapped: Option<Paired>,
     /// Tool failures in the window more than in the line as given.
     pub added_failures: Option<Paired>,
     /// Tool-hours in PMs in the window less than in the line as given.
@@ -164,6 +166,7 @@ pub fn load_curve(
                     added_shipped: diff(&|g, r| Some(r.shipped as f64 - g.shipped as f64)),
                     saved_cycle_time_h: diff(&|g, r| Some(g.cycle_time_h? - r.cycle_time_h?)),
                     saved_wip: diff(&|g, r| Some((g.wip_end - r.wip_end) as f64)),
+                    added_scrapped: diff(&|g, r| Some(r.scrapped as f64 - g.scrapped as f64)),
                     added_failures: diff(&|g, r| Some(r.failures as f64 - g.failures as f64)),
                     saved_pm_h: diff(&|g, r| Some(g.pm_h - r.pm_h)),
                     saved_down_h: diff(&|g, r| Some(g.down_h - r.down_h)),

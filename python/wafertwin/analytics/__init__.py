@@ -37,6 +37,8 @@ class GroupKpi(BaseModel):
     """Maintenances after condition alarms (each averted a failure); only when there were any."""
     false_alarm_maintenances: int | None = None
     """Of those, the ones answering a false alarm (the latest alarm had no value); only when there were any."""
+    lots_scrapped: int | None = None
+    """Lots scrapped by failures here; only when there were any."""
 
 
 class ProductDelivery(BaseModel):
@@ -132,6 +134,8 @@ class Kpis(BaseModel):
     bottleneck: str | None
     reworks: int | None = None
     """Rework events; only when there were any."""
+    lots_scrapped: int | None = None
+    """Lots scrapped by failures (``scrap_on_failure``); only when there were any."""
     queue_time_violations: int | None = None
     """Critical queue time violations; only when there were any."""
     transport: Transport | None = None
@@ -156,8 +160,10 @@ class Kpis(BaseModel):
             "condition_alarms",
             "predictive_maintenances",
             "false_alarm_maintenances",
+            "lots_scrapped",
         )
-        exclude: dict = {k: True for k in ("reworks", "queue_time_violations") if getattr(self, k) is None}
+        totals = ("reworks", "lots_scrapped", "queue_time_violations")
+        exclude: dict = {k: True for k in totals if getattr(self, k) is None}
         if self.transport is None:
             exclude["transport"] = True
         if self.storage is None:

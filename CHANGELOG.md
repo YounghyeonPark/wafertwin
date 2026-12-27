@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `EquipmentType.scrap_on_failure` (schema 0.57.0): the probability that a
+  failure during processing scraps the job's lots; event `lot_scrap`, KPI
+  `lots_scrapped`, `RateRun.scrapped`, `LoadPoint.added_scrapped`. Without
+  it nothing changes. HVLM with strong wear-out: a PM grace of 0.5 gains no
+  lots at 3 % and loses 169 a year at 10 % (README).
 - `load-curve` and `keep-up` runs count the window's tool failures and the
   tool-hours in PMs and under repair (`RateRun.failures`, `pm_h`, `down_h`;
   `LoadPoint.added_failures`, `saved_pm_h`, `saved_down_h`). With them, what

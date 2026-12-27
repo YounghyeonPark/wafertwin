@@ -145,3 +145,29 @@ fn the_release_factor_loads_the_planned_line() {
     let e = keep_up(&spec(), &bad, &one, &mut |_| {}).unwrap_err().to_string();
     assert!(e.contains("release factor"), "{e}");
 }
+
+#[test]
+fn scrapped_lots_do_not_count_as_falling_behind() {
+    let mut fab: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(spec()).unwrap()).unwrap();
+    for e in fab["equipment"].as_array_mut().unwrap() {
+        e["scrap_on_failure"] = 1.0.into();
+    }
+    let path = std::env::temp_dir().join(format!("wt-keep-up-scrap-{}.json", std::process::id()));
+    std::fs::write(&path, fab.to_string()).unwrap();
+    let mut o = opts();
+    o.horizon_h = 24.0 * 60.0;
+    let curve = wafertwin_cli::LoadCurve::default().with(|c| {
+        c.factors = vec![0.7];
+        c.seeds = 4;
+    });
+    let r = wafertwin_cli::load_curve(&path, &o, &curve, &mut |_| {}).unwrap();
+    std::fs::remove_file(&path).ok();
+    let t = &r.lines[0].points[0].trial;
+    // several percent of the lots are lost, and the line keeps up all the same
+    assert!(t.scrapped() > 0.02 * t.released(), "{} of {}", t.scrapped(), t.released());
+    assert!((t.ratio - t.shipped() / (t.released() - t.scrapped())).abs() < 1e-12);
+    assert!(t.ratio > 0.98 && t.shipped() < 0.98 * t.released(), "{}", t.ratio);
+    for r in &t.runs {
+        assert_eq!(r.wip_end - r.wip_from, r.released as i64 - r.shipped as i64 - r.scrapped as i64);
+    }
+}
