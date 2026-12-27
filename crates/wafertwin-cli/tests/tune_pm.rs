@@ -342,4 +342,31 @@ fn with_scrap_the_cycle_time_drops_pms_that_save_lots() {
     let gain = full.best.shipped as f64 / given.shipped as f64 - 1.0;
     assert_eq!(search(Objective::Shipped, 0, 0.5 * gain).best.factors["ETCH"], 0.5);
     assert_eq!(search(Objective::Shipped, 0, 2.0 * gain).best.factors["ETCH"], 1.0);
+    // lots first: dropping the PM is faster but clearly loses lots; twice as often clearly ships more
+    let both = search(Objective::ShippedFirst, 12, 0.0);
+    assert_eq!(both.best.factors["ETCH"], 0.5);
+    // without --max-seeds the same intervals decide, on the three seeds
+    let fixed = search(Objective::ShippedFirst, 0, 0.0);
+    assert!(fixed.trials.iter().all(|t| t.runs.len() == 3) && fixed.best.factors["ETCH"] != 0.0);
+}
+
+#[test]
+fn shipped_first_falls_back_to_the_cycle_time() {
+    // the PMs of the line without scrap restore nothing: fewer change no
+    // lots to speak of, but the cycle time clearly falls
+    let dir = tempfile::tempdir().unwrap();
+    let search = |objective: Objective, seeds: u32| {
+        let tuning = PmTuning::default().with(|t| {
+            t.types = vec!["CMP".into()];
+            t.factors = vec![0.0];
+            t.seeds = seeds;
+            t.max_seeds = 12;
+            t.objective = objective;
+        });
+        tune_pm(&spec(dir.path()), &opts(), &tuning, &mut |_| {})
+    };
+    assert_eq!(search(Objective::Shipped, 3).unwrap().best.factors["CMP"], 1.0);
+    assert_eq!(search(Objective::ShippedFirst, 3).unwrap().best.factors["CMP"], 0.0);
+    let one = PmTuning::default().with(|t| t.objective = Objective::ShippedFirst);
+    assert!(tune_pm(&spec(dir.path()), &opts(), &one, &mut |_| {}).unwrap_err().to_string().contains("two seeds"));
 }

@@ -67,14 +67,37 @@ pub struct PmTuning {
     /// What a change is kept for: a shorter mean cycle time (default) or more
     /// lots shipped. Where failures scrap lots
     /// (`EquipmentType::scrap_on_failure`) the cycle time misleads: a
-    /// scrapped lot is one fewer to wait for.
+    /// scrapped lot is one fewer to wait for. [`Objective::ShippedFirst`]
+    /// looks at both, on the paired 95 % intervals (also without
+    /// `max_seeds`, on `seeds`): a change that clearly ships more (by
+    /// `min_gain`) is kept, one that clearly ships fewer dropped, and one in
+    /// between kept when its mean loses no lots and its cycle time is
+    /// clearly shorter (by `min_gain`).
     pub objective: Objective,
+}
+
+/// [`Objective::ShippedFirst`]'s verdict on the paired differences (mean, 95 %
+/// half-width) of lots shipped and cycle time: `None` while neither decides.
+fn shipped_first(
+    lots: (f64, Option<f64>),
+    hours: Option<(f64, Option<f64>)>,
+    least_lots: f64,
+    cut: f64,
+) -> Option<bool> {
+    let (d, hw) = lots;
+    if d > least_lots && clear_of(d, hw, least_lots) {
+        return Some(true);
+    }
+    if d < 0.0 && clear_of(d, hw, 0.0) {
+        return Some(false);
+    }
+    (d >= 0.0 && hours.is_some_and(|(h, hw)| h < cut && clear_of(h, hw, cut))).then_some(true)
 }
 
 /// The figure of a run `objective` wants small.
 fn figure(objective: Objective, r: &Run) -> Option<f64> {
     match objective {
-        Objective::CycleTime => r.cycle_time_h,
+        Objective::CycleTime | Objective::ShippedFirst => r.cycle_time_h,
         Objective::Shipped => Some(-(r.shipped as f64)),
     }
 }
@@ -295,6 +318,10 @@ pub fn tune_pm(
     if min_gain.is_nan() || *min_gain < 0.0 {
         return Err(format!("min gain {min_gain} below 0").into());
     }
+    let both = *objective == Objective::ShippedFirst;
+    if both && (*seeds).max(*max_seeds) < 2 {
+        return Err("shipped-first needs at least two seeds a trial".into());
+    }
     let s = setup(spec, opts)?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
@@ -319,7 +346,8 @@ pub fn tune_pm(
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let threads = crate::threads();
-    let adaptive = *max_seeds > *seeds;
+    let paired = both || *max_seeds > *seeds;
+    let most = (*max_seeds).max(*seeds);
     let mut current: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
     // the runs of `factors` on seeds `from` .. `from + n` (None: a plan no longer fits)
     let evaluate = |factors: &BTreeMap<String, f64>, from: u64, n: u32| -> Result<Option<Vec<Run>>, BoxError> {
@@ -362,7 +390,7 @@ pub fn tune_pm(
     // whether `t` beats `trials[reference]` (and ships enough); sets t.feasible
     let decide = |t: &mut PmTrial, reference: usize, trials: &mut Vec<PmTrial>| -> Result<bool, BoxError> {
         let tried = t.factors.clone();
-        Ok(if adaptive {
+        Ok(if paired {
             loop {
                 let n = t.runs.len();
                 extend(&mut trials[reference], n)?;
@@ -382,8 +410,14 @@ pub fn tune_pm(
                 t.feasible = ds >= loss;
                 let cut = -min_gain * mean_of(r.iter().map(value)).map_or(f64::INFINITY, f64::abs);
                 let Some((dc, hc)) = paired_difference(r, &t.runs, value) else { break false };
-                let clearly_better = hc.is_some_and(|h| dc + h < cut);
-                let not_better = hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut));
+                let (clearly_better, not_better) = if both {
+                    let shipped = |r: &Run| Some(r.shipped as f64);
+                    let lots = paired_difference(r, &t.runs, shipped).expect("the same seeds");
+                    let verdict = shipped_first(lots, Some((dc, hc)), min_gain * shipped_mean(r), cut);
+                    (verdict == Some(true), verdict == Some(false))
+                } else {
+                    (hc.is_some_and(|h| dc + h < cut), hc.is_some_and(|h| dc - h > cut || (h == 0.0 && dc >= cut)))
+                };
                 let shipping_clear = clear_of(ds, hs, loss);
                 if not_better || (shipping_clear && !t.feasible) {
                     break false;
@@ -391,10 +425,10 @@ pub fn tune_pm(
                 if clearly_better && shipping_clear {
                     break true;
                 }
-                if n >= *max_seeds as usize {
+                if n >= most as usize {
                     break clearly_better && t.feasible;
                 }
-                let more = (*seeds).min(*max_seeds - n as u32);
+                let more = (*seeds).min(most - n as u32);
                 t.runs.extend(evaluate(&tried, opts.seed + n as u64, more)?.expect("fits"));
                 refresh(t);
             }
@@ -611,4 +645,29 @@ fn trial_of(
 fn refresh(t: &mut PmTrial) {
     t.shipped = shipped_mean(&t.runs).round() as usize;
     t.cycle_time_h = mean_of(t.runs.iter().map(|r| r.cycle_time_h));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shipped_first;
+
+    #[test]
+    fn lots_decide_where_clear_and_hours_where_not() {
+        let faster = Some((-5.0, Some(2.0)));
+        let slower = Some((5.0, Some(2.0)));
+        // clearly more or fewer lots, whatever the hours
+        assert_eq!(shipped_first((10.0, Some(4.0)), slower, 0.0, 0.0), Some(true));
+        assert_eq!(shipped_first((-10.0, Some(4.0)), faster, 0.0, 0.0), Some(false));
+        // unclear lots: clearly shorter hours, unless the mean loses lots
+        assert_eq!(shipped_first((2.0, Some(4.0)), faster, 0.0, 0.0), Some(true));
+        assert_eq!(shipped_first((-2.0, Some(4.0)), faster, 0.0, 0.0), None);
+        assert_eq!(shipped_first((2.0, Some(4.0)), slower, 0.0, 0.0), None);
+        assert_eq!(shipped_first((2.0, Some(4.0)), Some((-1.0, Some(2.0))), 0.0, 0.0), None);
+        // the least gains: 8 lots or 4 h
+        assert_eq!(shipped_first((10.0, Some(4.0)), slower, 8.0, -4.0), None);
+        assert_eq!(shipped_first((10.0, Some(4.0)), faster, 8.0, -4.0), None);
+        // the same lots on every seed, and one seed
+        assert_eq!(shipped_first((0.0, Some(0.0)), faster, 0.0, 0.0), Some(true));
+        assert_eq!(shipped_first((10.0, None), Some((-5.0, None)), 0.0, 0.0), None);
+    }
 }

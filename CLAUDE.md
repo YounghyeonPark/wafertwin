@@ -958,7 +958,11 @@ for the rest.
    (tests `tune_pm.rs` with_scrap_*, `tune_joint.rs` the_limit_does_not_*).
    HVLM 0.95, k 3 r 1, 8 types, 3-12 seeds, confirmed on 20: shipped less
    CT objective -69 +/- 25 lots at p 0.03 (small gains unclear in lots,
-   clear in hours), +32 +/- 25 at 0.1.
+   clear in hours), +32 +/- 25 at 0.1. `Objective::ShippedFirst`
+   (2026-12-27, `shipped-first`; pm.rs `shipped_first` verdict, always the
+   paired loop, >= 2 seeds; `improve` refuses it): lots where clear, else
+   mean lots >= 0 and clearly shorter CT. Same case: = the better of the
+   two in lots both times (+333 / +80), CT -92.3 / -39.9 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

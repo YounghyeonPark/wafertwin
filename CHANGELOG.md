@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-pm` / `tune-joint --objective shipped-first` (py
+  `"shipped_first"`, Rust `Objective::ShippedFirst`): lots shipped decide
+  where their paired difference is clear, the cycle time where it is not.
+  HVLM with scrap: ships as many lots as the better of the other two
+  objectives at p 0.03 and at 0.1 (README).
 - `tune-pm` / `tune-joint --objective shipped` (py `objective=`, Rust
   `PmTuning.objective`): keep a PM change for the lots it ships more, not
   the cycle time it cuts; `tune-joint` then holds the limit to the lots the

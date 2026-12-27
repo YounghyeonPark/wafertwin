@@ -1333,17 +1333,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | --- | --- | --- | --- | --- | --- |
   | 0.03 | cycle time | 7 (5 PMs dropped, 2 stretched) | 450 | +329 +/- 36 | -96.4 +/- 6.5 |
   | 0.03 | shipped | 2 (planar FE_77, FE_79 x 3) | 513 | +261 +/- 42 | -58.3 +/- 7.3 |
+  | 0.03 | shipped first | 7 (4 dropped, 3 stretched) | 504 | +333 +/- 36 | -92.3 +/- 6.0 |
   | 0.1 | cycle time | 6 (5 dropped, 1 stretched) | 435 | +49 +/- 28 | -49.9 +/- 2.7 |
   | 0.1 | shipped | 2 (Planar_FE_77 dropped, Planar_BE_75 x 0.5) | 489 | +80 +/- 27 | -19.5 +/- 1.9 |
+  | 0.1 | shipped first | 6 (3 dropped, 2 stretched, Planar_BE_75 x 0.5) | 507 | +80 +/- 23 | -39.9 +/- 2.9 |
 
   Set against set, the shipped objective ships 69 +/- 25 lots fewer at
   0.03 and 32 +/- 25 more at 0.1. Most changes move the lots by less than
   12 seeds can tell, while their hours are clear: judged by lots, the
   search leaves those small gains out, and at 0.03 they add up. The
   output limit (`--max-loss`) guards the cycle-time search against the
-  worst. So where scrap is rare, search by cycle time and check the lots of
-  the confirmation; where it is frequent, or PMs prevent much of it, search
-  by lots, or by both and compare.
+  worst.
+
+  `--objective shipped-first` (`Objective::ShippedFirst`, py
+  `"shipped_first"`; at least two seeds a trial; not for `improve`) looks
+  at both, seed by seed: a change that clearly ships more is kept, one that
+  clearly ships fewer dropped; between the two it is kept when its mean
+  loses no lots and its cycle time is clearly shorter. It ships what the
+  better of the other two ships in either case: at 0.03 4 +/- 20 lots more
+  than the cycle-time search and 73 +/- 21 more than the shipped one, at 0.1
+  32 +/- 22 more and 0 +/- 29 fewer. Its lines are 4.1 +/- 3.1 and 10.0 +/-
+  2.7 h slower than the cycle-time search's and 34 and 20 h faster than the
+  shipped one's, for 12 % more runs than the cycle-time search at 0.03
+  and 17 % at 0.1. With scrap, search with it. Two cases of one line, with
+  scrap rates made up.
 
   An early stop for futility was tried (2026-12-19) and not kept: stop
   adding seeds when the distance of the mean from the threshold is below
@@ -2303,7 +2316,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   PM hours saved are worth less (the exponential lines). The cycle time
   falls in every line all the same, as a lot scrapped is a lot fewer to
   wait for: with scrap, compare lines by lots shipped (`improve`,
-  `tune-pm`, `tune-joint --objective shipped`), not by cycle time alone.
+  `load-curve`; for the PM searches `--objective shipped-first`), not by
+  cycle time alone.
 
   Tried first and not kept: any plan in the window joins, longer ones too.
   A weekly PM then pulls a monthly one (34 h) or a quarterly one (68 h)

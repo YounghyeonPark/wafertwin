@@ -79,7 +79,7 @@ pub struct JointTuned {
     /// The spec's PMs without release control.
     pub baseline: Trial,
     /// Lots a trial had to ship on average: `1 - max_loss` of the baseline's
-    /// (with [`Objective::Shipped`], of the most a round's PMs ship without
+    /// (with [`Objective::Shipped`] or [`Objective::ShippedFirst`], of the most a round's PMs ship without
     /// control, if that is more).
     pub target_shipped: f64,
     /// The rounds, in order.
@@ -120,7 +120,7 @@ pub struct JointConfirmed {
 /// PMs it found; the round's limit is the tightest that ships enough. The
 /// search ends after `rounds` or a round that changes neither.
 ///
-/// With [`Objective::Shipped`] in `pm.objective` the PM search gains lots,
+/// With [`Objective::Shipped`] or [`Objective::ShippedFirst`] in `pm.objective` the PM search gains lots,
 /// which the limit search would spend on a tighter limit again if it only
 /// had to keep the baseline's: the target rises to `1 - max_loss` of what the
 /// PMs found ship without control (run on the baseline's seeds) when they
@@ -210,7 +210,7 @@ pub fn tune_joint(
         }
         let mut with = base.clone();
         with.equipment.extend(equipment.clone());
-        if pm.objective == Objective::Shipped && pm_changed {
+        if pm.objective != Objective::CycleTime && pm_changed {
             // the lots the PMs gained are not the limit's to spend
             let runs = runs_with(&with, opts.seed, n)?;
             let gained = shipped_mean(&runs);

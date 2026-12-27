@@ -953,6 +953,10 @@ def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):
     best = {o: json.loads(e.tune_pm(str(path), objective=o, **kw))["best"] for o in ("cycle_time", "shipped")}
     assert best["cycle_time"]["factors"]["ETCH"] == 0.0 and best["shipped"]["factors"]["ETCH"] == 0.5
     assert best["shipped"]["shipped"] > best["cycle_time"]["shipped"]
+    first = json.loads(e.tune_pm(str(path), objective="shipped_first", max_seeds=12, **kw))
+    assert first["best"]["factors"]["ETCH"] == 0.5
+    with pytest.raises(ValueError, match="PM searches"):
+        e.improve(str(path), objective="shipped_first")
     joint = json.loads(e.tune_joint(str(path), objective="shipped", rounds=1, **kw))
     assert joint["target_shipped"] > 0.95 * joint["baseline"]["shipped"] + 1
     for search in (e.tune_pm, e.tune_joint):

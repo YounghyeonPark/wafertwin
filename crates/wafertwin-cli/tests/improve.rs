@@ -516,6 +516,7 @@ fn the_shipped_objective_ranks_and_builds_by_lots() {
         assert_eq!(g.kept, clear, "{g:?}");
     }
     assert!("fast".parse::<wafertwin_cli::Objective>().is_err());
+    assert_eq!("shipped-first".parse::<wafertwin_cli::Objective>().unwrap().name(), "shipped-first");
 }
 
 #[test]

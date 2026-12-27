@@ -698,6 +698,10 @@ pub enum Objective {
     /// `Options::release_factor`), the capacity a lever adds; with scrap, the
     /// lots not lost.
     Shipped,
+    /// [`crate::tune_pm`] and [`crate::tune_joint`] only: lots shipped where
+    /// their difference is clear, the cycle time where it is not (and the
+    /// mean loses no lots). Needs seeds to tell: at least two a trial.
+    ShippedFirst,
 }
 
 impl Objective {
@@ -707,6 +711,7 @@ impl Objective {
         match self {
             Self::CycleTime => "cycle-time",
             Self::Shipped => "shipped",
+            Self::ShippedFirst => "shipped-first",
         }
     }
 
@@ -714,7 +719,7 @@ impl Objective {
     /// 95 % half-width.
     fn better(self, with: &[Run], than: &[Run]) -> Option<(f64, Option<f64>)> {
         match self {
-            Self::CycleTime => paired_difference(with, than, |r| r.cycle_time_h),
+            Self::CycleTime | Self::ShippedFirst => paired_difference(with, than, |r| r.cycle_time_h),
             Self::Shipped => paired_difference(than, with, |r| Some(r.shipped as f64)),
         }
     }
@@ -722,7 +727,7 @@ impl Objective {
     /// A gain's value of it and its 95 % half-width.
     fn of(self, g: &Gain) -> Option<(f64, Option<f64>)> {
         match self {
-            Self::CycleTime => g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)),
+            Self::CycleTime | Self::ShippedFirst => g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)),
             Self::Shipped => Some((g.shipped, g.shipped_ci95)),
         }
     }
@@ -735,7 +740,8 @@ impl std::str::FromStr for Objective {
         match s {
             "cycle-time" | "cycle_time" => Ok(Self::CycleTime),
             "shipped" => Ok(Self::Shipped),
-            other => Err(format!("{other:?} is not cycle-time or shipped")),
+            "shipped-first" | "shipped_first" => Ok(Self::ShippedFirst),
+            other => Err(format!("{other:?} is not cycle-time, shipped or shipped-first")),
         }
     }
 }
@@ -1330,6 +1336,9 @@ pub fn improve_line(
     if options.seeds == 0 {
         return Err("improve needs at least one seed".into());
     }
+    if options.objective == Objective::ShippedFirst {
+        return Err("improve ranks by cycle-time or shipped: shipped-first is for the PM searches".into());
+    }
     let mut s = setup(spec, opts)?;
     with_base(&mut s, &options.base)?;
     let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
@@ -1581,7 +1590,7 @@ fn greedy_step(
     let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
     let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
     let kept = clearly_positive(match objective {
-        Objective::CycleTime => added,
+        Objective::CycleTime | Objective::ShippedFirst => added,
         Objective::Shipped => added_lots,
     });
     GreedyStep {

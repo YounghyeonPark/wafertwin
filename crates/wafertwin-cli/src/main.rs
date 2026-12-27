@@ -9,12 +9,12 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped]
+//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--campaigns] [--objective cycle-time|shipped] [--out EQUIPMENT.json]
+//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first] [--out EQUIPMENT.json]
 //! [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
@@ -172,7 +172,7 @@ every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
                               [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
-                              [--campaigns] [--objective cycle-time|shipped]
+                              [--campaigns] [--objective cycle-time|shipped|shipped-first]
                               [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
@@ -197,13 +197,16 @@ with one, rounded; 0 or below one run: no campaign; types by tools x setup
 minutes), the PMs staying as given. --objective shipped keeps a change for the
 lots it ships more (--min-gain relative to them) instead of the cycle time it
 cuts: for lines where failures scrap lots (scrap_on_failure), whose cycle time
-falls with every lot lost, or which cannot keep up. --out writes the tuned types as JSON
+falls with every lot lost, or which cannot keep up. --objective shipped-first
+looks at both: a change that clearly ships more is kept, one that clearly
+ships fewer dropped, and one in between kept when it loses no lots on average
+and clearly cuts the cycle time (at least two seeds). --out writes the tuned types as JSON
 (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped]
+                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first]
                                  [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
@@ -219,7 +222,7 @@ trial may get); trials are compared with it seed by seed.
 --from-plan starts each round's PM search from PM plans fitted to a run at
 the limit so far (as tune-pm --from-plan); --campaigns tunes the setup
 campaigns instead of the PMs (as tune-pm --campaigns). --objective shipped
-tunes the PMs for lots shipped (as tune-pm --objective); the limit must then
+or shipped-first tunes the PMs for lots shipped (as tune-pm); the limit must then
 keep 1 - F of the lots those PMs ship without control, not of the baseline's.
 
        wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]

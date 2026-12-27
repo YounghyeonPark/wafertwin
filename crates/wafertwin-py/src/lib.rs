@@ -1309,7 +1309,7 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// change is unclear) and `from_plan` (start from PM plans fitted to a run
 /// with the PMs as given; `plans` in the result); `campaigns` scales the setup
 /// campaigns' minimal runs instead of the PM intervals (`Knob::Campaigns`);
-/// `objective` ("cycle_time" or "shipped") is what a change is kept for;
+/// `objective` ("cycle_time", "shipped" or "shipped_first") is what a change is kept for;
 /// `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
@@ -1868,7 +1868,7 @@ fn keep_up(
 /// best on later seeds), `baseline_seeds` (at least the most a trial may get) and `from_plan` (each round's PM search starts from fitted
 /// plans, as `tune_pm`'s), `campaigns` (the setup campaigns instead of the
 /// PMs, as `tune_pm`'s), `objective` (of the PM search, as `tune_pm`'s;
-/// "shipped" also raises the target to what the PMs found ship); `progress` gets `[stage, round, trial JSON]` with
+/// all but "cycle_time" also raise the target to what the PMs found ship); `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release". The other keywords are
 /// those of `run_options` (not `conwip` or `bottleneck_h`).
 #[pyfunction]
