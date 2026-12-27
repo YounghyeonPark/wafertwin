@@ -21,7 +21,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -238,7 +238,7 @@ own random numbers, so the other tools see the same ones.
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
-                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
+                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first]
                               [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
@@ -279,8 +279,13 @@ spec's with them, and everything above is measured on it (the next
 bottleneck behind a set already chosen). --objective shipped ranks the gains
 and builds the set by lots shipped more instead of cycle time saved: with
 --release-factor loading the line past what it ships, the capacity a lever
-adds. --confirm-seeds M (with --greedy) stacks the kept levers again on the M
-seeds after those, prints which clearly add there too, and what the set
+adds. shipped-first ranks the levers that clearly ship more by lots, then the
+others by hours, and keeps a lever that clearly ships more, or whose lots are
+not clear, no fewer in the mean, and whose cycle time is clearly shorter (at
+least 2 seeds); with --cost the build tries them by hours saved per cost. Where
+failures scrap lots, compare its set with the cycle-time one by lots
+(load-curve). --confirm-seeds M (with --greedy) stacks the kept levers again on
+the M seeds after those, prints which clearly add there too, and what the set
 without the others gains and loses. --refine N (with --greedy) then changes
 the set at most N times: a lever goes, or is cut less deep for less cost, when
 the set is not clearly worse without it; when none can go, one is traded or

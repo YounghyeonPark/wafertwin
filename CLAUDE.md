@@ -967,9 +967,16 @@ for the rest.
    CT objective -69 +/- 25 lots at p 0.03 (small gains unclear in lots,
    clear in hours), +32 +/- 25 at 0.1. `Objective::ShippedFirst`
    (2026-12-27, `shipped-first`; pm.rs `shipped_first` verdict, always the
-   paired loop, >= 2 seeds; `improve` refuses it): lots where clear, else
+   paired loop, >= 2 seeds): lots where clear, else
    mean lots >= 0 and clearly shorter CT. Same case: = the better of the
-   two in lots both times (+333 / +80), CT -92.3 / -39.9 h.
+   two in lots both times (+333 / +80), CT -92.3 / -39.9 h. In `improve`
+   since 2026-12-28 (no schema change): downtime.rs `Merit` {class, value,
+   ahead, clear}, `Objective::judge`; rank class (clear lots) then value;
+   with costs hours per cost (class first spent the budget on a tool);
+   tests `improve.rs` lots_first_*, unit test. HVLM 0.95, budget 14, 20
+   unseen seeds, lots / cost at p 0.03, 0.1: CT +283 / 12, +96 / 11;
+   shipped +262 / 11, +33 / 10; first +282 / 6, +51 / 5: at 0.1 worse than
+   CT (levers with a slightly negative mean in lots are left).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

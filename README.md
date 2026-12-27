@@ -1346,8 +1346,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   worst.
 
   `--objective shipped-first` (`Objective::ShippedFirst`, py
-  `"shipped_first"`; at least two seeds a trial; not for `improve`) looks
-  at both, seed by seed: a change that clearly ships more is kept, one that
+  `"shipped_first"`; at least two seeds a trial; for `improve` see
+  there) looks at both, seed by seed: a change that clearly ships more is kept, one that
   clearly ships fewer dropped; between the two it is kept when its mean
   loses no lots and its cycle time is clearly shorter. It ships what the
   better of the other two ships in either case: at 0.03 4 +/- 20 lots more
@@ -1872,6 +1872,41 @@ Reliability and sensors are part of each equipment type in the fab spec:
   +/- 1 % between sets of seeds, so 0.950 and 0.956 are the same here;
   the 540-day check below tells the lines apart.
 
+  `--objective shipped-first` (`Objective::ShippedFirst`, py
+  `"shipped_first"`, at least two seeds) looks at both here too: a lever
+  that clearly ships more is kept, one that clearly ships fewer left;
+  between the two it is kept when its mean loses no lots and it clearly
+  saves cycle time. The levers are listed and tried with the clear gains
+  in lots first; with `--cost` they are tried by hours saved per cost and
+  the lots only decide what stays. HVLM with scrap (360 days at 95 % of the
+  plan, `--pm-stagger`, every type Weibull 3, `restoration` 1, scrap p; six
+  types, levers tool at cost 10, `pm:0.5`, `setups:0.5`, `repairs:0.5` at 2,
+  `cover` and `cover:0.5` at 1, `--budget 14`, 10 seeds), the sets against
+  the line as given on 20 seeds no build saw:
+
+  | p | objective | cost | lots shipped | cycle time h |
+  | --- | --- | --- | --- | --- |
+  | 0.03 | cycle time | 12 | +283 +/- 33 | -59.1 +/- 6.5 |
+  | 0.03 | shipped | 11 | +262 +/- 33 | -55.4 +/- 5.7 |
+  | 0.03 | shipped first | 6 | +282 +/- 30 | -63.7 +/- 6.4 |
+  | 0.1 | cycle time | 11 | +96 +/- 23 | -53.1 +/- 2.3 |
+  | 0.1 | shipped | 10 | +33 +/- 24 | -20.7 +/- 2.5 |
+  | 0.1 | shipped first | 5 | +51 +/- 23 | -31.0 +/- 2.5 |
+
+  Unlike in the PM searches it is not the best in lots in both cases. At
+  0.03 it ships what the cycle-time set does (-2 +/- 26 lots) for half the
+  cost; at 0.1 it stops early and ships 45 +/- 21 lots fewer than the
+  cycle-time set, set against set. There it left two levers that saved 9 h
+  each because their means lost 2 and 8 lots, within intervals of +/- 42
+  to 44: with 10 seeds the sign of such a mean is a coin toss, and no
+  lever is tried twice. By lots alone, one tool took the budget, as few
+  gains in lots are clear. So with scrap, build with `cycle-time` too and
+  compare the sets by lots (`load-curve --line`); more seeds help
+  `shipped-first`. A first version tried the clear gains in lots first
+  with costs too: at 0.1 the tool then came first, and its set cost 14
+  for lots no different (17 +/- 25 more). Two cases of one line, with
+  scrap rates and costs made up.
+
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots
   shipped more instead of cycle time saved (each greedy step shows both,
@@ -2316,7 +2351,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   PM hours saved are worth less (the exponential lines). The cycle time
   falls in every line all the same, as a lot scrapped is a lot fewer to
   wait for: with scrap, compare lines by lots shipped (`improve`,
-  `load-curve`; for the PM searches `--objective shipped-first`), not by
+  `load-curve`; `--objective shipped-first` for the PM searches), not by
   cycle time alone.
 
   Tried first and not kept: any plan in the window joins, longer ones too.

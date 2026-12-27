@@ -8,9 +8,10 @@ use wafertwin_core::{EquipmentType, Layout, Maintenance, PmMerge, Route, Scenari
 use wafertwin_numeric::math;
 
 use super::{
-    BoxError, Options, Run, Setup, Tuned, Tuning, mean_of, paired_difference, run_input, setup, shipped_mean, t95,
-    tune_on, uncontrolled,
+    BoxError, Options, Run, Setup, Tuned, Tuning, clear_of, mean_of, paired_difference, run_input, setup, shipped_mean,
+    t95, tune_on, uncontrolled,
 };
+use crate::pm::shipped_first;
 
 /// A cause of downtime that [`downtime_costs`] takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -704,14 +705,46 @@ pub enum Objective {
     /// `Options::release_factor`), the capacity a lever adds; with scrap, the
     /// lots not lost.
     Shipped,
-    /// [`crate::tune_pm`] and [`crate::tune_joint`] only: lots shipped where
-    /// their difference is clear, the cycle time where it is not (and the
-    /// mean loses no lots). Needs seeds to tell: at least two a trial.
+    /// Lots shipped where their difference is clear, the cycle time where it
+    /// is not (and the mean loses no lots). Needs seeds to tell: at least two
+    /// a trial. [`improve_line`] ranks the levers with clearly more lots
+    /// first, by lots, then the others by hours; with costs its greedy build
+    /// tries them by hours per cost, and the lots only decide what it keeps.
     ShippedFirst,
 }
 
+/// A paired difference: the mean and its 95 % half-width.
+type Diff = (f64, Option<f64>);
+
+/// How much better one line is than another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Merit {
+    /// What `value` counts, best first: 1 lots clearly gained, 0 hours
+    /// saved, -1 lots clearly lost. Always 0 for the objectives with one unit.
+    class: i8,
+    value: f64,
+    /// The mean is better.
+    ahead: bool,
+    /// Better beyond the 95 % interval.
+    clear: bool,
+}
+
+impl Merit {
+    /// Neither better nor worse: nothing to compare.
+    const NONE: Self = Self { class: 0, value: 0.0, ahead: false, clear: false };
+
+    fn one_unit(d: Option<Diff>) -> Self {
+        d.map_or(Self::NONE, |d| Self { class: 0, value: d.0, ahead: d.0 > 0.0, clear: clearly_positive(Some(d)) })
+    }
+}
+
+/// Orders by class, then value.
+fn by_merit(a: (i8, f64), b: (i8, f64)) -> std::cmp::Ordering {
+    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+}
+
 impl Objective {
-    /// `cycle-time` or `shipped`.
+    /// `cycle-time`, `shipped` or `shipped-first`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -721,21 +754,52 @@ impl Objective {
         }
     }
 
-    /// How much better `with` is than `than` (paired by seed), and the
-    /// 95 % half-width.
-    fn better(self, with: &[Run], than: &[Run]) -> Option<(f64, Option<f64>)> {
-        match self {
-            Self::CycleTime | Self::ShippedFirst => paired_difference(with, than, |r| r.cycle_time_h),
-            Self::Shipped => paired_difference(than, with, |r| Some(r.shipped as f64)),
+    /// The merit of `lots` shipped more and `hours` of cycle time saved.
+    fn judge(self, lots: Option<Diff>, hours: Option<Diff>) -> Merit {
+        match (self, lots) {
+            (Self::CycleTime, _) => Merit::one_unit(hours),
+            (Self::Shipped, _) => Merit::one_unit(lots),
+            (Self::ShippedFirst, None) => Merit::NONE,
+            (Self::ShippedFirst, Some(lots)) => {
+                let longer = hours.map(|(h, hw)| (-h, hw));
+                let clear = shipped_first(lots, longer, 0.0, 0.0) == Some(true);
+                if clear_of(lots.0, lots.1, 0.0) {
+                    return Merit { class: if lots.0 > 0.0 { 1 } else { -1 }, value: lots.0, ahead: clear, clear };
+                }
+                let value = hours.map_or(0.0, |h| h.0);
+                Merit { class: 0, value, ahead: lots.0 >= 0.0 && value > 0.0, clear }
+            }
         }
     }
 
-    /// A gain's value of it and its 95 % half-width.
-    fn of(self, g: &Gain) -> Option<(f64, Option<f64>)> {
-        match self {
-            Self::CycleTime | Self::ShippedFirst => g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)),
-            Self::Shipped => Some((g.shipped, g.shipped_ci95)),
+    /// How much better `with` is than `than` (paired by seed).
+    fn better(self, with: &[Run], than: &[Run]) -> Merit {
+        let lots = paired_difference(than, with, |r| Some(r.shipped as f64));
+        self.judge(lots, paired_difference(with, than, |r| r.cycle_time_h))
+    }
+
+    /// The same in the unit of a merit's `class`.
+    fn in_unit(self, class: i8, with: &[Run], than: &[Run]) -> f64 {
+        let unit = match (self, class) {
+            (Self::ShippedFirst, 0) => Self::CycleTime,
+            (Self::ShippedFirst, _) => Self::Shipped,
+            (one, _) => one,
+        };
+        unit.better(with, than).value
+    }
+
+    /// A gain's merit.
+    fn of(self, g: &Gain) -> Merit {
+        self.judge(Some((g.shipped, g.shipped_ci95)), g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)))
+    }
+
+    /// What `g` gains more than `held` does, each alone.
+    fn of_more(self, g: &Gain, held: &Gain) -> Merit {
+        if self == Self::ShippedFirst {
+            return self.better(&g.runs, &held.runs);
         }
+        let value = self.of(g).value - self.of(held).value;
+        Merit { value, ahead: value > 0.0, ..Merit::NONE }
     }
 }
 
@@ -1346,8 +1410,8 @@ pub fn improve_line(
     if options.seeds == 0 {
         return Err("improve needs at least one seed".into());
     }
-    if options.objective == Objective::ShippedFirst {
-        return Err("improve ranks by cycle-time or shipped: shipped-first is for the PM searches".into());
+    if options.objective == Objective::ShippedFirst && options.seeds < 2 {
+        return Err("shipped-first needs at least two seeds".into());
     }
     let mut s = setup(spec, opts)?;
     with_base(&mut s, &options.base)?;
@@ -1464,8 +1528,11 @@ pub fn improve_line(
         progress(&gain);
         gains.push(gain);
     })?;
-    let value = |g: &Gain| options.objective.of(g).map_or(f64::NEG_INFINITY, |v| v.0);
-    gains.sort_by(|a, b| value(b).total_cmp(&value(a)).then_with(|| a.type_id.cmp(&b.type_id)));
+    let value = |g: &Gain| match (options.objective, g.cycle_time_h) {
+        (Objective::CycleTime, None) => (0, f64::NEG_INFINITY),
+        (o, _) => (o.of(g).class, o.of(g).value),
+    };
+    gains.sort_by(|a, b| by_merit(value(b), value(a)).then_with(|| a.type_id.cmp(&b.type_id)));
     let combos = options
         .combos
         .iter()
@@ -1605,10 +1672,7 @@ fn greedy_step(
     let added_lots = paired_difference(current, &with, |r| Some(r.shipped as f64));
     let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
     let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
-    let kept = clearly_positive(match objective {
-        Objective::CycleTime | Objective::ShippedFirst => added,
-        Objective::Shipped => added_lots,
-    });
+    let kept = objective.judge(added_lots, added).clear;
     GreedyStep {
         part,
         kept,
@@ -1774,7 +1838,8 @@ fn curves(
 }
 
 /// For each budget the kept set that gains most of those it can pay; its
-/// `own` build's when none gains more.
+/// `own` build's when none gains more. By `ShippedFirst` a set gains more
+/// when it clearly ships more, or ships no fewer in less time.
 fn choose(
     options: &ImproveOptions,
     budgets: &[f64],
@@ -1783,16 +1848,17 @@ fn choose(
     tried: &Tried,
 ) -> Vec<BudgetPoint> {
     let cost = |set: &[(String, Lever)]| cost_of_parts(options, set);
-    let value = |runs: &[Run]| options.objective.better(runs, baseline).map_or(0.0, |d| d.0);
+    let ahead = |with: &[Run], than: &[Run]| match options.objective {
+        Objective::ShippedFirst => options.objective.better(with, than).ahead,
+        o => o.better(with, baseline).value > o.better(than, baseline).value,
+    };
     let mut curve: Vec<BudgetPoint> = Vec::new();
     for (&budget, own) in budgets.iter().zip(own) {
         let mut set = own;
         let mut runs = tried.kept.get(&set_key(own)).map_or(baseline, |k| k.1.as_slice());
-        let mut most = value(runs);
         for (other, with) in tried.kept.values() {
-            let v = value(with);
-            if v > most && cost(other) <= budget {
-                (set, runs, most) = (other, with, v);
+            if cost(other) <= budget && ahead(with, runs) {
+                (set, runs) = (other, with);
             }
         }
         let before = curve.last().map_or(baseline, |p| p.gain.runs.as_slice());
@@ -1862,35 +1928,43 @@ fn build_greedy(
     let costed = !options.costs.is_empty();
     let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
     let objective = options.objective;
-    let value = |g: &Gain| objective.of(g).map_or(0.0, |v| v.0);
-    let mut left: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
+    let mut left: Vec<&Gain> = gains.iter().filter(|g| objective.of(g).clear).collect();
     loop {
         // the best of what still fits: most gain, or most per cost (free
         // ones first); the first of equals, so ties keep the gains' order
-        let mut best: Option<(usize, f64, Option<usize>)> = None;
+        let mut best: Option<(usize, (i8, f64), Option<usize>)> = None;
         for (i, g) in left.iter().enumerate() {
             let slot = set.iter().position(|h| h.type_id == g.type_id && h.lever.same_kind(g.lever));
             let held = slot.map(|j| set[j]);
             let (gain, more) = match held {
                 None if set.len() == options.greedy => continue,
-                None => (value(g), cost(g).unwrap_or(0.0)),
-                Some(h) => (value(g) - value(h), cost(g).unwrap_or(0.0) - cost(h).unwrap_or(0.0)),
+                None => (objective.of(g), cost(g).unwrap_or(0.0)),
+                Some(h) => (objective.of_more(g, h), cost(g).unwrap_or(0.0) - cost(h).unwrap_or(0.0)),
             };
             // never back to a shallower cut, nor to one that gains no more
-            if held.is_some_and(|h| !g.lever.deeper_than(h.lever) || gain <= 0.0) {
+            if held.is_some_and(|h| !g.lever.deeper_than(h.lever) || !gain.ahead) {
                 continue;
             }
             if budget.is_some_and(|b| costed && spent + more > b) {
                 continue;
             }
-            let rank = if !costed {
-                gain
+            // lots and hours have no common price: with costs, lots first
+            // goes by hours per cost and looks at the lots when it keeps
+            let (class, value) = if costed && objective == Objective::ShippedFirst {
+                let hours = |g: &Gain| g.cycle_time_h.unwrap_or(0.0);
+                (0, hours(g) - held.map_or(0.0, hours))
+            } else {
+                (gain.class, gain.value)
+            };
+            let per = if !costed {
+                value
             } else if more > 0.0 {
-                gain / more
+                value / more
             } else {
                 f64::INFINITY
             };
-            if best.is_none_or(|b| rank.total_cmp(&b.1).is_gt()) {
+            let rank = (class, per);
+            if best.is_none_or(|b| by_merit(rank, b.1).is_gt()) {
                 best = Some((i, rank, slot));
             }
         }
@@ -1997,7 +2071,7 @@ impl Checks {
 type Change = (Option<usize>, Option<(String, Lever)>);
 
 /// A trade to try: what it is hoped to gain, the change, the set after it.
-type Trade = (f64, Change, Vec<(String, Lever)>);
+type Trade = ((i8, f64), Change, Vec<(String, Lever)>);
 
 /// `set` with a change; a lever put in takes the place of its own kind on
 /// its type, else comes last.
@@ -2043,7 +2117,7 @@ fn refine_set(
     let costed = !options.costs.is_empty();
     let cost = |set: &[(String, Lever)]| cost_of_parts(options, set);
     let first = runs_of(s, opts, options, std::slice::from_ref(&start), baseline, tried)?.remove(0);
-    let clear: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
+    let clear: Vec<&Gain> = gains.iter().filter(|g| objective.of(g).clear).collect();
     let (mut set, mut current) = (start.clone(), first.clone());
     // the set last gained: what taking levers out is measured against too
     let (mut gained_set, mut gained) = (start.clone(), first.clone());
@@ -2071,21 +2145,20 @@ fn refine_set(
         }
         let sets: Vec<_> = less.iter().map(|c| changed(&set, c)).collect();
         let runs = runs_of(s, opts, options, &sets, baseline, tried)?;
-        let loss: Vec<f64> = runs.iter().map(|w| objective.better(&current, w).map_or(0.0, |d| d.0)).collect();
+        let loss: Vec<Merit> = runs.iter().map(|w| objective.better(&current, w)).collect();
         let mut savers: Vec<usize> = (0..less.len())
             .filter(|&i| !seen.contains(&set_key(&sets[i])))
-            .filter(|&i| !clearly_positive(objective.better(&current, &runs[i])))
-            .filter(|&i| !clearly_positive(objective.better(&gained, &runs[i])))
+            .filter(|&i| !loss[i].clear)
+            .filter(|&i| !objective.better(&gained, &runs[i]).clear)
             .collect();
-        savers.sort_by(|&a, &b| loss[a].total_cmp(&loss[b]));
+        savers.sort_by(|&a, &b| by_merit((loss[a].class, loss[a].value), (loss[b].class, loss[b].value)));
         let mut checked: Vec<Option<SetGain>> = vec![None; less.len()];
         let mut taken = None;
         for i in savers {
             if options.refine_seeds > 0 {
                 let [given, before, last, with] =
                     checks.all(s, [(&[], baseline), (&set, &current), (&gained_set, &gained), (&sets[i], &runs[i])])?;
-                let worse = clearly_positive(objective.better(&before, &with))
-                    || clearly_positive(objective.better(&last, &with));
+                let worse = objective.better(&before, &with).clear || objective.better(&last, &with).clear;
                 checked[i] = Some(SetGain::new(&given, &before, with));
                 if worse {
                     continue;
@@ -2121,20 +2194,21 @@ fn refine_set(
                     }
                     let change = (i, Some(new.clone()));
                     let to = changed(&set, &change);
-                    let hoped = objective.of(g).map_or(0.0, |v| v.0) - i.map_or(0.0, |i| loss[i]);
+                    let own = objective.of(g);
+                    let hoped = own.value - i.map_or(0.0, |i| objective.in_unit(own.class, &current, &runs[i]));
                     let paid = !costed || options.budget.is_none_or(|b| cost(&to) <= b);
                     if hoped > 0.0 && paid && !seen.contains(&set_key(&to)) && met.insert(set_key(&to)) {
-                        trades.push((hoped, change, to));
+                        trades.push(((own.class, hoped), change, to));
                     }
                 }
             }
-            trades.sort_by(|a, b| b.0.total_cmp(&a.0));
+            trades.sort_by(|a, b| by_merit(b.0, a.0));
             let batch = (crate::threads() / options.seeds as usize).max(1);
             let mut better = None;
             'all: for chunk in trades.chunks(batch) {
                 let sets: Vec<_> = chunk.iter().map(|t| t.2.clone()).collect();
                 for (t, with) in chunk.iter().zip(runs_of(s, opts, options, &sets, baseline, tried)?) {
-                    let taken = clearly_positive(objective.better(&with, &current));
+                    let taken = objective.better(&with, &current).clear;
                     steps.push(step(&t.1, &t.2, &with, taken));
                     if taken {
                         better = Some((t.2.clone(), with));
@@ -2167,4 +2241,33 @@ fn refine_set(
 /// The line with these gains' levers pulled.
 fn variant_of(s: &Setup, set: &[&Gain]) -> Variant {
     pulled(s, &set.iter().map(|g| (g.type_id.clone(), g.lever)).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Merit, Objective, by_merit};
+
+    #[test]
+    fn lots_rank_before_hours_where_they_are_clear() {
+        let of = |lots: (f64, f64), hours: (f64, f64)| {
+            Objective::ShippedFirst.judge(Some((lots.0, Some(lots.1))), Some((hours.0, Some(hours.1))))
+        };
+        let key = |m: Merit| (m.class, m.value);
+        let lots = of((10.0, 4.0), (-5.0, 1.0));
+        let hours = of((2.0, 4.0), (30.0, 1.0));
+        let unclear = of((2.0, 4.0), (1.0, 3.0));
+        let fewer = of((-10.0, 4.0), (50.0, 1.0));
+        assert!(lots.clear && hours.clear && !unclear.clear && !fewer.clear);
+        assert_eq!([lots, hours, unclear, fewer].map(key), [(1, 10.0), (0, 30.0), (0, 1.0), (-1, -10.0)]);
+        for w in [lots, hours, unclear, fewer].windows(2) {
+            assert!(by_merit(key(w[0]), key(w[1])).is_gt());
+        }
+        // hours saved by fewer lots, though not clearly fewer, do not count
+        let m = of((-2.0, 4.0), (30.0, 1.0));
+        assert!(!m.clear && !m.ahead && m.class == 0);
+        // the other objectives have one unit
+        let both = (Some((10.0, Some(4.0))), Some((-5.0, Some(1.0))));
+        assert_eq!(key(Objective::Shipped.judge(both.0, both.1)), (0, 10.0));
+        assert_eq!(key(Objective::CycleTime.judge(both.0, both.1)), (0, -5.0));
+    }
 }

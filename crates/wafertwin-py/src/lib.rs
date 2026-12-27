@@ -1465,7 +1465,7 @@ fn downtime(
 /// `tolerance` as `tune`'s; `tuned` in the JSON with `given`, `with_set`
 /// (as `tune`'s result) and the paired `lead_time_saved`, `cycle_time_saved`),
 /// `base` ("TYPE=LEVER+TYPE=LEVER": pulled first, the line as given is the
-/// spec's with them), `objective` ("cycle_time" or "shipped": what gains are
+/// spec's with them), `objective` ("cycle_time", "shipped" or "shipped_first": what gains are
 /// ranked and the set built by; each greedy step's `added` has both),
 /// `confirm_seeds` (0 or at least 2: the kept levers stacked again on that
 /// many seeds after `seeds`; `confirmed` in the JSON with `baseline`,

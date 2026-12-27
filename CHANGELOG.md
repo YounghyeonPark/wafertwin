@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve --objective shipped-first` (py `"shipped_first"`): lots decide
+  where clear, hours where not; with costs the greedy build goes by hours
+  per cost and the lots decide what stays. The other objectives are
+  unchanged. HVLM with scrap: the lots of the cycle-time set for half the
+  cost at p 0.03, 45 lots a year fewer at 0.1 (README).
 - `improve ... --refine N --refine-seeds K` (py `refine_seeds=`, a step's
   `checked`; Rust `ImproveOptions.refine_seeds`, `RefineStep.checked`): a
   change that only saves cost is run on K seeds before it is made. Without

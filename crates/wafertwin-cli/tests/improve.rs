@@ -520,6 +520,51 @@ fn the_shipped_objective_ranks_and_builds_by_lots() {
 }
 
 #[test]
+fn lots_first_builds_on_with_what_saves_hours() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let build = |objective: &str, seeds: u32, costs: &[(&str, f64)]| {
+        let options = ImproveOptions::default().with(|x| {
+            x.costs = costs.iter().map(|(k, c)| ((*k).to_string(), *c)).collect();
+            x.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+            x.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Repairs(0.5)];
+            x.seeds = seeds;
+            x.greedy = 6;
+            x.refine = 3;
+            x.objective = objective.parse().unwrap();
+        });
+        improve_line(&spec, &o, &options, &mut |_| {})
+    };
+    let (lots, first) = (build("shipped", 6, &[]).unwrap(), build("shipped-first", 6, &[]).unwrap());
+    // clearly more lots first, by lots; then by hours; clearly fewer last
+    let key = |g: &wafertwin_cli::Gain| match g.shipped_ci95.unwrap() {
+        ci if g.shipped.abs() > ci => (g.shipped.signum(), g.shipped),
+        _ => (0.0, g.cycle_time_h.unwrap()),
+    };
+    assert!(first.gains.windows(2).all(|w| key(&w[0]) >= key(&w[1])));
+    assert!(key(&first.gains[0]).0 > 0.0, "the test needs a lever that clearly ships more");
+    for g in &first.greedy {
+        let (more, ci) = (g.added_shipped, g.added_shipped_ci95.unwrap());
+        let hours = g.added_h.unwrap() > g.added_ci95.unwrap();
+        assert_eq!(g.kept, more > ci || (more.abs() <= ci && more >= 0.0 && hours), "{g:?}");
+    }
+    // the lots alone stop where hours are still to gain
+    let (a, b) = (lots.greedy_set(), first.greedy_set());
+    assert!(a.iter().all(|x| b.contains(x)) && b.len() > a.len(), "{a:?} {b:?}");
+    // with costs: by hours per cost, whatever the lots
+    let costs = [("tool", 10.0), ("setups", 2.0), ("repairs", 2.0)];
+    let priced = build("shipped-first", 6, &costs).unwrap();
+    let per = |s: &wafertwin_cli::GreedyStep| {
+        let g = priced.gains.iter().find(|g| (&g.type_id, g.lever) == (&s.part.0, s.part.1)).unwrap();
+        g.cycle_time_h.unwrap() / s.cost.unwrap()
+    };
+    assert!(priced.greedy.len() > 1 && priced.greedy.windows(2).all(|w| per(&w[0]) >= per(&w[1])));
+    assert!(build("shipped-first", 1, &[]).unwrap_err().to_string().contains("two seeds"));
+}
+
+#[test]
 fn the_greedy_set_is_confirmed_on_later_seeds() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

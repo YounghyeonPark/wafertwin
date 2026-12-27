@@ -78,7 +78,7 @@ pub struct PmTuning {
 
 /// [`Objective::ShippedFirst`]'s verdict on the paired differences (mean, 95 %
 /// half-width) of lots shipped and cycle time: `None` while neither decides.
-fn shipped_first(
+pub(crate) fn shipped_first(
     lots: (f64, Option<f64>),
     hours: Option<(f64, Option<f64>)>,
     least_lots: f64,
