@@ -908,7 +908,14 @@ for the rest.
    kept sets join `tried.kept`; order greedy, confirm, refine, curves
    (tests `improve.rs` refining_*). HVLM 0.95, refined - greedy on 20
    later seeds: budget 10 -3.9 +/- 3.5 h (cost 9), 20 +7.4 +/- 5.2 h /
-   +48 lots, 30 no change.
+   +48 lots, 30 no change. `refine_seeds` done 2026-12-27 (no schema
+   change; CLI `--refine-seeds K`, py `refine_seeds=`): `Checks` runs a
+   saver on K - seeds more seeds (after the confirm ones) before taking
+   it, `RefineStep.checked`; trades / additions are not checked (test
+   `improve.rs` refining_checks_*). K 30: both savers above rejected (-3.6
+   +/- 3.5, -7.1 +/- 2.4 h), budget 10 = greedy, 20 +10.4 +/- 3.6 h / +47
+   lots, 30 no change. Do not run a 20-thread HVLM study beside `cargo
+   test --workspace`: out of memory.
    Covering PMs done 2026-12-27, schema 0.55.0: `Maintenance.covers` (names;
    transitive via `EquipmentType::covered_pms`; unknown names and cycles
    rejected, Rust and pydantic; `EquipmentType::retain_pm` drops plans and

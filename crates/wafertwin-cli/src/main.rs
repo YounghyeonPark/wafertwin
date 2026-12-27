@@ -21,7 +21,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [--refine N] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped] [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -239,7 +239,7 @@ own random numbers, so the other tools see the same ones.
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped]
-                              [--seeds N] [--confirm-seeds M] [--refine N] [run options]
+                              [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -286,7 +286,9 @@ the set at most N times: a lever goes, or is cut less deep for less cost, when
 the set is not clearly worse without it; when none can go, one is traded or
 added within the budget when that is clearly better. Prints every change tried
 and the set it ends with against the greedy one (on the --confirm-seeds too);
---tune takes that set.
+--tune takes that set. --refine-seeds K (more than --seeds) runs a change that
+only saves cost on K seeds before making it, those after the --confirm-seeds
+added to the first ones, and drops it when the set is clearly worse there.
 
        wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
                               [--step X] [--tolerance X]
@@ -659,6 +661,9 @@ fn improve(args: &[String]) -> ExitCode {
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 "--refine" => options.refine = v()?.parse().map_err(|e| format!("--refine: {e}"))?,
+                "--refine-seeds" => {
+                    options.refine_seeds = v()?.parse().map_err(|e| format!("--refine-seeds: {e}"))?;
+                }
                 "--confirm-seeds" => {
                     options.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
                 }
@@ -799,8 +804,17 @@ fn improve(args: &[String]) -> ExitCode {
                         (Some(a), None) => format!("without {}", name(a)),
                         (None, b) => format!("with {}", b.as_ref().map_or(String::new(), name)),
                     };
+                    let checked = x.checked.as_ref().map_or(String::new(), |c| {
+                        format!(
+                            "; on {} seeds {} h, {:+.1}{} lots",
+                            c.runs.len(),
+                            h(c.more_h, c.more_ci95),
+                            c.more_shipped,
+                            pm(c.more_shipped_ci95)
+                        )
+                    });
                     println!(
-                        "refine {} {what}{}: {} h, {:+.1}{} lots",
+                        "refine {} {what}{}: {} h, {:+.1}{} lots{checked}",
                         if x.taken { "took" } else { "left" },
                         cost(x.cost),
                         h(x.gain.more_h, x.gain.more_ci95),

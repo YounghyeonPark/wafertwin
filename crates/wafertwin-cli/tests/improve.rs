@@ -945,6 +945,60 @@ fn refining_takes_back_levers_the_later_ones_made_needless() {
 }
 
 #[test]
+fn refining_checks_what_it_takes_out_on_more_seeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let base = ImproveOptions::default().with(|o| {
+        o.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+        o.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Setups(0.5), Lever::Repairs(0.5)];
+        o.seeds = 3;
+        o.greedy = 6;
+        o.confirm_seeds = 2;
+        o.refine = 6;
+        o.costs = [("repairs", 1.0), ("LITHO=tool", 1.0), ("tool", 9.0), ("setups", 5.0)]
+            .map(|(k, c)| (k.to_string(), c))
+            .into();
+    });
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let plain = improve_line(&spec, &o, &base, &mut |_| {}).unwrap();
+    let p = plain.refined.as_ref().unwrap();
+    assert!(p.steps.iter().all(|x| x.checked.is_none()));
+    let worse = |g: &wafertwin_cli::SetGain| -g.more_h.unwrap() > g.more_ci95.unwrap();
+    let check = |seeds: u32| {
+        let d = improve_line(&spec, &o, &base.clone().with(|x| x.refine_seeds = seeds), &mut |_| {}).unwrap();
+        assert_eq!((&d.gains, &d.greedy, &d.confirmed), (&plain.gains, &plain.greedy, &plain.confirmed));
+        let r = d.refined.unwrap();
+        // the build's seeds, then those after the confirming ones
+        let expected: Vec<u64> = (0..3).chain(5..u64::from(seeds) + 2).collect();
+        for x in &r.steps {
+            let Some(c) = &x.checked else {
+                // a saver is taken only after its check
+                assert!(!x.taken || x.gain.more_h.unwrap() > x.gain.more_ci95.unwrap(), "{x:?}");
+                continue;
+            };
+            assert_eq!(c.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), expected);
+            assert_eq!(c.runs[..3], x.gain.runs);
+            assert!(!worse(&x.gain) && x.taken != worse(c), "{x:?}");
+        }
+        r
+    };
+    // the LITHO tool, needless on 3 seeds and on 4, is not on 12
+    let tool = ("LITHO".to_string(), Lever::Tool);
+    assert!(!p.set.contains(&tool));
+    assert_eq!(check(4).set, p.set);
+    let r = check(12);
+    assert!(r.set.contains(&tool));
+    let x = r.steps.iter().find(|x| x.checked.is_some()).unwrap();
+    assert!(x.removed.as_ref() == Some(&tool) && x.added.is_none() && !x.taken);
+    let bad = |f: &dyn Fn(&mut ImproveOptions)| {
+        improve_line(&spec, &o, &base.clone().with(|x| f(x)), &mut |_| {}).unwrap_err().to_string()
+    };
+    assert!(bad(&|x| x.refine_seeds = 3).contains("more seeds than the build's 3"));
+    assert!(bad(&|x| (x.refine, x.refine_seeds) = (0, 12)).contains("need the refining"));
+}
+
+#[test]
 fn refining_trades_within_the_budget() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

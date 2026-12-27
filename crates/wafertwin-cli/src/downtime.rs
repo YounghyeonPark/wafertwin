@@ -684,6 +684,12 @@ pub struct ImproveOptions {
     /// though a later one may have made it needless, nor sees what two
     /// levers do in place of a dearer one.
     pub refine: usize,
+    /// Checks a change that takes a lever out, or cuts it less deep, on this
+    /// many seeds before the refining makes it ([`RefineStep::checked`]; 0:
+    /// on `seeds` alone, else more than those; needs `refine`): a loss too
+    /// small to show on `seeds` may show on more. The seeds added lie after
+    /// the `confirm_seeds`, so those stay unseen.
+    pub refine_seeds: u32,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by, and
@@ -763,6 +769,7 @@ impl Default for ImproveOptions {
             budgets: Vec::new(),
             price_factors: Vec::new(),
             refine: 0,
+            refine_seeds: 0,
         }
     }
 }
@@ -858,6 +865,9 @@ pub struct RefineStep {
     pub cost: f64,
     /// What the changed set gains; `more`: against the set before the change.
     pub gain: SetGain,
+    /// The same on all the [`ImproveOptions::refine_seeds`] (`None`: not
+    /// checked, as it was no saver, or already out on the build's seeds).
+    pub checked: Option<SetGain>,
 }
 
 /// The budgets' sets with one kind of lever dearer or cheaper.
@@ -1414,6 +1424,12 @@ pub fn improve_line(
     if options.refine > 0 && options.greedy == 0 {
         return Err("refining the set needs the greedy build".into());
     }
+    if options.refine_seeds > 0 && options.refine == 0 {
+        return Err("seeds to refine with need the refining".into());
+    }
+    if options.refine_seeds > 0 && options.refine_seeds <= options.seeds {
+        return Err(format!("refining needs more seeds than the build's {}", options.seeds).into());
+    }
     if options.tune.is_some() && options.greedy == 0 {
         return Err("tuning the release limit needs the greedy build".into());
     }
@@ -1940,6 +1956,43 @@ fn runs_of(
     Ok(sets.iter().map(|set| tried.runs[&set_key(set)].clone()).collect())
 }
 
+/// A set with its runs on the build's seeds.
+type Ran<'a> = (&'a [(String, Lever)], &'a [Run]);
+
+/// Sets' runs on the seeds [`ImproveOptions::refine_seeds`] adds.
+struct Checks {
+    seed: u64,
+    seeds: u32,
+    runs: BTreeMap<SetKey, Vec<Run>>,
+}
+
+impl Checks {
+    fn new(opts: &Options, options: &ImproveOptions) -> Self {
+        let seed = opts.seed + u64::from(options.seeds) + u64::from(options.confirm_seeds);
+        Self { seed, seeds: options.refine_seeds.saturating_sub(options.seeds), runs: BTreeMap::new() }
+    }
+
+    /// Each set's runs on all the seeds: the build's, given with it, then the
+    /// added ones, run where they have not yet.
+    fn all<const N: usize>(&mut self, s: &Setup, sets: [Ran<'_>; N]) -> Result<[Vec<Run>; N], BoxError> {
+        let mut new: Vec<(SetKey, Variant)> = Vec::new();
+        for (set, _) in sets {
+            let key = set_key(set);
+            if !set.is_empty() && !self.runs.contains_key(&key) && !new.iter().any(|n| n.0 == key) {
+                new.push((key, pulled(s, set)));
+            }
+        }
+        let (keys, variants): (Vec<SetKey>, Vec<Variant>) = new.into_iter().unzip();
+        // the empty set is the line as given
+        let given = self.runs.get(&SetKey::new()).cloned();
+        let given = run_paired(s, &variants, self.seed, self.seeds, given.as_deref(), &mut |i, _, with| {
+            self.runs.insert(keys[i].clone(), with);
+        })?;
+        self.runs.insert(SetKey::new(), given);
+        Ok(sets.map(|(set, first)| [first, &self.runs[&set_key(set)]].concat()))
+    }
+}
+
 /// A change to a set: the index taken out, the lever put in.
 type Change = (Option<usize>, Option<(String, Lever)>);
 
@@ -1965,7 +2018,8 @@ fn changed(set: &[(String, Lever)], change: &Change) -> Vec<(String, Lever)> {
 /// Refines the greedy set, one change at a time. First what saves: a lever
 /// taken out, or cut less deep for less cost, when the set is not clearly
 /// worse for it, neither than before the change nor than the set last
-/// gained (so small losses do not add up); the least loss first. When none
+/// gained (so small losses do not add up); the least loss first, each held
+/// to the same on the `refine_seeds` before it is made. When none
 /// is left, a lever traded for another or added, within the budget, when
 /// that is clearly better: tried by what it gains alone less what the lever
 /// it replaces loses, while that is above 0 (alone it mostly gains more
@@ -1992,7 +2046,8 @@ fn refine_set(
     let clear: Vec<&Gain> = gains.iter().filter(|g| clearly_positive(objective.of(g))).collect();
     let (mut set, mut current) = (start.clone(), first.clone());
     // the set last gained: what taking levers out is measured against too
-    let mut gained = first.clone();
+    let (mut gained_set, mut gained) = (start.clone(), first.clone());
+    let mut checks = Checks::new(opts, options);
     let mut seen = BTreeSet::from([set_key(&set)]);
     let mut steps: Vec<RefineStep> = Vec::new();
     let mut changes = 0;
@@ -2003,6 +2058,7 @@ fn refine_set(
             taken,
             cost: cost(to),
             gain: SetGain::new(baseline, &current, with.to_vec()),
+            checked: None,
         };
         let mut less: Vec<Change> = (0..set.len()).map(|i| (Some(i), None)).collect();
         for (i, held) in set.iter().enumerate().filter(|_| costed) {
@@ -2016,12 +2072,34 @@ fn refine_set(
         let sets: Vec<_> = less.iter().map(|c| changed(&set, c)).collect();
         let runs = runs_of(s, opts, options, &sets, baseline, tried)?;
         let loss: Vec<f64> = runs.iter().map(|w| objective.better(&current, w).map_or(0.0, |d| d.0)).collect();
-        let taken = (0..less.len())
+        let mut savers: Vec<usize> = (0..less.len())
             .filter(|&i| !seen.contains(&set_key(&sets[i])))
             .filter(|&i| !clearly_positive(objective.better(&current, &runs[i])))
             .filter(|&i| !clearly_positive(objective.better(&gained, &runs[i])))
-            .min_by(|&a, &b| loss[a].total_cmp(&loss[b]));
-        steps.extend((0..less.len()).map(|i| step(&less[i], &sets[i], &runs[i], taken == Some(i))));
+            .collect();
+        savers.sort_by(|&a, &b| loss[a].total_cmp(&loss[b]));
+        let mut checked: Vec<Option<SetGain>> = vec![None; less.len()];
+        let mut taken = None;
+        for i in savers {
+            if options.refine_seeds > 0 {
+                let [given, before, last, with] =
+                    checks.all(s, [(&[], baseline), (&set, &current), (&gained_set, &gained), (&sets[i], &runs[i])])?;
+                let worse = clearly_positive(objective.better(&before, &with))
+                    || clearly_positive(objective.better(&last, &with));
+                checked[i] = Some(SetGain::new(&given, &before, with));
+                if worse {
+                    continue;
+                }
+            }
+            taken = Some(i);
+            break;
+        }
+        steps.extend(
+            checked
+                .into_iter()
+                .enumerate()
+                .map(|(i, checked)| RefineStep { checked, ..step(&less[i], &sets[i], &runs[i], taken == Some(i)) }),
+        );
         if let Some(i) = taken {
             (set, current) = (sets[i].clone(), runs[i].clone());
         } else {
@@ -2067,6 +2145,7 @@ fn refine_set(
             let Some(b) = better else { break };
             (set, current) = b;
             gained.clone_from(&current);
+            gained_set.clone_from(&set);
         }
         changes += 1;
         seen.insert(set_key(&set));

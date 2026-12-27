@@ -1537,7 +1537,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2351,9 +2351,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (means on the same seeds), for 2 more. At 30 no change passes. At 10 it is
   a poor saver: Planar_FE_79's PMs back to x 0.75 were not clearly worse on
   10 seeds (-5.0 +/- 5.8 h), on 20 later ones they are. "Not clearly worse"
-  is no proof of "as good": read the later seeds before taking the cheaper
-  set, or give the search more seeds. A refining with its later seeds took
+  is no proof of "as good". A refining with its later seeds took
   about half an hour a budget, build included (20 threads).
+
+  `--refine-seeds K` (Rust `ImproveOptions.refine_seeds`,
+  `RefineStep.checked`) therefore runs a change that only saves cost on K
+  seeds before making it: the build's, then new ones after the
+  `--confirm-seeds`, which stay unseen. It is dropped when the set is clearly
+  worse on those. Changes that must clearly gain are not checked again. The
+  same builds with K 30, on the same 20 later seeds:
+
+  | budget | saver found on 10 seeds | on 30 seeds, h | refined set: cost | refined less greedy, h | lots |
+  | --- | --- | --- | --- | --- | --- |
+  | 10 | Planar_FE_79's PMs back to x 0.75 | -3.6 +/- 3.5 | 10 | the greedy set | |
+  | 20 | Implant_91's PM cut out | -7.1 +/- 2.4 | 20 | +10.4 +/- 3.6 | +47 +/- 23 |
+  | 30 | none | | 26 | the greedy set | |
+
+  Both savers were losses, so the set of 10 no longer loses its 3.9 h (the
+  30 seeds only just show it). At 20 the refining trades Implant_132's PM cut
+  for EPI_38's instead, as good as the +7.4 +/- 5.2 h above or better. On this
+  line the check leaves no saver at all: what the greedy build kept, it
+  needs. Each check costs K less the build's seeds in runs, the first also
+  those of the line as given and of the set. Use it whenever the cheaper set
+  is meant to be taken; without it nothing changes.
 
   The searches (`tune`, `tune-pm`, `tune-joint`, `downtime`, `improve`,
   `fit`) run their simulations on as many threads as the machine has;

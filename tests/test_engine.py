@@ -1682,17 +1682,21 @@ def test_improve_refines_the_greedy_set(tmp_path):
             budget=5.0,
             confirm_seeds=2,
             refine=3,
+            refine_seeds=8,
             horizon_h=24.0 * 30,
         )
     )
     r = d["refined"]
     assert r["set"] == [["LITHO", "tool"]] and r["cost"] == 5.0
     took = [s for s in r["steps"] if s["taken"]]
+    assert took[-1]["checked"] is None  # a trade that clearly gains is no saver
     assert took[-1]["removed"] == ["LITHO", "setups:0.5"] and took[-1]["added"] == ["LITHO", "tool"]
     assert r["gain"]["more"]["cycle_time_h"] > 0
     assert [x["seed"] for x in r["confirmed"]["runs"]] == [6, 7]
     with pytest.raises(ValueError, match="greedy build"):
         e.improve(str(path), refine=1)
+    with pytest.raises(ValueError, match="more seeds than the build"):
+        e.improve(str(path), greedy=1, refine=1, seeds=3, refine_seeds=2)
 
 
 def test_failures_scrap_the_lots_they_hit(fab, run2):

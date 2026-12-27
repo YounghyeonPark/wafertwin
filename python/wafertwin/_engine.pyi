@@ -412,6 +412,7 @@ def improve(
     budgets: list[float] | None = None,
     price_factors: list[float] | None = None,
     refine: int = 0,
+    refine_seeds: int = 0,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

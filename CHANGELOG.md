@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve ... --refine N --refine-seeds K` (py `refine_seeds=`, a step's
+  `checked`; Rust `ImproveOptions.refine_seeds`, `RefineStep.checked`): a
+  change that only saves cost is run on K seeds before it is made. Without
+  it nothing changes. HVLM, K 30: the set at a budget of 10 no longer loses
+  4 h; at 20 the refining gains 10 h, at 30 it still changes nothing.
 - `tune-pm` / `tune-joint --objective shipped-first` (py
   `"shipped_first"`, Rust `Objective::ShippedFirst`): lots shipped decide
   where their paired difference is clear, the cycle time where it is not.
