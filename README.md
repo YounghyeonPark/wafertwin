@@ -1537,7 +1537,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1901,11 +1901,43 @@ Reliability and sensors are part of each equipment type in the fab spec:
   to 44: with 10 seeds the sign of such a mean is a coin toss, and no
   lever is tried twice. By lots alone, one tool took the budget, as few
   gains in lots are clear. So with scrap, build with `cycle-time` too and
-  compare the sets by lots (`load-curve --line`); more seeds help
-  `shipped-first`. A first version tried the clear gains in lots first
-  with costs too: at 0.1 the tool then came first, and its set cost 14
-  for lots no different (17 +/- 25 more). Two cases of one line, with
+  compare the sets by lots (`load-curve --line`), or give the unclear
+  levers more seeds (`--max-seeds`, next). A first version tried the clear
+  gains in lots first with costs too: at 0.1 the tool then came first, and
+  its set cost 14 for lots no different (17 +/- 25 more). Two cases of one line, with
   scrap rates and costs made up.
+
+  `--max-seeds K` (Rust `ImproveOptions.max_seeds`, py `max_seeds=`; needs
+  `--greedy`) gives a step the build cannot decide `--seeds` more seeds at a
+  time, up to K, and leaves the lever when it is still unclear. With
+  `shipped-first` the build then also tries levers that clearly save hours
+  alone while their lots are unclear, even with a mean below 0. Levers that
+  are unclear alone get no more seeds and are not tried. `--confirm-seeds`
+  start after K; `--refine` needs `--refine-seeds` of at least K. The builds
+  above again with `--max-seeds 30` (8 to 14 min each, 18 threads), all sets
+  against the line as given on 20 other seeds no build saw:
+
+  | p | objective | 10 seeds: cost | lots | h | 10 to 30 seeds: cost | lots | h |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 0.03 | cycle time | 12 | +264 +/- 25 | -56.1 | 6 | +272 +/- 27 | -59.8 |
+  | 0.03 | shipped | 11 | +240 +/- 27 | -52.2 | 11 | +156 +/- 26 | -34.9 |
+  | 0.03 | shipped first | 6 | +272 +/- 27 | -59.8 | 6 | the same set | |
+  | 0.1 | cycle time | 11 | +104 +/- 26 | -51.7 | 13 | +107 +/- 31 | -54.4 |
+  | 0.1 | shipped | 10 | +40 +/- 26 | -18.2 | 10 | the same set | |
+  | 0.1 | shipped first | 5 | +52 +/- 24 | -28.3 | 11 | +104 +/- 26 | -51.7 |
+
+  At 0.1 `shipped-first` now builds the very set `cycle-time` builds on 10
+  seeds: the 52 +/- 22 lots it was short are gone. At 0.03 `cycle-time`
+  finds the cheap set `shipped-first` had, for half its former cost; its lots
+  and hours do not differ clearly. `shipped` gets worse at 0.03, by 84 +/- 31
+  lots: on 30 seeds a tool on Planar_FE_77 is just clear (+21 +/- 20 lots)
+  and takes the budget; on 10 it was unclear and left, and the tool on
+  Planar_FE_79, tried next, added 119. More seeds decide whether a lever
+  helps, not whether it is the best use of the budget: the order comes from
+  the gains alone, before the levers overlap. `shipped-first` also leans
+  towards keeping: a mean loss gets more seeds, a mean gain in lots with
+  clear hours is kept at once. Use `--max-seeds` with `shipped-first` and
+  `cycle-time`; without it nothing changes.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots

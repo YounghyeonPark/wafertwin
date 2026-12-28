@@ -1044,6 +1044,66 @@ fn refining_checks_what_it_takes_out_on_more_seeds() {
 }
 
 #[test]
+fn an_unclear_step_gets_more_seeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let base = ImproveOptions::default().with(|x| {
+        x.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+        x.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Repairs(0.5)];
+        x.seeds = 3;
+        x.greedy = 6;
+        x.confirm_seeds = 2;
+        x.costs = [("tool", 5.0), ("setups", 2.0), ("repairs", 1.0)].map(|(k, c)| (k.to_string(), c)).into();
+    });
+    let run = |f: &dyn Fn(&mut ImproveOptions)| improve_line(&spec, &o, &base.clone().with(|x| f(x)), &mut |_| {});
+    for objective in ["cycle-time", "shipped", "shipped-first"] {
+        let objective: wafertwin_cli::Objective = objective.parse().unwrap();
+        let plain = run(&|x| x.objective = objective).unwrap();
+        // no more than `seeds`: as without
+        assert_eq!(run(&|x| (x.objective, x.max_seeds) = (objective, 3)).unwrap(), plain);
+        let d = run(&|x| (x.objective, x.max_seeds) = (objective, 11)).unwrap();
+        assert_eq!(d.gains, plain.gains);
+        assert!(d.greedy.iter().any(|g| g.runs.len() > 3), "{objective:?}: the test needs an unclear step");
+        for g in &d.greedy {
+            let n = g.runs.len();
+            assert!([3, 6, 9, 11].contains(&n));
+            assert!(g.runs.iter().map(|r| r.seed).eq(0..n as u64));
+            let lots = g.added_shipped.abs() > g.added_shipped_ci95.unwrap();
+            let hours = g.added_h.unwrap().abs() > g.added_ci95.unwrap();
+            let saves = g.added_shipped >= 0.0 && g.added_h.unwrap() > 0.0 && hours;
+            let told = match objective.name() {
+                "cycle-time" => hours,
+                "shipped" => lots,
+                _ => lots || saves,
+            };
+            assert!(told || n == 11, "{g:?}");
+            assert!(told || !g.kept, "{g:?}");
+        }
+        // the first step as without, where the seeds told
+        if d.greedy[0].runs.len() == 3 && objective.name() != "shipped-first" {
+            assert_eq!(d.greedy[0], plain.greedy[0]);
+        }
+        // the confirming seeds are still unseen
+        assert_eq!(d.confirmed.unwrap().baseline.iter().map(|r| r.seed).collect::<Vec<_>>(), [11, 12]);
+    }
+    // a budget's build reuses the runs; its gain is on the seeds of its set
+    let d = run(&|x| (x.max_seeds, x.budgets) = (9, vec![3.0, 20.0])).unwrap();
+    for p in &d.curve {
+        assert!([3, 6, 9].contains(&p.gain.runs.len()), "{p:?}");
+    }
+    let err = |f: &dyn Fn(&mut ImproveOptions)| run(f).unwrap_err().to_string();
+    assert!(err(&|x| (x.greedy, x.confirm_seeds, x.max_seeds) = (0, 0, 9)).contains("need the greedy build"));
+    assert!(err(&|x| (x.refine, x.max_seeds) = (2, 9)).contains("up to 9 seeds"));
+    let r = run(&|x| (x.refine, x.max_seeds, x.refine_seeds) = (2, 6, 7)).unwrap().refined.unwrap();
+    for c in r.steps.iter().filter_map(|x| x.checked.as_ref()) {
+        // the build's first seeds, then those after the confirming ones
+        assert_eq!(c.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [0, 1, 2, 8, 9, 10, 11]);
+    }
+}
+
+#[test]
 fn refining_trades_within_the_budget() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

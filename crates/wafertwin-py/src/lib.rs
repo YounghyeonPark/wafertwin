@@ -1490,11 +1490,13 @@ fn downtime(
 /// `refine_seeds` (a change that takes a lever out or cuts it less deep is
 /// made only when the set is not clearly worse on this many seeds either,
 /// more than `seeds`; the step's `checked`, else None),
+/// `max_seeds` (a greedy step that `seeds` cannot decide gets as many more at
+/// a time, up to this; its `runs` are those compared),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, max_seeds=0, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1517,6 +1519,7 @@ fn improve(
     price_factors: Option<Vec<f64>>,
     refine: usize,
     refine_seeds: u32,
+    max_seeds: u32,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1560,6 +1563,7 @@ fn improve(
         o.price_factors = price_factors.unwrap_or_default();
         o.refine = refine;
         o.refine_seeds = refine_seeds;
+        o.max_seeds = max_seeds;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;

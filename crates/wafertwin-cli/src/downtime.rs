@@ -691,6 +691,14 @@ pub struct ImproveOptions {
     /// small to show on `seeds` may show on more. The seeds added lie after
     /// the `confirm_seeds`, so those stay unseen.
     pub refine_seeds: u32,
+    /// While the greedy build cannot tell whether a lever adds to the set, it
+    /// runs both on `seeds` more seeds, up to this many (0, or at most
+    /// `seeds`: none; needs `greedy`); one still unclear then is left. By
+    /// [`Objective::ShippedFirst`] it then also tries the levers that clearly
+    /// save hours alone and lose lots in the mean, but not clearly. The
+    /// confirming seeds come after these. With `refine` it needs at least as
+    /// many `refine_seeds`: fewer would take out what more have kept.
+    pub max_seeds: u32,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by, and
@@ -772,6 +780,17 @@ impl Objective {
         }
     }
 
+    /// Whether more seeds are not needed to tell if a step adds.
+    fn decided(self, step: &GreedyStep) -> bool {
+        let lots = (step.added_shipped, step.added_shipped_ci95);
+        let hours = step.added_h.map(|h| (h, step.added_ci95));
+        match self {
+            Self::CycleTime => hours.is_none_or(|(h, hw)| clear_of(h, hw, 0.0)),
+            Self::Shipped => clear_of(lots.0, lots.1, 0.0),
+            Self::ShippedFirst => shipped_first(lots, hours.map(|(h, hw)| (-h, hw)), 0.0, 0.0).is_some(),
+        }
+    }
+
     /// How much better `with` is than `than` (paired by seed).
     fn better(self, with: &[Run], than: &[Run]) -> Merit {
         let lots = paired_difference(than, with, |r| Some(r.shipped as f64));
@@ -834,6 +853,7 @@ impl Default for ImproveOptions {
             price_factors: Vec::new(),
             refine: 0,
             refine_seeds: 0,
+            max_seeds: 0,
         }
     }
 }
@@ -844,6 +864,20 @@ impl ImproveOptions {
     pub fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
         f(&mut self);
         self
+    }
+
+    /// The most seeds a set of the greedy build may get.
+    fn most_seeds(&self) -> u32 {
+        self.seeds.max(self.max_seeds)
+    }
+
+    /// Whether the greedy build tries a lever with this gain alone.
+    fn tries(&self, g: &Gain) -> bool {
+        self.objective.of(g).clear
+            || self.objective == Objective::ShippedFirst
+                && self.max_seeds > self.seeds
+                && clearly_positive(g.cycle_time_h.map(|h| (h, g.cycle_time_ci95)))
+                && !(g.shipped < 0.0 && clear_of(g.shipped, g.shipped_ci95, 0.0))
     }
 }
 
@@ -1139,7 +1173,8 @@ pub struct GreedyStep {
     pub shipped: f64,
     /// Half-width of its 95 % interval.
     pub shipped_ci95: Option<f64>,
-    /// The runs with the set and this lever, by seed.
+    /// The runs with the set and this lever, by seed: as many as it took to
+    /// tell ([`ImproveOptions::max_seeds`]), all of them compared.
     pub runs: Vec<Run>,
 }
 
@@ -1494,6 +1529,14 @@ pub fn improve_line(
     if options.refine_seeds > 0 && options.refine_seeds <= options.seeds {
         return Err(format!("refining needs more seeds than the build's {}", options.seeds).into());
     }
+    if options.max_seeds > 0 && options.greedy == 0 {
+        return Err("more seeds for unclear levers need the greedy build".into());
+    }
+    if options.max_seeds > options.seeds && options.refine > 0 && options.refine_seeds < options.max_seeds {
+        return Err(
+            format!("refining a set built on up to {} seeds needs as many to refine with", options.max_seeds).into()
+        );
+    }
     if options.tune.is_some() && options.greedy == 0 {
         return Err("tuning the release limit needs the greedy build".into());
     }
@@ -1570,9 +1613,9 @@ pub fn improve_line(
             }
         })
         .collect();
-    let mut tried = Tried::new(&gains);
+    let mut tried = Tried::new(&baseline, &gains);
     let (greedy, mut set) = if options.greedy > 0 {
-        build_greedy(&s, opts, options, options.budget, &baseline, &gains, &mut tried)?
+        build_greedy(&s, opts, options, options.budget, &gains, &mut tried)?
     } else {
         (Vec::new(), Variant::new(s.fab.equipment.clone()))
     };
@@ -1582,7 +1625,7 @@ pub fn improve_line(
         set = pulled(&s, &r.set);
     }
     let later = confirmed.as_ref().map(|c| c.baseline.as_slice());
-    let (mut curve, prices) = curves(&s, opts, options, &baseline, &gains, &mut tried)?;
+    let (mut curve, prices) = curves(&s, opts, options, &gains, &mut tried)?;
     confirm_curve(&s, opts, options, &mut curve, later)?;
     drop(s);
     let tuned = match &options.tune {
@@ -1702,7 +1745,7 @@ fn confirm_greedy(
     if options.confirm_seeds == 0 || kept.is_empty() {
         return Ok(None);
     }
-    let seed = opts.seed + u64::from(options.seeds);
+    let seed = opts.seed + u64::from(options.most_seeds());
     let stacked: Vec<Variant> = (1..=kept.len()).map(|n| pulled(s, &parts_of(&set_of(&kept[..n])))).collect();
     let mut runs: Vec<Vec<Run>> = Vec::new();
     let baseline = run_paired(s, &stacked, seed, options.confirm_seeds, None, &mut |_, _, w| runs.push(w))?;
@@ -1748,7 +1791,8 @@ type SetKey = Vec<(String, String)>;
 /// A set's levers and runs.
 type KeptSet = (Vec<(String, Lever)>, Vec<Run>);
 
-/// The greedy builds' sets so far, on the build's seeds.
+/// The greedy builds' sets so far, each on the build's first seeds: at least
+/// [`ImproveOptions::seeds`], more where a step was unclear.
 struct Tried {
     /// The runs of every set tried.
     runs: BTreeMap<SetKey, Vec<Run>>,
@@ -1757,12 +1801,39 @@ struct Tried {
 }
 
 impl Tried {
-    /// Each lever alone has run.
-    fn new(gains: &[Gain]) -> Self {
-        Self {
-            runs: gains.iter().map(|g| (set_key(&[(g.type_id.clone(), g.lever)]), g.runs.clone())).collect(),
-            kept: BTreeMap::new(),
+    /// The line as given (the empty set) and each lever alone have run.
+    fn new(baseline: &[Run], gains: &[Gain]) -> Self {
+        let mut runs: BTreeMap<SetKey, Vec<Run>> =
+            gains.iter().map(|g| (set_key(&[(g.type_id.clone(), g.lever)]), g.runs.clone())).collect();
+        runs.insert(SetKey::new(), baseline.to_vec());
+        Self { runs, kept: BTreeMap::new() }
+    }
+
+    /// The line as given's runs, on as many seeds as any set's.
+    fn given(&self) -> &[Run] {
+        &self.runs[&SetKey::new()]
+    }
+
+    /// Runs the sets on the seeds up to the `n`th that they lack.
+    fn extend(&mut self, s: &Setup, seed: u64, n: usize, sets: &[&[(String, Lever)]]) -> Result<(), BoxError> {
+        // those lacking the same seeds together
+        let mut lack: BTreeMap<usize, Vec<(SetKey, Variant)>> = BTreeMap::new();
+        for set in sets {
+            let key = set_key(set);
+            let has = self.runs.get(&key).map_or(0, Vec::len);
+            let of = lack.entry(has).or_default();
+            if has < n && !of.iter().any(|x| x.0 == key) {
+                of.push((key, pulled(s, set)));
+            }
         }
+        for (has, new) in lack.into_iter().filter(|l| !l.1.is_empty()) {
+            let (keys, variants): (Vec<SetKey>, Vec<Variant>) = new.into_iter().unzip();
+            let known = self.given().to_vec();
+            run_paired(s, &variants, seed + has as u64, (n - has) as u32, Some(&known), &mut |i, _, with| {
+                self.runs.entry(keys[i].clone()).or_default().extend(with);
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -1813,7 +1884,6 @@ fn curves(
     s: &Setup,
     opts: &Options,
     options: &ImproveOptions,
-    baseline: &[Run],
     gains: &[Gain],
     tried: &mut Tried,
 ) -> Result<(Vec<BudgetPoint>, Vec<PriceCase>), BoxError> {
@@ -1823,14 +1893,14 @@ fn curves(
     for o in std::iter::once(options).chain(cases.iter().map(|c| &c.2)) {
         let mut sets = Vec::new();
         for &b in &budgets {
-            sets.push(parts_of(&set_of(&build_greedy(s, opts, o, Some(b), baseline, gains, tried)?.0)));
+            sets.push(parts_of(&set_of(&build_greedy(s, opts, o, Some(b), gains, tried)?.0)));
         }
         built.push(sets);
     }
     let mut chosen = std::iter::once(options)
         .chain(cases.iter().map(|c| &c.2))
         .zip(&built)
-        .map(|(o, own)| choose(o, &budgets, own, baseline, tried));
+        .map(|(o, own)| choose(o, &budgets, own, tried.given(), tried));
     let given = chosen.next().unwrap_or_default();
     let prices =
         cases.iter().zip(chosen).map(|(c, curve)| PriceCase { kind: c.0.into(), factor: c.1, curve }).collect();
@@ -1850,7 +1920,11 @@ fn choose(
     let cost = |set: &[(String, Lever)]| cost_of_parts(options, set);
     let ahead = |with: &[Run], than: &[Run]| match options.objective {
         Objective::ShippedFirst => options.objective.better(with, than).ahead,
-        o => o.better(with, baseline).value > o.better(than, baseline).value,
+        o => {
+            // on the seeds both have
+            let n = with.len().min(than.len());
+            o.better(&with[..n], baseline).value > o.better(&than[..n], baseline).value
+        }
     };
     let mut curve: Vec<BudgetPoint> = Vec::new();
     for (&budget, own) in budgets.iter().zip(own) {
@@ -1896,7 +1970,7 @@ fn confirm_curve(
     }
     let index: Vec<Option<usize>> = curve.iter().map(|p| sets.iter().position(|x| *x == p.set)).collect();
     let variants: Vec<Variant> = sets.iter().map(|x| pulled(s, x)).collect();
-    let seed = opts.seed + u64::from(options.seeds);
+    let seed = opts.seed + u64::from(options.most_seeds());
     let mut runs: Vec<Vec<Run>> = Vec::new();
     let given = run_paired(s, &variants, seed, options.confirm_seeds, later, &mut |_, _, w| runs.push(w))?;
     let mut before = given.clone();
@@ -1917,18 +1991,18 @@ fn build_greedy(
     opts: &Options,
     options: &ImproveOptions,
     budget: Option<f64>,
-    baseline: &[Run],
     gains: &[Gain],
     tried: &mut Tried,
 ) -> Result<(Vec<GreedyStep>, Variant), BoxError> {
     let mut steps = Vec::new();
     let mut set: Vec<&Gain> = Vec::new();
-    let mut current = baseline.to_vec();
+    let mut held_levers: Vec<(String, Lever)> = Vec::new();
+    let (seeds, most) = (options.seeds as usize, options.most_seeds() as usize);
     let mut spent = 0.0;
     let costed = !options.costs.is_empty();
     let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
     let objective = options.objective;
-    let mut left: Vec<&Gain> = gains.iter().filter(|g| objective.of(g).clear).collect();
+    let mut left: Vec<&Gain> = gains.iter().filter(|g| options.tries(g)).collect();
     loop {
         // the best of what still fits: most gain, or most per cost (free
         // ones first); the first of equals, so ties keep the gains' order
@@ -1977,22 +2051,26 @@ fn build_greedy(
         }
         let levers: Vec<(String, Lever)> = trial.iter().map(|g| (g.type_id.clone(), g.lever)).collect();
         let parts = set_key(&levers);
-        let with = if let Some(w) = tried.runs.get(&parts) {
-            w.clone()
-        } else {
-            let v = pulled(s, &levers);
-            let mut with = Vec::new();
-            run_paired(s, &[v], opts.seed, options.seeds, Some(&current), &mut |_, _, w| with = w)?;
-            tried.runs.insert(parts.clone(), with.clone());
-            with
+        tried.extend(s, opts.seed, seeds, &[&levers])?;
+        let before = set_key(&held_levers);
+        // on the seeds both have, more while they do not tell
+        let mut n = tried.runs[&parts].len().min(tried.runs[&before].len());
+        let step = loop {
+            let part = (g.type_id.clone(), g.lever);
+            let (given, current, with) = (tried.given(), &tried.runs[&before][..n], tried.runs[&parts][..n].to_vec());
+            let step = greedy_step(part, replaces.map(|h| h.lever), cost(g), objective, &given[..n], current, with);
+            if n >= most || objective.decided(&step) {
+                break step;
+            }
+            n = (n + seeds).min(most);
+            tried.extend(s, opts.seed, n, &[&[], &held_levers, &levers])?;
         };
-        let part = (g.type_id.clone(), g.lever);
-        let step = greedy_step(part, replaces.map(|h| h.lever), cost(g), objective, baseline, &current, with.clone());
         if step.kept {
             spent += cost(g).unwrap_or(0.0) - replaces.and_then(cost).unwrap_or(0.0);
-            tried.kept.entry(parts).or_insert_with(|| (levers, with.clone()));
+            let with = tried.runs[&parts].clone();
+            tried.kept.entry(parts).and_modify(|k| k.1.clone_from(&with)).or_insert_with(|| (levers.clone(), with));
             set = trial;
-            current = with;
+            held_levers = levers;
         }
         steps.push(step);
     }
@@ -2015,7 +2093,6 @@ fn runs_of(
     baseline: &[Run],
     tried: &mut Tried,
 ) -> Result<Vec<Vec<Run>>, BoxError> {
-    tried.runs.entry(SetKey::new()).or_insert_with(|| baseline.to_vec());
     let mut new: Vec<(SetKey, &Vec<(String, Lever)>)> = Vec::new();
     for set in sets {
         let key = set_key(set);
@@ -2035,6 +2112,8 @@ type Ran<'a> = (&'a [(String, Lever)], &'a [Run]);
 
 /// Sets' runs on the seeds [`ImproveOptions::refine_seeds`] adds.
 struct Checks {
+    /// How many of the build's seeds count.
+    first: usize,
     seed: u64,
     seeds: u32,
     runs: BTreeMap<SetKey, Vec<Run>>,
@@ -2042,8 +2121,13 @@ struct Checks {
 
 impl Checks {
     fn new(opts: &Options, options: &ImproveOptions) -> Self {
-        let seed = opts.seed + u64::from(options.seeds) + u64::from(options.confirm_seeds);
-        Self { seed, seeds: options.refine_seeds.saturating_sub(options.seeds), runs: BTreeMap::new() }
+        let seed = opts.seed + u64::from(options.most_seeds()) + u64::from(options.confirm_seeds);
+        Self {
+            first: options.seeds as usize,
+            seed,
+            seeds: options.refine_seeds.saturating_sub(options.seeds),
+            runs: BTreeMap::new(),
+        }
     }
 
     /// Each set's runs on all the seeds: the build's, given with it, then the
@@ -2063,7 +2147,7 @@ impl Checks {
             self.runs.insert(keys[i].clone(), with);
         })?;
         self.runs.insert(SetKey::new(), given);
-        Ok(sets.map(|(set, first)| [first, &self.runs[&set_key(set)]].concat()))
+        Ok(sets.map(|(set, first)| [&first[..self.first], &self.runs[&set_key(set)]].concat()))
     }
 }
 
@@ -2117,7 +2201,7 @@ fn refine_set(
     let costed = !options.costs.is_empty();
     let cost = |set: &[(String, Lever)]| cost_of_parts(options, set);
     let first = runs_of(s, opts, options, std::slice::from_ref(&start), baseline, tried)?.remove(0);
-    let clear: Vec<&Gain> = gains.iter().filter(|g| objective.of(g).clear).collect();
+    let clear: Vec<&Gain> = gains.iter().filter(|g| options.tries(g)).collect();
     let (mut set, mut current) = (start.clone(), first.clone());
     // the set last gained: what taking levers out is measured against too
     let (mut gained_set, mut gained) = (start.clone(), first.clone());
@@ -2227,7 +2311,7 @@ fn refine_set(
     }
     let later = match confirmed.and_then(|c| Some((&c.baseline, &c.steps.last()?.runs))) {
         Some((given, whole)) if set_key(&set) != set_key(&start) => {
-            let seed = opts.seed + u64::from(options.seeds);
+            let seed = opts.seed + u64::from(options.most_seeds());
             let mut with = Vec::new();
             run_paired(s, &[pulled(s, &set)], seed, options.confirm_seeds, Some(given), &mut |_, _, w| with = w)?;
             Some(SetGain::new(given, whole, with))

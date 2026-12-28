@@ -21,7 +21,7 @@
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -239,7 +239,8 @@ own random numbers, so the other tools see the same ones.
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first]
-                              [--seeds N] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]
+                              [--seeds N [--max-seeds K]] [--confirm-seeds M]
+                              [--refine N [--refine-seeds K]] [run options]
 
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
@@ -294,6 +295,9 @@ and the set it ends with against the greedy one (on the --confirm-seeds too);
 --tune takes that set. --refine-seeds K (more than --seeds) runs a change that
 only saves cost on K seeds before making it, those after the --confirm-seeds
 added to the first ones, and drops it when the set is clearly worse there.
+--max-seeds K (with --greedy) gives a step the build cannot decide N more
+seeds at a time, up to K, and leaves the lever when it is still unclear; the
+--confirm-seeds then come after K (--refine needs --refine-seeds of at least K).
 
        wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
                               [--step X] [--tolerance X]
@@ -664,6 +668,7 @@ fn improve(args: &[String]) -> ExitCode {
                 "--base" => options.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
                 "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--max-seeds" => options.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 "--refine" => options.refine = v()?.parse().map_err(|e| format!("--refine: {e}"))?,
                 "--refine-seeds" => {
@@ -758,7 +763,7 @@ fn improve(args: &[String]) -> ExitCode {
             let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
             let step = |what: &str, g: &wafertwin_cli::GreedyStep| {
                 println!(
-                    "{what} {}={}{}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}",
+                    "{what} {}={}{}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}{}",
                     g.part.0,
                     g.part.1.name(),
                     g.replaces.map_or(String::new(), |l| format!(" instead of {}", l.name())),
@@ -769,6 +774,11 @@ fn improve(args: &[String]) -> ExitCode {
                     h(g.cycle_time_h, g.cycle_time_ci95),
                     g.shipped,
                     pm(g.shipped_ci95),
+                    if options.max_seeds > options.seeds {
+                        format!(" ({} seeds)", g.runs.len())
+                    } else {
+                        String::new()
+                    },
                 );
             };
             for g in &d.greedy {

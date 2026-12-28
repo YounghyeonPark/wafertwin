@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve ... --greedy N --max-seeds K` (py `max_seeds=`; Rust
+  `ImproveOptions.max_seeds`): a step the greedy build cannot decide gets
+  more seeds, up to K. Without it nothing changes. HVLM with scrap, 10 to 30
+  seeds: at p 0.1 `shipped-first` no longer falls 52 lots a year short of
+  `cycle-time`, at 0.03 `cycle-time` builds as good a set for half the cost;
+  `shipped` ships 84 lots fewer there (README).
 - `improve --objective shipped-first` (py `"shipped_first"`): lots decide
   where clear, hours where not; with costs the greedy build goes by hours
   per cost and the lots decide what stays. The other objectives are

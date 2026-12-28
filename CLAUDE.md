@@ -977,6 +977,15 @@ for the rest.
    unseen seeds, lots / cost at p 0.03, 0.1: CT +283 / 12, +96 / 11;
    shipped +262 / 11, +33 / 10; first +282 / 6, +51 / 5: at 0.1 worse than
    CT (levers with a slightly negative mean in lots are left).
+   `improve --max-seeds` done 2026-12-28 (no schema change):
+   `ImproveOptions.max_seeds` (needs greedy; with refine, refine_seeds >=
+   it), `Objective::decided`, `tries` (shipped-first also tries clear hours
+   with unclear lots), `Tried::extend` (missing seeds only), later seeds
+   after `most_seeds()`, `GreedyStep.runs` = the seeds compared (test
+   `improve.rs` an_unclear_step_*). Same study, 10 -> 30 seeds, checked on
+   60-79: p 0.1 shipped-first +52 -> +104 lots (= the 10-seed CT set), CT
+   +104 -> +107; p 0.03 CT cost 12 -> 6, same lots; shipped +240 -> +156
+   (a tool just clear at 30 seeds took the budget: order = gain alone).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
