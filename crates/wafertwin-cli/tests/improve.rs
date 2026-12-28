@@ -1104,6 +1104,64 @@ fn an_unclear_step_gets_more_seeds() {
 }
 
 #[test]
+fn the_levers_are_ranked_again_on_top_of_the_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let costs = [("tool", 5.0), ("setups", 2.0), ("repairs", 1.0)];
+    let cost = |l: Lever| costs.iter().find(|c| c.0 == l.kind()).unwrap().1;
+    let base = ImproveOptions::default().with(|x| {
+        x.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+        x.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Repairs(0.1)];
+        x.seeds = 5;
+        x.greedy = 18;
+    });
+    let run = |f: &dyn Fn(&mut ImproveOptions)| improve_line(&spec, &o, &base.clone().with(|x| f(x)), &mut |_| {});
+    let mut moved = 0;
+    for (name, costed) in [("cycle-time", false), ("cycle-time", true), ("shipped", false), ("shipped-first", true)] {
+        let with = |x: &mut ImproveOptions| {
+            x.objective = name.parse().unwrap();
+            if costed {
+                x.costs = costs.iter().map(|(k, c)| ((*k).to_string(), *c)).collect();
+            }
+        };
+        let plain = run(&|x| with(x)).unwrap();
+        // one lever is no line
+        assert_eq!(run(&|x| (with(x), x.rerank = 1).1).unwrap(), plain);
+        let d = run(&|x| (with(x), x.rerank = 99).1).unwrap();
+        assert_eq!(d.gains, plain.gains);
+        let parts = |d: &wafertwin_cli::Improvement| d.greedy.iter().map(|g| g.part.clone()).collect::<Vec<_>>();
+        moved += usize::from(parts(&d) != parts(&plain));
+        // the same levers are tried, each once
+        let sorted = |mut p: Vec<(String, Lever)>| {
+            p.sort_by_key(|g| (g.0.clone(), g.1.name()));
+            p
+        };
+        assert_eq!(sorted(parts(&d)), sorted(parts(&plain)));
+        // each is the one that gains most on the line with the set before it
+        let mut set: Vec<(String, Lever)> = Vec::new();
+        for (k, step) in d.greedy.iter().enumerate() {
+            if !set.is_empty() {
+                let on = run(&|x| (x.base, x.greedy) = (set.clone(), 0)).unwrap();
+                let value = |p: &(String, Lever)| {
+                    let g = on.gains.iter().find(|g| (&g.type_id, g.lever) == (&p.0, p.1)).unwrap();
+                    let gain = if name == "shipped" { g.shipped } else { g.cycle_time_h.unwrap() };
+                    gain / if costed { cost(p.1) } else { 1.0 }
+                };
+                let best = d.greedy[k..].iter().map(|g| value(&g.part)).fold(f64::MIN, f64::max);
+                assert!((value(&step.part) - best).abs() < 1e-9, "{name}: {:?} on {set:?}", step.part);
+            }
+            if step.kept {
+                set.push(step.part.clone());
+            }
+        }
+    }
+    assert!(moved > 0, "the test needs levers that overlap");
+    assert!(run(&|x| (x.greedy, x.rerank) = (0, 2)).unwrap_err().to_string().contains("need"));
+}
+
+#[test]
 fn refining_trades_within_the_budget() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

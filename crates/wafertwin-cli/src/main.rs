@@ -20,7 +20,7 @@
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
-//! [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
+//! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
@@ -235,7 +235,7 @@ intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G]
-                              [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N]
+                              [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first]
@@ -298,6 +298,10 @@ added to the first ones, and drops it when the set is clearly worse there.
 --max-seeds K (with --greedy) gives a step the build cannot decide N more
 seeds at a time, up to K, and leaves the lever when it is still unclear; the
 --confirm-seeds then come after K (--refine needs --refine-seeds of at least K).
+--rerank K (with --greedy) runs the next K levers in line on top of the set
+before each one after the first kept, and tries the one that adds most there
+(per cost with --cost): levers on one bottleneck overlap, so their gains alone
+may be the wrong order.
 
        wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X]
                               [--step X] [--tolerance X]
@@ -669,6 +673,7 @@ fn improve(args: &[String]) -> ExitCode {
                 "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--max-seeds" => options.max_seeds = v()?.parse().map_err(|e| format!("--max-seeds: {e}"))?,
+                "--rerank" => options.rerank = v()?.parse().map_err(|e| format!("--rerank: {e}"))?,
                 "--greedy" => options.greedy = v()?.parse().map_err(|e| format!("--greedy: {e}"))?,
                 "--refine" => options.refine = v()?.parse().map_err(|e| format!("--refine: {e}"))?,
                 "--refine-seeds" => {

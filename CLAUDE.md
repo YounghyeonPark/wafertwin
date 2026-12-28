@@ -986,6 +986,14 @@ for the rest.
    60-79: p 0.1 shipped-first +52 -> +104 lots (= the 10-seed CT set), CT
    +104 -> +107; p 0.03 CT cost 12 -> 6, same lots; shipped +240 -> +156
    (a tool just clear at 30 seeds took the budget: order = gain alone).
+   `improve --rerank K` done 2026-12-28 (no schema change):
+   `ImproveOptions.rerank` (needs greedy; 0/1 off), `build_greedy`:
+   `Candidate` line sorted by rank, once a lever is kept its first K run on the set
+   (`tried.extend`), `added` = last marginal gain as the rank; only levers
+   clear alone are tried (test `improve.rs` the_levers_are_ranked_again_*,
+   replayed through `base`). Same study, K 6, seeds 80-99: p 0.03 shipped
+   +187 -> +308 lots (= the CT set, which costs half); p 0.1 shipped
+   unchanged (one lever clear alone); CT / shipped-first as good without.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

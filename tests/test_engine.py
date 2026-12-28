@@ -1703,6 +1703,12 @@ def test_improve_refines_the_greedy_set(tmp_path):
         e.improve(str(path), types=["LITHO"], levers=["tool", "repairs:0.5"], seeds=2, greedy=2, max_seeds=5)
     )
     assert d["greedy"] and all(len(g["runs"]) in (2, 4, 5) for g in d["greedy"])
+    levers = {"types": ["LITHO"], "levers": ["tool", "setups:0.0", "repairs:0.5"], "seeds": 2, "greedy": 3}
+    d = json.loads(e.improve(str(path), rerank=3, **levers))
+    # the first goes by the gains alone, the set's order by what each adds
+    assert d["greedy"][0] == json.loads(e.improve(str(path), **levers))["greedy"][0]
+    with pytest.raises(ValueError, match="greedy build"):
+        e.improve(str(path), rerank=2)
     with pytest.raises(ValueError, match="more seeds than the build"):
         e.improve(str(path), greedy=1, refine=1, seeds=3, refine_seeds=2)
 

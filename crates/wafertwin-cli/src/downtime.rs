@@ -699,6 +699,14 @@ pub struct ImproveOptions {
     /// confirming seeds come after these. With `refine` it needs at least as
     /// many `refine_seeds`: fewer would take out what more have kept.
     pub max_seeds: u32,
+    /// Before each lever after the first one kept, the greedy build runs this
+    /// many of those next in line on top of the set and tries the one that
+    /// adds most there, per cost with `costs` (0 or 1: it goes by what they
+    /// gain alone, as without; needs `greedy`). Levers on one bottleneck
+    /// overlap, so one that is good alone may add little to a set that has
+    /// another. What a lever added where it was last run is its place in the
+    /// line from then on; the others keep what they gain alone.
+    pub rerank: usize,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by, and
@@ -854,6 +862,7 @@ impl Default for ImproveOptions {
             refine: 0,
             refine_seeds: 0,
             max_seeds: 0,
+            rerank: 0,
         }
     }
 }
@@ -1532,6 +1541,9 @@ pub fn improve_line(
     if options.max_seeds > 0 && options.greedy == 0 {
         return Err("more seeds for unclear levers need the greedy build".into());
     }
+    if options.rerank > 0 && options.greedy == 0 {
+        return Err("ranking the levers again needs the greedy build".into());
+    }
     if options.max_seeds > options.seeds && options.refine > 0 && options.refine_seeds < options.max_seeds {
         return Err(
             format!("refining a set built on up to {} seeds needs as many to refine with", options.max_seeds).into()
@@ -1982,10 +1994,26 @@ fn confirm_curve(
     Ok(())
 }
 
+/// A lever the greedy build may try next.
+#[derive(Clone, Copy)]
+struct Candidate {
+    /// Its index in those left.
+    i: usize,
+    /// The set's lever it would take the place of.
+    slot: Option<usize>,
+    /// What it costs more.
+    more: f64,
+    rank: (i8, f64),
+}
+
+/// The lever replaced, if any, and the merit's class and value.
+type Added = (Option<Lever>, (i8, f64));
+
 /// The greedy build: the levers clear alone (`gains`, most first) pulled on
 /// top of the set so far, kept while they clearly add to it. A deeper cut
 /// takes the place of the one the set holds; what it gains and costs more
-/// than that one decides when it is tried.
+/// than that one decides when it is tried. With `rerank` the first in line
+/// run on top of the set before one of them is chosen.
 fn build_greedy(
     s: &Setup,
     opts: &Options,
@@ -2002,11 +2030,35 @@ fn build_greedy(
     let costed = !options.costs.is_empty();
     let cost = |g: &Gain| costed.then(|| cost_of(&options.costs, &g.type_id, g.lever).unwrap_or(0.0));
     let objective = options.objective;
+    // lots and hours have no common price: with costs, lots first goes by
+    // hours per cost and looks at the lots when it keeps
+    let by_hours = costed && objective == Objective::ShippedFirst;
+    // most gain, or most per cost, free ones first
+    let rank_of = |(class, value): (i8, f64), more: f64| {
+        let per = if !costed {
+            value
+        } else if more > 0.0 {
+            value / more
+        } else {
+            f64::INFINITY
+        };
+        (class, per)
+    };
     let mut left: Vec<&Gain> = gains.iter().filter(|g| options.tries(g)).collect();
+    // what a lever added, in the place of which, when last run on a set
+    let mut added: BTreeMap<(String, String), Added> = BTreeMap::new();
+    let name = |g: &Gain| (g.type_id.clone(), g.lever.name());
+    let with_lever = |set: &[&'_ Gain], slot: Option<usize>, g: &Gain| -> Vec<(String, Lever)> {
+        let mut levers: Vec<(String, Lever)> = set.iter().map(|g| (g.type_id.clone(), g.lever)).collect();
+        match slot {
+            Some(j) => levers[j] = (g.type_id.clone(), g.lever),
+            None => levers.push((g.type_id.clone(), g.lever)),
+        }
+        levers
+    };
     loop {
-        // the best of what still fits: most gain, or most per cost (free
-        // ones first); the first of equals, so ties keep the gains' order
-        let mut best: Option<(usize, (i8, f64), Option<usize>)> = None;
+        // what still fits, the best first; equals keep the gains' order
+        let mut line: Vec<Candidate> = Vec::new();
         for (i, g) in left.iter().enumerate() {
             let slot = set.iter().position(|h| h.type_id == g.type_id && h.lever.same_kind(g.lever));
             let held = slot.map(|j| set[j]);
@@ -2022,37 +2074,42 @@ fn build_greedy(
             if budget.is_some_and(|b| costed && spent + more > b) {
                 continue;
             }
-            // lots and hours have no common price: with costs, lots first
-            // goes by hours per cost and looks at the lots when it keeps
-            let (class, value) = if costed && objective == Objective::ShippedFirst {
+            let alone = if by_hours {
                 let hours = |g: &Gain| g.cycle_time_h.unwrap_or(0.0);
                 (0, hours(g) - held.map_or(0.0, hours))
             } else {
                 (gain.class, gain.value)
             };
-            let per = if !costed {
-                value
-            } else if more > 0.0 {
-                value / more
-            } else {
-                f64::INFINITY
-            };
-            let rank = (class, per);
-            if best.is_none_or(|b| by_merit(rank, b.1).is_gt()) {
-                best = Some((i, rank, slot));
-            }
+            let gain = added.get(&name(g)).filter(|a| a.0 == held.map(|h| h.lever)).map_or(alone, |a| a.1);
+            line.push(Candidate { i, slot, more, rank: rank_of(gain, more) });
         }
-        let Some((i, _, slot)) = best else { break };
+        line.sort_by(|a, b| by_merit(b.rank, a.rank));
+        let before = set_key(&held_levers);
+        if options.rerank > 1 && !set.is_empty() {
+            line.truncate(options.rerank);
+            let sets: Vec<_> = line.iter().map(|c| with_lever(&set, c.slot, left[c.i])).collect();
+            tried.extend(s, opts.seed, seeds, &sets.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
+            for (c, levers) in line.iter_mut().zip(&sets) {
+                let (with, current) = (&tried.runs[&set_key(levers)], &tried.runs[&before]);
+                let n = with.len().min(current.len());
+                let by = if by_hours { Objective::CycleTime } else { objective };
+                let merit = by.better(&with[..n], &current[..n]);
+                let gain = (merit.class, merit.value);
+                added.insert(name(left[c.i]), (c.slot.map(|j| set[j].lever), gain));
+                c.rank = rank_of(gain, c.more);
+            }
+            line.sort_by(|a, b| by_merit(b.rank, a.rank));
+        }
+        let Some(&Candidate { i, slot, .. }) = line.first() else { break };
         let g = left.remove(i);
+        let levers = with_lever(&set, slot, g);
         let mut trial = set.clone();
         let replaces = slot.map(|j| std::mem::replace(&mut trial[j], g));
         if replaces.is_none() {
             trial.push(g);
         }
-        let levers: Vec<(String, Lever)> = trial.iter().map(|g| (g.type_id.clone(), g.lever)).collect();
         let parts = set_key(&levers);
         tried.extend(s, opts.seed, seeds, &[&levers])?;
-        let before = set_key(&held_levers);
         // on the seeds both have, more while they do not tell
         let mut n = tried.runs[&parts].len().min(tried.runs[&before].len());
         let step = loop {

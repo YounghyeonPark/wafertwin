@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve ... --greedy N --rerank K` (py `rerank=`; Rust
+  `ImproveOptions.rerank`): the greedy build runs the next K levers on top of
+  the set and tries the one that adds most there, not the one best alone.
+  Without it nothing changes. HVLM with scrap: by lots at p 0.03 a set that
+  ships 120 lots a year more; the sets by cycle time and `shipped-first` were
+  as good already (README).
 - `improve ... --greedy N --max-seeds K` (py `max_seeds=`; Rust
   `ImproveOptions.max_seeds`): a step the greedy build cannot decide gets
   more seeds, up to K. Without it nothing changes. HVLM with scrap, 10 to 30

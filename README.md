@@ -1537,7 +1537,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1938,6 +1938,35 @@ Reliability and sensors are part of each equipment type in the fab spec:
   towards keeping: a mean loss gets more seeds, a mean gain in lots with
   clear hours is kept at once. Use `--max-seeds` with `shipped-first` and
   `cycle-time`; without it nothing changes.
+
+  `--rerank K` (Rust `ImproveOptions.rerank`, py `rerank=`; needs
+  `--greedy`) mends that order: before each lever after the first one kept,
+  the K next in line run on top of the set, and the one that adds most there
+  (per cost with `--cost`) is tried. What a lever added is its place in the
+  line from then on, so one that overlaps with the set falls back and others
+  come up. What is kept, and which levers are tried at all (those clear
+  alone), stays as before. The builds with `--max-seeds 30` again with
+  `--rerank 6`, against the line as given on 20 more unseen seeds:
+
+  | p | objective | order from the gains alone: cost | lots | h | reranked: cost | lots | h |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 0.03 | shipped | 11 | +187 +/- 27 | -44.2 | 13 | +308 +/- 33 | -68.1 |
+  | 0.03 | cycle time, shipped first | 6 | +309 +/- 28 | -63.5 | 6 | the same set | |
+  | 0.1 | shipped | 10 | +60 +/- 32 | -22.3 | 10 | the same set | |
+  | 0.1 | cycle time | 13 | +122 +/- 29 | -56.5 | 11 | +135 +/- 29 | -53.6 |
+  | 0.1 | shipped first | 11 | +135 +/- 29 | -53.6 | 11 | the same set | |
+
+  By lots at 0.03 the tool goes to Planar_FE_79 now, for 120 +/- 27 lots
+  more. That only catches up with the set the other two objectives build for
+  half the cost (-2 +/- 21 lots). At 0.1 the tool is the only lever
+  clear in lots alone, so there is nothing to rank and `shipped` stays 75
+  +/- 31 lots behind: on a line with scrap build with `cycle-time` or
+  `shipped-first`. For those the order hardly matters here: one set differs,
+  by a PM cut of cost 2 that 30 seeds could not decide this time, its lots
+  not clearly (13 +/- 24), its cycle time 2.9 +/- 1.9 h longer. A build
+  took 8 to 17 min, up to 36 % more than without.
+  The best of K on the build's seeds looks a little better than it is:
+  confirm the set (`--confirm-seeds`). Without it nothing changes.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots
