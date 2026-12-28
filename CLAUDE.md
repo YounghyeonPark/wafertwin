@@ -994,6 +994,11 @@ for the rest.
    replayed through `base`). Same study, K 6, seeds 80-99: p 0.03 shipped
    +187 -> +308 lots (= the CT set, which costs half); p 0.1 shipped
    unchanged (one lever clear alone); CT / shipped-first as good without.
+   Ranking by scrap rate studied 2026-12-28 (README, no code; same line, 20
+   seeds, lots at p 0 / 0.01 / 0.03 / 0.1): all PMs x 0.5 +1,070 / 934 / 550
+   / 125, all MTBFs x 2 (failures -70 %) +435 / 635 / 989 / 2,831; single
+   types: planar FE_77 / 79 lead at every p, clear in lots 18 / 11 / 9 / 2 of
+   44. Open: `improve` has no lever for fewer failures or less scrap.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

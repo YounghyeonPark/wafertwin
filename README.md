@@ -1968,6 +1968,51 @@ Reliability and sensors are part of each equipment type in the fab spec:
   The best of K on the build's seeds looks a little better than it is:
   confirm the set (`--confirm-seeds`). Without it nothing changes.
 
+  What to improve as the scrap rate changes: the same line (HVLM, 360 days,
+  95 % of the plan, every type Weibull 3, PMs as good as new) with
+  `scrap_on_failure` p on every type, 20 seeds, lots shipped more than as
+  given. First the whole line, every type changed at once:
+
+  | p | shipped / scrapped as given | all PMs x 0.5 | all repairs x 0.5 | all MTBFs x 2 | p x 0.5 |
+  | --- | --- | --- | --- | --- | --- |
+  | 0 | 16,868 / 0 | +1,070 +/- 33 | +315 +/- 21 | +435 +/- 25 | |
+  | 0.01 | 16,551 / 494 | +934 +/- 34 | +281 +/- 31 | +635 +/- 31 | +166 +/- 31 |
+  | 0.03 | 15,957 / 1,522 | +550 +/- 33 | +234 +/- 30 | +989 +/- 33 | +453 +/- 26 |
+  | 0.1 | 13,309 / 4,846 | +125 +/- 23 | +85 +/- 22 | +2,831 +/- 30 | +1,945 +/- 48 |
+
+  Tool time loses its worth in lots as scrap rises, since the lots scrapped
+  leave room on the tools; fewer failures gain it. The two change places
+  between 0.01 and 0.03. They are not equal efforts: with PMs that renew the
+  tool, twice the MTBF cuts the failures by 70 %, not by half. Read the
+  change down a column rather than the sizes across a row. At 0.1 fewer
+  failures make the cycle time longer (-49 +/- 5 h), as more lots stay in
+  line: compare by lots.
+
+  Then single types: `improve` with a tool more and PMs, setups, repairs x
+  0.5 and `cover:0.5` on every type (3 seeds at each p), and the 44 levers
+  that came out on top at some p again on 20 unseen seeds. Lots, and hours
+  of cycle time saved:
+
+  | lever | p 0 | p 0.01 | p 0.03 | p 0.1 |
+  | --- | --- | --- | --- | --- |
+  | Planar_FE_77 tool | +222 +/- 32, 45.8 h | +208 +/- 36, 44.5 h | +158 +/- 35, 44.3 h | +41 +/- 23, 21.1 h |
+  | Planar_FE_77 PMs x 0.5 | +218 +/- 30, 39.1 h | +208 +/- 37, 39.4 h | +158 +/- 34, 36.3 h | +35 +/- 24, 15.5 h |
+  | Planar_FE_77 cover:0.5 | +206 +/- 27, 34.5 h | +176 +/- 35, 30.9 h | +134 +/- 34, 28.4 h | +14 +/- 21, 10.9 h |
+  | Planar_FE_79 PMs x 0.5 | +148 +/- 27, 14.0 h | +107 +/- 29, 13.2 h | +71 +/- 31, 16.8 h | +21 +/- 22, 7.4 h |
+  | Planar_FE_79 tool | +136 +/- 27, 18.3 h | +107 +/- 34, 13.9 h | +44 +/- 32, 13.7 h | +16 +/- 22, 9.0 h |
+  | Planar_FE_77 repairs x 0.5 | +100 +/- 28, 14.4 h | +94 +/- 25, 10.7 h | +66 +/- 28, 12.4 h | +2 +/- 31, 0.6 h |
+  | Implant_128 setups x 0.5 | +40 +/- 23, 12.2 h | +24 +/- 28, 9.5 h | +21 +/- 22, 9.8 h | +13 +/- 21, 8.0 h |
+  | clear in lots, of 44 | 18 | 11 | 9 | 2 |
+
+  The order of the types does not turn: the two planar groups lead at every
+  p, and no other lever takes their place. What goes is the gain: at 0.1
+  only the first two are clear in lots, and with 44 levers about one looks
+  clear by chance. So these levers find the bottleneck with scrap as
+  without, but from p 0.03 on the larger gain lies in fewer failures or
+  less scrap, for which `improve` has no lever: change `mtbf_h` or
+  `scrap_on_failure` in the spec and run both specs on the same seeds, as
+  here. One line, scrap rates made up.
+
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots
   shipped more instead of cycle time saved (each greedy step shows both,
