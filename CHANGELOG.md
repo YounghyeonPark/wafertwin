@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `improve`, `tune-pm`, `tune-joint --objective worth:W` (py `"worth:W"`;
+  Rust `Objective::Worth`, which costs `Objective` its `Eq`; `Gain.worth`,
+  `GreedyStep.added_worth`): lots shipped plus W lots for each hour of cycle
+  time saved, in one figure. The other objectives are unchanged. HVLM with
+  scrap 0.1: `worth:1` ships as many lots as `shipped` with a cycle time 18 h
+  shorter, at 0.03 it builds the same set (README).
 - `improve`, `load-curve` and every command that takes levers: `failures:F`
   (the type's failure rate at every age times F, 0 for none) and `scrap:F`
   (its `scrap_on_failure` times F; Rust `Lever::Failures`, `Lever::Scrap`).

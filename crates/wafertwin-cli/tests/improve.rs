@@ -597,6 +597,82 @@ fn lots_first_builds_on_with_what_saves_hours() {
 }
 
 #[test]
+fn an_hour_worth_some_lots_adds_both_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = setup_spec(dir.path());
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let costs = [("tool", 10.0), ("setups", 2.0), ("repairs", 2.0)];
+    let build = |objective: &str| {
+        let options = ImproveOptions::default().with(|x| {
+            x.costs = costs.iter().map(|(k, c)| ((*k).to_string(), *c)).collect();
+            x.types = ["LITHO", "ETCH", "FURNACE", "WET", "CVD", "IMPLANT"].map(String::from).to_vec();
+            x.levers = vec![Lever::Tool, Lever::Setups(0.0), Lever::Repairs(0.5)];
+            x.seeds = 6;
+            x.max_seeds = 12;
+            x.greedy = 6;
+            x.objective = objective.parse().unwrap();
+        });
+        improve_line(&spec, &o, &options, &mut |_| {}).unwrap()
+    };
+    let d = build("worth:3");
+    // the sum, its interval from the seeds' own sums
+    let sums = |with: &[wafertwin_cli::Run], than: &[wafertwin_cli::Run]| -> (f64, f64) {
+        let ds: Vec<f64> = with
+            .iter()
+            .zip(than)
+            .map(|(w, t)| {
+                w.shipped as f64 - t.shipped as f64 + 3.0 * (t.cycle_time_h.unwrap() - w.cycle_time_h.unwrap())
+            })
+            .collect();
+        let n = ds.len() as f64;
+        let mean = ds.iter().sum::<f64>() / n;
+        (mean, (ds.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0) / n).sqrt())
+    };
+    for g in &d.gains {
+        let (mean, se) = sums(&g.runs, &d.baseline);
+        assert!((g.worth.unwrap() - mean).abs() < 1e-6);
+        assert!((g.shipped + 3.0 * g.cycle_time_h.unwrap() - mean).abs() < 1e-6);
+        // Student's t, 5 degrees of freedom
+        assert!((g.worth_ci95.unwrap() - 2.571 * se).abs() < 1e-3 * se + 1e-9, "{g:?}");
+    }
+    assert!(d.gains.windows(2).all(|w| w[0].worth.unwrap() >= w[1].worth.unwrap()));
+    // tried by worth per cost, kept when clearly worth something
+    let per = |s: &wafertwin_cli::GreedyStep| {
+        let g = d.gains.iter().find(|g| (&g.type_id, g.lever) == (&s.part.0, s.part.1)).unwrap();
+        g.worth.unwrap() / s.cost.unwrap()
+    };
+    assert!(d.greedy.len() > 1 && d.greedy.windows(2).all(|w| per(&w[0]) >= per(&w[1])));
+    for g in &d.greedy {
+        let (more, ci) = (g.added_worth.unwrap(), g.added_worth_ci95.unwrap());
+        assert_eq!(g.kept, more > ci, "{g:?}");
+        assert!(more.abs() > ci || g.runs.len() == 12, "{g:?}");
+    }
+    // an hour worth a great many lots: the hours alone; worth next to nothing:
+    // the lots, then what ships the very same lots on every seed, in less time
+    let steps = |d: &wafertwin_cli::Improvement| -> Vec<_> {
+        d.greedy.iter().map(|g| (g.part.clone(), g.kept, g.runs.clone())).collect()
+    };
+    let (lots, hours) = (build("shipped"), build("cycle-time"));
+    let few = build("worth:1e-9");
+    let n = lots.greedy.len();
+    assert_eq!(steps(&few)[..n], steps(&lots));
+    for g in few.greedy[n..].iter().filter(|g| g.kept) {
+        assert!(g.added_shipped == 0.0 && g.added_shipped_ci95 == Some(0.0) && g.added_h.unwrap() > 0.0, "{g:?}");
+    }
+    assert_eq!(steps(&build("worth:1e9")), steps(&hours));
+    assert_ne!(steps(&lots), steps(&hours));
+    assert!(lots.gains.iter().all(|g| g.worth.is_none()) && hours.greedy.iter().all(|g| g.added_worth.is_none()));
+    for bad in ["worth", "worth:", "worth:0", "worth:-1", "worth:nan", "worth:inf", "worth:x"] {
+        assert!(bad.parse::<wafertwin_cli::Objective>().is_err(), "{bad}");
+    }
+    let options = ImproveOptions::default().with(|x| x.objective = wafertwin_cli::Objective::Worth(f64::NAN));
+    assert!(
+        improve_line(&spec, &o, &options, &mut |_| {}).unwrap_err().to_string().contains("positive number of lots")
+    );
+}
+
+#[test]
 fn the_greedy_set_is_confirmed_on_later_seeds() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());

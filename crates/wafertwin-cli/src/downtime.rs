@@ -13,7 +13,7 @@ use super::{
     BoxError, Options, Run, Setup, Tuned, Tuning, clear_of, mean_of, paired_difference, run_input, setup, shipped_mean,
     t95, tune_on, uncontrolled,
 };
-use crate::pm::shipped_first;
+use crate::pm::{figure, shipped_first};
 
 /// A cause of downtime that [`downtime_costs`] takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -748,7 +748,7 @@ pub struct ImproveOptions {
 
 /// What [`improve_line`] ranks gains and builds its set by, and
 /// [`crate::tune_pm`] keeps a change for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[non_exhaustive]
 pub enum Objective {
     /// Mean cycle time saved.
@@ -764,6 +764,10 @@ pub enum Objective {
     /// first, by lots, then the others by hours; with costs its greedy build
     /// tries them by hours per cost, and the lots only decide what it keeps.
     ShippedFirst,
+    /// Both in one figure: lots shipped plus the hours of mean cycle time
+    /// saved times this many lots (what an hour is worth, above 0). Its
+    /// interval is that of the figure, seed by seed.
+    Worth(f64),
 }
 
 /// A paired difference: the mean and its 95 % half-width.
@@ -797,20 +801,41 @@ fn by_merit(a: (i8, f64), b: (i8, f64)) -> std::cmp::Ordering {
 }
 
 impl Objective {
-    /// `cycle-time`, `shipped` or `shipped-first`.
+    /// `cycle-time`, `shipped`, `shipped-first` or `worth` (without its lots
+    /// an hour).
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::CycleTime => "cycle-time",
             Self::Shipped => "shipped",
             Self::ShippedFirst => "shipped-first",
+            Self::Worth(_) => "worth",
         }
     }
 
-    /// The merit of `lots` shipped more and `hours` of cycle time saved.
-    fn judge(self, lots: Option<Diff>, hours: Option<Diff>) -> Merit {
+    /// Refuses an hour that is not worth a positive number of lots.
+    pub(crate) fn check(self) -> Result<(), String> {
+        match self {
+            Self::Worth(w) if !(w.is_finite() && w > 0.0) => {
+                Err(format!("an hour must be worth a positive number of lots, not {w}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// What `with` is worth more than `than`, in lots (paired by seed;
+    /// `None` for the other objectives).
+    fn worth(self, with: &[Run], than: &[Run]) -> Option<Diff> {
+        let Self::Worth(_) = self else { return None };
+        paired_difference(with, than, |r| figure(self, r))
+    }
+
+    /// The merit of `lots` shipped more, `hours` of cycle time saved and
+    /// their `worth` together.
+    fn judge(self, lots: Option<Diff>, hours: Option<Diff>, worth: Option<Diff>) -> Merit {
         match (self, lots) {
             (Self::CycleTime, _) => Merit::one_unit(hours),
+            (Self::Worth(_), _) => Merit::one_unit(worth),
             (Self::Shipped, _) => Merit::one_unit(lots),
             (Self::ShippedFirst, None) => Merit::NONE,
             (Self::ShippedFirst, Some(lots)) => {
@@ -832,6 +857,7 @@ impl Objective {
         match self {
             Self::CycleTime => hours.is_none_or(|(h, hw)| clear_of(h, hw, 0.0)),
             Self::Shipped => clear_of(lots.0, lots.1, 0.0),
+            Self::Worth(_) => step.added_worth.is_none_or(|w| clear_of(w, step.added_worth_ci95, 0.0)),
             Self::ShippedFirst => shipped_first(lots, hours.map(|(h, hw)| (-h, hw)), 0.0, 0.0).is_some(),
         }
     }
@@ -839,7 +865,7 @@ impl Objective {
     /// How much better `with` is than `than` (paired by seed).
     fn better(self, with: &[Run], than: &[Run]) -> Merit {
         let lots = paired_difference(than, with, |r| Some(r.shipped as f64));
-        self.judge(lots, paired_difference(with, than, |r| r.cycle_time_h))
+        self.judge(lots, paired_difference(with, than, |r| r.cycle_time_h), self.worth(with, than))
     }
 
     /// The same in the unit of a merit's `class`.
@@ -854,7 +880,8 @@ impl Objective {
 
     /// A gain's merit.
     fn of(self, g: &Gain) -> Merit {
-        self.judge(Some((g.shipped, g.shipped_ci95)), g.cycle_time_h.map(|m| (m, g.cycle_time_ci95)))
+        let hours = g.cycle_time_h.map(|m| (m, g.cycle_time_ci95));
+        self.judge(Some((g.shipped, g.shipped_ci95)), hours, g.worth.map(|w| (w, g.worth_ci95)))
     }
 
     /// What `g` gains more than `held` does, each alone.
@@ -875,7 +902,13 @@ impl std::str::FromStr for Objective {
             "cycle-time" | "cycle_time" => Ok(Self::CycleTime),
             "shipped" => Ok(Self::Shipped),
             "shipped-first" | "shipped_first" => Ok(Self::ShippedFirst),
-            other => Err(format!("{other:?} is not cycle-time, shipped or shipped-first")),
+            other => {
+                let lots = other.strip_prefix("worth:").and_then(|w| w.parse().ok());
+                let lots = lots.ok_or_else(|| {
+                    format!("{other:?} is not cycle-time, shipped, shipped-first or worth:LOTS_AN_HOUR")
+                })?;
+                Self::Worth(lots).check().map(|()| Self::Worth(lots))
+            }
         }
     }
 }
@@ -945,6 +978,11 @@ pub struct Gain {
     pub shipped: f64,
     /// Half-width of its 95 % interval.
     pub shipped_ci95: Option<f64>,
+    /// Lots shipped more plus the hours saved, each at its worth in lots
+    /// (paired; only with [`Objective::Worth`]).
+    pub worth: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub worth_ci95: Option<f64>,
     /// The runs with the lever, by seed.
     pub runs: Vec<Run>,
 }
@@ -1211,6 +1249,11 @@ pub struct GreedyStep {
     pub added_shipped: f64,
     /// Half-width of its 95 % interval.
     pub added_shipped_ci95: Option<f64>,
+    /// What it adds in lots, hours at their worth (paired; only with
+    /// [`Objective::Worth`]).
+    pub added_worth: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub added_worth_ci95: Option<f64>,
     /// Mean cycle time as given minus with the set and this lever, hours.
     pub cycle_time_h: Option<f64>,
     /// Half-width of its 95 % interval.
@@ -1500,6 +1543,7 @@ pub fn improve_line(
     if options.objective == Objective::ShippedFirst && options.seeds < 2 {
         return Err("shipped-first needs at least two seeds".into());
     }
+    options.objective.check()?;
     let mut s = setup(spec, opts)?;
     with_base(&mut s, &options.base)?;
     let eq_of: BTreeMap<&str, &str> = s.groups.iter().map(|g| (g.id.as_str(), g.equipment_type.as_str())).collect();
@@ -1613,6 +1657,7 @@ pub fn improve_line(
         let (ty, lever, n) = &cases[c];
         let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
+        let worth = options.objective.worth(&with, baseline);
         let gain = Gain {
             type_id: ty.clone(),
             lever: *lever,
@@ -1621,6 +1666,8 @@ pub fn improve_line(
             cycle_time_ci95: ct.and_then(|c| c.1),
             shipped: sh.map_or(0.0, |c| c.0),
             shipped_ci95: sh.and_then(|c| c.1),
+            worth: worth.map(|c| c.0),
+            worth_ci95: worth.and_then(|c| c.1),
             runs: with,
         };
         progress(&gain);
@@ -1770,7 +1817,8 @@ fn greedy_step(
     let added_lots = paired_difference(current, &with, |r| Some(r.shipped as f64));
     let ct = paired_difference(&with, baseline, |r| r.cycle_time_h);
     let sh = paired_difference(baseline, &with, |r| Some(r.shipped as f64));
-    let kept = objective.judge(added_lots, added).clear;
+    let worth = objective.worth(&with, current);
+    let kept = objective.judge(added_lots, added, worth).clear;
     GreedyStep {
         part,
         kept,
@@ -1780,6 +1828,8 @@ fn greedy_step(
         added_ci95: added.and_then(|c| c.1),
         added_shipped: added_lots.map_or(0.0, |c| c.0),
         added_shipped_ci95: added_lots.and_then(|c| c.1),
+        added_worth: worth.map(|c| c.0),
+        added_worth_ci95: worth.and_then(|c| c.1),
         cycle_time_h: ct.map(|c| c.0),
         cycle_time_ci95: ct.and_then(|c| c.1),
         shipped: sh.map_or(0.0, |c| c.0),
@@ -2434,7 +2484,7 @@ mod tests {
     #[test]
     fn lots_rank_before_hours_where_they_are_clear() {
         let of = |lots: (f64, f64), hours: (f64, f64)| {
-            Objective::ShippedFirst.judge(Some((lots.0, Some(lots.1))), Some((hours.0, Some(hours.1))))
+            Objective::ShippedFirst.judge(Some((lots.0, Some(lots.1))), Some((hours.0, Some(hours.1))), None)
         };
         let key = |m: Merit| (m.class, m.value);
         let lots = of((10.0, 4.0), (-5.0, 1.0));
@@ -2451,7 +2501,7 @@ mod tests {
         assert!(!m.clear && !m.ahead && m.class == 0);
         // the other objectives have one unit
         let both = (Some((10.0, Some(4.0))), Some((-5.0, Some(1.0))));
-        assert_eq!(key(Objective::Shipped.judge(both.0, both.1)), (0, 10.0));
-        assert_eq!(key(Objective::CycleTime.judge(both.0, both.1)), (0, -5.0));
+        assert_eq!(key(Objective::Shipped.judge(both.0, both.1, None)), (0, 10.0));
+        assert_eq!(key(Objective::CycleTime.judge(both.0, both.1, None)), (0, -5.0));
     }
 }

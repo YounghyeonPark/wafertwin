@@ -1007,7 +1007,15 @@ for the rest.
    (which never takes them: same set as without); p 0.03 +335 vs +321. With
    these levers build by `shipped`; shipped-first (2026-12-29, 20 seeds from
    140) ranks by hours per cost, so the budget is gone before a scrap lever:
-   p 0.1 +158 lots vs shipped +590 at cost 14, p 0.03 = the CT set. HVLM studies
+   p 0.1 +158 lots vs shipped +590 at cost 14, p 0.03 = the CT set.
+   `--objective worth:W` done 2026-12-30 (no schema change):
+   `Objective::Worth(lots an hour)` (no `Eq` any more; `check()` > 0),
+   `pm::figure` = W x CT - shipped, paired per seed; `Gain.worth`,
+   `GreedyStep.added_worth` (None otherwise); tune-pm's min_gain is a share
+   of the lots there (`size`) (tests `improve.rs` an_hour_worth_*,
+   `tune_pm.rs` with_scrap_*). HVLM seeds 160-179, p 0.1: worth:1 +606 lots /
+   +0.7 h (shipped +593 / +18.5), worth:10 +461 / -33.5 h; p 0.03 worth:1 =
+   the shipped set. Recommended with scrap. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

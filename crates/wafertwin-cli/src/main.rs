@@ -9,19 +9,19 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first]
+//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first] [--out EQUIPMENT.json]
+//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W] [--out EQUIPMENT.json]
 //! [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
+//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -172,7 +172,7 @@ every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
                               [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
-                              [--campaigns] [--objective cycle-time|shipped|shipped-first]
+                              [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
                               [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
@@ -200,13 +200,15 @@ cuts: for lines where failures scrap lots (scrap_on_failure), whose cycle time
 falls with every lot lost, or which cannot keep up. --objective shipped-first
 looks at both: a change that clearly ships more is kept, one that clearly
 ships fewer dropped, and one in between kept when it loses no lots on average
-and clearly cuts the cycle time (at least two seeds). --out writes the tuned types as JSON
+and clearly cuts the cycle time (at least two seeds). --objective worth:W
+adds both up, an hour of cycle time as W lots (--min-gain relative to the
+lots). --out writes the tuned types as JSON
 (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first]
+                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
                                  [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
@@ -222,7 +224,7 @@ trial may get); trials are compared with it seed by seed.
 --from-plan starts each round's PM search from PM plans fitted to a run at
 the limit so far (as tune-pm --from-plan); --campaigns tunes the setup
 campaigns instead of the PMs (as tune-pm --campaigns). --objective shipped
-or shipped-first tunes the PMs for lots shipped (as tune-pm); the limit must then
+shipped-first or worth:W tunes the PMs for lots shipped (as tune-pm); the limit must then
 keep 1 - F of the lots those PMs ship without control, not of the baseline's.
 
        wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]
@@ -239,7 +241,7 @@ own random numbers, so the other tools see the same ones.
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
-                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first]
+                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first|worth:W]
                               [--seeds N [--max-seeds K]] [--confirm-seeds M]
                               [--refine N [--refine-seeds K]] [run options]
 
@@ -288,7 +290,9 @@ others by hours, and keeps a lever that clearly ships more, or whose lots are
 not clear, no fewer in the mean, and whose cycle time is clearly shorter (at
 least 2 seeds); with --cost the build tries them by hours saved per cost. Where
 failures scrap lots, compare its set with the cycle-time one by lots
-(load-curve). --confirm-seeds M (with --greedy) stacks the kept levers again on
+(load-curve). worth:W adds both up, an hour of cycle time as W lots (say what
+an hour costs over what a lot earns), and ranks, tries per cost and keeps by
+that sum. --confirm-seeds M (with --greedy) stacks the kept levers again on
 the M seeds after those, prints which clearly add there too, and what the set
 without the others gains and loses. --refine N (with --greedy) then changes
 the set at most N times: a lever goes, or is cut less deep for less cost, when
@@ -746,13 +750,14 @@ fn improve(args: &[String]) -> ExitCode {
             );
             for g in &d.gains {
                 println!(
-                    "{:>12} {:>24} {:>5} tools  cycle time saved {:>8} h  shipped {:>+7.1}{}",
+                    "{:>12} {:>24} {:>5} tools  cycle time saved {:>8} h  shipped {:>+7.1}{}{}",
                     g.lever.name(),
                     g.type_id,
                     g.tools,
                     g.cycle_time_h.map_or("-".into(), |x| format!("{x:+.1}{}", pm(g.cycle_time_ci95))),
                     g.shipped,
                     pm(g.shipped_ci95),
+                    g.worth.map_or(String::new(), |w| format!("  worth {w:+.1}{} lots", pm(g.worth_ci95))),
                 );
             }
             for c in &d.combos {
@@ -771,7 +776,7 @@ fn improve(args: &[String]) -> ExitCode {
             let h = |x: Option<f64>, ci: Option<f64>| x.map_or("-".into(), |x| format!("{x:+.1}{}", pm(ci)));
             let step = |what: &str, g: &wafertwin_cli::GreedyStep| {
                 println!(
-                    "{what} {}={}{}{}: adds {} h, {:+.1}{} lots; set saves {} h, shipped {:+.1}{}{}",
+                    "{what} {}={}{}{}: adds {} h, {:+.1}{} lots{}; set saves {} h, shipped {:+.1}{}{}",
                     g.part.0,
                     g.part.1.name(),
                     g.replaces.map_or(String::new(), |l| format!(" instead of {}", l.name())),
@@ -779,6 +784,7 @@ fn improve(args: &[String]) -> ExitCode {
                     h(g.added_h, g.added_ci95),
                     g.added_shipped,
                     pm(g.added_shipped_ci95),
+                    g.added_worth.map_or(String::new(), |w| format!(", worth {w:+.1}{} lots", pm(g.added_worth_ci95))),
                     h(g.cycle_time_h, g.cycle_time_ci95),
                     g.shipped,
                     pm(g.shipped_ci95),

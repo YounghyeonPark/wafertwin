@@ -72,7 +72,8 @@ pub struct PmTuning {
     /// `max_seeds`, on `seeds`): a change that clearly ships more (by
     /// `min_gain`) is kept, one that clearly ships fewer dropped, and one in
     /// between kept when its mean loses no lots and its cycle time is
-    /// clearly shorter (by `min_gain`).
+    /// clearly shorter (by `min_gain`). [`Objective::Worth`] adds the two up
+    /// in lots; `min_gain` is then a share of the lots shipped.
     pub objective: Objective,
 }
 
@@ -95,8 +96,9 @@ pub(crate) fn shipped_first(
 }
 
 /// The figure of a run `objective` wants small.
-fn figure(objective: Objective, r: &Run) -> Option<f64> {
+pub(crate) fn figure(objective: Objective, r: &Run) -> Option<f64> {
     match objective {
+        Objective::Worth(lots) => r.cycle_time_h.map(|h| lots * h - r.shipped as f64),
         Objective::CycleTime | Objective::ShippedFirst => r.cycle_time_h,
         Objective::Shipped => Some(-(r.shipped as f64)),
     }
@@ -318,6 +320,7 @@ pub fn tune_pm(
     if min_gain.is_nan() || *min_gain < 0.0 {
         return Err(format!("min gain {min_gain} below 0").into());
     }
+    objective.check()?;
     let both = *objective == Objective::ShippedFirst;
     if both && (*seeds).max(*max_seeds) < 2 {
         return Err("shipped-first needs at least two seeds a trial".into());
@@ -387,6 +390,12 @@ pub fn tune_pm(
     let mut best = 0;
     let value = |r: &Run| figure(*objective, r);
     let score = |t: &PmTrial| mean_of(t.runs.iter().map(value)).unwrap_or(f64::INFINITY);
+    // what `min_gain` is a share of: lots and hours together may add up to
+    // nothing, so there the lots
+    let size = |runs: &[Run]| match objective {
+        Objective::Worth(_) => shipped_mean(runs),
+        _ => mean_of(runs.iter().map(value)).map_or(f64::INFINITY, f64::abs),
+    };
     // whether `t` beats `trials[reference]` (and ships enough); sets t.feasible
     let decide = |t: &mut PmTrial, reference: usize, trials: &mut Vec<PmTrial>| -> Result<bool, BoxError> {
         let tried = t.factors.clone();
@@ -408,7 +417,7 @@ pub fn tune_pm(
                     }
                 };
                 t.feasible = ds >= loss;
-                let cut = -min_gain * mean_of(r.iter().map(value)).map_or(f64::INFINITY, f64::abs);
+                let cut = -min_gain * size(r);
                 let Some((dc, hc)) = paired_difference(r, &t.runs, value) else { break false };
                 let (clearly_better, not_better) = if both {
                     let shipped = |r: &Run| Some(r.shipped as f64);
@@ -436,7 +445,11 @@ pub fn tune_pm(
             t.feasible =
                 if by_seed { seed_gap(&t.runs, target_by_seed).0 >= 0.0 } else { shipped_mean(&t.runs) >= target };
             let least = score(&trials[reference]);
-            t.feasible && score(t) < least * (1.0 - min_gain.copysign(least))
+            let most = match objective {
+                Objective::Worth(_) => least - min_gain * size(&trials[reference].runs),
+                _ => least * (1.0 - min_gain.copysign(least)),
+            };
+            t.feasible && score(t) < most
         })
     };
     let (start, plans, wafers_per_h) = if *from_plan {

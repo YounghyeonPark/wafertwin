@@ -1963,7 +1963,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   clear in lots alone, so there is nothing to rank and `shipped` stays 75
   +/- 31 lots behind: with these levers, build with `cycle-time` or
   `shipped-first` on a line with scrap (with `failures:F` and `scrap:F`
-  `shipped` is the one, below). For those the order hardly matters here: one set differs,
+  `worth:W` is the one, below). For those the order hardly matters here: one set differs,
   by a PM cut of cost 2 that 30 seeds could not decide this time, its lots
   not clearly (13 +/- 24), its cycle time 2.9 +/- 1.9 h longer. A build
   took 8 to 17 min, up to 36 % more than without.
@@ -2048,7 +2048,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the two are level (+13 +/- 13 lots), the bottleneck still comes first.
   `cycle-time` never takes either lever, because a lot saved is a lot more
   to wait for. So with these levers on a line with scrap build with
-  `--objective shipped`. The costs decide such a comparison and are made up
+  `--objective shipped`, or better `worth:W` below. The costs decide such a comparison and are made up
   here: what halving the scrap of an etcher costs is for the fab to say.
 
   `shipped-first` does not replace it. Built the same way with the two
@@ -2068,10 +2068,39 @@ Reliability and sensors are part of each equipment type in the fab spec:
   saves none: the budget of 14 goes to the cycle-time set and two failure
   levers (LithoTrack_FE_95, Diffusion_FE_44; +75 +/- 27 lots over that set)
   before any `scrap:F` is tried. At 0.03 `shipped` ships as many lots
-  (-10 +/- 23) with a cycle time 6.3 +/- 3.3 h longer. So no objective is
-  best at both: `shipped` where much is scrapped, `cycle-time` or
-  `shipped-first` where little is, and `load-curve` on the two sets where
-  it is not clear which.
+  (-10 +/- 23) with a cycle time 6.3 +/- 3.3 h longer. So none of the three
+  is best at both; the next objective is made for that.
+
+  `--objective worth:W` (Rust `Objective::Worth(W)`, py
+  `objective="worth:W"`; also in `tune-pm` and `tune-joint`) adds the two up:
+  lots shipped more plus W lots for every hour of cycle time saved, the
+  interval taken from each seed's own sum. The build ranks by it, per cost
+  with `--cost`, and keeps what is clearly worth something (`Gain.worth`,
+  `GreedyStep.added_worth`). W is for the fab to say: what an hour of mean
+  cycle time costs over what a lot earns, both over the simulated time. The
+  same builds once more, all sets on 20 further seeds against the line as
+  given; the last columns are lots + W x hours:
+
+  | p | objective | cost | lots | h | worth at W 1 | at W 10 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 0.03 | cycle time, shipped first | 8 | +307 +/- 30 | -77.6 | +385 +/- 33 | +1,083 +/- 73 |
+  | 0.03 | shipped, `worth:1` (the same set) | 8 | +336 +/- 27 | -76.9 | +413 +/- 31 | +1,106 +/- 75 |
+  | 0.1 | cycle time | 10 | +77 +/- 24 | -45.2 | +123 +/- 23 | +529 +/- 29 |
+  | 0.1 | shipped first | 14 | +154 +/- 21 | -44.9 | +199 +/- 20 | +603 +/- 28 |
+  | 0.1 | shipped | 14 | +593 +/- 29 | +18.5 | +575 +/- 29 | +409 +/- 32 |
+  | 0.1 | `worth:1` | 14 | +606 +/- 31 | +0.7 | +605 +/- 31 | +599 +/- 35 |
+  | 0.1 | `worth:10` | 14 | +461 +/- 27 | -33.5 | +494 +/- 27 | +796 +/- 38 |
+
+  At 0.1 `worth:1` ships as many lots as `shipped` (+12 +/- 22) with a cycle
+  time 17.8 +/- 2.1 h shorter: Planar_FE_77's PMs take the place of
+  Diffusion_BE_123's failures. `worth:10` takes both planar PMs, the
+  implanters' setups and the three best scrap levers, for 145 +/- 28 lots
+  fewer than `worth:1` and 34.2 +/- 2.9 h less; the two are level where an
+  hour is worth about 4 lots. At 0.03 the levers that save hours save the
+  lots too, and W hardly matters (`worth:10` was not built there). So on a line
+  with scrap use `worth:W`; a small W already keeps `shipped` from paying
+  for a few lots with many hours. A build took 45 to 61 min at 4 threads, as
+  the others. One line, costs and scrap rates made up.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots

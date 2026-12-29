@@ -965,6 +965,14 @@ def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):
         e.improve(str(path), objective="shipped_first", seeds=1)
     d = json.loads(e.improve(str(path), types=["ETCH"], levers=["tool"], objective="shipped_first", greedy=1))
     assert len(d["greedy"]) <= 1 and d["gains"][0]["type"] == "ETCH"
+    d = json.loads(e.improve(str(path), types=["ETCH"], levers=["tool"], objective="worth:2", greedy=1))
+    g, s = d["gains"][0], d["greedy"]
+    assert g["worth"] == pytest.approx(g["shipped"] + 2 * g["cycle_time_h"]) and g["ci95"]["worth"] > 0
+    assert all(x["kept"] == (x["added"]["worth"] > x["added"]["worth_ci95"]) for x in s)
+    few, many = (json.loads(e.tune_pm(str(path), objective=o, **kw))["best"] for o in ("worth:0.001", "worth:1000"))
+    assert (few["factors"]["ETCH"], many["factors"]["ETCH"]) == (0.5, 0.0)
+    with pytest.raises(ValueError, match="positive number"):
+        e.improve(str(path), objective="worth:0")
     joint = json.loads(e.tune_joint(str(path), objective="shipped", rounds=1, **kw))
     assert joint["target_shipped"] > 0.95 * joint["baseline"]["shipped"] + 1
     for search in (e.tune_pm, e.tune_joint):

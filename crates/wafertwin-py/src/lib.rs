@@ -1309,7 +1309,8 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// change is unclear) and `from_plan` (start from PM plans fitted to a run
 /// with the PMs as given; `plans` in the result); `campaigns` scales the setup
 /// campaigns' minimal runs instead of the PM intervals (`Knob::Campaigns`);
-/// `objective` ("cycle_time", "shipped" or "shipped_first") is what a change is kept for;
+/// `objective` ("cycle_time", "shipped", "shipped_first" or "worth:W": an hour as W lots) is
+/// what a change is kept for;
 /// `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
@@ -1466,8 +1467,11 @@ fn downtime(
 /// `tolerance` as `tune`'s; `tuned` in the JSON with `given`, `with_set`
 /// (as `tune`'s result) and the paired `lead_time_saved`, `cycle_time_saved`),
 /// `base` ("TYPE=LEVER+TYPE=LEVER": pulled first, the line as given is the
-/// spec's with them), `objective` ("cycle_time", "shipped" or "shipped_first": what gains are
-/// ranked and the set built by; each greedy step's `added` has both),
+/// spec's with them), `objective` ("cycle_time", "shipped", "shipped_first" or "worth:W": what
+/// gains are ranked and the set built by; each greedy step's `added` has
+/// both; "worth:W" counts an hour as W lots, the sum in `worth` and
+/// `ci95.worth` of a gain and in a step's `added.worth`, `worth_ci95`,
+/// null with the others),
 /// `confirm_seeds` (0 or at least 2: the kept levers stacked again on that
 /// many seeds after `seeds`; `confirmed` in the JSON with `baseline`,
 /// `steps` as `greedy`'s, `kept` when the lever clearly adds there too,
@@ -1583,8 +1587,8 @@ fn improve(
     };
     let gain_js = |g: &wafertwin_cli::Gain| {
         json!({"type": g.type_id, "lever": g.lever.name(), "tools": g.tools,
-               "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
-               "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+               "cycle_time_h": g.cycle_time_h, "shipped": g.shipped, "worth": g.worth,
+               "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95, "worth": g.worth_ci95},
                "runs": runs_js(&g.runs)})
     };
     let mut failed: Option<PyErr> = None;
@@ -1619,7 +1623,8 @@ fn improve(
         json!({"part": [g.part.0, g.part.1.name()], "kept": g.kept, "cost": g.cost,
                "replaces": g.replaces.map(wafertwin_cli::Lever::name),
                "added": {"cycle_time_h": g.added_h, "ci95": g.added_ci95,
-                         "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95},
+                         "shipped": g.added_shipped, "shipped_ci95": g.added_shipped_ci95,
+                         "worth": g.added_worth, "worth_ci95": g.added_worth_ci95},
                "cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
                "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
                "runs": runs_js(&g.runs)})

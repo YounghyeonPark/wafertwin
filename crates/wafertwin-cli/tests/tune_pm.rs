@@ -348,6 +348,16 @@ fn with_scrap_the_cycle_time_drops_pms_that_save_lots() {
     // without --max-seeds the same intervals decide, on the three seeds
     let fixed = search(Objective::ShippedFirst, 0, 0.0);
     assert!(fixed.trials.iter().all(|t| t.runs.len() == 3) && fixed.best.factors["ETCH"] != 0.0);
+    // both added up: what an hour is worth in lots decides, with and without more seeds
+    let (lots, hours) =
+        (full.best.shipped - quick.best.shipped, full.best.cycle_time_h.unwrap() - quick.best.cycle_time_h.unwrap());
+    let even = lots as f64 / hours;
+    for max_seeds in [0, 12] {
+        let best = |w: f64, min_gain: f64| search(Objective::Worth(w), max_seeds, min_gain).best.factors["ETCH"];
+        assert_eq!((best(0.1 * even, 0.0), best(10.0 * even, 0.0)), (0.5, 0.0));
+        // the least gain is a share of the lots
+        assert_eq!((best(1e-9, 0.5 * gain), best(1e-9, 2.0 * gain)), (0.5, 1.0));
+    }
 }
 
 #[test]
