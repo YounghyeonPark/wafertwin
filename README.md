@@ -1537,7 +1537,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -1545,7 +1545,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   type's setup times times F (`setups:F`, without `:F` 0.5: matrix and
   steps; states still change, campaigns stay), its mean repair time
   (`repairs:F`, the spread scales with it) or its PM durations and their
-  offsets (`pm:F`; F above 0 for both; default: all four at 0.5), each
+  offsets (`pm:F`; F above 0 for both; default: all four at 0.5), its
+  failures (`failures:F`) or the lots they scrap (`scrap:F`), each
   type in turn on the
   same seeds; per lever and type the cycle time saved and the lots added,
   paired, most cycle time first. With `--pm-stagger` a group's PMs
@@ -1960,8 +1961,9 @@ Reliability and sensors are part of each equipment type in the fab spec:
   more. That only catches up with the set the other two objectives build for
   half the cost (-2 +/- 21 lots). At 0.1 the tool is the only lever
   clear in lots alone, so there is nothing to rank and `shipped` stays 75
-  +/- 31 lots behind: on a line with scrap build with `cycle-time` or
-  `shipped-first`. For those the order hardly matters here: one set differs,
+  +/- 31 lots behind: with these levers, build with `cycle-time` or
+  `shipped-first` on a line with scrap (with `failures:F` and `scrap:F`
+  `shipped` is the one, below). For those the order hardly matters here: one set differs,
   by a PM cut of cost 2 that 30 seeds could not decide this time, its lots
   not clearly (13 +/- 24), its cycle time 2.9 +/- 1.9 h longer. A build
   took 8 to 17 min, up to 36 % more than without.
@@ -2009,9 +2011,46 @@ Reliability and sensors are part of each equipment type in the fab spec:
   only the first two are clear in lots, and with 44 levers about one looks
   clear by chance. So these levers find the bottleneck with scrap as
   without, but from p 0.03 on the larger gain lies in fewer failures or
-  less scrap, for which `improve` has no lever: change `mtbf_h` or
-  `scrap_on_failure` in the spec and run both specs on the same seeds, as
-  here. One line, scrap rates made up.
+  less scrap: the next two levers. One line, scrap rates made up.
+
+  `failures:F` (Rust `Lever::Failures`) multiplies a type's failure rate at
+  every age by F, 0 for no failures; `scrap:F` (`Lever::Scrap`) multiplies
+  its `scrap_on_failure`. Neither is among the default levers. The rate and
+  not the MTBF, so that a half never means more than a half: exponential
+  failures, and those of a tool that PMs keep young, halve at 0.5 (mini fab
+  x 0.52 and 0.50), but a tool that wears out and is only repaired gets old
+  enough to fail all the same (Weibull 3: x 0.80; the MTBF grows by
+  F^(-1/k)). The line above, every type at once, 20 seeds (h: change in
+  cycle time, minus = shorter):
+
+  | p | `failures:0.5`: lots | h | `scrap:0.5`: lots | h | `repairs:0.5`: lots | h |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 0.03 | +402 +/- 30 | -16.0 | +453 +/- 26 | +54.8 | +234 +/- 30 | -81.4 |
+  | 0.1 | +1,123 +/- 33 | +14.4 | +1,945 +/- 48 | +87.8 | +85 +/- 22 | -42.5 |
+
+  Here half the rate takes only 28 % off the failures. Then greedy builds
+  with and without the two (ten types: the two planar groups, two
+  implanters, six from a screen of the new levers on 3 seeds; a tool 10,
+  everything else 2, budget 14, 10 to 30 seeds, `--rerank 6`), each set
+  against the line as given on 20 unseen seeds:
+
+  | p | levers, objective | set | cost | lots | h |
+  | --- | --- | --- | --- | --- | --- |
+  | 0.03 | without, cycle time | planar FE_77, FE_79 PMs, Implant_128 setups, Implant_132 repairs | 8 | +321 +/- 23 | -82.9 |
+  | 0.03 | with, cycle time | the same set | 8 | | |
+  | 0.03 | with, shipped | LithoTrack_FE_95 scrap for the repairs | 8 | +335 +/- 27 | -81.7 |
+  | 0.1 | without, cycle time | planar PMs, implanters' setups, Implant_128 PMs | 10 | +100 +/- 18 | -43.1 |
+  | 0.1 | with, cycle time | the same set | 10 | | |
+  | 0.1 | with, shipped | scrap of DE_FE_86, Diffusion_BE_123, _FE_94, _FE_44, LithoTrack_FE_95; failures of DE_FE_86, Diffusion_BE_123 | 14 | +585 +/- 27 | +20.4 |
+
+  At 0.1 the set by lots ships 485 +/- 31 more than the one by cycle time,
+  none of its levers on the planar groups: it saves lots, not tool time. At 0.03
+  the two are level (+13 +/- 13 lots), the bottleneck still comes first.
+  `cycle-time` never takes either lever, because a lot saved is a lot more
+  to wait for. So with these levers on a line with scrap build with
+  `--objective shipped`; `shipped-first` was not tried with them. The costs
+  decide such a comparison and are made up here: what halving the scrap of
+  an etcher costs is for the fab to say.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots

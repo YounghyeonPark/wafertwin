@@ -19,7 +19,7 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
@@ -234,7 +234,8 @@ the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
-       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,pm:F,split:N:H,merge:W:H,cover:G]
+       wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,
+                                                       split:N:H,merge:W:H,cover:G]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
@@ -245,7 +246,9 @@ own random numbers, so the other tools see the same ones.
 Weighs improvements: one tool more in each group of an equipment type (in
 the bay of its last tool), or its setup times, mean repair time or PM
 durations times F (without :F 0.5; setups may be 0; default: all four),
-each type in turn, on the same N seeds (default 3). split:N:H does every PM in
+each type in turn, on the same N seeds (default 3). failures:F multiplies its
+failure rate at every age (0: no failures), scrap:F the probability that a
+failure scraps the job (scrap_on_failure). split:N:H does every PM in
 N parts, each N times as often, for the same PM time plus H hours a part
 (default 2 parts, 0 h). merge:W:H does a tool's PMs together: when one starts,
 the other plans due, and shorter ones within the share W of their interval of

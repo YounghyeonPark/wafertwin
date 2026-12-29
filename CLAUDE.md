@@ -41,7 +41,7 @@ wafertwin-cli (binary `wafertwin`: `run`, the pipeline of `run.py`; `schema`,
 which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`, synthetic fab spec;
 `tune`, release-control limit search; `tune-pm`, PM interval search;
 `tune-joint`, both in turn; `fit`, failure fits + PM plans from an event file;
-`downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, PMs scaled;
+`downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, failures, scrap, PMs scaled;
 `keep-up`, the release-plan factor the line keeps up with;
 `load-curve`, lines compared at the same release plans;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
@@ -998,7 +998,15 @@ for the rest.
    seeds, lots at p 0 / 0.01 / 0.03 / 0.1): all PMs x 0.5 +1,070 / 934 / 550
    / 125, all MTBFs x 2 (failures -70 %) +435 / 635 / 989 / 2,831; single
    types: planar FE_77 / 79 lead at every p, clear in lots 18 / 11 / 9 / 2 of
-   44. Open: `improve` has no lever for fewer failures or less scrap.
+   44. Levers for it done 2026-12-29 (no schema change): `Lever::Failures(F)`
+   (`failures:F`: hazard x F at every age = mtbf x F^(-1/k), 0 = mtbf None)
+   and `Lever::Scrap(F)` (`scrap:F`: scrap_on_failure x F, at most 1), not
+   default levers (tests `load_curve.rs` half_the_failure_rate_*,
+   `improve.rs` no_failures_cost_*). HVLM budget 14, 20 unseen seeds: p 0.1
+   with them by shipped +585 lots / CT +20.4 h vs +100 / -43.1 by cycle time
+   (which never takes them: same set as without); p 0.03 +335 vs +321. With
+   these levers build by `shipped`; shipped-first not tried. HVLM studies
+   need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

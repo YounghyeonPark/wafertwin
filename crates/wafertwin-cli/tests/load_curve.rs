@@ -83,6 +83,64 @@ fn a_line_shows_its_failures_and_the_hours_its_tools_stand() {
     std::fs::remove_dir_all(&out).ok();
 }
 
+/// Every tool failing once in 12 h, each failure scrapping the job at 0.5.
+fn failing(dir: &Path, name: &str, change: &dyn Fn(&mut serde_json::Value)) -> PathBuf {
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(spec()).unwrap()).unwrap();
+    for eq in v["equipment"].as_array_mut().unwrap() {
+        eq["mtbf_h"] = 12.0.into();
+        eq["mttr_h"] = 0.5.into();
+        eq["scrap_on_failure"] = 0.5.into();
+        change(eq);
+    }
+    let out = dir.join(name);
+    std::fs::write(&out, v.to_string()).unwrap();
+    out
+}
+
+#[test]
+fn half_the_failure_rate_and_half_the_scrap() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = |lever: &str| {
+        let types = ["FURNACE", "LITHO", "ETCH", "IMPLANT", "CVD", "CMP", "WET", "METRO"];
+        parse_combo(&types.map(|t| format!("{t}={lever}")).join("+")).unwrap()
+    };
+    let curve = LoadCurve::default().with(|c| {
+        c.factors = vec![0.6];
+        c.seeds = 3;
+        c.from_h = Some(0.0);
+        c.lines = vec![("failures".into(), all("failures:0.5")), ("scrap".into(), all("scrap:0.5"))];
+    });
+    let shares = |spec: &Path| {
+        let r = load_curve(spec, &opts(), &curve, &mut |_| {}).unwrap();
+        let of = |i: usize| {
+            let t = &r.lines[i].points[0].trial;
+            (t.failures(), t.runs.iter().map(|r| r.scrapped).sum::<usize>() as f64)
+        };
+        let (given, failures, scrap) = (of(0), of(1), of(2));
+        assert!(given.0 > 100.0 && given.1 > 100.0, "{given:?}");
+        [failures.0 / given.0, failures.1 / given.1, scrap.0 / given.0, scrap.1 / given.1]
+    };
+    let near = |a: f64, b: f64, by: f64| assert!((a - b).abs() < by, "{a} not {b}");
+    // at random: half as many, and half as many lots scrapped either way
+    let random = shares(&failing(dir.path(), "random.json", &|eq| eq["failure_dist"] = "exponential".into()));
+    near(random[0], 0.5, 0.05);
+    near(random[1], 0.5, 0.12);
+    near(random[2], 1.0, 0.05);
+    near(random[3], 0.5, 0.12);
+    // wearing out: only repaired, the tools live 2^(1/3) times as long
+    let wear = |eq: &mut serde_json::Value| {
+        eq["failure_dist"] = "weibull".into();
+        eq["weibull_shape"] = 3.0.into();
+    };
+    near(shares(&failing(dir.path(), "wear.json", &wear))[0], 0.5_f64.powf(1.0 / 3.0), 0.04);
+    // renewed by a PM well before they would fail: half as many again
+    let renewed = shares(&failing(dir.path(), "renewed.json", &|eq| {
+        wear(eq);
+        eq["pm"] = serde_json::json!([{"name": "renew", "every_h": 6.0, "duration_h": 0.2, "restoration": 1.0}]);
+    }));
+    near(renewed[0], 0.5, 0.08);
+}
+
 #[test]
 fn a_point_is_the_keep_up_trial_of_its_factor() {
     let curve = LoadCurve::default().with(|c| {

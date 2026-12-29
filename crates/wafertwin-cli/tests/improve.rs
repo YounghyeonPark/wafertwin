@@ -49,6 +49,18 @@ fn levers_parse() {
     assert_eq!("setups:0".parse::<Lever>(), Ok(Lever::Setups(0.0)));
     assert!("pm:0".parse::<Lever>().is_err());
     assert!("repairs:0".parse::<Lever>().is_err());
+    for (text, lever) in [
+        ("failures:0.25", Lever::Failures(0.25)),
+        ("failures:0", Lever::Failures(0.0)),
+        ("scrap:0.25", Lever::Scrap(0.25)),
+        ("scrap:0", Lever::Scrap(0.0)),
+    ] {
+        assert_eq!(text.parse::<Lever>(), Ok(lever));
+        assert_eq!(lever.name(), text);
+    }
+    assert_eq!("failures".parse::<Lever>(), Ok(Lever::Failures(0.5)));
+    assert_eq!("scrap".parse::<Lever>(), Ok(Lever::Scrap(0.5)));
+    assert!("failures:-1".parse::<Lever>().is_err() && "scrap:x".parse::<Lever>().is_err());
     let split = |parts, extra_h| Lever::Split { parts, extra_h };
     for (text, lever) in [("split:2", split(2, 0.0)), ("split:4:0.5", split(4, 0.5))] {
         assert_eq!(text.parse::<Lever>(), Ok(lever));
@@ -237,6 +249,26 @@ fn setups_scaled_to_nothing_cost_what_downtime_says_they_cost() {
     )
     .unwrap();
     assert_eq!(d.baseline, cost.baseline);
+    assert_eq!(d.gains[0].runs, cost.costs[0].runs);
+}
+
+#[test]
+fn no_failures_cost_what_downtime_says_they_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = pm_spec(dir.path());
+    let types = vec!["ETCH".to_string()];
+    let options = ImproveOptions::default().with(|o| {
+        o.types = types.clone();
+        // nothing of ETCH is scrapped, so there is no scrap to cut
+        o.levers = vec![Lever::Failures(0.0), Lever::Scrap(0.5)];
+    });
+    let d = improve_line(&spec, &opts(), &options, &mut |_| {}).unwrap();
+    let causes = DowntimeOptions::default().with(|o| {
+        o.types = types;
+        o.causes = vec![Cause::Failures];
+    });
+    let cost = downtime_costs(&spec, &opts(), &causes, &mut |_| {}).unwrap();
+    assert_eq!(d.gains.len(), 1);
     assert_eq!(d.gains[0].runs, cost.costs[0].runs);
 }
 

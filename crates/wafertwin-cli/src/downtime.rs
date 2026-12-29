@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use wafertwin_core::{EquipmentType, Layout, Maintenance, PmMerge, Route, Scenario, SetupChange, ToolGroup};
+use wafertwin_core::{
+    EquipmentType, FailureDist, Layout, Maintenance, PmMerge, Route, Scenario, SetupChange, ToolGroup,
+};
 use wafertwin_numeric::math;
 
 use super::{
@@ -366,7 +368,8 @@ fn run_paired(
 }
 
 /// An improvement [`improve_line`] tries on an equipment type (parsed from
-/// `tool`, `setups:F`, `repairs:F`, `pm:F`; without `:F` the factor is 0.5;
+/// `tool`, `setups:F`, `repairs:F`, `failures:F`, `scrap:F`, `pm:F`; without
+/// `:F` the factor is 0.5;
 /// `split:N` or `split:N:H`, without them in 2; `merge:W` or `merge:W:H`,
 /// without them 0.2 and 0; `cover` or `cover:G`, without it 0).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -381,6 +384,17 @@ pub enum Lever {
     /// The type's mean repair time times the factor (above 0; its spread
     /// scales with it).
     Repairs(f64),
+    /// The type's failure rate at every age times the factor (0: no
+    /// failures). The mean time between failures grows by `F^(-1/k)`, k the
+    /// Weibull shape (1 for exponential failures), and the shape stays. So F
+    /// times the failures where they come at random or PMs keep renewing
+    /// the tool; a tool that wears out and is only repaired gets old enough
+    /// to fail all the same, `F^(1/k)` times as often.
+    Failures(f64),
+    /// The probability that a failure scraps the job
+    /// (`EquipmentType::scrap_on_failure`) times the factor (0: none; at
+    /// most a probability of 1).
+    Scrap(f64),
     /// Every PM plan's duration (and its offset) times the factor (above 0).
     Pm(f64),
     /// Every PM in `parts` shorter ones, as often as the parts: the same PM
@@ -428,6 +442,8 @@ impl Lever {
             Lever::Tool => "tool".into(),
             Lever::Setups(f) => format!("setups:{f}"),
             Lever::Repairs(f) => format!("repairs:{f}"),
+            Lever::Failures(f) => format!("failures:{f}"),
+            Lever::Scrap(f) => format!("scrap:{f}"),
             Lever::Pm(f) => format!("pm:{f}"),
             Lever::Split { parts, extra_h: 0.0 } => format!("split:{parts}"),
             Lever::Split { parts, extra_h } => format!("split:{parts}:{extra_h}"),
@@ -444,6 +460,8 @@ impl Lever {
             Lever::Tool => "tool",
             Lever::Setups(_) => "setups",
             Lever::Repairs(_) => "repairs",
+            Lever::Failures(_) => "failures",
+            Lever::Scrap(_) => "scrap",
             Lever::Pm(_) => "pm",
             Lever::Split { .. } => "split",
             Lever::Merge { .. } => "merge",
@@ -469,7 +487,7 @@ impl Lever {
     fn factor(self) -> Option<f64> {
         match self {
             Lever::Tool | Lever::Merge { .. } | Lever::Cover { .. } => None,
-            Lever::Setups(f) | Lever::Repairs(f) | Lever::Pm(f) => Some(f),
+            Lever::Setups(f) | Lever::Repairs(f) | Lever::Failures(f) | Lever::Scrap(f) | Lever::Pm(f) => Some(f),
             Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
     }
@@ -479,6 +497,7 @@ impl Lever {
     /// are not the type's fields: [`improve_line`] handles them).
     fn scale(self, eq: &EquipmentType) -> Option<EquipmentType> {
         let mut out = eq.clone();
+        let fails = matches!((eq.mtbf_h, eq.mttr_h), (Some(a), Some(b)) if a != 0.0 && b != 0.0);
         match self {
             Lever::Tool => return Some(out),
             Lever::Setups(f) => {
@@ -487,10 +506,23 @@ impl Lever {
                 }
             }
             Lever::Repairs(f) => {
-                if !matches!((eq.mtbf_h, eq.mttr_h), (Some(a), Some(b)) if a != 0.0 && b != 0.0) {
+                if !fails {
                     return None;
                 }
                 out.mttr_h = eq.mttr_h.map(|h| h * f);
+            }
+            Lever::Failures(f) => {
+                if !fails {
+                    return None;
+                }
+                let k = if eq.failure_dist == FailureDist::Weibull { eq.weibull_shape } else { 1.0 };
+                out.mtbf_h = eq.mtbf_h.filter(|_| f > 0.0).map(|h| h * math::pow(f, -1.0 / k));
+            }
+            Lever::Scrap(f) => {
+                if !fails || eq.scrap_on_failure <= 0.0 {
+                    return None;
+                }
+                out.scrap_on_failure = (eq.scrap_on_failure * f).min(1.0);
             }
             Lever::Pm(f) => {
                 if eq.pm.is_empty() {
@@ -564,7 +596,8 @@ impl Lever {
 impl std::str::FromStr for Lever {
     type Err = String;
 
-    /// `tool`, `setups`, `repairs`, `pm` with `:F` (without: times 0.5), or
+    /// `tool`, `setups`, `repairs`, `failures`, `scrap`, `pm` with `:F`
+    /// (without: times 0.5), or
     /// `split` with `:N` and `:N:H` (without: in 2, no hours more), or
     /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved),
     /// or `cover` with `:G` (without: no plan waits).
@@ -609,15 +642,19 @@ impl std::str::FromStr for Lever {
         let lever = match name {
             "setups" => Lever::Setups(f),
             "repairs" => Lever::Repairs(f),
+            "failures" => Lever::Failures(f),
+            "scrap" => Lever::Scrap(f),
             "pm" => Lever::Pm(f),
             _ => {
                 return Err(format!(
-                    "{s:?} is not tool, setups, repairs or pm (with :F), split (:N:H), merge (:W:H) or cover (:G)"
+                    "{s:?} is not tool, setups, repairs, failures, scrap or pm (with :F), split (:N:H), \
+                     merge (:W:H) or cover (:G)"
                 ));
             }
         };
-        if !f.is_finite() || f < 0.0 || (f == 0.0 && name != "setups") {
-            let least = if name == "setups" { "at least 0" } else { "above 0" };
+        let may_be_0 = matches!(name, "setups" | "failures" | "scrap");
+        if !f.is_finite() || f < 0.0 || (f == 0.0 && !may_be_0) {
+            let least = if may_be_0 { "at least 0" } else { "above 0" };
             return Err(format!("{s}: the factor must be finite and {least}"));
         }
         Ok(lever)
@@ -1383,7 +1420,13 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
             }
             any
         }
-        Lever::Repairs(_) | Lever::Pm(_) | Lever::Split { .. } | Lever::Merge { .. } | Lever::Cover { .. } => {
+        Lever::Repairs(_)
+        | Lever::Failures(_)
+        | Lever::Scrap(_)
+        | Lever::Pm(_)
+        | Lever::Split { .. }
+        | Lever::Merge { .. }
+        | Lever::Cover { .. } => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true

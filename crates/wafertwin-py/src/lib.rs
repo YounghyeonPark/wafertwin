@@ -1440,11 +1440,12 @@ fn downtime(
 /// type, or its setup times, mean repair time or PM durations times a
 /// factor, gains, each type in turn, on the
 /// same `seeds` seeds; returns JSON `{"baseline": {...}, "gains": [...]}`,
-/// each gain with `type`, `lever` ("tool", "setups:F", "repairs:F", "pm:F", "split:N:H", "merge:W:H", "cover:G"), `tools`,
+/// each gain with `type`, `lever` ("tool", "setups:F", "repairs:F", "failures:F", "scrap:F", "pm:F", "split:N:H", "merge:W:H", "cover:G"), `tools`,
 /// `cycle_time_h` (as given minus with the lever, paired), `shipped` (with
 /// minus as given) and their `ci95`, most cycle time first. `levers` ("tool",
 /// "setups", "repairs", "pm", each with ":F", without 0.5) default to all
-/// four at 0.5; "split:N:H" does every PM in N parts, N times as often, each
+/// four at 0.5; "failures:F" multiplies the failure rate at every age (0: no
+/// failures), "scrap:F" the type's `scrap_on_failure`; "split:N:H" does every PM in N parts, N times as often, each
 /// H hours longer than its share (default 2 and 0), and "merge:W:H" lets the
 /// due plans, and shorter ones within the share W of their interval of
 /// falling due, join a tool's PM, each H hours shorter (default 0.2 and 0);

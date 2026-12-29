@@ -769,6 +769,12 @@ def test_improve_weighs_a_tool_more_against_shorter_setups(tmp_path):
     assert {g["lever"] for g in d["gains"]} == {"tool", "setups:0.5"}
     both = json.loads(e.improve(str(path), types=["LITHO"], levers=["repairs:0.25", "pm"], seeds=1, horizon_h=24.0))
     assert [g["lever"] for g in both["gains"]] == ["repairs:0.25"]
+    spec["equipment"][0]["scrap_on_failure"] = 0.5
+    first = spec["equipment"][0]["id"]
+    scrap = tmp_path / "scrap.json"
+    scrap.write_text(json.dumps(spec))
+    cut = json.loads(e.improve(str(scrap), types=[first], levers=["failures", "scrap:0"], seeds=1, horizon_h=240.0))
+    assert {g["lever"] for g in cut["gains"]} == {"failures:0.5", "scrap:0"}
     combo = json.loads(e.improve(str(path), combos=["LITHO=tool+LITHO=setups"], seeds=2, horizon_h=24.0 * 10))
     (c,) = combo["combos"]
     assert c["parts"] == [["LITHO", "tool"], ["LITHO", "setups:0.5"]]
