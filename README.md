@@ -2048,9 +2048,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the two are level (+13 +/- 13 lots), the bottleneck still comes first.
   `cycle-time` never takes either lever, because a lot saved is a lot more
   to wait for. So with these levers on a line with scrap build with
-  `--objective shipped`; `shipped-first` was not tried with them. The costs
-  decide such a comparison and are made up here: what halving the scrap of
-  an etcher costs is for the fab to say.
+  `--objective shipped`. The costs decide such a comparison and are made up
+  here: what halving the scrap of an etcher costs is for the fab to say.
+
+  `shipped-first` does not replace it. Built the same way with the two
+  levers, and the three sets compared on 20 further seeds (against the line
+  as given):
+
+  | p | objective | cost | lots | h |
+  | --- | --- | --- | --- | --- |
+  | 0.03 | cycle time, shipped first (the same set) | 8 | +317 +/- 29 | -78.6 |
+  | 0.03 | shipped | 8 | +307 +/- 33 | -72.3 |
+  | 0.1 | cycle time | 10 | +83 +/- 20 | -48.1 |
+  | 0.1 | shipped first | 14 | +158 +/- 24 | -46.4 |
+  | 0.1 | shipped | 14 | +590 +/- 19 | +16.8 |
+
+  At 0.1 it ships 432 +/- 29 lots fewer than `shipped` at the same cost.
+  With costs it tries the levers by hours saved per cost, and less scrap
+  saves none: the budget of 14 goes to the cycle-time set and two failure
+  levers (LithoTrack_FE_95, Diffusion_FE_44; +75 +/- 27 lots over that set)
+  before any `scrap:F` is tried. At 0.03 `shipped` ships as many lots
+  (-10 +/- 23) with a cycle time 6.3 +/- 3.3 h longer. So no objective is
+  best at both: `shipped` where much is scrapped, `cycle-time` or
+  `shipped-first` where little is, and `load-curve` on the two sets where
+  it is not clear which.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots

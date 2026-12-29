@@ -1005,7 +1005,9 @@ for the rest.
    `improve.rs` no_failures_cost_*). HVLM budget 14, 20 unseen seeds: p 0.1
    with them by shipped +585 lots / CT +20.4 h vs +100 / -43.1 by cycle time
    (which never takes them: same set as without); p 0.03 +335 vs +321. With
-   these levers build by `shipped`; shipped-first not tried. HVLM studies
+   these levers build by `shipped`; shipped-first (2026-12-29, 20 seeds from
+   140) ranks by hours per cost, so the budget is gone before a scrap lever:
+   p 0.1 +158 lots vs shipped +590 at cost 14, p 0.03 = the CT set. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

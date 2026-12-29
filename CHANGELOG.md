@@ -321,7 +321,8 @@ below record schema and project milestones.
   (its `scrap_on_failure` times F; Rust `Lever::Failures`, `Lever::Scrap`).
   Not among the default levers. HVLM with scrap 0.1: a set built with them by
   lots ships 485 a year more than one built by cycle time, which never takes
-  them; at 0.03 the two are level (README).
+  them; at 0.03 the two are level. `shipped-first` does not reach the scrap
+  levers either: 432 lots fewer than `shipped` at 0.1 (README).
 - `improve ... --greedy N --rerank K` (py `rerank=`; Rust
   `ImproveOptions.rerank`): the greedy build runs the next K levers on top of
   the set and tries the one that adds most there, not the one best alone.
