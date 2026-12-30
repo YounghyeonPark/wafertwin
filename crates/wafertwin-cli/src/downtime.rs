@@ -750,6 +750,8 @@ pub struct ImproveOptions {
     /// not run again for another, and each gets the best for it of all sets
     /// kept on the way.
     pub worths: Vec<f64>,
+    /// The hours of `worths` are lead time ([`Objective::WorthLead`]).
+    pub worths_lead: bool,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by, and
@@ -774,6 +776,11 @@ pub enum Objective {
     /// saved times this many lots (what an hour is worth, above 0). Its
     /// interval is that of the figure, seed by seed.
     Worth(f64),
+    /// The same with the hours of mean lead time (planned release to ship)
+    /// saved: where an earlier delivery is worth something, not less time in
+    /// the line. The two differ only under release control, which holds lots
+    /// back before the line.
+    WorthLead(f64),
 }
 
 /// A paired difference: the mean and its 95 % half-width.
@@ -807,8 +814,8 @@ fn by_merit(a: (i8, f64), b: (i8, f64)) -> std::cmp::Ordering {
 }
 
 impl Objective {
-    /// `cycle-time`, `shipped`, `shipped-first` or `worth` (without its lots
-    /// an hour).
+    /// `cycle-time`, `shipped`, `shipped-first`, `worth` or `worth-lead`
+    /// (without its lots an hour).
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -816,13 +823,24 @@ impl Objective {
             Self::Shipped => "shipped",
             Self::ShippedFirst => "shipped-first",
             Self::Worth(_) => "worth",
+            Self::WorthLead(_) => "worth-lead",
         }
+    }
+
+    /// An hour of cycle time (`lead`: of lead time) worth `lots`.
+    pub(crate) fn of_worth(lots: f64, lead: bool) -> Self {
+        if lead { Self::WorthLead(lots) } else { Self::Worth(lots) }
+    }
+
+    /// The hours of a run it counts.
+    pub(crate) fn hours(self, r: &Run) -> Option<f64> {
+        if matches!(self, Self::WorthLead(_)) { r.lead_time_h } else { r.cycle_time_h }
     }
 
     /// Refuses an hour that is not worth a positive number of lots.
     pub(crate) fn check(self) -> Result<(), String> {
         match self {
-            Self::Worth(w) if !(w.is_finite() && w > 0.0) => {
+            Self::Worth(w) | Self::WorthLead(w) if !(w.is_finite() && w > 0.0) => {
                 Err(format!("an hour must be worth a positive number of lots, not {w}"))
             }
             _ => Ok(()),
@@ -832,7 +850,7 @@ impl Objective {
     /// What `with` is worth more than `than`, in lots (paired by seed;
     /// `None` for the other objectives).
     pub(crate) fn worth(self, with: &[Run], than: &[Run]) -> Option<Diff> {
-        let Self::Worth(_) = self else { return None };
+        let (Self::Worth(_) | Self::WorthLead(_)) = self else { return None };
         paired_difference(with, than, |r| figure(self, r))
     }
 
@@ -841,7 +859,7 @@ impl Objective {
     fn judge(self, lots: Option<Diff>, hours: Option<Diff>, worth: Option<Diff>) -> Merit {
         match (self, lots) {
             (Self::CycleTime, _) => Merit::one_unit(hours),
-            (Self::Worth(_), _) => Merit::one_unit(worth),
+            (Self::Worth(_) | Self::WorthLead(_), _) => Merit::one_unit(worth),
             (Self::Shipped, _) => Merit::one_unit(lots),
             (Self::ShippedFirst, None) => Merit::NONE,
             (Self::ShippedFirst, Some(lots)) => {
@@ -863,7 +881,9 @@ impl Objective {
         match self {
             Self::CycleTime => hours.is_none_or(|(h, hw)| clear_of(h, hw, 0.0)),
             Self::Shipped => clear_of(lots.0, lots.1, 0.0),
-            Self::Worth(_) => step.added_worth.is_none_or(|w| clear_of(w, step.added_worth_ci95, 0.0)),
+            Self::Worth(_) | Self::WorthLead(_) => {
+                step.added_worth.is_none_or(|w| clear_of(w, step.added_worth_ci95, 0.0))
+            }
             Self::ShippedFirst => shipped_first(lots, hours.map(|(h, hw)| (-h, hw)), 0.0, 0.0).is_some(),
         }
     }
@@ -909,11 +929,17 @@ impl std::str::FromStr for Objective {
             "shipped" => Ok(Self::Shipped),
             "shipped-first" | "shipped_first" => Ok(Self::ShippedFirst),
             other => {
-                let lots = other.strip_prefix("worth:").and_then(|w| w.parse().ok());
-                let lots = lots.ok_or_else(|| {
-                    format!("{other:?} is not cycle-time, shipped, shipped-first or worth:LOTS_AN_HOUR")
+                let of = |kind: &str, lead| {
+                    let lots = other.strip_prefix(kind)?.parse().ok()?;
+                    Some(Self::of_worth(lots, lead))
+                };
+                let worth = of("worth:", false).or_else(|| of("worth-lead:", true)).ok_or_else(|| {
+                    format!(
+                        "{other:?} is not cycle-time, shipped, shipped-first, worth:LOTS_AN_HOUR or \
+                         worth-lead:LOTS_AN_HOUR"
+                    )
                 })?;
-                Self::Worth(lots).check().map(|()| Self::Worth(lots))
+                worth.check().map(|()| worth)
             }
         }
     }
@@ -940,6 +966,7 @@ impl Default for ImproveOptions {
             max_seeds: 0,
             rerank: 0,
             worths: Vec::new(),
+            worths_lead: false,
         }
     }
 }
@@ -1143,6 +1170,11 @@ pub struct SetGain {
     pub cycle_time_h: Option<f64>,
     /// Half-width of its 95 % interval.
     pub cycle_time_ci95: Option<f64>,
+    /// The same of the mean lead time (planned release to ship); differs only
+    /// under release control.
+    pub lead_time_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub lead_time_ci95: Option<f64>,
     /// Lots shipped with the set minus as given.
     pub shipped: f64,
     /// Half-width of its 95 % interval.
@@ -1152,11 +1184,20 @@ pub struct SetGain {
     pub more_h: Option<f64>,
     /// Half-width of its 95 % interval.
     pub more_ci95: Option<f64>,
+    /// The same of the mean lead time.
+    pub more_lead_h: Option<f64>,
+    /// Half-width of its 95 % interval.
+    pub more_lead_ci95: Option<f64>,
     /// Lots shipped with this set minus with the one before.
     pub more_shipped: f64,
     /// Half-width of its 95 % interval.
     pub more_shipped_ci95: Option<f64>,
-    /// 95 % interval of [`SetGain::level_at`] (Fieller, paired by seed): the
+    /// The worth of an hour, in lots, at which this set and the one before are
+    /// level: the lots one ships more over the hours the other saves more (of
+    /// lead time for [`Objective::WorthLead`]). `None` when one has both, or
+    /// they are the same.
+    pub level: Option<f64>,
+    /// 95 % interval of [`SetGain::level`] (Fieller, paired by seed): the
     /// worths of an hour at which neither set is clearly the better one. From
     /// 0 when the lots do not tell them apart, without an upper end when the
     /// hours do not. `None` without a level or with fewer than two seeds.
@@ -1166,16 +1207,6 @@ pub struct SetGain {
 }
 
 impl SetGain {
-    /// The worth of an hour, in lots, at which this set and the one before are
-    /// level: the lots one ships more over the hours the other saves more.
-    /// `None` when one has both, or they are the same. A ratio of two means:
-    /// see [`SetGain::level_ci95`] and [`SetGain::level_settled`].
-    #[must_use]
-    pub fn level_at(&self) -> Option<f64> {
-        let h = self.more_h?;
-        (h * self.more_shipped < 0.0).then_some(-self.more_shipped / h)
-    }
-
     /// Whether the level is bounded on both sides: one set clearly ships more
     /// and the other clearly saves more hours.
     #[must_use]
@@ -1183,23 +1214,36 @@ impl SetGain {
         matches!(self.level_ci95, Some((low, Some(_))) if low > 0.0)
     }
 
-    pub(crate) fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
+    fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
+        Self::of(Objective::CycleTime, baseline, before, runs)
+    }
+
+    /// The gain, its level in the hours `objective` counts.
+    pub(crate) fn of(objective: Objective, baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
+        let lead = paired_difference(&runs, baseline, |r| r.lead_time_h);
+        let more_lead = paired_difference(&runs, before, |r| r.lead_time_h);
+        let more_hours = paired_difference(&runs, before, |r| objective.hours(r)).map_or(0.0, |c| c.0);
         let ct = paired_difference(&runs, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &runs, |r| Some(r.shipped as f64));
         let more = paired_difference(&runs, before, |r| r.cycle_time_h);
         let more_lots = paired_difference(before, &runs, |r| Some(r.shipped as f64));
         let trades: Vec<(f64, f64)> = (runs.iter().zip(before))
-            .filter_map(|(r, b)| Some((b.cycle_time_h? - r.cycle_time_h?, r.shipped as f64 - b.shipped as f64)))
+            .filter_map(|(r, b)| Some((objective.hours(b)? - objective.hours(r)?, r.shipped as f64 - b.shipped as f64)))
             .collect();
         Self {
             cycle_time_h: ct.map(|c| c.0),
             cycle_time_ci95: ct.and_then(|c| c.1),
+            lead_time_h: lead.map(|c| c.0),
+            lead_time_ci95: lead.and_then(|c| c.1),
             shipped: sh.map_or(0.0, |c| c.0),
             shipped_ci95: sh.and_then(|c| c.1),
             more_h: more.map(|c| c.0),
             more_ci95: more.and_then(|c| c.1),
+            more_lead_h: more_lead.map(|c| c.0),
+            more_lead_ci95: more_lead.and_then(|c| c.1),
             more_shipped: more_lots.map_or(0.0, |c| c.0),
             more_shipped_ci95: more_lots.and_then(|c| c.1),
+            level: more_lots.filter(|(lots, _)| more_hours * lots < 0.0).map(|(lots, _)| -lots / more_hours),
             level_ci95: level_interval(&trades),
             runs,
         }
@@ -2220,7 +2264,7 @@ fn worth_points(
     worths.dedup();
     let mut built = Vec::new();
     for w in worths {
-        let o = options.clone().with(|o| o.objective = Objective::Worth(w));
+        let o = options.clone().with(|o| o.objective = Objective::of_worth(w, options.worths_lead));
         // the gains as `objective` of this worth finds them
         let mut gains = gains.to_vec();
         for g in &mut gains {
@@ -2239,7 +2283,7 @@ fn worth_points(
         points.push(WorthPoint {
             worth: w,
             value: o.objective.worth(&best.gain.runs, tried.given()),
-            gain: SetGain::new(tried.given(), before, best.gain.runs),
+            gain: SetGain::of(o.objective, tried.given(), before, best.gain.runs),
             set: best.set,
             cost: best.cost,
             own_build: best.own_build,
@@ -2250,8 +2294,12 @@ fn worth_points(
     let sets: Vec<Vec<(String, Lever)>> = points.iter().map(|p| p.set.clone()).collect();
     let (given, confirmed) =
         confirm_sets(s, opts, options, &sets.iter().map(Vec::as_slice).collect::<Vec<_>>(), later)?;
+    let mut before = given.clone();
     for (p, gain) in points.iter_mut().zip(confirmed) {
-        p.confirmed_value = Objective::Worth(p.worth).worth(&gain.runs, &given);
+        let objective = Objective::of_worth(p.worth, options.worths_lead);
+        p.confirmed_value = objective.worth(&gain.runs, &given);
+        let gain = SetGain::of(objective, &given, &before, gain.runs);
+        before.clone_from(&gain.runs);
         p.confirmed = Some(gain);
     }
     Ok(points)

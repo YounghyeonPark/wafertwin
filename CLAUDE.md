@@ -1019,7 +1019,7 @@ for the rest.
    2026-12-30 (no schema change): `ImproveOptions.worths` (needs greedy, each
    > 0) -> `Improvement.worths` (`WorthPoint` set, own_build, gain, value,
    confirmed); `worth_points` after `curves`: a build per W on the shared
-   `Tried`, then `choose` over all kept sets; `SetGain::level_at` (vs the set
+   `Tried`, then `choose` over all kept sets; `SetGain::level` (vs the set
    before), `level_ci95` (low, Option high; Fieller in `level_interval`: low 0
    = lots unclear, no high = hours unclear), `level_settled()` (tests
    `improve.rs` each_worth_*, unit a_level_is_open_*). HVLM, 20 later seeds: p 0.1 W 1, 3 +606 lots / -0.6 h, W
@@ -1027,7 +1027,7 @@ for the rest.
    78 + 56 min for four W each. `tune-joint --worths W,..` done 2026-12-30 (no
    schema change; src/joint_worth.rs): `JointTuning.worths` ->
    `JointTuned.worths` (`JointWorth` equipment (only the types that differ),
-   limit, gain, value, lead_time_saved, confirmed*); `RunCache` (hash of
+   limit, gain, value, confirmed*); `RunCache` (hash of
    equipment + scenario, seed) shared by `tune_pm_cached` and the joint's own
    runs (not `tune_on`'s; its trials go into `Search.points`); per W from the
    best point: tune_pm by Worth with target 0 (no max_loss), `search_limit`
@@ -1037,7 +1037,12 @@ for the rest.
    p 0.03, 20 later seeds: W 1, 3 limit 161.5 h +109 lots / -29.0 h; 10
    114.2 h -395 / -103.9, lead +61.8 h, level 6.7 (6.3-7.2); 30 80.7 h
    -1,818 / -173.1, lead +367 h, level 20.6. W prices time in the line, not
-   the lead time. HVLM studies
+   the lead time. `Objective::WorthLead` (`worth-lead:W`) and `--worths-lead`
+   (`worths_lead`) done 2026-12-31 (no schema change): `Objective::hours`,
+   `of_worth(w, lead)`, `SetGain::of(objective, ..)` (`level` now a field, was
+   `level_at()`; `lead_time_h`, `more_lead_h`) (test `tune_joint.rs`
+   an_hour_of_lead_time_*). Same HVLM case: one point for W 1-30, limit 176 h
+   not binding, +109 lots / -29.1 h: no trade by lead time. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

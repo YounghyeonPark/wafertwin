@@ -1506,11 +1506,13 @@ fn downtime(
 /// the lots do not tell the sets apart; high null: the hours do not),
 /// `level_settled`, whether both ends are there, and `confirmed` with its own
 /// of these),
+/// `worths_lead` (the hours of `worths` are lead time, from the planned
+/// release; differs only under release control),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, max_seeds=0, rerank=0, worths=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, max_seeds=0, rerank=0, worths=None, worths_lead=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1536,6 +1538,7 @@ fn improve(
     max_seeds: u32,
     rerank: usize,
     worths: Option<Vec<f64>>,
+    worths_lead: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1582,6 +1585,7 @@ fn improve(
         o.max_seeds = max_seeds;
         o.rerank = rerank;
         o.worths = worths.unwrap_or_default();
+        o.worths_lead = worths_lead;
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;
@@ -1894,9 +1898,10 @@ fn runs_js(runs: &[wafertwin_cli::Run]) -> Vec<Value> {
 
 /// What a set gains, as JSON.
 fn set_js(g: &wafertwin_cli::SetGain) -> Value {
-    json!({"cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
-           "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+    json!({"cycle_time_h": g.cycle_time_h, "lead_time_h": g.lead_time_h, "shipped": g.shipped,
+           "ci95": {"cycle_time_h": g.cycle_time_ci95, "lead_time_h": g.lead_time_ci95, "shipped": g.shipped_ci95},
            "more": {"cycle_time_h": g.more_h, "ci95": g.more_ci95,
+                    "lead_time_h": g.more_lead_h, "lead_time_ci95": g.more_lead_ci95,
                     "shipped": g.more_shipped, "shipped_ci95": g.more_shipped_ci95},
            "runs": runs_js(&g.runs)})
 }
@@ -1905,7 +1910,7 @@ fn set_js(g: &wafertwin_cli::SetGain) -> Value {
 fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Value {
     let mut v = set_js(g);
     v["value"] = json!({"lots": value.map(|c| c.0), "ci95": value.and_then(|c| c.1)});
-    v["level_at"] = json!(g.level_at());
+    v["level_at"] = json!(g.level);
     v["level_ci95"] = json!(g.level_ci95);
     v["level_settled"] = json!(g.level_settled());
     v
@@ -1925,7 +1930,8 @@ fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Va
 /// `worths` (for each of these lots an hour is worth, the PMs and the limit
 /// worth most, `max_loss` aside; `worths` in the JSON, least first, with
 /// `worth`, `equipment` (the types that differ), `limit`, `gain` and
-/// `confirmed` as `improve`'s, each with `lead_time_saved` {h, ci95});
+/// `confirmed` as `improve`'s),
+/// `worths_lead` (the hours are lead time, from the planned release);
 /// `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release", or "worth_pm" or
 /// "worth_release" with the worth for the round. The other keywords are
@@ -1933,7 +1939,7 @@ fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Va
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, worths_lead=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -1954,6 +1960,7 @@ fn tune_joint(
     campaigns: bool,
     objective: &str,
     worths: Option<Vec<f64>>,
+    worths_lead: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1989,6 +1996,7 @@ fn tune_joint(
         t.confirm_seeds = confirm_seeds;
         t.baseline_seeds = baseline_seeds;
         t.worths = worths.unwrap_or_default();
+        t.worths_lead = worths_lead;
     });
     let mut failed: Option<PyErr> = None;
     let tuned = py.detach(|| {
@@ -2038,16 +2046,10 @@ fn tune_joint(
         .worths
         .iter()
         .map(|p| {
-            type Diff = Option<(f64, Option<f64>)>;
-            let gain = |g: &wafertwin_cli::SetGain, value: Diff, lead: Diff| {
-                let mut v = worth_js(g, value);
-                v["lead_time_saved"] = json!({"h": lead.map(|c| c.0), "ci95": lead.and_then(|c| c.1)});
-                v
-            };
             json!({"worth": p.worth, "equipment": p.equipment, "limit": p.limit,
-                   "gain": gain(&p.gain, p.value, p.lead_time_saved),
+                   "gain": worth_js(&p.gain, p.value),
                    "confirmed": p.confirmed.as_ref()
-                       .map(|g| gain(g, p.confirmed_value, p.confirmed_lead_time_saved))})
+                       .map(|g| worth_js(g, p.confirmed_value))})
         })
         .collect();
     Ok(json!({"baseline": trial_js(&tuned.baseline), "target_shipped": tuned.target_shipped, "rounds": rounds,

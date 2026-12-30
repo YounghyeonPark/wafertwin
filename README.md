@@ -2732,11 +2732,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   cycle time with lots. That cycle time is release to ship: the lots wait
   before the line instead, and the lead time from the planned release grows
   by days (W 10) or two weeks (W 30, a quarter of the output lost). So give W
-  the worth of an hour in the line (WIP, risk to a lot), not of an earlier
-  delivery, and read the lead time next to it. The PMs come out six times
+  the worth of an hour in the line (WIP, risk to a lot), and for an earlier
+  delivery count lead time (`--worths-lead`, below). The PMs come out six times
   rarer on Planar_FE_77 and 36 times, in 180 days hardly any, on 79, the
   same for every W: this line loses little by their failures in half a
   year, which says nothing about a longer run.
+
+  `--worths-lead` (Rust `JointTuning.worths_lead`, py `worths_lead=True`; in
+  `improve` too) takes the hours of `--worths` as lead time, from the planned
+  release to the shipment, and `--objective worth-lead:W` (Rust
+  `Objective::WorthLead`) judges by them wherever `worth:W` does. The two
+  differ only under release control. The same case by lead time (20 min):
+
+  | W | limit | lots | CT h | lead time h |
+  | --- | --- | --- | --- | --- |
+  | 1, 3, 10, 30 | 176.1 h | +109 +/- 24 | -29.1 +/- 4.6 | -29.1 +/- 4.6 |
+
+  One answer for every W: the limit found does not hold a lot back on
+  average (lead time and cycle time are the same), and the gain is the PMs',
+  that of W 1 by cycle time (-0.3 +/- 21 lots, 0.1 +/- 3.1 h apart). No
+  limit here brings the delivery forward, so there is nothing to trade: by
+  lead time W need not be known, and release control is for the WIP alone.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

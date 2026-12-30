@@ -1055,7 +1055,10 @@ def test_tune_joint_searches_pms_and_the_limit_in_turn(tmp_path):
     for w in worths:
         for g in (w["gain"], w["confirmed"]):
             assert g["value"]["lots"] == pytest.approx(g["shipped"] + w["worth"] * g["cycle_time_h"])
-            assert g["lead_time_saved"]["h"] is not None
+            assert g["lead_time_h"] is not None
+    (lead,) = json.loads(e.tune_joint(str(path), worths=[50.0], worths_lead=True, **kw))["worths"]
+    g = lead["gain"]
+    assert g["value"]["lots"] == pytest.approx(g["shipped"] + 50 * g["lead_time_h"])
     planned = json.loads(e.tune_joint(str(path), seeds=1, rounds=1, from_plan=True, horizon_h=24.0 * 10))
     assert planned["rounds"][0]["pm"]["trials"][1]["planned"]
     # the tuned types run as a run option

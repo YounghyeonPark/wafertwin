@@ -9,19 +9,19 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
+//! [--passes N] [--confirm-seeds M] [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W] [--worths W,..]
+//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--worths W,.. [--worths-lead]]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
-//! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,..] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
-//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
+//! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,.. [--worths-lead]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
+//! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
@@ -172,7 +172,7 @@ every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
                               [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
-                              [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
+                              [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
                               [--out EQUIPMENT.json] [run options]
 
 Searches the equipment types' PM intervals (plans by time or wafers) for the
@@ -202,14 +202,14 @@ looks at both: a change that clearly ships more is kept, one that clearly
 ships fewer dropped, and one in between kept when it loses no lots on average
 and clearly cuts the cycle time (at least two seeds). --objective worth:W
 adds both up, an hour of cycle time as W lots (--min-gain relative to the
-lots). --out writes the tuned types as JSON
+lots); worth-lead:W an hour of lead time, from the planned release. --out writes the tuned types as JSON
 (id -> equipment type).
 
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
-                                 [--worths W,..] [--out EQUIPMENT.json] [run options]
+                                 [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
+                                 [--worths W,.. [--worths-lead]] [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
 turn: a round tunes the PMs at the limit found so far (none at first), then
@@ -228,7 +228,8 @@ shipped-first or worth:W tunes the PMs for lots shipped (as tune-pm); the limit 
 keep 1 - F of the lots those PMs ship without control, not of the baseline's.
 --worths 1,3,10 then finds, for an hour of cycle time worth each of these
 lots, the PMs and the limit worth most (lots shipped more plus W for each hour
-saved; F does not bound them), and where they change the worth at which both
+saved; F does not bound them; with --worths-lead each hour of lead time, from
+the planned release, as a limit makes the lots wait before the line), and where they change the worth at which both
 are level, with its 95 % interval.
 
        wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]
@@ -244,9 +245,9 @@ own random numbers, so the other tools see the same ones.
                                                        split:N:H,merge:W:H,cover:G]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
-                              [--worths W,..]
+                              [--worths W,.. [--worths-lead]]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
-                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first|worth:W]
+                              [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
                               [--seeds N [--max-seeds K]] [--confirm-seeds M]
                               [--refine N [--refine-seeds K]] [run options]
 
@@ -300,7 +301,8 @@ an hour costs over what a lot earns), and ranks, tries per cost and keeps by
 that sum. --worths 1,3,10 (with --greedy) builds a set within --budget for each
 of these W, takes for each the best of all sets kept on the way, and prints it
 with the W at which it and the set before are level (on the --confirm-seeds
-too): for when W is not known. --confirm-seeds M (with --greedy) stacks the kept levers again on
+too): for when W is not known. worth-lead:W and --worths-lead count hours of lead
+time (from the planned release), which under release control is longer. --confirm-seeds M (with --greedy) stacks the kept levers again on
 the M seeds after those, prints which clearly add there too, and what the set
 without the others gains and loses. --refine N (with --greedy) then changes
 the set at most N times: a lever goes, or is cut less deep for less cost, when
@@ -737,6 +739,7 @@ fn improve(args: &[String]) -> ExitCode {
                         .map(|x| x.parse().map_err(|e| format!("--worths {x}: {e}")))
                         .collect::<Result<_, _>>()?;
                 }
+                "--worths-lead" => options.worths_lead = true,
                 "--budget" => options.budget = Some(v()?.parse().map_err(|e| format!("--budget: {e}"))?),
                 _ => rest.push(a.clone()),
             }
@@ -931,8 +934,13 @@ fn improve(args: &[String]) -> ExitCode {
                 );
                 let show = |what: &str, g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>| {
                     println!(
-                        "  {what}: saves {} h, shipped {:+.1}{}, worth {} lots{}",
+                        "  {what}: saves {} h{}, shipped {:+.1}{}, worth {} lots{}",
                         h(g.cycle_time_h, g.cycle_time_ci95),
+                        if g.lead_time_h == g.cycle_time_h {
+                            String::new()
+                        } else {
+                            format!(" (lead time {} h)", h(g.lead_time_h, g.lead_time_ci95))
+                        },
                         g.shipped,
                         pm(g.shipped_ci95),
                         value.map_or("-".into(), |(m, ci)| format!("{m:+.1}{}", pm(ci))),
@@ -1645,7 +1653,7 @@ fn main() -> ExitCode {
 /// Where a set is level with the one before (", level at ..."; empty when
 /// they do not trade lots for hours).
 fn level_text(g: &wafertwin_cli::SetGain) -> String {
-    g.level_at().map_or(String::new(), |w| {
+    g.level.map_or(String::new(), |w| {
         let sure = if g.level_settled() { "" } else { ", not settled" };
         let range = match g.level_ci95 {
             Some((low, Some(high))) if low > 0.0 => format!(" (95 %: {low:.1} to {high:.1})"),
@@ -1702,6 +1710,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 "--campaigns" => tuning.pm.knob = Knob::Campaigns,
                 "--objective" => tuning.pm.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
                 "--worths" => tuning.worths = list(v()?).into_iter().map(num).collect::<Result<_, _>>()?,
+                "--worths-lead" => tuning.worths_lead = true,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune-joint searches it")),
                 _ => rest.push(a.clone()),
@@ -1815,11 +1824,11 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 );
                 type Diff = Option<(f64, Option<f64>)>;
                 let h = |x: Diff| x.map_or("-".into(), |(m, ci)| format!("{m:+.1}{}", pm(ci, 1)));
-                let show = |what: &str, g: &wafertwin_cli::SetGain, value: Diff, lead: Diff| {
+                let show = |what: &str, g: &wafertwin_cli::SetGain, value: Diff| {
                     println!(
                         "  {what}: saves {} h (lead time {} h), shipped {:+.1}{}, worth {} lots{}",
                         h(g.cycle_time_h.map(|x| (x, g.cycle_time_ci95))),
-                        h(lead),
+                        h(g.lead_time_h.map(|x| (x, g.lead_time_ci95))),
                         g.shipped,
                         pm(g.shipped_ci95, 1),
                         h(value),
@@ -1827,8 +1836,9 @@ fn tune_joints(args: &[String]) -> ExitCode {
                             String::new()
                         } else {
                             format!(
-                                "; more than the one before: {} h, {:+.1}{} lots{}",
+                                "; more than the one before: {} h (lead time {} h), {:+.1}{} lots{}",
                                 h(g.more_h.map(|x| (x, g.more_ci95))),
+                                h(g.more_lead_h.map(|x| (x, g.more_lead_ci95))),
                                 g.more_shipped,
                                 pm(g.more_shipped_ci95, 1),
                                 level_text(g)
@@ -1836,9 +1846,9 @@ fn tune_joints(args: &[String]) -> ExitCode {
                         },
                     );
                 };
-                show("search", &p.gain, p.value, p.lead_time_saved);
+                show("search", &p.gain, p.value);
                 if let Some(c) = &p.confirmed {
-                    show("later seeds", c, p.confirmed_value, p.confirmed_lead_time_saved);
+                    show("later seeds", c, p.confirmed_value);
                 }
             }
             if let Some(path) = out {

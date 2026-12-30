@@ -729,7 +729,7 @@ fn each_worth_of_an_hour_gets_its_set() {
     for w in d.worths.windows(2) {
         let g = &w[1].gain;
         assert!(g.more_h.unwrap() >= 0.0 && g.more_shipped <= 0.0, "{g:?}");
-        match g.level_at() {
+        match g.level {
             Some(x) => {
                 assert!(w[0].worth <= x && x <= w[1].worth, "{x}");
                 assert!((value(&w[0].gain, x) - value(g, x)).abs() < 1e-6 * x.max(1.0));
@@ -742,10 +742,10 @@ fn each_worth_of_an_hour_gets_its_set() {
                 let figure = |r: &wafertwin_cli::Run| Some(r.shipped as f64 - x * r.cycle_time_h?);
                 wafertwin_cli::paired_difference(&before.runs, &g.runs, figure).unwrap()
             };
-            assert_eq!(g.level_at().is_some(), g.level_ci95.is_some());
+            assert_eq!(g.level.is_some(), g.level_ci95.is_some());
             let Some((low, high)) = g.level_ci95 else { continue };
             levels += 1;
-            let level = g.level_at().unwrap();
+            let level = g.level.unwrap();
             assert!(low <= level && high.is_none_or(|h| level <= h));
             for end in [Some(low).filter(|&l| l > 0.0), high].into_iter().flatten() {
                 let (mean, hw) = at(end);

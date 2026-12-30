@@ -99,7 +99,7 @@ pub(crate) fn shipped_first(
 /// The figure of a run `objective` wants small.
 pub(crate) fn figure(objective: Objective, r: &Run) -> Option<f64> {
     match objective {
-        Objective::Worth(lots) => r.cycle_time_h.map(|h| lots * h - r.shipped as f64),
+        Objective::Worth(lots) | Objective::WorthLead(lots) => objective.hours(r).map(|h| lots * h - r.shipped as f64),
         Objective::CycleTime | Objective::ShippedFirst => r.cycle_time_h,
         Objective::Shipped => Some(-(r.shipped as f64)),
     }
@@ -404,7 +404,7 @@ pub(crate) fn tune_pm_cached(
     // what `min_gain` is a share of: lots and hours together may add up to
     // nothing, so there the lots
     let size = |runs: &[Run]| match objective {
-        Objective::Worth(_) => shipped_mean(runs),
+        Objective::Worth(_) | Objective::WorthLead(_) => shipped_mean(runs),
         _ => mean_of(runs.iter().map(value)).map_or(f64::INFINITY, f64::abs),
     };
     // whether `t` beats `trials[reference]` (and ships enough); sets t.feasible
@@ -457,7 +457,7 @@ pub(crate) fn tune_pm_cached(
                 if by_seed { seed_gap(&t.runs, target_by_seed).0 >= 0.0 } else { shipped_mean(&t.runs) >= target };
             let least = score(&trials[reference]);
             let most = match objective {
-                Objective::Worth(_) => least - min_gain * size(&trials[reference].runs),
+                Objective::Worth(_) | Objective::WorthLead(_) => least - min_gain * size(&trials[reference].runs),
                 _ => least * (1.0 - min_gain.copysign(least)),
             };
             t.feasible && score(t) < most

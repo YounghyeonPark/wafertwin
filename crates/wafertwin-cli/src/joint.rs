@@ -37,6 +37,8 @@ pub struct JointTuning {
     /// lots lost are priced, so `max_loss` and the target do not bound them.
     /// The runs already made are not repeated.
     pub worths: Vec<f64>,
+    /// The hours of `worths` are lead time ([`Objective::WorthLead`]).
+    pub worths_lead: bool,
 }
 
 impl Default for JointTuning {
@@ -48,6 +50,7 @@ impl Default for JointTuning {
             confirm_seeds: 0,
             baseline_seeds: 0,
             worths: Vec::new(),
+            worths_lead: false,
         }
     }
 }
@@ -162,7 +165,7 @@ pub fn tune_joint(
     tuning: &JointTuning,
     progress: &mut dyn FnMut(JointTrial<'_>),
 ) -> Result<JointTuned, BoxError> {
-    let JointTuning { pm, release, rounds, confirm_seeds, baseline_seeds, worths } = tuning;
+    let JointTuning { pm, release, rounds, confirm_seeds, baseline_seeds, worths, worths_lead: _ } = tuning;
     if *rounds == 0 {
         return Err("the joint search needs at least one round".into());
     }

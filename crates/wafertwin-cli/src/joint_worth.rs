@@ -9,8 +9,7 @@ use std::path::Path;
 use wafertwin_core::{EquipmentType, ReleaseControl, Scenario};
 
 use super::{
-    BoxError, Control, JointTrial, JointTuning, Objective, Options, Run, SetGain, Setup, paired_difference,
-    release_trial, runs_of, setup,
+    BoxError, Control, JointTrial, JointTuning, Objective, Options, Run, SetGain, Setup, release_trial, runs_of, setup,
 };
 use crate::pm::tune_pm_cached;
 
@@ -19,7 +18,9 @@ use crate::pm::tune_pm_cached;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct JointWorth {
-    /// Lots an hour of mean cycle time is worth.
+    /// Lots an hour of mean cycle time ([`JointTuning::worths_lead`]: lead
+    /// time) is worth. A limit cuts the cycle time by holding lots back, which
+    /// only the lead time shows.
     pub worth: f64,
     /// The equipment types that differ from the spec's (id -> type).
     pub equipment: BTreeMap<String, EquipmentType>,
@@ -30,16 +31,10 @@ pub struct JointWorth {
     pub gain: SetGain,
     /// That in lots, an hour at its worth: the mean and its 95 % half-width.
     pub value: Option<(f64, Option<f64>)>,
-    /// Hours of lead time (planned release to ship) saved, with the 95 %
-    /// half-width: a limit cuts the cycle time by holding lots back, which
-    /// the worth does not see.
-    pub lead_time_saved: Option<(f64, Option<f64>)>,
     /// The gain on [`JointTuning::confirm_seeds`] later seeds.
     pub confirmed: Option<SetGain>,
     /// That in lots.
     pub confirmed_value: Option<(f64, Option<f64>)>,
-    /// The lead time saved on them.
-    pub confirmed_lead_time_saved: Option<(f64, Option<f64>)>,
 }
 
 /// Runs by line and seed, so that no search repeats one.
@@ -174,9 +169,13 @@ impl<'a> Search<'a> {
         Ok(runs.chunks(n as usize).map(<[Run]>::to_vec).collect())
     }
 
+    fn objective(&self, w: f64) -> Objective {
+        Objective::of_worth(w, self.tuning.worths_lead)
+    }
+
     /// What `runs` are worth more than the baseline, an hour at `w` lots.
     fn value(&self, w: f64, runs: &[Run]) -> f64 {
-        Objective::Worth(w).worth(runs, self.baseline).map_or(f64::NEG_INFINITY, |d| d.0)
+        self.objective(w).worth(runs, self.baseline).map_or(f64::NEG_INFINITY, |d| d.0)
     }
 
     /// The point worth most at `w` (the first of equals). One not run on
@@ -310,7 +309,7 @@ impl<'a> Search<'a> {
                     limited(&mut o, self.tuning.release.control, limit);
                     let pm = pm.clone().with(|t| {
                         t.types = types;
-                        t.objective = Objective::Worth(w);
+                        t.objective = self.objective(w);
                         // the worth prices the lots lost
                         t.target_shipped = Some(0.0);
                         t.target_by_seed = Vec::new();
@@ -345,29 +344,25 @@ impl<'a> Search<'a> {
             }
         };
         let mut out: Vec<JointWorth> = Vec::new();
-        let lead = |given: &[Run], with: &[Run]| paired_difference(with, given, |r| r.lead_time_h);
         for (&w, &i) in worths.iter().zip(&chosen) {
             let p = &self.points[i];
             let before = out.last().map_or(self.baseline, |b| b.gain.runs.as_slice());
-            let gain = SetGain::new(self.baseline, before, p.runs.clone());
+            let gain = SetGain::of(self.objective(w), self.baseline, before, p.runs.clone());
             let mut v = JointWorth {
                 worth: w,
                 equipment: p.equipment.clone(),
                 limit: p.limit,
-                value: Objective::Worth(w).worth(&gain.runs, self.baseline),
-                lead_time_saved: lead(self.baseline, &gain.runs),
+                value: self.objective(w).worth(&gain.runs, self.baseline),
                 gain,
                 confirmed: None,
                 confirmed_value: None,
-                confirmed_lead_time_saved: None,
             };
             if let Some((from, given)) = later {
                 // the same point again comes from the cache
                 let runs = self.simulate(&p.equipment, &[p.limit], from, given.len() as u32)?.remove(0);
                 let before = out.last().and_then(|b| b.confirmed.as_ref()).map_or(given, |b| b.runs.as_slice());
-                v.confirmed_value = Objective::Worth(w).worth(&runs, given);
-                v.confirmed_lead_time_saved = lead(given, &runs);
-                v.confirmed = Some(SetGain::new(given, before, runs));
+                v.confirmed_value = self.objective(w).worth(&runs, given);
+                v.confirmed = Some(SetGain::of(self.objective(w), given, before, runs));
             }
             out.push(v);
         }

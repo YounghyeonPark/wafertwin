@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `worth-lead:W` (`improve`, `tune-pm`, `tune-joint --objective`; Rust
+  `Objective::WorthLead`) and `--worths-lead` (`worths_lead` in
+  `ImproveOptions`, `JointTuning` and py): the hours are lead time, from the
+  planned release, which a release limit lengthens while it cuts the cycle
+  time. `SetGain` has the lead time (`lead_time_h`, `more_lead_h`). HVLM: by
+  lead time one answer for W 1 to 30, the limit not binding (README).
 - `tune-joint --worths W,..` (Rust `JointTuning.worths`, `JointTuned.worths`,
   `JointWorth`, `JointTrial::WorthPm`, `WorthRelease`; py `worths=`): the PMs
   and the release limit for each of several worths of an hour, with the lead
@@ -327,7 +333,7 @@ below record schema and project milestones.
   `Improvement.worths`, `WorthPoint`; py `worths=`): the set for each of
   several worths of an hour in one run, the best of all sets built, with the
   worth at which one set is level with the next and its 95 % interval
-  (`SetGain::level_at`, `level_ci95`, `level_settled`). HVLM with scrap 0.1:
+  (`SetGain::level`, `level_ci95`, `level_settled`). HVLM with scrap 0.1:
   two sets for W 1 to 30, level at 4.4 lots an hour (3.6 to 5.2, README).
 - `improve`, `tune-pm`, `tune-joint --objective worth:W` (py `"worth:W"`;
   Rust `Objective::Worth`, which costs `Objective` its `Eq`; `Gain.worth`,

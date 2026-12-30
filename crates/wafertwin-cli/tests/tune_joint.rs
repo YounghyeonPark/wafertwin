@@ -262,7 +262,7 @@ fn each_worth_of_an_hour_gets_its_pms_and_limit() {
         for q in &tuned.worths {
             assert!(value(&q.gain, p.worth) <= value(&p.gain, p.worth) + eps);
         }
-        assert!(p.lead_time_saved.is_some() && p.confirmed_lead_time_saved.is_some());
+        assert!(p.gain.lead_time_h.is_some() && p.confirmed.as_ref().unwrap().lead_time_h.is_some());
         // only what differs from the spec
         assert!(p.equipment.keys().all(|id| id == "ETCH"));
         // a run with them gives the same figures
@@ -280,7 +280,7 @@ fn each_worth_of_an_hour_gets_its_pms_and_limit() {
     for w in tuned.worths.windows(2) {
         let g = &w[1].gain;
         assert!(g.more_h.unwrap() >= 0.0 && g.more_shipped <= 0.0);
-        if let Some(x) = g.level_at() {
+        if let Some(x) = g.level {
             assert!(w[0].worth <= x && x <= w[1].worth, "{x}");
         }
     }
@@ -327,4 +327,58 @@ fn the_limit_for_a_worth_is_as_good_as_a_dense_grid() {
         assert!(found <= best + 1e-6);
         assert!(found >= 0.95 * best, "worth {}: {found} of {best}", p.worth);
     }
+}
+
+#[test]
+fn an_hour_of_lead_time_is_not_bought_by_holding_lots_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = spec(dir.path());
+    let run = |lead: bool| {
+        let tuning = JointTuning::default().with(|t| {
+            t.pm.types = vec!["ETCH".into()];
+            t.pm.factors = vec![2.0];
+            t.pm.seeds = 3;
+            t.release.seeds = 3;
+            t.release.tolerance = 0.2;
+            t.confirm_seeds = 3;
+            t.rounds = 1;
+            (t.worths, t.worths_lead) = (vec![0.1, 1000.0], lead);
+        });
+        tune_joint(&spec, &opts(), &tuning, &mut |_| {}).unwrap()
+    };
+    let (cycle, lead) = (run(false), run(true));
+    let (c, l) = (&cycle.worths[1], &lead.worths[1]);
+    // by cycle time a tight limit, whose lots wait before the line
+    assert!(c.gain.cycle_time_h > l.gain.cycle_time_h);
+    assert!(c.gain.lead_time_h.unwrap() < 0.0, "{:?}", c.gain);
+    // by lead time none that makes the delivery later
+    assert!(l.gain.lead_time_h.unwrap() > 0.0, "{:?}", l.gain);
+    for p in &lead.worths {
+        for (g, v) in [(&p.gain, p.value), (p.confirmed.as_ref().unwrap(), p.confirmed_value)] {
+            let of = g.shipped + p.worth * g.lead_time_h.unwrap();
+            assert!((v.unwrap().0 - of).abs() < 1e-6 * p.worth.max(1.0));
+            if let Some(x) = g.level {
+                assert!((x + g.more_shipped / g.more_lead_h.unwrap()).abs() < 1e-9 * x.max(1.0));
+            }
+        }
+    }
+    // the objective of the PM search alone
+    let objective: Objective = "worth-lead:3".parse().unwrap();
+    assert_eq!(objective, Objective::WorthLead(3.0));
+    assert!("worth-lead:0".parse::<Objective>().unwrap_err().contains("positive number"));
+    assert!("worth-leads:1".parse::<Objective>().is_err());
+    let mut o = opts();
+    o.conwip = Some(12);
+    let by = |objective| {
+        let t = wafertwin_cli::PmTuning::default().with(|t| {
+            (t.types, t.factors, t.seeds, t.objective) = (vec!["ETCH".into()], vec![0.5, 2.0], 3, objective);
+            t.max_loss = 0.9;
+        });
+        tune_pm(&spec, &o, &t, &mut |_| {}).unwrap()
+    };
+    let value = |t: &wafertwin_cli::PmTrial| {
+        t.runs.iter().map(|r| r.shipped as f64 - 3.0 * r.lead_time_h.unwrap()).sum::<f64>() / 3.0
+    };
+    let found = by(objective);
+    assert!(found.trials.iter().all(|t| value(t) <= value(&found.best) + 1e-9));
 }
