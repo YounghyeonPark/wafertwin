@@ -1807,15 +1807,26 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     tg = {p.tool_id: p.tool_group for p in line.placements}
     wears = {"failure_dist": "weibull", "weibull_shape": 3.0, "mtbf_h": 60.0, "mttr_h": 1.0}
     worn = {"major_failure": MajorFailure(probability=1.0, mttr_h=20.0, from_age_h=70.0)}
-    found = {}
+    found, fits = {}, {}
     for name, extra in (("plain", {}), ("worn", worn)):
         eq = dict(fab.equipment)
         eq["ETCH"] = eq["ETCH"].model_copy(update=wears | extra)
         events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 120), rails, eq)
-        found[name] = next(f for f in analytics.fit_failures(events, tg) if f.key == "ETCH").repair_age
+        fits[name] = next(f for f in analytics.fit_failures(events, tg) if f.key == "ETCH")
+        found[name] = fits[name].repair_age
     assert found["worn"].p < 0.001 < found["plain"].p
     assert found["worn"].older_h > 5 * found["worn"].younger_h
     assert found["worn"].repairs >= 8 and found["worn"].oldest_h > found["worn"].split_h
+    # the same repairs as a simulator input
+    major = fits["worn"].repairs.major
+    assert major.from_age_ci95[0] <= 70.0 <= major.from_age_ci95[1]
+    assert fits["plain"].repairs.major is None
+    back = analytics.apply_fit(fab.equipment["ETCH"], fits["worn"])
+    assert back.major_failure == MajorFailure(
+        probability=major.probability, mttr_h=major.mttr_h, from_age_h=major.from_age_h
+    )
+    assert back.mttr_h == fits["worn"].repairs.mttr_h == pytest.approx(1.0, rel=0.3)
+    assert analytics.apply_fit(back, fits["plain"]).major_failure is None
 
 
 def test_failures_scrap_the_lots_they_hit(fab, run2):

@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `FailureFit.repairs` (`RepairFit`, `MajorFit`; Rust, py, `wafertwin fit`):
+  the repair times' distribution and the failures that damage the tool among
+  them: probability, repair hours, the age they start at. `apply_fit` (Rust,
+  py) and `wafertwin fit --spec SPEC --equipment-out EQ.json` turn a fit into
+  the simulator's equipment types. HVLM logs of 360 days: damage found in 32
+  of 32 fits, its start age in 16 of 16; its cost stays uncertain (README).
 - `tune-pm` and `tune-joint --max-stretch X` (Rust `PmTuning.max_stretch`; py
   `max_stretch=`): no PM interval longer than X times the spec's, over all
   rounds; longer factors and 0 are tried at X. HVLM's planar PMs: x 1.25

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Criterion, DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, SelectOptions,
-    down_times, fit_failures_with, plan_pm, select_failure_models_with,
+    apply_fit, down_times, fit_failures_with, plan_pm, select_failure_models_with,
 };
-use wafertwin_core::SimEvent;
+use wafertwin_core::{EquipmentType, SimEvent};
 
 use super::BoxError;
 
@@ -181,6 +181,23 @@ pub fn fit_events(
     let (lo, hi) = events.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), e| (a.min(e.t), b.max(e.t)));
     let span_h = if events.is_empty() { 0.0 } else { (hi - lo) / 60.0 };
     Ok(Fitted { events: events.len(), span_h, keys })
+}
+
+/// The equipment types of the fab spec `spec` that `fitted` has a key for
+/// (keys are equipment type ids), failing and repaired as fitted
+/// ([`apply_fit`] with the ageing test's level `alpha`): what
+/// [`crate::Options::equipment`] takes. An error when no key is a type.
+pub fn fitted_equipment(spec: &Path, fitted: &Fitted, alpha: f64) -> Result<BTreeMap<String, EquipmentType>, BoxError> {
+    let types = wafertwin_ingest::load(spec, None, &crate::registry())?.equipment;
+    let out: BTreeMap<String, EquipmentType> = fitted
+        .keys
+        .iter()
+        .filter_map(|k| Some((k.fit.key.clone(), apply_fit(types.get(&k.fit.key)?, &k.fit, alpha))))
+        .collect();
+    if out.is_empty() {
+        return Err("no key of the events is an equipment type of the spec (map tool ids to type ids)".into());
+    }
+    Ok(out)
 }
 
 /// The events of `path`: a `.parquet` file, a JSONL file, or a run's

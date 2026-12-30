@@ -3037,6 +3037,54 @@ Reliability and sensors are part of each equipment type in the fab spec:
   nothing at all about tools older than the oldest failure seen
   (`oldest_h`, here 136 to 206 h): longer PM intervals go past it.
 
+  The same repairs give the simulator's model of them (`FailureFit.repairs`,
+  `RepairFit`): lognormal or exponential, of one kind or with a second one
+  at least three times as long, chosen by BIC. The second kind are the
+  failures that damage the tool: their probability and mean repair with 95 %
+  intervals, and the age they start at, where damage at any age is clearly
+  less likely (`major`, `MajorFit`). `--spec SPEC --equipment-out EQ.json`
+  writes the spec's equipment types failing and repaired as fitted (keys =
+  type ids; Python `analytics.apply_fit(equipment, fit)`), for `--equipment`
+  of the other commands:
+
+  ```bash
+  wafertwin fit log.parquet --key-of types.json --spec fab.json --equipment-out seen.json
+  wafertwin break-even fab.json --equipment seen.json --types Planar_FE_77
+  ```
+
+  Read back from HVLM logs, seeds 200-207, both planar types (16 fits a
+  row), a repair of 2 weeks after a major failure:
+
+  | put in | log | found | probability / repair in their intervals | start age given | 120 h in its interval |
+  | --- | --- | --- | --- | --- | --- |
+  | none | 180, 360 days | 0, 0 | | | |
+  | 10 % at random | 180 days | 15 | 15 / 14 | 0 | |
+  | 10 % at random | 360 days | 16 | 14 / 15 | 1 (wrongly) | |
+  | 28 % past 120 h | 180 days | 15 | 13 / 12 | 14 | 14 |
+  | 28 % past 120 h | 360 days | 16 | 16 / 15 | 16 | 16 |
+
+  In the other 103 groups it found a second kind once in 4,944 fits. The
+  start age is the best known (within 10 h over 360 days), the mean repair
+  the least: from two to six major failures 180 days gave 58 to 1,111 h
+  instead of 336. That decides what the simulator says next. With the types read
+  from each 360-day log in place of the true ones, 360 days, seeds 300-309,
+  lots of dropping the two types' PMs:
+
+  | put in | true model | from the 8 logs, mean (least to most) | same sign |
+  | --- | --- | --- | --- |
+  | 10 % at random | +486 +/- 498 | +227 (-224 to +753) | 5 of 8 |
+  | 28 % past 120 h | -751 +/- 1,085 | -284 (-1,543 to +254) | 6 of 8 |
+  | 28 % past 120 h, 180-day logs | -751 +/- 1,085 | -252 (-2,512 to +547) | 4 of 8 |
+
+  The added major failures come out right (+22 to +31 a run from the 360-day
+  logs, +27 true), the lots they cost do not: a handful of long repairs does
+  not fix their mean. From half a year two of the eight logs even said
+  clearly that dropping the PMs pays. So one log answers whether there is
+  damage and from what age, not yet what it costs: run the decision at both
+  ends of `mttr_ci95` too, or put in the repair hours the maintenance crew
+  knows. Repairs still running at the log's end are left out, which misses
+  long ones in a short log.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

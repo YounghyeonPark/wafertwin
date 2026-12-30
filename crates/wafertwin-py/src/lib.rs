@@ -1010,6 +1010,16 @@ fn plan_pm(
     Ok(to_json(&py.detach(|| wafertwin_analytics::plan_pm(&fit, &options))))
 }
 
+/// An equipment type (JSON) failing and repaired as a failure fit (JSON)
+/// found it (`wafertwin_analytics::apply_fit`). Returns JSON.
+#[pyfunction]
+#[pyo3(signature = (equipment_, fit, alpha=0.05))]
+fn apply_fit(equipment_: &str, fit: &str, alpha: f64) -> PyResult<String> {
+    let eq: EquipmentType = wafertwin_core::from_json(equipment_).map_err(|e| err("equipment", e))?;
+    let fit: wafertwin_analytics::FailureFit = serde_json::from_str(fit).map_err(|e| err("fit", e))?;
+    Ok(to_json(&wafertwin_analytics::apply_fit(&eq, &fit, alpha)))
+}
+
 /// Each product's flow allowance in minutes (due = release + allowance), as
 /// the simulator computes it. Returns a JSON object product -> minutes.
 #[pyfunction]
@@ -2191,6 +2201,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
     m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
+    m.add_function(wrap_pyfunction!(apply_fit, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
     m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;

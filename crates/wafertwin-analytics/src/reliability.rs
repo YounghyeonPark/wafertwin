@@ -23,9 +23,10 @@ use wafertwin_numeric::math::{erfc, exp, expm1, ln, pow};
 use wafertwin_numeric::{PyRandom, py_round};
 
 use crate::AnalyticsError;
+use crate::repairs::{RepairFit, fit_repairs};
 
 /// Half the 95 % quantile of chi-square with one degree of freedom.
-const CHI2_HALF: f64 = 1.920_729_410_347_062;
+pub(crate) const CHI2_HALF: f64 = 1.920_729_410_347_062;
 /// The shapes searched.
 const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
 /// Grid steps over restoration 0..=1 before the refinement.
@@ -121,6 +122,10 @@ pub struct FailureFit {
     /// more repairs.
     #[serde(default)]
     pub repair_age: Option<RepairAge>,
+    /// The repair times, and the failures that damage the tool among them;
+    /// with 8 or more repairs.
+    #[serde(default)]
+    pub repairs: Option<RepairFit>,
 }
 
 /// The repairs of one key against the tool's age at the failure (its
@@ -450,6 +455,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         log_likelihood: None,
         ageing_p: None,
         repair_age: None,
+        repairs: None,
     };
     if failures < 2 {
         return out;
@@ -499,7 +505,11 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         out.restoration = Some(py_round(r, 3));
         out.restoration_ci95 = Some([py_round(bound(r, 0.0, inside), 3), py_round(bound(r, 1.0, inside), 3)]);
     }
-    out.repair_age = repair_age(&k.stretches, r);
+    let mut seen: Vec<(f64, f64)> =
+        k.stretches.iter().flat_map(|t| ages(t, r)).filter_map(|(age, s)| Some((age, s.repair_h?))).collect();
+    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.repair_age = repair_age(&seen);
+    out.repairs = fit_repairs(&seen);
     out
 }
 
@@ -512,15 +522,13 @@ fn ages(tool: &[Stretch], r: f64) -> impl Iterator<Item = (f64, &Stretch)> {
     })
 }
 
-/// [`RepairAge`] at restoration `r`; `None` with fewer than [`LEAST_REPAIRS`].
-fn repair_age(tools: &[Vec<Stretch>], r: f64) -> Option<RepairAge> {
-    let mut seen: Vec<(f64, f64)> =
-        tools.iter().flat_map(|t| ages(t, r)).filter_map(|(age, s)| Some((age, s.repair_h?))).collect();
+/// [`RepairAge`] of the repairs `(age, hours)`, in order of age; `None` with
+/// fewer than [`LEAST_REPAIRS`].
+fn repair_age(seen: &[(f64, f64)]) -> Option<RepairAge> {
     let n = seen.len();
     if n < LEAST_REPAIRS {
         return None;
     }
-    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
     // ranks about their mean, equal ages sharing theirs
     let mut rank = vec![0.0; n];
     let mut i = 0;
@@ -588,7 +596,7 @@ fn golden(mut lo: f64, mut hi: f64, iterations: usize, f: impl Fn(f64) -> f64) -
 
 /// The interval's end between `from` (inside) and `limit`: `limit` when it
 /// is inside, else where `inside` turns false, by bisection.
-fn bound(from: f64, limit: f64, inside: impl Fn(f64) -> bool) -> f64 {
+pub(crate) fn bound(from: f64, limit: f64, inside: impl Fn(f64) -> bool) -> f64 {
     if inside(limit) {
         return limit;
     }

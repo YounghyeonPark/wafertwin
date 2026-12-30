@@ -1,0 +1,333 @@
+//! Repair times fitted to an event stream: one usual kind of repair, or a
+//! second, much longer one after failures that damage the tool, as the
+//! simulator's `EquipmentType::major_failure`.
+//!
+//! The repairs of a key are lognormal or exponential. With major ones they
+//! are a mixture of two such distributions with the same coefficient of
+//! variation; the Bayesian information criterion chooses among the four. The
+//! age from which failures can be major ones comes last: the likelihood of
+//! each age, the two kinds of repair staying as fitted.
+
+use serde::{Deserialize, Serialize};
+use wafertwin_core::{EquipmentType, FailureDist, MajorFailure, RepairDist};
+use wafertwin_numeric::math::{exp, ln, pow};
+use wafertwin_numeric::{gamma, py_round};
+
+use crate::FailureFit;
+use crate::reliability::{CHI2_HALF, bound};
+
+/// Repairs it takes at least.
+const LEAST_REPAIRS: usize = 8;
+/// Major repairs are at least this many times as long as the usual ones.
+const LEAST_RATIO: f64 = 3.0;
+/// Major repairs seen (expected number) at least.
+const LEAST_MAJOR: f64 = 1.5;
+/// Least standard deviation of the log repair hours: below it they are fixed.
+const LEAST_SIGMA: f64 = 0.01;
+/// Ages tried at most as the start of the major failures.
+const MOST_AGES: usize = 400;
+/// The start age is kept when its [`MajorFit::from_age_p`] is below this.
+const AGE_ALPHA: f64 = 0.05;
+
+/// The repair times of one key ([`FailureFit::repairs`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RepairFit {
+    /// Their distribution, the major repairs' too.
+    pub dist: RepairDist,
+    /// Mean hours of a repair, without the major ones.
+    pub mttr_h: f64,
+    /// Coefficient of variation, the major repairs' too.
+    pub cv: f64,
+    /// The major failures; `None` when one kind of repair explains the hours.
+    pub major: Option<MajorFit>,
+}
+
+/// Failures that damage the tool, as `EquipmentType::major_failure` has them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct MajorFit {
+    /// Major failures seen (their expected number).
+    pub failures: f64,
+    /// Probability that a failure at or past `from_age_h` is a major one.
+    pub probability: f64,
+    /// Its 95 % profile-likelihood interval.
+    pub probability_ci95: [f64; 2],
+    /// Mean hours of a major repair.
+    pub mttr_h: f64,
+    /// Its 95 % interval.
+    pub mttr_ci95: [f64; 2],
+    /// Age of the tool from which failures are major ones, hours; 0 when the
+    /// failures do not show one (`from_age_p` of 0.05 or more).
+    pub from_age_h: f64,
+    /// Its 95 % interval (from the likelihood of each age, all ages alike
+    /// before the data); with a `from_age_h`. It takes the ages as they are:
+    /// the PMs' restoration, where fitted, moves them all, and that
+    /// uncertainty is not in it.
+    pub from_age_ci95: Option<[f64; 2]>,
+    /// How well damage at random (from age 0) explains that the younger
+    /// failures were no major ones: its likelihood relative to the best
+    /// start age's, about the p-value of a start age.
+    pub from_age_p: f64,
+}
+
+/// Two kinds of repair; `log`: lognormal with means `m` of the log hours.
+#[derive(Clone, Copy)]
+struct Kinds {
+    log: bool,
+    m: [f64; 2],
+    sigma: f64,
+    p: f64,
+    ll: f64,
+}
+
+impl Kinds {
+    /// Log density of `h` hours after repair kind `k`, but for a term both kinds share.
+    fn ld(&self, h: f64, k: usize) -> f64 {
+        if self.log {
+            let z = (ln(h) - self.m[k]) / self.sigma;
+            -0.5 * z * z
+        } else {
+            -h / self.m[k] - ln(self.m[k])
+        }
+    }
+
+    fn mean(&self, k: usize) -> f64 {
+        if self.log { exp(self.m[k] + 0.5 * self.sigma * self.sigma) } else { self.m[k] }
+    }
+
+    fn cv(&self) -> f64 {
+        if self.log { (exp(self.sigma * self.sigma) - 1.0).sqrt() } else { 1.0 }
+    }
+}
+
+/// Density ratio of a major repair to a usual one (capped: products stay finite).
+fn ratio(k: &Kinds, h: f64) -> f64 {
+    exp((k.ld(h, 1) - k.ld(h, 0)).min(600.0))
+}
+
+/// The most likely kinds given each repair's chance `z` of being a major one.
+fn kinds(log: bool, hours: &[f64], z: &[f64], old: &[bool]) -> Kinds {
+    let n = hours.len() as f64;
+    let major = z.iter().sum::<f64>();
+    let x = |h: f64| if log { ln(h) } else { h };
+    let mut m = [0.0; 2];
+    for (&h, &z) in hours.iter().zip(z) {
+        m[0] += (1.0 - z) * x(h);
+        m[1] += z * x(h);
+    }
+    m[0] /= (n - major).max(1e-300);
+    m[1] /= major.max(1e-300);
+    let mut sigma = 0.0;
+    if log {
+        for (&h, &z) in hours.iter().zip(z) {
+            sigma += (1.0 - z) * pow(x(h) - m[0], 2.0) + z * pow(x(h) - m[1], 2.0);
+        }
+        sigma = (sigma / n).sqrt().max(LEAST_SIGMA);
+    }
+    let p = major / old.iter().filter(|&&o| o).count().max(1) as f64;
+    Kinds { log, m, sigma, p: p.min(1.0), ll: f64::NEG_INFINITY }
+}
+
+/// Chances of being a major repair, and the log-likelihood.
+fn chances(k: &Kinds, hours: &[f64], old: &[bool], z: &mut [f64]) -> f64 {
+    let mut ll = 0.0;
+    for i in 0..hours.len() {
+        let h = hours[i];
+        // the density's terms that both kinds share
+        if k.log {
+            ll -= ln(h * k.sigma) + 0.5 * ln(2.0 * std::f64::consts::PI);
+        }
+        ll += k.ld(h, 0);
+        z[i] = 0.0;
+        if old[i] {
+            let w = k.p * ratio(k, h);
+            let all = 1.0 - k.p + w;
+            z[i] = w / all;
+            ll += ln(all.max(1e-300));
+        }
+    }
+    ll
+}
+
+/// Expectation-maximisation from the chances `z`.
+fn climb(log: bool, hours: &[f64], old: &[bool], mut z: Vec<f64>) -> Kinds {
+    let mut last = f64::NEG_INFINITY;
+    let mut k = kinds(log, hours, &z, old);
+    for _ in 0..300 {
+        k.ll = chances(&k, hours, old, &mut z);
+        if k.ll - last < 1e-8 {
+            break;
+        }
+        last = k.ll;
+        let ll = k.ll;
+        k = Kinds { ll, ..kinds(log, hours, &z, old) };
+    }
+    k.ll = chances(&k, hours, old, &mut z);
+    k
+}
+
+/// The best two kinds, major repairs being possible where `old`; `None`
+/// when the longer kind is not a minority several times as long.
+fn two_kinds(log: bool, hours: &[f64], old: &[bool]) -> Option<Kinds> {
+    let n = hours.len();
+    let mut order: Vec<usize> = (0..n).filter(|&i| old[i]).collect();
+    order.sort_by(|&a, &b| hours[b].total_cmp(&hours[a]));
+    [0.02, 0.05, 0.1, 0.2, 0.4]
+        .iter()
+        .map(|q| {
+            let mut z = vec![0.0; n];
+            let top = ((q * n as f64).ceil() as usize).max(2).min(order.len());
+            order[..top].iter().for_each(|&i| z[i] = 1.0);
+            climb(log, hours, old, z)
+        })
+        .filter(|k| {
+            let major = k.p * old.iter().filter(|&&o| o).count() as f64;
+            k.mean(1) >= LEAST_RATIO * k.mean(0) && major >= LEAST_MAJOR && major < 0.5 * n as f64
+        })
+        .max_by(|a, b| a.ll.total_cmp(&b.ll))
+}
+
+/// The most likely probability given the density ratios `w`, and the
+/// log-likelihood's part that depends on it.
+fn best_p(w: &[f64]) -> (f64, f64) {
+    let slope = |p: f64| w.iter().map(|w| (w - 1.0) / (1.0 + p * (w - 1.0))).sum::<f64>();
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..40 {
+        let m = 0.5 * (lo + hi);
+        if slope(m) > 0.0 { lo = m } else { hi = m }
+    }
+    let p = 0.5 * (lo + hi);
+    (p, part(w, p))
+}
+
+fn part(w: &[f64], p: f64) -> f64 {
+    w.iter().map(|w| ln((1.0 + p * (w - 1.0)).max(1e-300))).sum()
+}
+
+/// The start age: its mean and 95 % interval over the likelihood of each
+/// age, and the likelihood of age 0 relative to the best. `seen` in order of age.
+fn start_age(k: &Kinds, seen: &[(f64, f64)]) -> (f64, [f64; 2], f64) {
+    let w: Vec<f64> = seen.iter().map(|s| ratio(k, s.1)).collect();
+    let step = seen.len().div_ceil(MOST_AGES);
+    // failures from `i` on can be major ones: a start in (age before, age of i]
+    let mut spans: Vec<(f64, f64, f64)> = Vec::new();
+    let mut from = 0.0;
+    for i in (0..seen.len()).step_by(step) {
+        if i == 0 || seen[i].0 > from {
+            spans.push((from, seen[i].0, best_p(&w[i..]).1));
+            from = seen[i].0;
+        }
+    }
+    let best = spans.iter().map(|s| s.2).fold(f64::NEG_INFINITY, f64::max);
+    let mass = |s: &(f64, f64, f64)| (s.1 - s.0) * exp(s.2 - best);
+    let total = spans.iter().map(mass).sum::<f64>();
+    let mean = spans.iter().map(|s| mass(s) * 0.5 * (s.0 + s.1)).sum::<f64>() / total;
+    let at = |q: f64| {
+        let mut left = q * total;
+        for s in &spans {
+            if left <= mass(s) && mass(s) > 0.0 {
+                return s.0 + (s.1 - s.0) * left / mass(s);
+            }
+            left -= mass(s);
+        }
+        from
+    };
+    (mean, [at(0.025), at(0.975)], exp(spans[0].2 - best))
+}
+
+/// The repairs of one key, `(age, hours)` in order of age.
+pub(crate) fn fit_repairs(seen: &[(f64, f64)]) -> Option<RepairFit> {
+    let seen: Vec<(f64, f64)> = seen.iter().copied().filter(|s| s.1 > 0.0).collect();
+    let n = seen.len();
+    if n < LEAST_REPAIRS {
+        return None;
+    }
+    let hours: Vec<f64> = seen.iter().map(|s| s.1).collect();
+    let mut old = vec![true; n];
+    let mut best: Option<(f64, Kinds)> = None;
+    for log in [true, false] {
+        let one = Kinds { p: 0.0, ..climb(log, &hours, &vec![false; n], vec![0.0; n]) };
+        let shape = f64::from(u8::from(log));
+        for (k, parameters) in [(Some(one), 1.0 + shape), (two_kinds(log, &hours, &old), 3.0 + shape)] {
+            let Some(k) = k else { continue };
+            let bic = parameters * ln(n as f64) - 2.0 * k.ll;
+            if best.as_ref().is_none_or(|b| bic < b.0) {
+                best = Some((bic, k));
+            }
+        }
+    }
+    let (_, mut k) = best?;
+    let mut major = None;
+    if k.p > 0.0 {
+        let (mean, ci, p0) = start_age(&k, &seen);
+        let aged = p0 < AGE_ALPHA;
+        if aged {
+            old = seen.iter().map(|s| s.0 >= mean).collect();
+            k = two_kinds(k.log, &hours, &old).unwrap_or(k);
+        }
+        let w: Vec<f64> = hours.iter().zip(&old).filter(|x| *x.1).map(|x| ratio(&k, *x.0)).collect();
+        let (p, top) = best_p(&w);
+        let inside = |p: f64| part(&w, p) >= top - CHI2_HALF;
+        let failures = p * w.len() as f64;
+        let off = exp(1.96 * if k.log { k.sigma } else { 1.0 } / failures.sqrt());
+        major = Some(MajorFit {
+            failures: py_round(failures, 1),
+            probability: py_round(p, 4).max(1e-4),
+            probability_ci95: [py_round(bound(p, 0.0, inside), 4), py_round(bound(p, 1.0, inside), 4)],
+            mttr_h: py_round(k.mean(1), 2),
+            mttr_ci95: [py_round(k.mean(1) / off, 2), py_round(k.mean(1) * off, 2)],
+            from_age_h: if aged { py_round(mean, 1) } else { 0.0 },
+            from_age_ci95: aged.then(|| ci.map(|a| py_round(a, 1))),
+            from_age_p: py_round(p0, 6),
+        });
+    }
+    let fixed = k.log && k.sigma <= LEAST_SIGMA;
+    let dist = match (fixed, k.log) {
+        (true, _) => RepairDist::Fixed,
+        (_, true) => RepairDist::Lognormal,
+        _ => RepairDist::Exponential,
+    };
+    Some(RepairFit { dist, mttr_h: py_round(k.mean(0), 3), cv: if fixed { 0.0 } else { py_round(k.cv(), 3) }, major })
+}
+
+/// `eq` failing and repaired as `fit` found it, for the simulator.
+///
+/// Its failures: Weibull with the fitted shape and scale, every PM plan
+/// restoring the fitted restoration, when the tools age (`ageing_p` below
+/// `alpha`); else random ones at the rate seen, the plans as they are. Its
+/// repairs, with 8 or more seen: distribution, mean and coefficient of
+/// variation, and `major_failure` (none when none was found). What was not
+/// fitted stays as in `eq`.
+pub fn apply_fit(eq: &EquipmentType, fit: &FailureFit, alpha: f64) -> EquipmentType {
+    let mut out = eq.clone();
+    match (fit.shape, fit.scale_h, fit.ageing_p) {
+        (Some(k), Some(scale), Some(p)) if p < alpha => {
+            out.failure_dist = FailureDist::Weibull;
+            out.weibull_shape = k;
+            out.mtbf_h = Some(py_round(scale * gamma(1.0 + 1.0 / k), 3));
+            if let Some(r) = fit.restoration {
+                for m in &mut out.pm {
+                    m.as_good_as_new = false;
+                    m.restoration = (r > 0.0).then_some(r);
+                }
+            }
+        }
+        _ if fit.failures > 0 && fit.exposure_h > 0.0 => {
+            out.failure_dist = FailureDist::Exponential;
+            out.mtbf_h = Some(py_round(fit.exposure_h / fit.failures as f64, 3));
+        }
+        _ => {}
+    }
+    if let Some(r) = &fit.repairs {
+        out.repair_dist = r.dist;
+        out.mttr_h = Some(r.mttr_h);
+        out.repair_cv = r.cv;
+        out.major_failure = r.major.as_ref().map(|m| {
+            let mut v = MajorFailure::new(m.probability, m.mttr_h);
+            v.from_age_h = m.from_age_h;
+            v
+        });
+    }
+    out
+}

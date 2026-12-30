@@ -33,7 +33,8 @@
 //! [--base T=L+T=L] [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
-//! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]`
+//! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
+//! [--spec SPEC --equipment-out EQUIPMENT.json]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -370,6 +371,7 @@ at the end, with the differences from the line as given (paired by seed,
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
+                            [--spec SPEC --equipment-out EQUIPMENT.json]
 
 Fits a Weibull failure model with imperfect PM per tool group to an event
 file (events.parquet, events.jsonl or a run's output folder): shape, scale,
@@ -389,8 +391,12 @@ With 8 or more repairs it compares those of the younger half of the failures
 (hours of age since the tool was as good as new) with the older half's and
 tests whether they take longer with age, as damage by wear does: plans and
 break-even take one mean repair time and then undervalue the PMs. It can say
-nothing about tools older than the oldest failure seen.
---out writes the fits and plans as JSON.
+nothing about tools older than the oldest failure seen. From the same repairs
+it fits their distribution and, where a few take several times as long, the
+failures that damage the tool: probability, repair hours and the age they
+start at (0: at any age). --out writes the fits and plans as JSON;
+--equipment-out writes the equipment types of SPEC failing and repaired as
+fitted (keys = type ids), for the option --equipment of the other commands.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -1293,6 +1299,7 @@ fn load_curve(args: &[String]) -> ExitCode {
 fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
     let (mut events, mut key_of, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
     let mut criterion = false;
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
@@ -1341,6 +1348,8 @@ fn fit(args: &[String]) -> ExitCode {
                     criterion = true;
                 }
                 "--out" => out = Some(PathBuf::from(v()?)),
+                "--spec" => spec = Some(PathBuf::from(v()?)),
+                "--equipment-out" => equipment_out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
                 s if events.is_none() => events = Some(PathBuf::from(s)),
@@ -1349,6 +1358,9 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
+        }
+        if spec.is_some() != equipment_out.is_some() {
+            return Err("--spec and --equipment-out go together".into());
         }
         if run.select && (run.fit.restoration.is_some() || run.fit.pm_clock != wafertwin_analytics::PmClock::Stops) {
             return Err("--select chooses the PM clock and restoration: not with --pm-clock or --restoration".into());
@@ -1438,6 +1450,22 @@ fn fit(args: &[String]) -> ExitCode {
                 "", r.younger_h, r.split_h, r.older_h, r.oldest_h, r.p
             );
         }
+        if let Some((r, m)) = f.repairs.as_ref().and_then(|r| Some((r, r.major.as_ref()?))) {
+            let from = m
+                .from_age_ci95
+                .map_or("at any age".into(), |[a, b]| format!("from {:.0} h of age [{a:.0}, {b:.0}]", m.from_age_h));
+            let ([pa, pb], [ha, hb]) = (m.probability_ci95, m.mttr_ci95);
+            println!(
+                "{:>24} about {:.0} major failures: {:.1} % [{:.1}, {:.1}] {from}, repair {:.0} h [{ha:.0}, {hb:.0}], else {:.1} h",
+                "",
+                m.failures,
+                100.0 * m.probability,
+                100.0 * pa,
+                100.0 * pb,
+                m.mttr_h,
+                r.mttr_h
+            );
+        }
     }
     if let Some(p) = out {
         let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");
@@ -1446,6 +1474,20 @@ fn fit(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         println!("wrote {}", p.display());
+    }
+    if let (Some(spec), Some(p)) = (spec, equipment_out) {
+        let written = wafertwin_cli::fitted_equipment(&spec, &fitted, run.alpha).and_then(|eq| {
+            let text = serde_json::to_string_pretty(&eq)?;
+            std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
+            Ok(eq.len())
+        });
+        match written {
+            Ok(n) => println!("wrote {} ({n} equipment types)", p.display()),
+            Err(e) => {
+                eprintln!("wafertwin: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
     ExitCode::SUCCESS
 }

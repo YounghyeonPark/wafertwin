@@ -1084,7 +1084,20 @@ for the rest.
    the joint search and per worth) (tests `tune_pm.rs` a_bound_keeps_*,
    `tune_joint.rs` the_bound_on_*). HVLM planar pair 360 d, 10 seeds, lots
    without majors | past 120 h, 2 weeks: x1.25 +194 | -370, x1.5 +216 | -492,
-   x2 +255 | -545, none +315 | -1,080. HVLM studies
+   x2 +255 | -545, none +315 | -1,080. Major failures from a log done
+   2026-12-31 (no schema change): analytics repairs.rs `fit_repairs`
+   -> `FailureFit.repairs` (`RepairFit` dist, mttr_h, cv, major;
+   `MajorFit`): EM on lognormal / exponential x one / two kinds (common
+   sigma; ratio >= 3, >= 1.5 seen, a minority), BIC; start age last, kinds
+   fixed: likelihood-weighted mean (removes the bias of the youngest major
+   one), kept when L(0)/L(best) < 0.05 (null: exponential, so about a
+   p-value); intervals given the fitted restoration, which shifts all ages
+   (a CLI test needed it known). `apply_fit(eq, fit, alpha)`,
+   `fitted_equipment`, CLI `fit --spec --equipment-out`, py
+   `analytics.apply_fit` (tests analytics `repairs.rs`, cli `fit.rs`).
+   HVLM, 2 weeks: 360-day logs found 32/32, age 16/16, 1 false of 4,944
+   others; decision by lots from one log same sign 5/8 random, 6/8 wear
+   (180 days 4/8): the mean repair is the weak point. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

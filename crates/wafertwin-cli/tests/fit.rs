@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wafertwin_analytics::PmAdvice;
-use wafertwin_cli::{FitRun, Format, Options, fit_events, read_event_file, run_example};
+use wafertwin_cli::{FitRun, Format, Options, fit_events, fitted_equipment, read_event_file, run_example};
 
 /// The mini fab with ETCH failing by wear-out (Weibull 3) and a 1 h PM every
 /// 48 h that restores half its age.
@@ -132,4 +132,56 @@ fn given_hours_plan_every_group_and_no_plan_plans_none() {
     assert_eq!((restoration_of(&p, &key), restoration_of(&p, &other)), (0.75, 0.5));
     let err = planned(&|r| _ = r.plan_restorations.insert("nowhere".into(), 0.5)).unwrap_err();
     assert!(err.to_string().contains("nowhere"), "{err}");
+}
+
+#[test]
+fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(spec(dir.path())).unwrap()).unwrap();
+    for eq in s["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["major_failure"] = json!({"probability": 0.6, "mttr_h": 40.0, "from_age_h": 40.0});
+        }
+    }
+    let path = dir.path().join("worn.json");
+    std::fs::write(&path, s.to_string()).unwrap();
+    let out = dir.path().join("out");
+    let opts = {
+        let mut v = Options::default();
+        v.horizon_h = 24.0 * 240.0;
+        v.format = Format::Parquet;
+        v.stream = true;
+        v.alarms_apart = true;
+        v.sensor_period_min = 1440.0;
+        v.scene_hours = Some(1.0);
+        v
+    };
+    run_example(&path, &out, &opts).unwrap();
+    // the ages count from the PMs' restoration: known, as a fitted one shifts the start age
+    let run = FitRun::default().with(|r| {
+        r.plan = false;
+        r.fit.restorations.insert("ETCH".into(), 0.5);
+    });
+    let fitted = fit_events(&read_event_file(&out).unwrap(), None, &run).unwrap();
+    let eq = fitted_equipment(&path, &fitted, run.alpha).unwrap();
+    let fit = &fitted.keys.iter().find(|k| k.fit.key == "ETCH").unwrap().fit;
+    let m = fit.repairs.as_ref().unwrap().major.as_ref().unwrap();
+    let within = |[a, b]: [f64; 2], x: f64| a <= x && x <= b;
+    assert!(within(m.probability_ci95, 0.6) && within(m.mttr_ci95, 40.0), "{m:?}");
+    assert!(within(m.from_age_ci95.unwrap(), 40.0), "{m:?}");
+    let etch = &eq["ETCH"];
+    assert_eq!(etch.major_failure.as_ref().unwrap().from_age_h, m.from_age_h);
+    assert!((etch.mtbf_h.unwrap() / 40.0 - 1.0).abs() < 0.15, "{etch:?}");
+    assert_eq!(etch.pm[0].restoration, fit.restoration);
+    assert!(eq.iter().all(|(id, e)| id == "ETCH" || e.major_failure.is_none()), "{eq:?}");
+    // keys that are no equipment types
+    let map = read_event_file(&out)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e.tool_id.clone())
+        .map(|t| (t.to_string(), "x".into()));
+    let other =
+        fit_events(&read_event_file(&out).unwrap(), Some(&map.collect()), &FitRun::default().with(|r| r.plan = false))
+            .unwrap();
+    assert!(fitted_equipment(&path, &other, 0.05).unwrap_err().to_string().contains("equipment type"));
 }

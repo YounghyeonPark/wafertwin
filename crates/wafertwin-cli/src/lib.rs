@@ -66,7 +66,7 @@ pub use downtime::{
     Improvement, Lever, Objective, PriceCase, PriceShare, RefineStep, Refined, SetGain, TrimmedSet, TunedSet,
     WorthPoint, downtime_costs, improve_line, parse_combo,
 };
-pub use fit::{FitRun, Fitted, KeyFit, fit_events, pm_clock_of, read_event_file};
+pub use fit::{FitRun, Fitted, KeyFit, fit_events, fitted_equipment, pm_clock_of, read_event_file};
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use joint_worth::JointWorth;
 pub use keep_up::{KeepUp, KeptUp, RateRun, RateTrial, keep_up};

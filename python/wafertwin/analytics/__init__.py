@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from wafertwin.core import SimEvent, engine
+from wafertwin.core import EquipmentType, SimEvent, engine
 
 
 class GroupKpi(BaseModel):
@@ -224,6 +224,39 @@ class RepairAge(BaseModel):
     relation (random orders of the repair times)."""
 
 
+class MajorFit(BaseModel):
+    """Failures that damage the tool, as ``EquipmentType.major_failure`` has them."""
+
+    failures: float
+    """Major failures seen (their expected number)."""
+    probability: float
+    """Probability that a failure at or past ``from_age_h`` is a major one."""
+    probability_ci95: tuple[float, float]
+    mttr_h: float
+    """Mean hours of a major repair."""
+    mttr_ci95: tuple[float, float]
+    from_age_h: float
+    """Age from which failures are major ones; 0 when the failures do not show one."""
+    from_age_ci95: tuple[float, float] | None
+    from_age_p: float
+    """Likelihood of damage at any age relative to the best start age's
+    (about a p-value of the start age)."""
+
+
+class RepairFit(BaseModel):
+    """The repair times of one key: one usual kind, or a second, much longer
+    one after failures that damage the tool (chosen by BIC)."""
+
+    dist: str
+    """``lognormal``, ``exponential`` or ``fixed``; the major repairs' too."""
+    mttr_h: float
+    """Mean hours of a repair, without the major ones."""
+    cv: float
+    """Coefficient of variation, the major repairs' too."""
+    major: MajorFit | None
+    """``None`` when one kind of repair explains the hours."""
+
+
 class FailureFit(BaseModel):
     """A failure model fitted to the tools of one key: Weibull time to failure
     with imperfect PM by virtual age (Kijima type I), by maximum likelihood.
@@ -257,6 +290,8 @@ class FailureFit(BaseModel):
     too small at shape 1, so pass a known ``restoration`` to test."""
     repair_age: RepairAge | None = None
     """Whether repairs take longer the older the tool failed; with 8 or more repairs."""
+    repairs: RepairFit | None = None
+    """The repair times and the failures that damage the tool; with 8 or more repairs."""
 
 
 def fit_failures(
@@ -429,18 +464,34 @@ def plan_pm(
     return PmPlan.model_validate_json(out)
 
 
+def apply_fit(equipment: EquipmentType, fit: FailureFit, *, alpha: float = 0.05) -> EquipmentType:
+    """``equipment`` failing and repaired as ``fit`` found it, for the simulator.
+
+    Failures: Weibull with the fitted shape and scale and every PM plan
+    restoring the fitted restoration when the tools age (``ageing_p`` below
+    ``alpha``); else random ones at the rate seen, the plans as they are.
+    Repairs (8 or more seen): distribution, mean, coefficient of variation
+    and ``major_failure`` (``None`` when none was found)."""
+    e = engine.get()
+    out = engine.call(e.apply_fit, equipment.model_dump_json(), fit.model_dump_json(), alpha, error=ValueError)
+    return EquipmentType.model_validate_json(out)
+
+
 __all__ = [
     "Delivery",
     "DownTimes",
     "FailureFit",
     "GroupKpi",
     "Kpis",
+    "MajorFit",
     "ModelChoice",
     "PmPlan",
     "ProductDelivery",
     "RepairAge",
+    "RepairFit",
     "SelectedFit",
     "Transport",
+    "apply_fit",
     "compute",
     "down_times",
     "fit_failures",

@@ -32,6 +32,8 @@ use wafertwin_numeric::{py_round, py_sum};
 
 mod reliability;
 pub use reliability::{FailureFit, FitOptions, PmClock, RepairAge, fit_failures, fit_failures_with};
+mod repairs;
+pub use repairs::{MajorFit, RepairFit, apply_fit};
 mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 mod down_times;
