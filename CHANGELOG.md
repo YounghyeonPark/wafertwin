@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `FailureFit.repair_age` (`RepairAge`; Rust, py, `wafertwin fit`): whether
+  repairs take longer the older the tool failed, as damage by wear does:
+  mean repair hours of the younger and older half of the failures and a
+  permutation p-value. HVLM: finds damage past 120 h in 14 of 16 cases,
+  damage at random in 1 of 16 (README).
 - Schema 0.58.0: `EquipmentType.major_failure` (`MajorFailure`
   `probability`, `mttr_h`, `from_age_h`): failures that damage the tool take a
   much longer repair, with `from_age_h` only on a tool that has run so long

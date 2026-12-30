@@ -382,6 +382,11 @@ restoration 0, and plans with the choice. --restoration-of KEY=R
 then compares the two clocks at it, and plans with it. --plan-restoration R
 (all keys) and --plan-restoration-of KEY=R (one, over it) plan a PM that
 restores R instead (default: the known restoration, else the fit's, else 1).
+With 8 or more repairs it compares those of the younger half of the failures
+(hours of age since the tool was as good as new) with the older half's and
+tests whether they take longer with age, as damage by wear does: plans and
+break-even take one mean repair time and then undervalue the PMs. It can say
+nothing about tools older than the oldest failure seen.
 --out writes the fits and plans as JSON.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
@@ -1422,6 +1427,14 @@ fn fit(args: &[String]) -> ExitCode {
             d.pms,
             f2(d.pm_h, 2)
         );
+        if let Some(r) = &f.repair_age {
+            let note =
+                if r.p < run.alpha { "  longer with age: PMs prevent more than the mean repair says" } else { "" };
+            println!(
+                "{:>24} repairs {:.1} h below {:.0} h of age, {:.1} h above (oldest {:.0} h), p {:.4}{note}",
+                "", r.younger_h, r.split_h, r.older_h, r.oldest_h, r.p
+            );
+        }
     }
     if let Some(p) = out {
         let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");

@@ -1068,7 +1068,15 @@ for the rest.
    sim and equipment `tests/major.rs`). HVLM planar pair 360 d, 10 seeds,
    x3/x6 | none, lots: random 10 % 1 week +784 | +933, 2 weeks +396 | +423
    (+/- 348 / 486); past 120 h with as many majors 1 week +241 | +247 (not
-   clear), 2 weeks -861 | -1,080 (clear). HVLM studies
+   clear), 2 weeks -861 | -1,080 (clear). Repairs
+   against age done 2026-12-30 (no schema change): `FailureFit.repair_age`
+   (`RepairAge` repairs, younger_h, older_h, split_h, oldest_h, p; >= 8
+   repairs; reliability.rs `ages` at the fit's restoration, `repair_age`:
+   sum of hours x age rank, 4,999 shuffles of `PyRandom(0)`; hours beat
+   their logs and ranks in power, `Stretch.repair_h`), printed by
+   `wafertwin fit`, in py `FailureFit` (tests
+   `crates/wafertwin-analytics/tests/repair_age.rs`). HVLM 180 d, 8 seeds:
+   p < 0.05 none 0/16, random 1/16, wear 14/16, other groups 5.1 %. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

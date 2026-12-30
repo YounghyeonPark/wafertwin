@@ -1797,6 +1797,22 @@ def test_some_failures_damage_the_tool(fab, run2):
         MajorFailure(probability=0.0, mttr_h=60.0)
 
 
+def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
+    groups, line, rails, _ = run2
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    wears = {"failure_dist": "weibull", "weibull_shape": 3.0, "mtbf_h": 60.0, "mttr_h": 1.0}
+    worn = {"major_failure": MajorFailure(probability=1.0, mttr_h=20.0, from_age_h=70.0)}
+    found = {}
+    for name, extra in (("plain", {}), ("worn", worn)):
+        eq = dict(fab.equipment)
+        eq["ETCH"] = eq["ETCH"].model_copy(update=wears | extra)
+        events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 120), rails, eq)
+        found[name] = next(f for f in analytics.fit_failures(events, tg) if f.key == "ETCH").repair_age
+    assert found["worn"].p < 0.001 < found["plain"].p
+    assert found["worn"].older_h > 5 * found["worn"].younger_h
+    assert found["worn"].repairs >= 8 and found["worn"].oldest_h > found["worn"].split_h
+
+
 def test_failures_scrap_the_lots_they_hit(fab, run2):
     groups, line, rails, _ = run2
     tg = {p.tool_id: p.tool_group for p in line.placements}

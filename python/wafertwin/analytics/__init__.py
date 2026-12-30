@@ -205,6 +205,25 @@ def compute(
     return Kpis.model_validate_json(engine.call(e.kpis, engine.events_js(events), mapping, due, error=KeyError))
 
 
+class RepairAge(BaseModel):
+    """The repairs of one key against the tool's (virtual) age at the failure.
+    Long repairs that come with age are damage by wear, which PMs prevent."""
+
+    repairs: int
+    """Repairs seen to their end."""
+    younger_h: float
+    """Mean repair hours of the younger half of the failures."""
+    older_h: float
+    """Mean repair hours of the older half."""
+    split_h: float
+    """Age from which the older half starts, hours."""
+    oldest_h: float
+    """Highest age at a failure: the data say nothing about older tools."""
+    p: float
+    """One-sided p-value of "older failures take longer to repair" against no
+    relation (random orders of the repair times)."""
+
+
 class FailureFit(BaseModel):
     """A failure model fitted to the tools of one key: Weibull time to failure
     with imperfect PM by virtual age (Kijima type I), by maximum likelihood.
@@ -236,6 +255,8 @@ class FailureFit(BaseModel):
     """One-sided p-value of wear-out (shape > 1) against random failures,
     from the signed root of the likelihood ratio; with a fitted restoration
     too small at shape 1, so pass a known ``restoration`` to test."""
+    repair_age: RepairAge | None = None
+    """Whether repairs take longer the older the tool failed; with 8 or more repairs."""
 
 
 def fit_failures(
@@ -417,6 +438,7 @@ __all__ = [
     "ModelChoice",
     "PmPlan",
     "ProductDelivery",
+    "RepairAge",
     "SelectedFit",
     "Transport",
     "compute",

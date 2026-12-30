@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent};
 use wafertwin_numeric::math::{erfc, exp, expm1, ln, pow};
-use wafertwin_numeric::py_round;
+use wafertwin_numeric::{PyRandom, py_round};
 
 use crate::AnalyticsError;
 
@@ -30,6 +30,10 @@ const CHI2_HALF: f64 = 1.920_729_410_347_062;
 const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
 /// Grid steps over restoration 0..=1 before the refinement.
 const R_GRID: usize = 50;
+/// Shuffles of the repair times in [`RepairAge`]'s test.
+const SHUFFLES: u32 = 4_999;
+/// Repairs it takes at least.
+const LEAST_REPAIRS: usize = 8;
 
 /// What the failure clock does during a PM.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +117,35 @@ pub struct FailureFit {
     /// restoration is not identified there); pass a known one to test.
     #[serde(default)]
     pub ageing_p: Option<f64>,
+    /// Whether the repairs take longer the older the tool failed; with 8 or
+    /// more repairs.
+    #[serde(default)]
+    pub repair_age: Option<RepairAge>,
+}
+
+/// The repairs of one key against the tool's age at the failure (its
+/// virtual age: hours on the failure clock since it was as good as new, a
+/// PM taking the fit's restoration off it). Long repairs that come with
+/// age are damage by wear, which PMs prevent; a mean repair time, as
+/// [`plan_pm`](crate::plan_pm) takes, then undervalues them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RepairAge {
+    /// Repairs seen to their end.
+    pub repairs: usize,
+    /// Mean repair hours of the younger half of the failures.
+    pub younger_h: f64,
+    /// Mean repair hours of the older half (with the middle one).
+    pub older_h: f64,
+    /// Age from which the older half starts, hours.
+    pub split_h: f64,
+    /// Highest age at a failure, hours: the data say nothing about older tools.
+    pub oldest_h: f64,
+    /// One-sided p-value of "older failures take longer to repair" against
+    /// no relation: the share of random orders of the repair times with at
+    /// least as large a sum of repair hours x rank of the age. Hours, not
+    /// their ranks: a few long repairs carry the weight they have.
+    pub p: f64,
 }
 
 /// A stretch of a tool's failure clock.
@@ -124,6 +157,8 @@ struct Stretch {
     restored: u32,
     /// A failure shown at a PM's end: its last hours, the PM's, in which it was due.
     pm_h: f64,
+    /// Hours of the repair after a failure, once it ended.
+    repair_h: Option<f64>,
 }
 
 enum Clock {
@@ -140,7 +175,9 @@ enum Clock {
         pms: u32,
         renewing: bool,
     },
-    Down,
+    Down {
+        since: f64,
+    },
 }
 
 #[derive(Default)]
@@ -186,20 +223,27 @@ pub fn fit_failures_with(
         match e.kind {
             EventKind::Failure => match *clock {
                 Clock::Running { since, restored } => {
-                    stretches.push(Stretch { hours: (e.t - since) / 60.0, failed: true, restored, pm_h: 0.0 });
-                    *clock = Clock::Down;
+                    stretches.push(Stretch {
+                        repair_h: None,
+                        hours: (e.t - since) / 60.0,
+                        failed: true,
+                        restored,
+                        pm_h: 0.0,
+                    });
+                    *clock = Clock::Down { since: e.t };
                 }
                 // a failure due during a PM that does not restore shows at
                 // its end; its clock ran through the PM, it was due in it
                 Clock::Pm { since, hours, restored, .. } => {
                     let pm_h = (e.t - since) / 60.0;
-                    stretches.push(Stretch { hours: hours + pm_h, failed: true, restored, pm_h });
-                    *clock = Clock::Down;
+                    stretches.push(Stretch { repair_h: None, hours: hours + pm_h, failed: true, restored, pm_h });
+                    *clock = Clock::Down { since: e.t };
                 }
-                Clock::Down => {}
+                Clock::Down { .. } => {}
             },
             EventKind::Repair => {
-                if matches!(clock, Clock::Down) {
+                if let Clock::Down { since } = *clock {
+                    stretches.last_mut().expect("it failed").repair_h = Some((e.t - since) / 60.0);
                     *clock = Clock::Running { since: e.t, restored: 0 };
                 }
             }
@@ -218,7 +262,7 @@ pub fn fit_failures_with(
                     }
                     Clock::Pm { since, hours, restored, pms: n, renewing } if e.state.as_deref() != Some("DOWN") => {
                         let hours = hours + during(since, e.t);
-                        stretches.push(Stretch { hours, failed: false, restored, pm_h: 0.0 });
+                        stretches.push(Stretch { repair_h: None, hours, failed: false, restored, pm_h: 0.0 });
                         if renewing {
                             *maintenances += 1;
                             *pms += n as usize - 1;
@@ -238,13 +282,19 @@ pub fn fit_failures_with(
         let (clock, mut stretches, _, pms, maintenances) = tools.remove(&id).expect("listed");
         match clock {
             Clock::Running { since, restored } => {
-                stretches.push(Stretch { hours: (horizon - since) / 60.0, failed: false, restored, pm_h: 0.0 });
+                stretches.push(Stretch {
+                    repair_h: None,
+                    hours: (horizon - since) / 60.0,
+                    failed: false,
+                    restored,
+                    pm_h: 0.0,
+                });
             }
             Clock::Pm { since, hours, restored, .. } => {
                 let hours = hours + during(since, horizon);
-                stretches.push(Stretch { hours, failed: false, restored, pm_h: 0.0 });
+                stretches.push(Stretch { repair_h: None, hours, failed: false, restored, pm_h: 0.0 });
             }
-            Clock::Down => {}
+            Clock::Down { .. } => {}
         }
         let tid: &str = &id;
         let key = match map {
@@ -399,6 +449,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         restoration_ci95: None,
         log_likelihood: None,
         ageing_p: None,
+        repair_age: None,
     };
     if failures < 2 {
         return out;
@@ -448,7 +499,59 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         out.restoration = Some(py_round(r, 3));
         out.restoration_ci95 = Some([py_round(bound(r, 0.0, inside), 3), py_round(bound(r, 1.0, inside), 3)]);
     }
+    out.repair_age = repair_age(&k.stretches, r);
     out
+}
+
+/// The age at the end of each stretch, a PM taking the share `r` off it.
+fn ages(tool: &[Stretch], r: f64) -> impl Iterator<Item = (f64, &Stretch)> {
+    let mut end = 0.0;
+    tool.iter().map(move |s| {
+        end = s.hours + if s.restored == 0 { 0.0 } else { pow(1.0 - r, f64::from(s.restored)) * end };
+        (end, s)
+    })
+}
+
+/// [`RepairAge`] at restoration `r`; `None` with fewer than [`LEAST_REPAIRS`].
+fn repair_age(tools: &[Vec<Stretch>], r: f64) -> Option<RepairAge> {
+    let mut seen: Vec<(f64, f64)> =
+        tools.iter().flat_map(|t| ages(t, r)).filter_map(|(age, s)| Some((age, s.repair_h?))).collect();
+    let n = seen.len();
+    if n < LEAST_REPAIRS {
+        return None;
+    }
+    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // ranks about their mean, equal ages sharing theirs
+    let mut rank = vec![0.0; n];
+    let mut i = 0;
+    while i < n {
+        let j = i + seen[i..].iter().take_while(|s| s.0 == seen[i].0).count();
+        rank[i..j].fill((i as f64 + j as f64 - n as f64) / 2.0);
+        i = j;
+    }
+    let mut hours: Vec<f64> = seen.iter().map(|s| s.1).collect();
+    let total = hours.iter().sum::<f64>();
+    let sum = |h: &[f64]| h.iter().zip(&rank).map(|(h, r)| h * r).sum::<f64>();
+    let least = sum(&hours) - 1e-9 * total * n as f64;
+    let half = n / 2;
+    let mean = |h: &[f64]| h.iter().sum::<f64>() / h.len() as f64;
+    let (younger, older) = (mean(&hours[..half]), mean(&hours[half..]));
+    let mut rng = PyRandom::new(0);
+    let mut reached = 1;
+    for _ in 0..SHUFFLES {
+        for i in (1..n).rev() {
+            hours.swap(i, (rng.random() * (i + 1) as f64) as usize);
+        }
+        reached += u32::from(sum(&hours) >= least);
+    }
+    Some(RepairAge {
+        repairs: n,
+        younger_h: py_round(younger, 3),
+        older_h: py_round(older, 3),
+        split_h: py_round(seen[half].0, 1),
+        oldest_h: py_round(seen[n - 1].0, 1),
+        p: f64::from(reached) / f64::from(SHUFFLES + 1),
+    })
 }
 
 /// Index of the largest value (the first of equals; NaN never wins).

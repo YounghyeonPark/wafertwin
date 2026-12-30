@@ -2990,6 +2990,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (`--pm-clock runs --restoration 0`) 9 of 98 show ageing at 5 %, but
   litho's shape drops to 1.77: one setting does not fit both, as above.
 
+  Each fit also says whether repairs take longer the older the tool failed
+  (`FailureFit.repair_age`, `RepairAge`; 8 or more repairs): the mean
+  repair hours of the younger and the older half of the failures, by the
+  tool's age since it was as good as new (a PM taking the restoration off
+  it), and a one-sided p-value from 4,999 random orders of the repair times,
+  on the sum of repair hours x rank of the age. Long repairs that come with
+  age are damage by wear, which PMs prevent; the PM plans and `break-even`
+  take one mean repair time and then undervalue the PMs. HVLM 180 days,
+  staggered, seeds 200-207, Planar_FE_77 / 79 (about 46 and 107 failures a
+  run) with the major failures of `break-even`'s table above, a week's repair:
+
+  | major failures | younger / older half, h (77; 79) | p < 0.05 |
+  | --- | --- | --- |
+  | none | 3.3 / 3.5; 3.4 / 3.2 | 0 of 16 |
+  | 10 % at random | 18.8 / 23.5; 16.9 / 22.4 | 1 of 16 |
+  | 28 % past 120 h | 3.5 / 16.3; 3.4 / 24.3 | 14 of 16 |
+
+  The other 103 groups, whose repairs know no age, come out below 0.05 in
+  5.1 % (126 of 2,472), as they should: with many groups some do by chance.
+  A p-value that is not small proves nothing with few long repairs, and
+  nothing at all about tools older than the oldest failure seen
+  (`oldest_h`, here 136 to 206 h): longer PM intervals go past it.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each
