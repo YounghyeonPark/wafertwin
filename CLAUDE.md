@@ -1038,11 +1038,15 @@ for the rest.
    114.2 h -395 / -103.9, lead +61.8 h, level 6.7 (6.3-7.2); 30 80.7 h
    -1,818 / -173.1, lead +367 h, level 20.6. W prices time in the line, not
    the lead time. `Objective::WorthLead` (`worth-lead:W`) and `--worths-lead`
-   (`worths_lead`) done 2026-12-31 (no schema change): `Objective::hours`,
+   (`worths_lead`) done 2026-12-30 (no schema change): `Objective::hours`,
    `of_worth(w, lead)`, `SetGain::of(objective, ..)` (`level` now a field, was
    `level_at()`; `lead_time_h`, `more_lead_h`) (test `tune_joint.rs`
    an_hour_of_lead_time_*). Same HVLM case: one point for W 1-30, limit 176 h
-   not binding, +109 lots / -29.1 h: no trade by lead time. HVLM studies
+   not binding, +109 lots / -29.1 h: no trade by lead time. Longer runs
+   2026-12-30 (README, no code; `load_curve` on spec variants, 20 seeds from
+   200): planar 77/79 PM intervals x 3/6, 6/18, 6/36, none: +271-316 lots at
+   360 days, +449-496 at 540, growing each half year; PM 17-68 h vs repair
+   3.4 h; the PMs pay again only at repairs of 40-67 h. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

@@ -2735,8 +2735,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the worth of an hour in the line (WIP, risk to a lot), and for an earlier
   delivery count lead time (`--worths-lead`, below). The PMs come out six times
   rarer on Planar_FE_77 and 36 times, in 180 days hardly any, on 79, the
-  same for every W: this line loses little by their failures in half a
-  year, which says nothing about a longer run.
+  same for every W: this line loses little by their failures (the longer
+  runs below).
 
   `--worths-lead` (Rust `JointTuning.worths_lead`, py `worths_lead=True`; in
   `improve` too) takes the hours of `--worths` as lead time, from the planned
@@ -2753,6 +2753,38 @@ Reliability and sensors are part of each equipment type in the fab spec:
   that of W 1 by cycle time (-0.3 +/- 21 lots, 0.1 +/- 3.1 h apart). No
   limit here brings the delivery forward, so there is nothing to trade: by
   lead time W need not be known, and release control is for the WIP alone.
+
+  The rarer PMs hold on longer runs. The PM intervals of Planar_FE_77 / 79
+  (7 tools) times each pair, no release control, 20 other seeds, against the
+  PMs as given (lots; CT h):
+
+  | intervals | 180 days | 360 days | 540 days |
+  | --- | --- | --- | --- |
+  | x 3 / x 6 | +135 +/- 34; -29.1 | +271 +/- 38; -64.0 | +449 +/- 43; -101.2 |
+  | x 6 / x 18 | +152 +/- 31; -31.5 | +292 +/- 35; -70.2 | +483 +/- 41; -108.0 |
+  | x 6 / x 36 | +160 +/- 29; -32.0 | +300 +/- 34; -71.8 | +482 +/- 29; -108.0 |
+  | no PM | +157 +/- 33; -31.5 | +316 +/- 28; -73.1 | +496 +/- 28; -113.1 |
+
+  Each half year adds 135 to 190 lots, the last no fewer than the first. The
+  search was heading for no PM at all, and x 3 / x 6 already has most of it.
+  The reason is the spec's numbers: a PM takes 17 to 68 h, a repair 3.4 h on
+  average. On one seed over 180 days the 7 tools fail about 270 times
+  instead of 152, and are up 96 % of the time instead of 83 %. So it rests
+  on how long a repair takes; on 360 days, 10 seeds, with these two types'
+  repairs longer:
+
+  | repair, mean h | x 3 / x 6, lots | no PM, lots |
+  | --- | --- | --- |
+  | 3.4 (as given, 20 seeds) | +271 +/- 38 | +316 +/- 28 |
+  | 10 | +739 +/- 84 | +805 +/- 61 |
+  | 20 | +1,182 +/- 178 | +1,462 +/- 139 |
+  | 40 | +613 +/- 224 | +737 +/- 226 |
+  | 67 | -191 +/- 313 | -378 +/- 289 |
+
+  The PMs pay again only when a repair takes somewhere between 40 and 67 h.
+  The failure model here (Weibull 3, PMs as good as new, 3 % scrap) is made
+  up, and it knows no failure that damages the tool or drifts the product:
+  check those before stretching a real PM.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever
