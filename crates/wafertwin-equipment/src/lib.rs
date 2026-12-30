@@ -61,9 +61,26 @@ impl Catalog {
     }
 }
 
-/// Steady-state availability MTBF / (MTBF + MTTR); 1.0 when either is unknown.
+/// Mean repair time in hours over all failures: `mttr_h`, with
+/// `major_failure` weighted by the share of major ones. With `from_age_h`
+/// that share is the one of a tool renewed by repairs alone (PMs that restore
+/// it lower it). `None` without an MTTR.
+pub fn mean_ttr_h(eq: &EquipmentType) -> Option<f64> {
+    let mttr = eq.mttr_h?;
+    let Some(m) = &eq.major_failure else { return Some(mttr) };
+    let reach = match (m.from_age_h, eq.mtbf_h) {
+        (age, Some(mtbf)) if age > 0.0 => {
+            let k = if eq.failure_dist == FailureDist::Weibull { eq.weibull_shape } else { 1.0 };
+            math::exp(-math::pow(age * gamma(1.0 + 1.0 / k) / mtbf, k))
+        }
+        _ => 1.0,
+    };
+    Some(mttr + m.probability * reach * (m.mttr_h - mttr))
+}
+
+/// Steady-state availability MTBF / (MTBF + mean repair time); 1.0 when either is unknown.
 pub fn availability(eq: &EquipmentType) -> f64 {
-    match (eq.mtbf_h, eq.mttr_h) {
+    match (eq.mtbf_h, mean_ttr_h(eq)) {
         (Some(mtbf), Some(mttr)) if mtbf != 0.0 && mttr != 0.0 => mtbf / (mtbf + mttr),
         _ => 1.0,
     }
@@ -112,11 +129,20 @@ pub fn sample_residual_ttf_h(eq: &EquipmentType, rng: &mut PyRandom, age_h: f64)
 
 /// Repair time in hours, with mean `mttr_h`. `None` without an MTTR.
 pub fn sample_ttr_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
-    let mttr = eq.mttr_h?;
+    Some(repair_h(eq, eq.mttr_h?, rng))
+}
+
+/// Repair time in hours after a major failure, with mean `major_failure.mttr_h`. `None` without one.
+pub fn sample_major_ttr_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
+    Some(repair_h(eq, eq.major_failure.as_ref()?.mttr_h, rng))
+}
+
+/// A draw from the type's repair time distribution, scaled to mean `mttr`.
+fn repair_h(eq: &EquipmentType, mttr: f64, rng: &mut PyRandom) -> f64 {
     if eq.repair_dist == RepairDist::Fixed || eq.repair_cv == 0.0 {
-        return Some(mttr);
+        return mttr;
     }
-    Some(match eq.repair_dist {
+    match eq.repair_dist {
         RepairDist::Exponential => rng.expovariate(1.0 / mttr),
         _ => {
             // Python: sqrt(log(1 + cv**2)), log(mttr) - sigma**2 / 2; `**` is C pow().
@@ -124,5 +150,5 @@ pub fn sample_ttr_h(eq: &EquipmentType, rng: &mut PyRandom) -> Option<f64> {
             let mu = math::ln(mttr) - math::pow(sigma, 2.0) / 2.0;
             rng.lognormvariate(mu, sigma)
         }
-    })
+    }
 }

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use wafertwin_core::{EquipmentType, FailureDist};
+use wafertwin_equipment::mean_ttr_h;
 
 use super::downtime::{Objective, Variant, run_paired};
 use super::pm::{figure, scale_pm, tunable};
@@ -158,7 +159,8 @@ pub enum BreakEvenAt {
 pub struct BreakEven {
     /// The equipment types.
     pub types: Vec<String>,
-    /// Their mean repair times as given, hours.
+    /// Their mean repair times as given, hours (major failures weighted in,
+    /// `wafertwin_equipment::mean_ttr_h`; the factors scale both kinds).
     pub mttr_h: Vec<f64>,
     /// Where the PMs start to pay.
     pub at: BreakEvenAt,
@@ -263,7 +265,8 @@ impl Case {
 fn prevents(eq: &EquipmentType) -> bool {
     let restores = eq.pm.iter().any(|m| (m.every_h.is_some() || m.every_wafers.is_some()) && m.restored_share() > 0.0);
     let wears = eq.failure_dist == FailureDist::Weibull && eq.weibull_shape > 1.0;
-    (wears && restores) || eq.drift.is_some() || eq.monitoring.is_some()
+    let damages = eq.major_failure.as_ref().is_some_and(|m| m.from_age_h > 0.0);
+    ((wears || damages) && restores) || eq.drift.is_some() || eq.monitoring.is_some()
 }
 
 fn fails(eq: &EquipmentType) -> bool {
@@ -330,7 +333,7 @@ pub fn break_even(
             if fewer {
                 eq = scale_pm(&eq, options.pm_factor).ok_or_else(|| format!("{t}: a PM would outlast its interval"))?;
             }
-            eq.mttr_h = eq.mttr_h.map(|h| h * factor);
+            eq.scale_repairs(factor);
             all.insert(t.clone(), eq);
         }
         Ok(all)
@@ -372,7 +375,7 @@ pub fn break_even(
         })?;
         baseline = Some(runs);
     }
-    let mttr = |types: &[String]| types.iter().filter_map(|t| s.fab.equipment[t].mttr_h).collect::<Vec<_>>();
+    let mttr = |types: &[String]| types.iter().filter_map(|t| mean_ttr_h(&s.fab.equipment[t])).collect::<Vec<_>>();
     let mut found = Vec::new();
     for mut c in cases {
         let at = c.at()?;

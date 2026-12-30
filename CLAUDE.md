@@ -1057,7 +1057,18 @@ for the rest.
    Never (`prevents` false: not run); all open cases of a round in one
    `run_paired` (tests `tests/break_even.rs`). HVLM planar 77 + 79, 10
    seeds, lots: 55 h (clear 27 / 64) at 360 d; 180 d 53 / 58 h at scrap 0 /
-   10 %, alone 50 / 57 h. HVLM studies
+   10 %, alone 50 / 57 h. Major failures done
+   2026-12-30, schema 0.58.0: `EquipmentType.major_failure`
+   (`MajorFailure::new(probability, mttr_h)`, `from_age_h`); sim
+   `major_ttr_min` at Fail (age = age0_h + since born_at; stream "major" per
+   tool for the draw and the repair; the usual repair is drawn all the
+   same), `failure.value` = repair hours only then; `mean_ttr_h`
+   (equipment, Rust and Python) in availability, plan_pm warm start and
+   break-even's `mttr_h`; `scale_repairs` (lever repairs, break-even) (tests
+   sim and equipment `tests/major.rs`). HVLM planar pair 360 d, 10 seeds,
+   x3/x6 | none, lots: random 10 % 1 week +784 | +933, 2 weeks +396 | +423
+   (+/- 348 / 486); past 120 h with as many majors 1 week +241 | +247 (not
+   clear), 2 weeks -861 | -1,080 (clear). HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

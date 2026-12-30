@@ -135,6 +135,44 @@ fn the_comparison_as_given_is_the_line_with_and_without_the_pms() {
 }
 
 #[test]
+fn major_failures_count_in_the_mean_repair_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = spec(dir.path(), 0.5);
+    let mut spec: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for eq in spec["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["major_failure"] = json!({"probability": 0.1, "mttr_h": 40.0});
+        }
+    }
+    let major = dir.path().join("major.json");
+    std::fs::write(&major, spec.to_string()).unwrap();
+    let options = BreakEvenOptions::default().with(|o| {
+        o.types = vec!["ETCH".into()];
+        o.max_factor = 2.0;
+        o.min_factor = 0.5;
+    });
+    let found = &break_even(&major, &opts(), &options, &mut |_, _| {}).unwrap()[0];
+    assert!((found.mttr_h[0] - (0.9 * 0.5 + 0.1 * 40.0)).abs() < 1e-12);
+    // twice the repairs: both kinds of them
+    for eq in spec["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            eq["mttr_h"] = json!(1.0);
+            eq["major_failure"]["mttr_h"] = json!(80.0);
+        }
+    }
+    std::fs::write(&major, spec.to_string()).unwrap();
+    let twice = &break_even(&major, &opts(), &options, &mut |_, _| {}).unwrap()[0];
+    let at = |b: &wafertwin_cli::BreakEven, f: f64| b.trials.iter().find(|t| t.factor == f).cloned();
+    let (a, b) = (at(found, 2.0), at(twice, 1.0));
+    let (c, d) = (at(found, 1.0), at(twice, 0.5));
+    // whichever way the searches went, they met at one of the two
+    assert!(
+        a.is_some() && a.as_ref().map(|t| &t.fewer) == b.as_ref().map(|t| &t.fewer)
+            || c.is_some() && c.as_ref().map(|t| &t.fewer) == d.as_ref().map(|t| &t.fewer)
+    );
+}
+
+#[test]
 fn what_cannot_be_compared_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = spec(dir.path(), 0.5);

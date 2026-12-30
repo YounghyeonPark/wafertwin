@@ -316,6 +316,14 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.58.0: `EquipmentType.major_failure` (`MajorFailure`
+  `probability`, `mttr_h`, `from_age_h`): failures that damage the tool take a
+  much longer repair, with `from_age_h` only on a tool that has run so long
+  since it was renewed. The `failure` event then has the hours as `value`;
+  `GroupKpi.major_failures`, `RateRun.major_failures`,
+  `wafertwin_equipment::mean_ttr_h`, `EquipmentType::scale_repairs`. HVLM:
+  the rarer planar PMs hold against damage at random, not against damage
+  that comes with wear (README).
 - `wafertwin break-even` (Rust `break_even`, `BreakEvenOptions`,
   `BreakEven`, `BreakEvenAt`; py `_engine.break_even`): the mean repair time
   from which an equipment type's PMs pay, against none or rarer ones, by

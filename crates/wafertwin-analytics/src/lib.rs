@@ -101,6 +101,9 @@ pub struct GroupKpi {
     /// Lots scrapped by failures here (`lot_scrap`); only when there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lots_scrapped: Option<usize>,
+    /// Failures that damaged the tool (`EquipmentType::major_failure`); only when there were any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major_failures: Option<usize>,
 }
 
 /// Fab KPIs.
@@ -399,6 +402,7 @@ pub struct Kpi {
     waits: Vec<Vec<f64>>,
     repairs: Vec<Vec<f64>>,
     failures: Vec<usize>,
+    major_failures: Vec<usize>,
     scrapped: Vec<usize>,
     alarms: Vec<usize>,
     reworks: Vec<usize>,
@@ -450,6 +454,7 @@ impl Kpi {
             waits: Vec::new(),
             repairs: Vec::new(),
             failures: Vec::new(),
+            major_failures: Vec::new(),
             scrapped: Vec::new(),
             alarms: Vec::new(),
             reworks: Vec::new(),
@@ -515,6 +520,9 @@ impl Kpi {
             }
             EventKind::Failure => {
                 *slot(&mut self.failures, self.groups.of(&tool)?) += 1;
+                if e.value.is_some() {
+                    *slot(&mut self.major_failures, self.groups.of(&tool)?) += 1;
+                }
                 self.failed_at.insert(tool, e.t);
             }
             EventKind::Repair => {
@@ -604,6 +612,7 @@ impl Kpi {
         let waits: HashMap<String, Vec<f64>> = by_name(&names, self.waits);
         let repairs: HashMap<String, Vec<f64>> = by_name(&names, self.repairs);
         let failures: HashMap<String, usize> = by_name(&names, self.failures);
+        let major_failures: HashMap<String, usize> = by_name(&names, self.major_failures);
         let alarms: HashMap<String, usize> = by_name(&names, self.alarms);
         let (rework_total, violation_total) =
             (self.reworks.iter().sum::<usize>(), self.violations.iter().sum::<usize>());
@@ -654,6 +663,7 @@ impl Kpi {
                     predictive_maintenances: maintenances.get(g).copied().and_then(some),
                     false_alarm_maintenances: false_maintenances.get(g).copied().and_then(some),
                     lots_scrapped: scrapped.get(g).copied().and_then(some),
+                    major_failures: major_failures.get(g).copied().and_then(some),
                 }
             })
             .collect();

@@ -192,6 +192,37 @@
       ],
       "type": "object"
     },
+    "MajorFailure": {
+      "additionalProperties": false,
+      "description": "Failures of an equipment type that damage the tool (parts broken by a worn\none, a contaminated chamber, a wait for spares): a failure is a major one\nwith `probability`, and its repair then takes `mttr_h` on average instead\nof the type's `mttr_h` (same distribution and `repair_cv`). With\n`from_age_h` only failures of a tool that has run at least so long since it\nwas as good as new can be: PMs that restore the tool in time then prevent\nthe major failures, whatever the failure distribution.",
+      "properties": {
+        "from_age_h": {
+          "default": 0.0,
+          "description": "Hours of the tool's virtual age (since a repair or a PM that restores it) from which failures can be major ones",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "mttr_h": {
+          "description": "Mean time to repair after a major failure (hours)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "probability": {
+          "description": "Probability that a failure is a major one",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "maximum": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "probability",
+        "mttr_h"
+      ],
+      "type": "object"
+    },
     "PmMerge": {
       "additionalProperties": false,
       "description": "Merged PMs of an equipment type: when a PM starts, the tool's other due\nplans, and those no longer than it within `window` of their interval of\nfalling due, are done in the same stop. The stop takes the longest of them in full and each\nother one `saved_h` hours less than alone (stopping, cooling down and\nrequalifying once; what the longer one covers already), at least 0. A plan\ndone early counts its next interval from then. Plans by drift\n(`at_drift`) join only once due: any PM restarts the drift. The capacity\nplan counts the PMs as if apart.",
@@ -530,7 +561,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.57.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -590,6 +621,17 @@
     "id": {
       "description": "Equipment type id.",
       "type": "string"
+    },
+    "major_failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MajorFailure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Failures that damage the tool: some take a much longer repair (without: every repair is drawn around mttr_h)"
     },
     "monitoring": {
       "anyOf": [
@@ -706,5 +748,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.57.0"
+  "x-wafertwin-schema-version": "0.58.0"
 }

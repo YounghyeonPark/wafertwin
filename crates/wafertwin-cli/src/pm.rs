@@ -596,7 +596,7 @@ fn planned_factors(
     let mut wanted = Vec::new();
     for (id, _) in order {
         let eq = &s.fab.equipment[id];
-        let Some(mttr) = eq.mttr_h else { continue };
+        let Some(mttr) = wafertwin_equipment::mean_ttr_h(eq) else { continue };
         let rate = rates.get(id.as_str()).copied().unwrap_or(0.0);
         let hours = |m: &wafertwin_core::Maintenance| match (m.every_h, m.every_wafers) {
             (Some(h), _) => h,

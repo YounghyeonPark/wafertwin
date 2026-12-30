@@ -89,6 +89,8 @@ pub struct RateRun {
     pub cycle_time_h: Option<f64>,
     /// Tool failures in the window.
     pub failures: usize,
+    /// Of those, the ones that damaged the tool (`EquipmentType::major_failure`).
+    pub major_failures: usize,
     /// Tool-hours in PMs and maintenances (state PM) in the window.
     pub pm_h: f64,
     /// Tool-hours under repair (state DOWN) in the window.
@@ -157,6 +159,12 @@ impl RateTrial {
     #[must_use]
     pub fn failures(&self) -> f64 {
         self.runs.iter().map(|r| r.failures as f64).sum::<f64>() / self.runs.len() as f64
+    }
+
+    /// Mean failures in the window that damaged the tool.
+    #[must_use]
+    pub fn major_failures(&self) -> f64 {
+        self.runs.iter().map(|r| r.major_failures as f64).sum::<f64>() / self.runs.len() as f64
     }
 
     /// Mean tool-hours in PMs in the window.
@@ -395,7 +403,7 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
     let end_t = input.scenario.horizon_h * 60.0;
     // tools in state PM or DOWN: whether it is a PM, and since when
     let mut stopped: HashMap<Name, (bool, f64)> = HashMap::new();
-    let (mut failures, mut pm_min, mut down_min) = (0usize, 0.0, 0.0);
+    let (mut failures, mut major_failures, mut pm_min, mut down_min) = (0usize, 0usize, 0.0, 0.0);
     let mut stop_ends = |(pm, since): (bool, f64), t: f64| {
         let min = (t.min(end_t) - since.max(from_t)).max(0.0);
         *(if pm { &mut pm_min } else { &mut down_min }) += min;
@@ -438,7 +446,10 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
                         released_at.remove(id);
                     }
                 }
-                EventKind::Failure if e.t >= from_t => failures += 1,
+                EventKind::Failure if e.t >= from_t => {
+                    failures += 1;
+                    major_failures += usize::from(e.value.is_some());
+                }
                 EventKind::ToolState => {
                     let Some(tool) = &e.tool_id else { continue };
                     if let Some(stop) = stopped.remove(tool) {
@@ -473,6 +484,7 @@ fn rate_run(s: &Setup, input: wafertwin_sim::SimInput<'_>, from_t: f64) -> Resul
         wip_end: in_line,
         cycle_time_h,
         failures,
+        major_failures,
         pm_h: pm_min / 60.0,
         down_h: down_min / 60.0,
     })
@@ -494,6 +506,7 @@ mod tests {
             wip_end,
             cycle_time_h: None,
             failures: 0,
+            major_failures: 0,
             pm_h: 0.0,
             down_h: 0.0,
         }

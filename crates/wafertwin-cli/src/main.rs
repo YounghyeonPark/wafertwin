@@ -1244,7 +1244,7 @@ fn load_curve(args: &[String]) -> ExitCode {
                     let wip = t.runs.iter().map(|r| r.wip_end as f64).sum::<f64>() / t.runs.len() as f64;
                     println!(
                         "  {}: shipped {:.1}{}, {:.1}{} % of released, cycle time {} h{}, WIP {wip:.1}{}, \
-                         {:.1} failures{}, PMs {:.0} h{}, repairs {:.0} h{}{}",
+                         {:.1} failures{}{}, PMs {:.0} h{}, repairs {:.0} h{}{}",
                         l.name,
                         t.shipped(),
                         ci(p.added_shipped),
@@ -1255,6 +1255,11 @@ fn load_curve(args: &[String]) -> ExitCode {
                         less(p.saved_wip),
                         t.failures(),
                         ci(p.added_failures),
+                        if r.lines.iter().any(|l| l.points[i].trial.major_failures() > 0.0) {
+                            format!(" ({:.1} major)", t.major_failures())
+                        } else {
+                            String::new()
+                        },
                         t.pm_h(),
                         less(p.saved_pm_h),
                         t.down_h(),

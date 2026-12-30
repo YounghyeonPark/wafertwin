@@ -164,6 +164,12 @@
 //! event, and the tool is empty after the repair. No lot replaces them; its
 //! wafers do not count towards PMs.
 //!
+//! With `EquipmentType::major_failure` a failure is a major one with that
+//! probability (one draw per failure of a tool at least `from_age_h` old,
+//! stream `"major"` per tool, which its repair time comes from too): the
+//! `failure` event then has the repair's hours as its `value`. The usual
+//! repair time is drawn all the same, so the other failures keep theirs.
+//!
 //! The only output is a list of [`SimEvent`]; viewers, analytics and the
 //! sensor model read that.
 //!
@@ -220,7 +226,9 @@ use wafertwin_core::{
     AmhsGraph, BatchPolicy, ConditionMonitoring, EquipmentType, EventKind, Layout, Maintenance, Name, NodeKind,
     ProductSpec, RailBlocking, Recipe, Registry, ReleaseDist, Route, Scenario, SimEvent, Step, ToolGroup,
 };
-use wafertwin_equipment::{PyRandom, can_fail, sample_residual_ttf_h, sample_ttf_h, sample_ttr_h, tool_rng};
+use wafertwin_equipment::{
+    PyRandom, can_fail, sample_major_ttr_h, sample_residual_ttf_h, sample_ttf_h, sample_ttr_h, tool_rng,
+};
 use wafertwin_numeric::py_sum;
 
 /// Location of a lot before its first move.
@@ -710,6 +718,8 @@ struct Tool<'a> {
     false_alarm_rng: Option<PyRandom>,
     /// Draws whether a failure scraps the job, made at the first one.
     scrap_rng: Option<PyRandom>,
+    /// Draws whether a failure is a major one, and its repair, made at the first one.
+    major_rng: Option<PyRandom>,
     /// Broken down, from failure to repair.
     down: bool,
     /// Minutes from the bay's port to the tool's load port and back, handling
@@ -1423,6 +1433,7 @@ impl<'a> Sim<'a> {
                     monitor_rng: None,
                     false_alarm_rng: None,
                     scrap_rng: None,
+                    major_rng: None,
                     down: false,
                     intrabay: None,
                     own_in: 0.0,
@@ -2018,6 +2029,20 @@ impl<'a> Sim<'a> {
     fn sample_ttr_min(&mut self, tool: usize) -> f64 {
         let tl = &mut self.tools[tool];
         sample_ttr_h(tl.eq.expect("only tools that can fail are scheduled"), &mut tl.rng).expect("MTTR known") * 60.0
+    }
+
+    /// Minutes to repair a major failure at `now` (`EquipmentType::major_failure`);
+    /// `None` when the failure is not one.
+    fn major_ttr_min(&mut self, tool: usize, now: f64) -> Option<f64> {
+        let seed = self.input.scenario.seed;
+        let tl = &mut self.tools[tool];
+        let eq = tl.eq?;
+        let m = eq.major_failure.as_ref()?;
+        if tl.age0_h + (now - tl.born_at) / 60.0 < m.from_age_h {
+            return None;
+        }
+        let rng = tl.major_rng.get_or_insert_with(|| tool_rng(seed, &tl.id, "major"));
+        (rng.random() < m.probability).then(|| sample_major_ttr_h(eq, rng).map(|h| h * 60.0))?
     }
 
     fn step_id(&self, lot: usize) -> Name {
@@ -3989,10 +4014,13 @@ impl<'a> Sim<'a> {
                     self.tools[tool].maint_with_pm = false;
                     self.tools[tool].down = true;
                     self.unbind_tool(tool, now);
-                    let ttr = self.sample_ttr_min(tool);
+                    let minor = self.sample_ttr_min(tool);
+                    let major = self.major_ttr_min(tool, now);
+                    let ttr = major.unwrap_or(minor);
                     let mut e = event(now, EventKind::Failure);
                     e.tool_id = Some(self.tools[tool].id.clone());
                     e.state = Some("DOWN".into());
+                    e.value = major.map(|m| m / 60.0);
                     self.events.push(e);
                     self.emit_tool_state(now, tool, "DOWN");
                     // preempt: remaining process time resumes after repair

@@ -39,6 +39,8 @@ class GroupKpi(BaseModel):
     """Of those, the ones answering a false alarm (the latest alarm had no value); only when there were any."""
     lots_scrapped: int | None = None
     """Lots scrapped by failures here; only when there were any."""
+    major_failures: int | None = None
+    """Failures that damaged the tool (``major_failure``); only when there were any."""
 
 
 class ProductDelivery(BaseModel):
@@ -161,6 +163,7 @@ class Kpis(BaseModel):
             "predictive_maintenances",
             "false_alarm_maintenances",
             "lots_scrapped",
+            "major_failures",
         )
         totals = ("reworks", "lots_scrapped", "queue_time_violations")
         exclude: dict = {k: True for k in totals if getattr(self, k) is None}

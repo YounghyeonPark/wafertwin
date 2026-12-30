@@ -21,6 +21,7 @@ wafertwin-capacity.workspace = true
 wafertwin-core.workspace = true
 wafertwin-ingest.workspace = true
 wafertwin-layout.workspace = true
+wafertwin-equipment.workspace = true
 wafertwin-numeric.workspace = true
 wafertwin-parquet.workspace = true
 wafertwin-sensors.workspace = true

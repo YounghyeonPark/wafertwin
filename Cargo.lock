@@ -930,6 +930,7 @@ dependencies = [
  "wafertwin-analytics",
  "wafertwin-capacity",
  "wafertwin-core",
+ "wafertwin-equipment",
  "wafertwin-ingest",
  "wafertwin-layout",
  "wafertwin-numeric",

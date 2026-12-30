@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.57.0"
+SCHEMA_VERSION = "0.58.0"
 
 
 class _Model(BaseModel):
@@ -501,6 +501,25 @@ class ProcessDrift(_Model):
         return self
 
 
+class MajorFailure(_Model):
+    """Failures of an equipment type that damage the tool (parts broken by a
+    worn one, a contaminated chamber, a wait for spares): a failure is a major
+    one with ``probability``, and its repair then takes ``mttr_h`` on average
+    instead of the type's ``mttr_h`` (same distribution and ``repair_cv``).
+    With ``from_age_h`` only failures of a tool that has run at least so long
+    since it was as good as new can be: PMs that restore the tool in time then
+    prevent the major failures, whatever the failure distribution."""
+
+    probability: float = Field(gt=0, le=1, description="Probability that a failure is a major one")
+    mttr_h: float = Field(gt=0, description="Mean time to repair after a major failure (hours)")
+    from_age_h: float = Field(
+        default=0.0,
+        ge=0,
+        description="Hours of the tool's virtual age (since a repair or a PM that restores it) from which failures can"
+        " be major ones",
+    )
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -544,6 +563,11 @@ class EquipmentType(_Model):
         le=1,
         description="Probability that a failure during processing scraps the lots of the job: they leave the line, and"
         " the tool is empty after the repair. Otherwise, and in a setup, the job resumes",
+    )
+    major_failure: MajorFailure | None = Field(
+        default=None,
+        description="Failures that damage the tool: some take a much longer repair (without: every repair is drawn"
+        " around mttr_h)",
     )
 
     @model_validator(mode="after")

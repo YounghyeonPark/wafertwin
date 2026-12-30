@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.57.0";
+pub const SCHEMA_VERSION: &str = "0.58.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -197,7 +197,7 @@ string_enum! {
         LotShip = "lot_ship",
         /// A failure during processing scraps a lot, which leaves the line (`EquipmentType::scrap_on_failure`); `value` = its wafers.
         LotScrap = "lot_scrap",
-        /// A tool breaks down.
+        /// A tool breaks down; `value` (only of a major failure, `EquipmentType::major_failure`) = hours its repair takes.
         Failure = "failure",
         /// A tool is repaired.
         Repair = "repair",
@@ -890,6 +890,49 @@ pub struct EquipmentType {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0.0))]
     pub scrap_on_failure: f64,
+    /// Failures that damage the tool: some take a much longer repair (without: every repair is drawn around mttr_h)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major_failure: Option<MajorFailure>,
+}
+
+/// Failures of an equipment type that damage the tool (parts broken by a worn
+/// one, a contaminated chamber, a wait for spares): a failure is a major one
+/// with `probability`, and its repair then takes `mttr_h` on average instead
+/// of the type's `mttr_h` (same distribution and `repair_cv`). With
+/// `from_age_h` only failures of a tool that has run at least so long since it
+/// was as good as new can be: PMs that restore the tool in time then prevent
+/// the major failures, whatever the failure distribution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct MajorFailure {
+    /// Probability that a failure is a major one
+    #[schemars(extend("exclusiveMinimum" = 0, "maximum" = 1))]
+    pub probability: f64,
+    /// Mean time to repair after a major failure (hours)
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub mttr_h: f64,
+    /// Hours of the tool's virtual age (since a repair or a PM that restores it) from which failures can be major ones
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[schemars(range(min = 0.0), extend("default" = 0.0))]
+    pub from_age_h: f64,
+}
+
+impl MajorFailure {
+    /// A failure is a major one with `probability`, repaired in `mttr_h` hours on average.
+    pub fn new(probability: f64, mttr_h: f64) -> Self {
+        Self { probability, mttr_h, from_age_h: 0.0 }
+    }
+}
+
+impl Validate for MajorFailure {
+    fn check(&self, path: &str, issues: &mut Vec<Issue>) {
+        Checker::new(path, issues)
+            .gt("probability", self.probability, 0.0)
+            .le("probability", self.probability, 1.0)
+            .gt("mttr_h", self.mttr_h, 0.0)
+            .ge("from_age_h", self.from_age_h, 0.0);
+    }
 }
 
 /// Merged PMs of an equipment type: when a PM starts, the tool's other due
@@ -1111,6 +1154,9 @@ impl Validate for EquipmentType {
                 Checker::new(path, issues).fail(&format!("pm[{i}].at_drift"), "needs the type's drift".into());
             }
         }
+        if let Some(m) = &self.major_failure {
+            m.check(&format!("{path}.major_failure"), issues);
+        }
         if let Some(m) = &self.pm_merge {
             m.check(&format!("{path}.pm_merge"), issues);
         }
@@ -1159,6 +1205,14 @@ impl Validate for SetupChange {
 }
 
 impl EquipmentType {
+    /// Multiplies the mean repair times, that after a major failure too.
+    pub fn scale_repairs(&mut self, factor: f64) {
+        self.mttr_h = self.mttr_h.map(|h| h * factor);
+        if let Some(m) = &mut self.major_failure {
+            m.mttr_h *= factor;
+        }
+    }
+
     /// The PM plans (by position in `pm`, ascending) whose work plan `plan`
     /// includes: those it `covers`, and what they cover in turn.
     pub fn covered_pms(&self, plan: usize) -> Vec<usize> {

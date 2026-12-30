@@ -509,7 +509,7 @@ impl Lever {
                 if !fails {
                     return None;
                 }
-                out.mttr_h = eq.mttr_h.map(|h| h * f);
+                out.scale_repairs(f);
             }
             Lever::Failures(f) => {
                 if !fails {

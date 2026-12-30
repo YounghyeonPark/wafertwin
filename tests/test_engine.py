@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from wafertwin import amhs, analytics, capacity, ingest, layout, sensors, sim
+from wafertwin import amhs, analytics, capacity, equipment, ingest, layout, sensors, sim
 from wafertwin.core import (
     AmhsEdge,
     AmhsGraph,
@@ -26,6 +26,7 @@ from wafertwin.core import (
     EventLog,
     Layout,
     Maintenance,
+    MajorFailure,
     ProcessDrift,
     QueueTimeLimit,
     RailBlocking,
@@ -1774,6 +1775,26 @@ def test_improve_refines_the_greedy_set(tmp_path):
         e.improve(str(path), rerank=2)
     with pytest.raises(ValueError, match="more seeds than the build"):
         e.improve(str(path), greedy=1, refine=1, seeds=3, refine_seeds=2)
+
+
+def test_some_failures_damage_the_tool(fab, run2):
+    groups, line, rails, _ = run2
+    tg = {p.tool_id: p.tool_group for p in line.placements}
+    major = MajorFailure(probability=0.3, mttr_h=60.0)
+    worse = {k: v.model_copy(update={"major_failure": major}) for k, v in fab.equipment.items()}
+    events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 60), rails, worse)
+    hit = Counter(tg[e.tool_id] for e in events if e.kind == "failure" and e.value is not None)
+    failed = Counter(tg[e.tool_id] for e in events if e.kind == "failure")
+    assert hit and hit.total() < failed.total()
+    kpis = analytics.compute(events, tg)
+    assert {g.tool_group: g.major_failures for g in kpis.groups if g.major_failures} == hit
+    eq = fab.equipment["ETCH"]
+    damaged = worse["ETCH"]
+    assert equipment.mean_ttr_h(eq) == eq.mttr_h
+    assert equipment.mean_ttr_h(damaged) == pytest.approx(0.7 * eq.mttr_h + 18.0)
+    assert equipment.availability(damaged) == pytest.approx(eq.mtbf_h / (eq.mtbf_h + 0.7 * eq.mttr_h + 18.0))
+    with pytest.raises(ValidationError):
+        MajorFailure(probability=0.0, mttr_h=60.0)
 
 
 def test_failures_scrap_the_lots_they_hit(fab, run2):

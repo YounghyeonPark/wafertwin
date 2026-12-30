@@ -548,6 +548,21 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `lots_scrapped`, in all and per group; `wip_end` leaves scrapped lots
   out, and `keep-up` and `load-curve` compare the lots shipped with those
   released and not scrapped.
+- Failures that damage the tool: with an equipment type's `major_failure`
+  (schema 0.58.0) a failure is a major one with `probability`, and its
+  repair then takes that `mttr_h` on average instead of the type's. With
+  `from_age_h` only failures of a tool that has run so long since a repair
+  or a PM that restores it can be: PMs in time then prevent the major ones.
+
+  ```json
+  "major_failure": {"probability": 0.1, "mttr_h": 168, "from_age_h": 120}
+  ```
+
+  The `failure` event of a major one has the repair's hours as its `value`;
+  KPI `major_failures` per group, `load-curve` counts them too. The
+  capacity plan and `plan_pm` take the mean repair over both kinds (with
+  `from_age_h` the share of major ones of a tool renewed by repairs alone).
+  The lever `repairs:F` and `break-even` scale both kinds.
 - Preventive maintenance: an equipment type's `pm` plans stop each tool for
   `duration_h`, every `every_h` calendar hours (first after `first_h`) or
   every `every_wafers` wafers. A PM that falls due during processing or a
@@ -2818,6 +2833,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   5.9 h of repair when all three stop together, and from 0.8 h with
   `--pm-stagger`, by cycle time: one tool in a PM leaves the lots to the
   others, a failure stops the lot it has.
+
+  Failures that damage the tool (`major_failure`) can turn the answer. The
+  same two types over 360 days, 10 seeds, 3 % scrap, lots against the PMs as
+  given; the last two rows have about as many major failures without PMs as
+  the two above them (41 to 47 a run), but only on tools past 120 h of age:
+
+  | major failures | repair | mean repair without PMs | PMs x 3 / x 6 | no PM |
+  | --- | --- | --- | --- | --- |
+  | 3 % of failures | 1 week | 8 h | +571 +/- 121 | +588 +/- 162 |
+  | 10 % | 1 week | 20 h | +784 +/- 283 | +933 +/- 317 |
+  | 10 % | 2 weeks | 37 h | +396 +/- 348 | +423 +/- 486 |
+  | 28 % past 120 h | 1 week | 20 h | +241 +/- 368 | +247 +/- 292 |
+  | 28 % past 120 h | 2 weeks | 37 h | -861 +/- 715 | -1,080 +/- 615 |
+
+  Damage at random is no more than a longer mean repair, and agrees with the
+  break-even above. Damage that comes with wear is what the PMs prevent: the
+  gain is gone at a week of repair, and at two weeks the rarer PMs clearly
+  lose, at a mean repair well short of the 55 h. So a break-even in mean
+  repair hours holds only when long repairs do not come with the tool's age;
+  look in the repair log at how long the tool had run before its long ones.
+  The numbers are made up here too.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever
