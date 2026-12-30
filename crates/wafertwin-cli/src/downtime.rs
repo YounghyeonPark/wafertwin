@@ -744,6 +744,12 @@ pub struct ImproveOptions {
     /// another. What a lever added where it was last run is its place in the
     /// line from then on; the others keep what they gain alone.
     pub rerank: usize,
+    /// Builds the set again for each of these worths of an hour in lots (as
+    /// [`Objective::Worth`], whatever `objective` is; within `budget`; needs
+    /// `greedy`): [`Improvement::worths`]. A set tried for one of them does
+    /// not run again for another, and each gets the best for it of all sets
+    /// kept on the way.
+    pub worths: Vec<f64>,
 }
 
 /// What [`improve_line`] ranks gains and builds its set by, and
@@ -933,6 +939,7 @@ impl Default for ImproveOptions {
             refine_seeds: 0,
             max_seeds: 0,
             rerank: 0,
+            worths: Vec::new(),
         }
     }
 }
@@ -1008,7 +1015,9 @@ pub struct Improvement {
     pub refined: Option<Refined>,
     /// The set each of [`ImproveOptions::budgets`] buys, cheapest first.
     pub curve: Vec<BudgetPoint>,
-    /// The same with other prices ([`ImproveOptions::price_factors`]).
+    /// The set for each of [`ImproveOptions::worths`], the least worth first.
+    pub worths: Vec<WorthPoint>,
+    /// The curve with other prices ([`ImproveOptions::price_factors`]).
     pub prices: Vec<PriceCase>,
     /// The release-control limit searched with and without the set
     /// ([`ImproveOptions::tune`]).
@@ -1101,7 +1110,32 @@ pub struct BudgetPoint {
     pub confirmed: Option<SetGain>,
 }
 
-/// What a set gains against the line as given and the budget before.
+/// The set for one worth of an hour: of the sets the greedy builds kept on
+/// their way, for any of the worths, the one worth most.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct WorthPoint {
+    /// Lots an hour of mean cycle time is worth.
+    pub worth: f64,
+    /// The levers, in the order pulled.
+    pub set: Vec<(String, Lever)>,
+    /// What they cost together (0 without costs).
+    pub cost: f64,
+    /// Whether it is where the greedy build for this worth ended.
+    pub own_build: bool,
+    /// What they gain on the build's seeds; `more`: against the set of the
+    /// worth before (first: as given).
+    pub gain: SetGain,
+    /// That in lots, an hour at its worth: the mean and its 95 % half-width.
+    pub value: Option<(f64, Option<f64>)>,
+    /// The gain on [`ImproveOptions::confirm_seeds`] later seeds.
+    pub confirmed: Option<SetGain>,
+    /// That in lots.
+    pub confirmed_value: Option<(f64, Option<f64>)>,
+}
+
+/// What a set gains against the line as given and the one before (the budget's
+/// or the worth's).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SetGain {
@@ -1127,6 +1161,16 @@ pub struct SetGain {
 }
 
 impl SetGain {
+    /// The worth of an hour, in lots, at which this set and the one before are
+    /// level: the lots one ships more over the hours the other saves more.
+    /// `None` when one has both, or they are the same. A ratio of two means:
+    /// as sure as they are.
+    #[must_use]
+    pub fn level_at(&self) -> Option<f64> {
+        let h = self.more_h?;
+        (h * self.more_shipped < 0.0).then_some(-self.more_shipped / h)
+    }
+
     fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
         let ct = paired_difference(&runs, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &runs, |r| Some(r.shipped as f64));
@@ -1636,6 +1680,12 @@ pub fn improve_line(
             format!("refining a set built on up to {} seeds needs as many to refine with", options.max_seeds).into()
         );
     }
+    if !options.worths.is_empty() && options.greedy == 0 {
+        return Err("sets for several worths need the greedy build".into());
+    }
+    for &w in &options.worths {
+        Objective::Worth(w).check()?;
+    }
     if options.tune.is_some() && options.greedy == 0 {
         return Err("tuning the release limit needs the greedy build".into());
     }
@@ -1673,11 +1723,7 @@ pub fn improve_line(
         progress(&gain);
         gains.push(gain);
     })?;
-    let value = |g: &Gain| match (options.objective, g.cycle_time_h) {
-        (Objective::CycleTime, None) => (0, f64::NEG_INFINITY),
-        (o, _) => (o.of(g).class, o.of(g).value),
-    };
-    gains.sort_by(|a, b| by_merit(value(b), value(a)).then_with(|| a.type_id.cmp(&b.type_id)));
+    sort_gains(options.objective, &mut gains);
     let combos = options
         .combos
         .iter()
@@ -1729,12 +1775,22 @@ pub fn improve_line(
     let later = confirmed.as_ref().map(|c| c.baseline.as_slice());
     let (mut curve, prices) = curves(&s, opts, options, &gains, &mut tried)?;
     confirm_curve(&s, opts, options, &mut curve, later)?;
+    let worths = worth_points(&s, opts, options, &gains, &mut tried, later)?;
     drop(s);
     let tuned = match &options.tune {
         Some(t) => Some(tune_set(spec, opts, options.seeds, t, &options.base, set)?),
         None => None,
     };
-    Ok(Improvement { baseline, gains, combos, greedy, confirmed, refined, curve, prices, tuned })
+    Ok(Improvement { baseline, gains, combos, greedy, confirmed, refined, curve, worths, prices, tuned })
+}
+
+/// The gains, the best by `objective` first.
+fn sort_gains(objective: Objective, gains: &mut [Gain]) {
+    let value = |g: &Gain| match (objective, g.cycle_time_h) {
+        (Objective::CycleTime, None) => (0, f64::NEG_INFINITY),
+        (o, _) => (o.of(g).class, o.of(g).value),
+    };
+    gains.sort_by(|a, b| by_merit(value(b), value(a)).then_with(|| a.type_id.cmp(&b.type_id)));
 }
 
 /// The release-limit search on the line as given, then with `set`'s parts
@@ -2063,28 +2119,99 @@ fn confirm_curve(
     curve: &mut [BudgetPoint],
     later: Option<&[Run]>,
 ) -> Result<(), BoxError> {
-    if options.confirm_seeds == 0 || curve.is_empty() {
-        return Ok(());
+    let of: Vec<&[(String, Lever)]> = curve.iter().map(|p| p.set.as_slice()).collect();
+    let (_, gains) = confirm_sets(s, opts, options, &of, later)?;
+    for (p, gain) in curve.iter_mut().zip(gains) {
+        p.confirmed = Some(gain);
+    }
+    Ok(())
+}
+
+/// The line as given and each set's gain, `more` against the one before, on
+/// the confirming seeds (nothing without).
+fn confirm_sets(
+    s: &Setup,
+    opts: &Options,
+    options: &ImproveOptions,
+    of: &[&[(String, Lever)]],
+    later: Option<&[Run]>,
+) -> Result<(Vec<Run>, Vec<SetGain>), BoxError> {
+    if options.confirm_seeds == 0 || of.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
     // each different set once; an empty one is the line as given
     let mut sets: Vec<&[(String, Lever)]> = Vec::new();
-    for p in curve.iter() {
-        if !p.set.is_empty() && !sets.contains(&p.set.as_slice()) {
-            sets.push(&p.set);
+    for &p in of {
+        if !p.is_empty() && !sets.contains(&p) {
+            sets.push(p);
         }
     }
-    let index: Vec<Option<usize>> = curve.iter().map(|p| sets.iter().position(|x| *x == p.set)).collect();
+    let index: Vec<Option<usize>> = of.iter().map(|p| sets.iter().position(|x| x == p)).collect();
     let variants: Vec<Variant> = sets.iter().map(|x| pulled(s, x)).collect();
     let seed = opts.seed + u64::from(options.most_seeds());
     let mut runs: Vec<Vec<Run>> = Vec::new();
     let given = run_paired(s, &variants, seed, options.confirm_seeds, later, &mut |_, _, w| runs.push(w))?;
-    let mut before = given.clone();
-    for (p, i) in curve.iter_mut().zip(index) {
-        let with = i.map_or_else(|| given.clone(), |i| runs[i].clone());
-        p.confirmed = Some(SetGain::new(&given, &before, with.clone()));
+    let mut before = &given;
+    let mut gains = Vec::new();
+    for i in index {
+        let with = i.map_or(&given, |i| &runs[i]);
+        gains.push(SetGain::new(&given, before, with.clone()));
         before = with;
     }
-    Ok(())
+    Ok((given, gains))
+}
+
+/// The set for each worth of an hour asked for, the least first: the greedy
+/// build for each first, then for each the best of all sets kept on the way
+/// that the budget pays.
+fn worth_points(
+    s: &Setup,
+    opts: &Options,
+    options: &ImproveOptions,
+    gains: &[Gain],
+    tried: &mut Tried,
+    later: Option<&[Run]>,
+) -> Result<Vec<WorthPoint>, BoxError> {
+    let mut worths = options.worths.clone();
+    worths.sort_by(f64::total_cmp);
+    worths.dedup();
+    let mut built = Vec::new();
+    for w in worths {
+        let o = options.clone().with(|o| o.objective = Objective::Worth(w));
+        // the gains as `objective` of this worth finds them
+        let mut gains = gains.to_vec();
+        for g in &mut gains {
+            let worth = o.objective.worth(&g.runs, tried.given());
+            (g.worth, g.worth_ci95) = (worth.map(|c| c.0), worth.and_then(|c| c.1));
+        }
+        sort_gains(o.objective, &mut gains);
+        let own = parts_of(&set_of(&build_greedy(s, opts, &o, options.budget, &gains, tried)?.0));
+        built.push((w, o, own));
+    }
+    let budget = options.budget.unwrap_or(f64::INFINITY);
+    let mut points: Vec<WorthPoint> = Vec::new();
+    for (w, o, own) in built {
+        let best = choose(&o, &[budget], &[own], tried.given(), tried).remove(0);
+        let before = points.last().map_or(tried.given(), |p| p.gain.runs.as_slice());
+        points.push(WorthPoint {
+            worth: w,
+            value: o.objective.worth(&best.gain.runs, tried.given()),
+            gain: SetGain::new(tried.given(), before, best.gain.runs),
+            set: best.set,
+            cost: best.cost,
+            own_build: best.own_build,
+            confirmed: None,
+            confirmed_value: None,
+        });
+    }
+    let sets: Vec<Vec<(String, Lever)>> = points.iter().map(|p| p.set.clone()).collect();
+    let (given, confirmed) =
+        confirm_sets(s, opts, options, &sets.iter().map(Vec::as_slice).collect::<Vec<_>>(), later)?;
+    for (p, gain) in points.iter_mut().zip(confirmed) {
+        p.confirmed_value = Objective::Worth(p.worth).worth(&gain.runs, &given);
+        p.confirmed = Some(gain);
+    }
+    Ok(points)
 }
 
 /// A lever the greedy build may try next.

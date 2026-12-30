@@ -1500,11 +1500,17 @@ fn downtime(
 /// `rerank` (before each lever after the first kept, this many next in line
 /// run on top of the set and the one that adds most is tried; 0: by the gains
 /// alone),
+/// `worths` (for each of these lots an hour is worth the best set within
+/// `budget`, of those the builds for any of them kept, whatever `objective`;
+/// `worths` in the JSON, least first, with `worth`, `set`, `cost`,
+/// `own_build`, `gain`, its `more` against the set before, `value` in lots,
+/// `level_at`, the worth at which the two are level, null when neither
+/// trades lots for hours, and `confirmed` with its own `value`, `level_at`),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, max_seeds=0, rerank=0, **kwargs))]
+#[pyo3(signature = (spec, types=None, levers=None, seeds=3, progress=None, combos=None, greedy=0, costs=None, budget=None, tune=None, max_loss=0.01, tolerance=0.05, base=None, objective="cycle_time", confirm_seeds=0, budgets=None, price_factors=None, refine=0, refine_seeds=0, max_seeds=0, rerank=0, worths=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn improve(
     py: Python<'_>,
@@ -1529,6 +1535,7 @@ fn improve(
     refine_seeds: u32,
     max_seeds: u32,
     rerank: usize,
+    worths: Option<Vec<f64>>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1574,6 +1581,7 @@ fn improve(
         o.refine_seeds = refine_seeds;
         o.max_seeds = max_seeds;
         o.rerank = rerank;
+        o.worths = worths.unwrap_or_default();
         o.tune = control.map(|c| {
             wafertwin_cli::Tuning::default().with(|t| {
                 t.control = c;
@@ -1668,6 +1676,22 @@ fn improve(
                "gain": set_js(&p.gain), "confirmed": p.confirmed.as_ref().map(set_js)})
     };
     let curve: Vec<Value> = d.curve.iter().map(point_js).collect();
+    let worths: Vec<Value> = d
+        .worths
+        .iter()
+        .map(|p| {
+            let gain_js = |g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>| {
+                let mut v = set_js(g);
+                v["value"] = json!({"lots": value.map(|c| c.0), "ci95": value.and_then(|c| c.1)});
+                v["level_at"] = json!(g.level_at());
+                v
+            };
+            json!({"worth": p.worth, "cost": p.cost, "own_build": p.own_build,
+                   "set": p.set.iter().map(part_js).collect::<Vec<_>>(),
+                   "gain": gain_js(&p.gain, p.value),
+                   "confirmed": p.confirmed.as_ref().map(|g| gain_js(g, p.confirmed_value))})
+        })
+        .collect();
     let prices: Vec<Value> = d
         .prices
         .iter()
@@ -1698,7 +1722,7 @@ fn improve(
     });
     Ok(json!({"baseline": {"shipped": d.shipped(), "cycle_time_h": d.cycle_time_h(), "runs": runs_js(&d.baseline)},
               "gains": gains, "combos": combos, "greedy": greedy,
-              "greedy_cost": d.greedy_cost(), "confirmed": confirmed, "refined": refined, "curve": curve,
+              "greedy_cost": d.greedy_cost(), "confirmed": confirmed, "refined": refined, "curve": curve, "worths": worths,
               "prices": prices, "price_shares": shares, "tuned": tuned})
     .to_string())
 }

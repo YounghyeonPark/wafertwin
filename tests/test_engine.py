@@ -969,6 +969,14 @@ def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):
     g, s = d["gains"][0], d["greedy"]
     assert g["worth"] == pytest.approx(g["shipped"] + 2 * g["cycle_time_h"]) and g["ci95"]["worth"] > 0
     assert all(x["kept"] == (x["added"]["worth"] > x["added"]["worth_ci95"]) for x in s)
+    d = json.loads(
+        e.improve(str(path), types=["ETCH"], levers=["tool", "scrap:0"], greedy=2, worths=[5.0, 1.0], confirm_seeds=2)
+    )
+    assert [w["worth"] for w in d["worths"]] == [1.0, 5.0]
+    for w in d["worths"]:
+        for g in (w["gain"], w["confirmed"]):
+            assert g["value"]["lots"] == pytest.approx(g["shipped"] + w["worth"] * g["cycle_time_h"])
+            assert g["level_at"] is None or g["level_at"] > 0
     few, many = (json.loads(e.tune_pm(str(path), objective=o, **kw))["best"] for o in ("worth:0.001", "worth:1000"))
     assert (few["factors"]["ETCH"], many["factors"]["ETCH"]) == (0.5, 0.0)
     with pytest.raises(ValueError, match="positive number"):

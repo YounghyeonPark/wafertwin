@@ -1015,7 +1015,15 @@ for the rest.
    of the lots there (`size`) (tests `improve.rs` an_hour_worth_*,
    `tune_pm.rs` with_scrap_*). HVLM seeds 160-179, p 0.1: worth:1 +606 lots /
    +0.7 h (shipped +593 / +18.5), worth:10 +461 / -33.5 h; p 0.03 worth:1 =
-   the shipped set. Recommended with scrap. HVLM studies
+   the shipped set. Recommended with scrap. `improve --worths W,..` done
+   2026-12-30 (no schema change): `ImproveOptions.worths` (needs greedy, each
+   > 0) -> `Improvement.worths` (`WorthPoint` set, own_build, gain, value,
+   confirmed); `worth_points` after `curves`: a build per W on the shared
+   `Tried`, then `choose` over all kept sets; `SetGain::level_at` (vs the set
+   before; noise unless both differences are clear) (test `improve.rs`
+   each_worth_*). HVLM, 20 later seeds: p 0.1 W 1, 3 +606 lots / -0.6 h, W
+   10, 30 +454 / -33.9 h, level ~4.4; p 0.03 one lever differs, not clear;
+   78 + 56 min for four W each. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

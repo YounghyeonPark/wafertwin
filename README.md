@@ -1537,7 +1537,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--worths W,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -2097,10 +2097,35 @@ Reliability and sensors are part of each equipment type in the fab spec:
   implanters' setups and the three best scrap levers, for 145 +/- 28 lots
   fewer than `worth:1` and 34.2 +/- 2.9 h less; the two are level where an
   hour is worth about 4 lots. At 0.03 the levers that save hours save the
-  lots too, and W hardly matters (`worth:10` was not built there). So on a line
+  lots too, and W hardly matters (`--worths`, next). So on a line
   with scrap use `worth:W`; a small W already keeps `shipped` from paying
   for a few lots with many hours. A build took 45 to 61 min at 4 threads, as
   the others. One line, costs and scrap rates made up.
+
+  `--worths W,..` (needs `--greedy`; Rust `ImproveOptions.worths`,
+  `Improvement.worths`, py `worths=`) asks for several W at once. It builds
+  a set for each W, sharing the simulations, and gives each W the most
+  valuable of all the sets built, within the budget. Per W it shows the set,
+  its lots, hours and value, on `--confirm-seeds` later seeds too, and
+  where the set changes the worth of an hour at which it is level with the
+  one before: the fab then only has to say whether an hour is worth more or
+  less than that. Same lines, costs and levers as above, W 1, 3, 10 and 30,
+  confirmed on 20 later seeds:
+
+  | p | W | cost | lots | CT h | level with the set above at |
+  | --- | --- | --- | --- | --- | --- |
+  | 0.1 | 1, 3 | 14 | +606 +/- 32 | -0.6 +/- 2.8 | |
+  | 0.1 | 10, 30 | 14 | +454 +/- 24 | -33.9 +/- 3.0 | 4.4 lots an hour (4.1 on the build's seeds) |
+  | 0.03 | 1 | 8 | +326 +/- 30 | -75.5 +/- 6.0 | |
+  | 0.03 | 3, 10, 30 | 8 | +295 +/- 21 | -78.6 +/- 6.2 | not settled: 9.8 (2.2 on the build's seeds) |
+
+  At 0.1 there are two sets and one question: is an hour worth more than
+  about 4 lots? At 0.03 the sets differ in one lever (LithoTrack_FE_95's
+  scrap or Implant_132's repairs) and by 3.1 +/- 4.3 h on the later seeds:
+  the level is the ratio of two small differences, so read it only where
+  both are clear of 0. Three of the eight sets came from another W's
+  build. The four W took 78 and 56 min at 4 threads, where a build alone
+  took 45 to 61.
 
   `--objective shipped` (Rust `ImproveOptions.objective`, `Objective`;
   py `objective="shipped"`) ranks the gains and builds the set by lots

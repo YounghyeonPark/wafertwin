@@ -415,6 +415,7 @@ def improve(
     refine_seeds: int = 0,
     max_seeds: int = 0,
     rerank: int = 0,
+    worths: list[float] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

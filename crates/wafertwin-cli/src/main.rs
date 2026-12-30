@@ -20,7 +20,7 @@
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
-//! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
+//! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,..] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
 //! `wafertwin keep-up SPEC [--seeds N [--max-seeds K]] [--confirm-seeds M] [--from-h H] [--slack X] [--step X]
@@ -240,6 +240,7 @@ own random numbers, so the other tools see the same ones.
                                                        split:N:H,merge:W:H,cover:G]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
+                              [--worths W,..]
                               [--tune workload|conwip [--max-loss X] [--tolerance X]]
                               [--base TYPE=LEVER+TYPE=LEVER] [--objective cycle-time|shipped|shipped-first|worth:W]
                               [--seeds N [--max-seeds K]] [--confirm-seeds M]
@@ -292,7 +293,10 @@ least 2 seeds); with --cost the build tries them by hours saved per cost. Where
 failures scrap lots, compare its set with the cycle-time one by lots
 (load-curve). worth:W adds both up, an hour of cycle time as W lots (say what
 an hour costs over what a lot earns), and ranks, tries per cost and keeps by
-that sum. --confirm-seeds M (with --greedy) stacks the kept levers again on
+that sum. --worths 1,3,10 (with --greedy) builds a set within --budget for each
+of these W, takes for each the best of all sets kept on the way, and prints it
+with the W at which it and the set before are level (on the --confirm-seeds
+too): for when W is not known. --confirm-seeds M (with --greedy) stacks the kept levers again on
 the M seeds after those, prints which clearly add there too, and what the set
 without the others gains and loses. --refine N (with --greedy) then changes
 the set at most N times: a lever goes, or is cut less deep for less cost, when
@@ -723,6 +727,12 @@ fn improve(args: &[String]) -> ExitCode {
                         .map(|x| x.parse().map_err(|e| format!("--budgets {x}: {e}")))
                         .collect::<Result<_, _>>()?;
                 }
+                "--worths" => {
+                    options.worths = list(v()?)
+                        .iter()
+                        .map(|x| x.parse().map_err(|e| format!("--worths {x}: {e}")))
+                        .collect::<Result<_, _>>()?;
+                }
                 "--budget" => options.budget = Some(v()?.parse().map_err(|e| format!("--budget: {e}"))?),
                 _ => rest.push(a.clone()),
             }
@@ -899,6 +909,45 @@ fn improve(args: &[String]) -> ExitCode {
                 show("search", &p.gain);
                 if let Some(c) = &p.confirmed {
                     show("later seeds", c);
+                }
+            }
+            for (k, p) in d.worths.iter().enumerate() {
+                let same = k > 0 && d.worths[k - 1].set == p.set;
+                let set: Vec<String> = p.set.iter().map(|(t, l)| format!("{t}={}", l.name())).collect();
+                println!(
+                    "an hour worth {} lots (cost {}{}): {}",
+                    p.worth,
+                    p.cost,
+                    if p.own_build { "" } else { ", from another build" },
+                    match () {
+                        () if same => "the same set".into(),
+                        () if set.is_empty() => "nothing".into(),
+                        () => set.join("+"),
+                    }
+                );
+                let show = |what: &str, g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>| {
+                    println!(
+                        "  {what}: saves {} h, shipped {:+.1}{}, worth {} lots{}",
+                        h(g.cycle_time_h, g.cycle_time_ci95),
+                        g.shipped,
+                        pm(g.shipped_ci95),
+                        value.map_or("-".into(), |(m, ci)| format!("{m:+.1}{}", pm(ci))),
+                        if k == 0 || same {
+                            String::new()
+                        } else {
+                            format!(
+                                "; more than the set before: {} h, {:+.1}{} lots{}",
+                                h(g.more_h, g.more_ci95),
+                                g.more_shipped,
+                                pm(g.more_shipped_ci95),
+                                g.level_at().map_or(String::new(), |w| format!(", level at {w:.1} lots an hour"))
+                            )
+                        },
+                    );
+                };
+                show("search", &p.gain, p.value);
+                if let Some(c) = &p.confirmed {
+                    show("later seeds", c, p.confirmed_value);
                 }
             }
             for p in &d.prices {

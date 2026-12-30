@@ -673,6 +673,75 @@ fn an_hour_worth_some_lots_adds_both_up() {
 }
 
 #[test]
+fn each_worth_of_an_hour_gets_its_set() {
+    let dir = tempfile::tempdir().unwrap();
+    // failures scrap lots: fewer cost no time but ship more
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut fab: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for eq in fab["equipment"].as_array_mut().unwrap() {
+        eq["scrap_on_failure"] = 1.0.into();
+        if eq["id"] == "ETCH" {
+            (eq["mtbf_h"], eq["mttr_h"]) = (30.0.into(), 0.5.into());
+        }
+    }
+    let spec = dir.path().join("scrap.json");
+    std::fs::write(&spec, fab.to_string()).unwrap();
+    let mut o = opts();
+    o.horizon_h = 24.0 * 30.0;
+    let base = ImproveOptions::default().with(|x| {
+        x.costs = [("tool", 2.0), ("scrap", 2.0)].map(|(k, c)| (k.to_string(), c)).into();
+        x.types = ["LITHO", "ETCH", "IMPLANT"].map(String::from).to_vec();
+        x.levers = vec![Lever::Tool, Lever::Scrap(0.0)];
+        x.seeds = 4;
+        x.greedy = 4;
+        x.budget = Some(2.0);
+    });
+    let run = |f: &dyn Fn(&mut ImproveOptions)| improve_line(&spec, &o, &base.clone().with(|x| f(x)), &mut |_| {});
+    let plain = run(&|x| x.confirm_seeds = 3).unwrap();
+    let d = run(&|x| (x.confirm_seeds, x.worths) = (3, vec![1000.0, 0.01, 3.0, 0.01])).unwrap();
+    // the build itself is unchanged
+    assert!(plain.worths.is_empty());
+    assert_eq!((&plain.gains, &plain.greedy, &plain.confirmed), (&d.gains, &d.greedy, &d.confirmed));
+    // in order, each once
+    assert_eq!(d.worths.iter().map(|p| p.worth).collect::<Vec<_>>(), [0.01, 3.0, 1000.0]);
+    let value = |g: &wafertwin_cli::SetGain, w: f64| g.shipped + w * g.cycle_time_h.unwrap();
+    for p in &d.worths {
+        assert!(p.cost <= 2.0);
+        let c = p.confirmed.as_ref().unwrap();
+        assert_eq!(c.runs.iter().map(|r| r.seed).collect::<Vec<_>>(), [4, 5, 6]);
+        assert!((p.value.unwrap().0 - value(&p.gain, p.worth)).abs() < 1e-6 * p.worth.max(1.0));
+        assert!((p.confirmed_value.unwrap().0 - value(c, p.worth)).abs() < 1e-6 * p.worth.max(1.0));
+        // no other worth has a better set for this one
+        for q in &d.worths {
+            assert!(value(&q.gain, p.worth) <= value(&p.gain, p.worth) + 1e-6 * p.worth.max(1.0));
+        }
+        // at least what the build for this worth alone finds
+        let alone = run(&|x| x.objective = wafertwin_cli::Objective::Worth(p.worth)).unwrap();
+        if p.own_build {
+            assert_eq!(alone.greedy_set(), p.set);
+        }
+        let last = alone.greedy.iter().rfind(|g| g.kept).unwrap();
+        assert!(last.shipped + p.worth * last.cycle_time_h.unwrap() <= p.value.unwrap().0 + 1e-6 * p.worth.max(1.0));
+    }
+    // the more an hour is worth, the more hours and the fewer lots, level in between
+    assert_ne!(d.worths[0].set, d.worths[2].set, "the test needs a trade-off");
+    for w in d.worths.windows(2) {
+        let g = &w[1].gain;
+        assert!(g.more_h.unwrap() >= 0.0 && g.more_shipped <= 0.0, "{g:?}");
+        match g.level_at() {
+            Some(x) => {
+                assert!(w[0].worth <= x && x <= w[1].worth, "{x}");
+                assert!((value(&w[0].gain, x) - value(g, x)).abs() < 1e-6 * x.max(1.0));
+            }
+            None => assert!(g.more_shipped == 0.0 || g.more_h == Some(0.0)),
+        }
+    }
+    let err = |f: &dyn Fn(&mut ImproveOptions)| run(f).unwrap_err().to_string();
+    assert!(err(&|x| (x.greedy, x.budget, x.worths) = (0, None, vec![1.0])).contains("need the greedy build"));
+    assert!(err(&|x| x.worths = vec![1.0, 0.0]).contains("positive number of lots"));
+}
+
+#[test]
 fn the_greedy_set_is_confirmed_on_later_seeds() {
     let dir = tempfile::tempdir().unwrap();
     let spec = setup_spec(dir.path());
