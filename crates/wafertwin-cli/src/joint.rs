@@ -226,7 +226,9 @@ pub fn tune_joint(
                 t.target_shipped = Some(target);
                 t.target_by_seed.clone_from(&by_seed);
             });
-            Some(tune_pm_cached(spec, &at, &pm_tuning, &cache, &mut |t| progress(JointTrial::Pm(round, t)))?)
+            Some(tune_pm_cached(spec, &at, &pm_tuning, Some(&s.fab.equipment), &cache, &mut |t| {
+                progress(JointTrial::Pm(round, t))
+            })?)
         } else {
             None
         };

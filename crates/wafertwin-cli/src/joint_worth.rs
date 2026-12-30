@@ -315,8 +315,9 @@ impl<'a> Search<'a> {
                         t.target_by_seed = Vec::new();
                         t.confirm_seeds = 0;
                     });
-                    let found =
-                        tune_pm_cached(self.spec, &o, &pm, self.cache, &mut |t| progress(JointTrial::WorthPm(w, t)))?;
+                    let found = tune_pm_cached(self.spec, &o, &pm, Some(self.given), self.cache, &mut |t| {
+                        progress(JointTrial::WorthPm(w, t))
+                    })?;
                     equipment.extend(found.equipment);
                     equipment = self.changed(&equipment);
                     self.add(&equipment, limit, &found.best.runs);

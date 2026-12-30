@@ -961,6 +961,11 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     adaptive = json.loads(e.tune_pm(str(path), factors=[3.0], seeds=2, max_seeds=6, horizon_h=24.0 * 10))
     assert all(len(t["runs"]) in (2, 4, 6) for t in adaptive["trials"])
     assert adaptive["best"]["factors"]["ETCH"] == 3.0
+    # bounded, none is dropped
+    kept = json.loads(e.tune_pm(str(path), types=["ETCH"], max_stretch=2.0, horizon_h=24.0 * 10))
+    assert {t["factors"]["ETCH"] for t in kept["trials"]} == {1.0, 2.0, 0.5, 0.75, 1.5}
+    with pytest.raises(ValueError, match="at least 1"):
+        e.tune_pm(str(path), max_stretch=0.5)
     # from a plan fitted to a run: a PM restoring nothing is dropped at once
     planned = json.loads(e.tune_pm(str(path), from_plan=True, passes=0, horizon_h=24.0 * 10))
     assert [t["planned"] for t in planned["trials"]] == [False, True]

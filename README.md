@@ -2854,6 +2854,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   repair hours holds only when long repairs do not come with the tool's age;
   look in the repair log at how long the tool had run before its long ones.
   The numbers are made up here too.
+
+  A log cannot show what happens to tools older than its PMs let them get,
+  so a search that stretches or drops PMs relies on a guess there.
+  `--max-stretch X` (`tune-pm`, `tune-joint`; Rust `PmTuning.max_stretch`,
+  py `max_stretch=`) allows no PM interval by time or wafers longer than X
+  times the spec's: longer factors, and 0 (no PMs), are tried at X instead.
+  `tune-joint` counts from the spec over all its rounds. What a short
+  stretch gives, same line, days and seeds (200-209), lots and cycle time
+  against the PMs as given, with the last row of the table above beside it:
+
+  | PM intervals (77 / 79) | no major failures, lots | CT, h | 28 % past 120 h, 2 weeks, lots | major failures more (given: 16.1) |
+  | --- | --- | --- | --- | --- |
+  | x 1.25 | +194 +/- 44 | -36.2 +/- 11.7 | -370 +/- 464 | +5.4 |
+  | x 1.5 | +216 +/- 49 | -42.0 +/- 11.6 | -492 +/- 416 | +8.8 |
+  | x 2 | +255 +/- 40 | -59.3 +/- 8.6 | -545 +/- 596 | +12.5 |
+  | x 3 / x 6 | +271 +/- 49 | -70.2 +/- 7.9 | -861 +/- 715 | +20.0 |
+  | none | +315 +/- 39 | -77.7 +/- 6.2 | -1,080 +/- 615 | +26.2 |
+
+  A quarter longer already gives 62 % of the lots that dropping the PMs
+  gives, and on average a third of the loss if the damage is there. It is
+  a smaller bet, not a safe one: these tools pass 120 h with the PMs as
+  given too, so every stretch adds major failures. After such a step the
+  log reaches a little further, and `wafertwin fit` can look at the
+  repairs again before the next one.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

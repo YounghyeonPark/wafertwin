@@ -59,6 +59,38 @@ fn too_frequent_pms_are_stretched_or_dropped() {
 }
 
 #[test]
+fn a_bound_keeps_the_pms_and_is_tried_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let bounded = PmTuning::default().with(|t| {
+        t.types = vec!["ETCH".into()];
+        t.max_stretch = Some(1.8);
+        t.passes = 2;
+    });
+    let tuned = tune_pm(&spec(dir.path()), &opts(), &bounded, &mut |_| {}).unwrap();
+    // 0, 2 and 3 are tried once, at 1.8; the second pass finds nothing new past it
+    let tried: Vec<f64> = tuned.trials[1..].iter().map(|t| t.factors["ETCH"]).collect();
+    assert_eq!(tried[..4], [1.8, 0.5, 0.75, 1.5]);
+    assert!(tried.iter().all(|&f| f <= 1.8));
+    // the PMs eat a quarter of the time: as rare as allowed is best
+    assert_eq!(tuned.best.factors["ETCH"], 1.8);
+    assert_eq!(tuned.equipment["ETCH"].pm[0].every_h, Some(8.0 * 1.8));
+    // a plan that would drop them stops at the bound too
+    let planned = bounded.clone().with(|t| {
+        t.from_plan = true;
+        t.passes = 0;
+    });
+    let tuned = tune_pm(&spec(dir.path()), &opts(), &planned, &mut |_| {}).unwrap();
+    assert!(tuned.trials[1].planned && tuned.trials[1].factors["ETCH"] == 1.8);
+    for (tuning, what) in [
+        (bounded.clone().with(|t| t.max_stretch = Some(0.9)), "at least 1"),
+        (bounded.with(|t| t.knob = Knob::Campaigns), "PM intervals only"),
+    ] {
+        let e = tune_pm(&spec(dir.path()), &opts(), &tuning, &mut |_| {}).unwrap_err();
+        assert!(e.to_string().contains(what), "{e}");
+    }
+}
+
+#[test]
 fn only_the_named_types_are_tuned() {
     let dir = tempfile::tempdir().unwrap();
     let tuning = PmTuning::default().with(|t| {

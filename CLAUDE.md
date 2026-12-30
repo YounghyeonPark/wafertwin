@@ -1076,7 +1076,15 @@ for the rest.
    their logs and ranks in power, `Stretch.repair_h`), printed by
    `wafertwin fit`, in py `FailureFit` (tests
    `crates/wafertwin-analytics/tests/repair_age.rs`). HVLM 180 d, 8 seeds:
-   p < 0.05 none 0/16, random 1/16, wear 14/16, other groups 5.1 %. HVLM studies
+   p < 0.05 none 0/16, random 1/16, wear 14/16, other groups 5.1 %. Interval bound
+   done 2026-12-30 (no schema change): `PmTuning.max_stretch` (>= 1, not with
+   campaigns; CLI `--max-stretch`, py `max_stretch=` last on tune_pm /
+   tune_joint): `room` / `bounded` in pm.rs, factors past it and 0 tried at
+   it, `tune_pm_cached(.., first, ..)` = the PMs it counts from (the spec's in
+   the joint search and per worth) (tests `tune_pm.rs` a_bound_keeps_*,
+   `tune_joint.rs` the_bound_on_*). HVLM planar pair 360 d, 10 seeds, lots
+   without majors | past 120 h, 2 weeks: x1.25 +194 | -370, x1.5 +216 | -492,
+   x2 +255 | -545, none +315 | -1,080. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

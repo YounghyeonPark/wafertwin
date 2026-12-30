@@ -51,6 +51,33 @@ fn each_round_can_start_the_pm_search_from_a_plan() {
 }
 
 #[test]
+fn the_bound_on_the_pms_counts_from_the_spec_over_the_rounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tuning = JointTuning::default().with(|t| {
+        t.pm.factors = vec![0.0, 1.5];
+        t.rounds = 2;
+        t.release.tolerance = 0.5;
+        t.worths = vec![1.0];
+    });
+    let longest = |tuning: &JointTuning| {
+        let tuned = tune_joint(&spec(dir.path()), &opts(), tuning, &mut |_| {}).unwrap();
+        let of = |e: &std::collections::BTreeMap<String, wafertwin_core::EquipmentType>, id: &str| {
+            e.get(id).map(|e| e.pm.first().and_then(|m| m.every_h))
+        };
+        let worth = &tuned.worths[0].equipment;
+        (of(&tuned.equipment, "ETCH"), of(worth, "ETCH"), of(worth, "CMP"))
+    };
+    // without a bound ETCH's PMs go; with it they stay, however often a round stretches them
+    assert_eq!(longest(&tuning).0, Some(None));
+    tuning.pm.max_stretch = Some(2.0);
+    let (etch, etch_worth, cmp_worth) = longest(&tuning);
+    assert_eq!(etch, Some(Some(16.0)));
+    for (found, given) in [(etch_worth, 8.0), (cmp_worth, 24.0)] {
+        assert!(found.is_none_or(|h| h.is_some_and(|h| h <= 2.0 * given)), "{found:?}");
+    }
+}
+
+#[test]
 fn pms_then_the_limit_against_one_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let tuning = JointTuning::default().with(|t| {

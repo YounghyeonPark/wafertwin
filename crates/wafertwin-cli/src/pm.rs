@@ -76,6 +76,12 @@ pub struct PmTuning {
     /// clearly shorter (by `min_gain`). [`Objective::Worth`] adds the two up
     /// in lots; `min_gain` is then a share of the lots shipped.
     pub objective: Objective,
+    /// The longest PM interval allowed, as a factor (at least 1) on the
+    /// spec's (`None`: no bound): a factor past it, and 0 (no PMs), is tried
+    /// at it instead, also when [`crate::tune_joint`] scales a round's
+    /// intervals again. For what the model does not know: a log shows
+    /// nothing about tools older than the PMs let them get.
+    pub max_stretch: Option<f64>,
 }
 
 /// [`Objective::ShippedFirst`]'s verdict on the paired differences (mean, 95 %
@@ -180,6 +186,7 @@ impl Default for PmTuning {
             from_plan: false,
             knob: Knob::PmIntervals,
             objective: Objective::CycleTime,
+            max_stretch: None,
         }
     }
 }
@@ -266,6 +273,22 @@ pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
     Some(out)
 }
 
+/// The largest factor on `eq`'s PM intervals by time or wafers that keeps
+/// each within `most` times that of the same plan in `given`; at least 1.
+fn room(given: &EquipmentType, eq: &EquipmentType, most: f64) -> f64 {
+    let every = |m: &wafertwin_core::Maintenance| m.every_h.or(m.every_wafers.map(f64::from));
+    let left = eq
+        .pm
+        .iter()
+        .filter_map(|m| {
+            let first = given.pm.iter().find(|g| g.name == m.name)?;
+            Some(most * every(first)? / every(m)?)
+        })
+        .fold(f64::INFINITY, f64::min);
+    // at the bound but for the rounding of the products: no room
+    if left < 1.0 + 1e-9 { 1.0 } else { left }
+}
+
 /// Whether `eq` has a PM plan by time or wafers.
 pub(crate) fn tunable(eq: &EquipmentType) -> bool {
     eq.pm.iter().any(|m| m.every_h.is_some() || m.every_wafers.is_some())
@@ -289,14 +312,16 @@ pub fn tune_pm(
     tuning: &PmTuning,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
-    tune_pm_cached(spec, opts, tuning, &RunCache::default(), progress)
+    tune_pm_cached(spec, opts, tuning, None, &RunCache::default(), progress)
 }
 
-/// [`tune_pm`] that takes the runs `cache` holds and adds its own.
+/// [`tune_pm`] that takes the runs `cache` holds and adds its own;
+/// `max_stretch` counts from the PMs of `first` (`None`: the line's own).
 pub(crate) fn tune_pm_cached(
     spec: &Path,
     opts: &Options,
     tuning: &PmTuning,
+    first: Option<&BTreeMap<String, EquipmentType>>,
     cache: &RunCache,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
@@ -314,9 +339,18 @@ pub(crate) fn tune_pm_cached(
         from_plan,
         knob,
         objective,
+        max_stretch,
     } = tuning;
     if *from_plan && *knob != Knob::PmIntervals {
         return Err("from_plan plans PM intervals only".into());
+    }
+    if let Some(x) = max_stretch {
+        if !(x.is_finite() && *x >= 1.0) {
+            return Err(format!("max stretch {x} not a factor of at least 1").into());
+        }
+        if *knob != Knob::PmIntervals {
+            return Err("max stretch bounds PM intervals only".into());
+        }
     }
     let by_seed = !target_by_seed.is_empty();
     if !(0.0..1.0).contains(max_loss) {
@@ -360,6 +394,15 @@ pub(crate) fn tune_pm_cached(
         return Err(format!("{t}: not an equipment type in the line with {}", knob.what()).into());
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    // a factor on the type's intervals, or the bound's where that is less
+    let bounded = |id: &str, f: f64| match max_stretch {
+        Some(most) => {
+            let eq = &s.fab.equipment[id];
+            let room = room(first.and_then(|e| e.get(id)).unwrap_or(eq), eq, *most);
+            if f == 0.0 || f > room { room } else { f }
+        }
+        None => f,
+    };
     let paired = both || *max_seeds > *seeds;
     let most = (*max_seeds).max(*seeds);
     let mut current: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
@@ -463,11 +506,14 @@ pub(crate) fn tune_pm_cached(
             t.feasible && score(t) < most
         })
     };
-    let (start, plans, wafers_per_h) = if *from_plan {
+    let (mut start, plans, wafers_per_h) = if *from_plan {
         planned_factors(&s, &order, &tool_group, opts)?
     } else {
         (current.clone(), BTreeMap::new(), BTreeMap::new())
     };
+    for (id, f) in &mut start {
+        *f = bounded(id, *f);
+    }
     if start != current {
         if let Some(runs) = evaluate(&start, opts.seed, *seeds)? {
             let mut t = trial_of(&start, None, runs, false);
@@ -491,6 +537,9 @@ pub(crate) fn tune_pm_cached(
             } else {
                 factors.iter().copied().filter(|&f| f > 0.0).chain(std::iter::once(1.0)).collect()
             };
+            for f in &mut tries {
+                *f = bounded(id, *f);
+            }
             tries.dedup();
             let eq = &s.fab.equipment[id];
             let mut seen = vec![knob.scale(eq, current[id])];

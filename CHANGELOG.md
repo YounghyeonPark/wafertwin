@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-pm` and `tune-joint --max-stretch X` (Rust `PmTuning.max_stretch`; py
+  `max_stretch=`): no PM interval longer than X times the spec's, over all
+  rounds; longer factors and 0 are tried at X. HVLM's planar PMs: x 1.25
+  gives 62 % of the lots of dropping them, at about a third of the mean loss
+  if wear does damage (README).
 - `FailureFit.repair_age` (`RepairAge`; Rust, py, `wafertwin fit`): whether
   repairs take longer the older the tool failed, as damage by wear does:
   mean repair hours of the younger and older half of the failures and a

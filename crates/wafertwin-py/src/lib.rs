@@ -1310,12 +1310,14 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// with the PMs as given; `plans` in the result); `campaigns` scales the setup
 /// campaigns' minimal runs instead of the PM intervals (`Knob::Campaigns`);
 /// `objective` ("cycle_time", "shipped", "shipped_first" or "worth:W": an hour as W lots) is
-/// what a change is kept for;
+/// what a change is kept for; `max_stretch` (at least 1) allows no PM
+/// interval longer than that times the spec's (longer factors, and 0, are
+/// tried at it);
 /// `progress` gets each trial's JSON as it ends,
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", max_stretch=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1332,6 +1334,7 @@ fn tune_pm(
     from_plan: bool,
     campaigns: bool,
     objective: &str,
+    max_stretch: Option<f64>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1339,6 +1342,7 @@ fn tune_pm(
         objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
     let tuning = wafertwin_cli::PmTuning::default().with(|t| {
         t.objective = objective;
+        t.max_stretch = max_stretch;
         t.from_plan = from_plan;
         if campaigns {
             t.knob = wafertwin_cli::Knob::Campaigns;
@@ -2014,7 +2018,8 @@ fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Va
 /// worth most, `max_loss` aside; `worths` in the JSON, least first, with
 /// `worth`, `equipment` (the types that differ), `limit`, `gain` and
 /// `confirmed` as `improve`'s),
-/// `worths_lead` (the hours are lead time, from the planned release);
+/// `worths_lead` (the hours are lead time, from the planned release),
+/// `max_stretch` (as `tune_pm`'s, from the spec's intervals over all rounds);
 /// `progress` gets `[stage, round, trial JSON]` with
 /// stage "baseline" (round None), "pm" or "release", or "worth_pm" or
 /// "worth_release" with the worth for the round. The other keywords are
@@ -2022,7 +2027,7 @@ fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Va
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, worths_lead=false, **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, worths_lead=false, max_stretch=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -2044,6 +2049,7 @@ fn tune_joint(
     objective: &str,
     worths: Option<Vec<f64>>,
     worths_lead: bool,
+    max_stretch: Option<f64>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -2067,6 +2073,7 @@ fn tune_joint(
         t.pm.min_gain = min_gain;
         t.pm.from_plan = from_plan;
         t.pm.objective = objective;
+        t.pm.max_stretch = max_stretch;
         if campaigns {
             t.pm.knob = wafertwin_cli::Knob::Campaigns;
         }
