@@ -1011,13 +1011,20 @@ fn plan_pm(
 }
 
 /// An equipment type (JSON) failing and repaired as a failure fit (JSON)
-/// found it (`wafertwin_analytics::apply_fit`). Returns JSON.
+/// found it (`wafertwin_analytics::apply_fit_at`; `bound` "low" or "high":
+/// the major failures at that end of the 95 % interval of their cost). Returns JSON.
 #[pyfunction]
-#[pyo3(signature = (equipment_, fit, alpha=0.05))]
-fn apply_fit(equipment_: &str, fit: &str, alpha: f64) -> PyResult<String> {
+#[pyo3(signature = (equipment_, fit, alpha=0.05, bound="fitted"))]
+fn apply_fit(equipment_: &str, fit: &str, alpha: f64, bound: &str) -> PyResult<String> {
     let eq: EquipmentType = wafertwin_core::from_json(equipment_).map_err(|e| err("equipment", e))?;
     let fit: wafertwin_analytics::FailureFit = serde_json::from_str(fit).map_err(|e| err("fit", e))?;
-    Ok(to_json(&wafertwin_analytics::apply_fit(&eq, &fit, alpha)))
+    let bound = match bound {
+        "low" => wafertwin_analytics::Bound::Low,
+        "fitted" => wafertwin_analytics::Bound::Fitted,
+        "high" => wafertwin_analytics::Bound::High,
+        other => return Err(PyValueError::new_err(format!("bound: low, fitted or high, not {other:?}"))),
+    };
+    Ok(to_json(&wafertwin_analytics::apply_fit_at(&eq, &fit, alpha, bound)))
 }
 
 /// Each product's flow allowance in minutes (due = release + allowance), as
@@ -1448,6 +1455,31 @@ fn downtime(
     .to_string())
 }
 
+/// The `cases` of `break_even` and `load_curve`: name -> equipment types as
+/// JSON (`{type id: equipment type}`).
+fn cases_of(cases: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Vec<wafertwin_cli::EquipmentCase>> {
+    let mut out = Vec::new();
+    for (name, text) in cases.into_iter().flat_map(|d| d.iter()) {
+        let (name, text): (String, String) = (name.extract()?, text.extract()?);
+        let types = wafertwin_cli::equipment_from_json(&text)
+            .map_err(|e| PyValueError::new_err(format!("case {name}: {e}")))?;
+        out.push((name, types));
+    }
+    Ok(out)
+}
+
+/// A verdict over cases: "better", "worse", "depends" or "unsettled".
+fn verdict_js(v: Option<wafertwin_cli::Verdict>) -> Value {
+    use wafertwin_cli::Verdict;
+    match v {
+        None => Value::Null,
+        Some(Verdict::Holds(true)) => "better".into(),
+        Some(Verdict::Holds(false)) => "worse".into(),
+        Some(Verdict::Depends) => "depends".into(),
+        Some(_) => "unsettled".into(),
+    }
+}
+
 /// `wafertwin break-even`: how long an equipment type's repairs must take on
 /// average for its PMs to pay. Runs the line with the PMs as given and with
 /// their intervals times `pm_factor` (0: without them) on the same `seeds`
@@ -1459,11 +1491,15 @@ fn downtime(
 /// `gain` of fewer PMs in the objective's figure, `shipped`, `cycle_time_h`,
 /// `ci95`, `given`, `fewer`). `types` defaults to all with failures and PMs;
 /// `together` takes them as one. `progress` gets each trial's JSON with its
-/// `types`, an exception there is raised after the runs. The other keywords
+/// `types`, an exception there is raised after the runs. `cases` (name ->
+/// JSON of equipment types by id) compares both lines in each case at its own
+/// repair times: `cases` (trials, `case` = the name) and `verdict` on fewer
+/// PMs over the repairs as given and all cases ("better", "worse", "depends":
+/// clear both ways, "unsettled": not clear in all). The other keywords
 /// are those of `run_options`.
 #[pyfunction]
 #[pyo3(signature = (spec, types=None, together=false, pm_factor=0.0, objective="cycle-time", seeds=5, max_factor=64.0,
-                    min_factor=1.0/64.0, tolerance=0.1, progress=None, **kwargs))]
+                    min_factor=1.0/64.0, tolerance=0.1, progress=None, cases=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn break_even(
     py: Python<'_>,
@@ -1477,9 +1513,11 @@ fn break_even(
     min_factor: f64,
     tolerance: f64,
     progress: Option<Py<PyAny>>,
+    cases: Option<&Bound<'_, pyo3::types::PyDict>>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     use wafertwin_cli::BreakEvenAt;
+    let cases = cases_of(cases)?;
     let opts = options_of(py, kwargs)?;
     let objective = objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
     let options = wafertwin_cli::BreakEvenOptions::default().with(|o| {
@@ -1491,9 +1529,10 @@ fn break_even(
         o.max_factor = max_factor;
         o.min_factor = min_factor;
         o.tolerance = tolerance;
+        o.cases = cases;
     });
     let trial_js = |t: &wafertwin_cli::BreakEvenTrial| {
-        json!({"factor": t.factor, "gain": t.gain, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
+        json!({"factor": t.factor, "case": t.case, "gain": t.gain, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
                "ci95": {"gain": t.gain_ci95, "shipped": t.shipped_ci95, "cycle_time_h": t.cycle_time_ci95},
                "given": runs_js(&t.given), "fewer": runs_js(&t.fewer)})
     };
@@ -1523,7 +1562,9 @@ fn break_even(
                 _ => ("never", None),
             };
             let trials: Vec<Value> = b.trials.iter().map(trial_js).collect();
+            let cases: Vec<Value> = b.cases.iter().map(trial_js).collect();
             json!({"types": b.types, "mttr_h": b.mttr_h, "at": at, "factor": factor,
+                   "cases": cases, "verdict": verdict_js(b.verdict()),
                    "clear_between": b.clear_between(), "trials": trials})
         })
         .collect();
@@ -1837,9 +1878,13 @@ fn rate_trial_js(t: &wafertwin_cli::RateTrial) -> Value {
 /// `saved_wip`, `added_scrapped`, `added_failures`, `saved_pm_h` and `saved_down_h` against the line as given (`[mean, 95 % half-width]`, paired
 /// by seed; None for that line itself). `base` pulls levers on every line;
 /// `progress` gets each line's JSON as it ends, an exception there is raised
-/// at the end. The other keywords are those of `run_options`.
+/// at the end. `cases` (name -> JSON of equipment types by id) repeats it all
+/// with those types: `cases` (the lines again, `case` = the name) and, per
+/// point of `lines` (None for the first), `verdict` `{"shipped", "cycle_time_h"}`
+/// ("better", "worse", "depends": clear both ways, "unsettled": not clear in
+/// all). The other keywords are those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, lines=None, factors=None, seeds=3, from_h=None, slack=0.005, base=None, progress=None, **kwargs))]
+#[pyo3(signature = (spec, lines=None, factors=None, seeds=3, from_h=None, slack=0.005, base=None, progress=None, cases=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn load_curve(
     py: Python<'_>,
@@ -1851,9 +1896,11 @@ fn load_curve(
     slack: f64,
     base: Option<&str>,
     progress: Option<Py<PyAny>>,
+    cases: Option<&Bound<'_, pyo3::types::PyDict>>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
+    let cases = cases_of(cases)?;
     let levers = |what: &str, text: &str| {
         wafertwin_cli::parse_combo(text).map_err(|e| PyValueError::new_err(format!("{what}: {e}")))
     };
@@ -1861,6 +1908,7 @@ fn load_curve(
         c.seeds = seeds;
         c.from_h = from_h;
         c.slack = slack;
+        c.cases = cases;
     });
     if let Some(f) = factors {
         curve.factors = f;
@@ -1891,7 +1939,7 @@ fn load_curve(
                 v
             })
             .collect();
-        json!({"name": l.name, "points": points})
+        json!({"name": l.name, "case": l.case, "points": points})
     };
     let mut failed: Option<PyErr> = None;
     let done = py.detach(|| {
@@ -1908,8 +1956,15 @@ fn load_curve(
         return Err(e);
     }
     let r = done.map_err(|e| PyValueError::new_err(format!("load_curve: {e}")))?;
-    let lines: Vec<Value> = r.lines.iter().map(line_js).collect();
-    Ok(json!({"from_h": r.from_h, "lines": lines}).to_string())
+    let mut lines: Vec<Value> = r.lines.iter().map(line_js).collect();
+    for (k, line) in lines.iter_mut().enumerate().filter(|_| !r.cases.is_empty()) {
+        for (i, p) in line["points"].as_array_mut().into_iter().flatten().enumerate() {
+            p["verdict"] = json!({"shipped": verdict_js(r.verdict(k, i, |p| p.added_shipped)),
+                                  "cycle_time_h": verdict_js(r.verdict(k, i, |p| p.saved_cycle_time_h))});
+        }
+    }
+    let cases: Vec<Value> = r.cases.iter().map(line_js).collect();
+    Ok(json!({"from_h": r.from_h, "lines": lines, "cases": cases}).to_string())
 }
 
 /// `wafertwin keep-up` (`wafertwin_cli::keep_up`): the largest factor on

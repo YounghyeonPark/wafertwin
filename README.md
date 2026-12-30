@@ -2253,7 +2253,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   (0.85,0.9,0.95,1) on the wafer starts, on the same `--seeds`, with the
   window of `keep-up`; lots shipped, cycle time and WIP at the end, and
   their differences from the line as given, paired by seed, with the
-  window's tool failures and the tool-hours in PMs and under repair. HVLM 360
+  window's tool failures and the tool-hours in PMs and under repair;
+  `--case NAME=EQUIPMENT.json` repeats every line with other equipment. HVLM 360
   days, last half, 10 fresh seeds (300-309), 7 min:
 
   | plan | as given: shipped / released | five halvings (10) | priced set (42) | both sets (74) |
@@ -2834,6 +2835,11 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `--pm-stagger`, by cycle time: one tool in a PM leaves the lots to the
   others, a failure stops the lot it has.
 
+  `--case NAME=EQUIPMENT.json` (repeatable) makes the same comparison with
+  other equipment, at that equipment's own repair times, and says whether the
+  answer holds in every case: for what a log leaves open, see
+  `--equipment-range` of `wafertwin fit` below.
+
   Failures that damage the tool (`major_failure`) can turn the answer. The
   same two types over 360 days, 10 seeds, 3 % scrap, lots against the PMs as
   given; the last two rows have about as many major failures without PMs as
@@ -3080,10 +3086,47 @@ Reliability and sensors are part of each equipment type in the fab spec:
   logs, +27 true), the lots they cost do not: a handful of long repairs does
   not fix their mean. From half a year two of the eight logs even said
   clearly that dropping the PMs pays. So one log answers whether there is
-  damage and from what age, not yet what it costs: run the decision at both
-  ends of `mttr_ci95` too, or put in the repair hours the maintenance crew
-  knows. Repairs still running at the log's end are left out, which misses
-  long ones in a short log.
+  damage and from what age, not yet what it costs. Repairs still running at
+  the log's end are left out, which misses long ones in a short log.
+
+  So take the decision at both ends of what the log leaves open.
+  `--equipment-range` also writes `EQ.low.json` and `EQ.high.json`: major
+  failures at the ends of the 95 % interval of their probability times their
+  repair hours, the hours they cost per failure (Python `apply_fit(...,
+  bound="low")`; the rest stays as fitted). `break-even` and `load-curve`
+  take them as cases (`--case NAME=EQ.json`, repeatable; Python `cases=`),
+  compare the same lines on each and say whether the answer holds in all of
+  them, depends on the case, or is not settled in some:
+
+  ```bash
+  wafertwin fit log.parquet --spec fab.json --equipment-out seen.json --equipment-range
+  wafertwin break-even fab.json --equipment seen.json --types Planar_FE_77 \
+    --case low=seen.low.json --case high=seen.high.json
+  ```
+
+  The 24 logs above again, dropping the two types' PMs, 10 seeds each:
+
+  | logs | fitted values alone: clearly right / wrong way / not clear | with both ends: holds / depends / not settled |
+  | --- | --- | --- |
+  | 10 % at random, 360 days | 2 / 0 / 6 | 0 / 7 / 1 |
+  | 28 % past 120 h, 360 days | 1 / 0 / 7 | 0 / 7 / 1 |
+  | 28 % past 120 h, 180 days | 2 / 2 / 4 | 0 / 7 / 1 |
+
+  (Right and wrong go by the sign of the true model's mean.) The range takes
+  back the two wrong answers, and the five right ones too: no
+  single log here carries this decision. More major failures would narrow
+  it, slowly. The true model with the interval that n of them per type leave:
+
+  | major failures seen per type | at random: low / high end, lots | past 120 h: low / high end |
+  | --- | --- | --- |
+  | 30 | +804 +/- 293 / -293 +/- 506 | +82 +/- 711 / -1,708 +/- 945 |
+  | 100 | +618 +/- 398 / +5 +/- 550 | -197 +/- 810 / -1,234 +/- 1,080 |
+  | 300 | +543 +/- 458 / +404 +/- 507 | -362 +/- 1,032 / -1,085 +/- 1,077 |
+
+  With 100 the means agree in sign; a year of these logs holds 2 to 24. Past
+  that the spread between the simulated seeds is what is left, which more
+  `--seeds` narrow. Where the maintenance crew knows what such a repair
+  takes, put that in as `major_failure` rather than wait for a longer log.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_analytics::PmAdvice;
+use wafertwin_analytics::{Bound, PmAdvice};
 use wafertwin_cli::{FitRun, Format, Options, fit_events, fitted_equipment, read_event_file, run_example};
 
 /// The mini fab with ETCH failing by wear-out (Weibull 3) and a 1 h PM every
@@ -163,7 +163,7 @@ fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
         r.fit.restorations.insert("ETCH".into(), 0.5);
     });
     let fitted = fit_events(&read_event_file(&out).unwrap(), None, &run).unwrap();
-    let eq = fitted_equipment(&path, &fitted, run.alpha).unwrap();
+    let eq = fitted_equipment(&path, &fitted, run.alpha, Bound::Fitted).unwrap();
     let fit = &fitted.keys.iter().find(|k| k.fit.key == "ETCH").unwrap().fit;
     let m = fit.repairs.as_ref().unwrap().major.as_ref().unwrap();
     let within = |[a, b]: [f64; 2], x: f64| a <= x && x <= b;
@@ -174,6 +174,20 @@ fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
     assert!((etch.mtbf_h.unwrap() / 40.0 - 1.0).abs() < 0.15, "{etch:?}");
     assert_eq!(etch.pm[0].restoration, fit.restoration);
     assert!(eq.iter().all(|(id, e)| id == "ETCH" || e.major_failure.is_none()), "{eq:?}");
+    // the ends of what the log leaves open differ in the major failures only
+    for (bound, end) in [(Bound::Low, 0), (Bound::High, 1)] {
+        let mut at = fitted_equipment(&path, &fitted, run.alpha, bound).unwrap();
+        let major = at["ETCH"].major_failure.clone().unwrap();
+        assert_eq!((major.probability, major.mttr_h), m.at(bound));
+        // the two errors add up as independent ones, each within its own interval
+        let (p, h) = ((m.probability_ci95[end] / m.probability).ln(), (m.mttr_ci95[end] / m.mttr_h).ln());
+        let cost = (major.probability * major.mttr_h / (m.probability * m.mttr_h)).ln();
+        assert!((cost.abs() - p.hypot(h)).abs() < 0.01 && (cost < 0.0) == (end == 0), "{cost} {p} {h}");
+        assert!(within(m.probability_ci95, major.probability) && within(m.mttr_ci95, major.mttr_h));
+        assert_eq!(major.from_age_h, m.from_age_h);
+        at.get_mut("ETCH").unwrap().major_failure.clone_from(&etch.major_failure);
+        assert_eq!(at, eq);
+    }
     // keys that are no equipment types
     let map = read_event_file(&out)
         .unwrap()
@@ -183,5 +197,5 @@ fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
     let other =
         fit_events(&read_event_file(&out).unwrap(), Some(&map.collect()), &FitRun::default().with(|r| r.plan = false))
             .unwrap();
-    assert!(fitted_equipment(&path, &other, 0.05).unwrap_err().to_string().contains("equipment type"));
+    assert!(fitted_equipment(&path, &other, 0.05, Bound::Fitted).unwrap_err().to_string().contains("equipment type"));
 }

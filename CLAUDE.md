@@ -1097,7 +1097,17 @@ for the rest.
    `analytics.apply_fit` (tests analytics `repairs.rs`, cli `fit.rs`).
    HVLM, 2 weeks: 360-day logs found 32/32, age 16/16, 1 false of 4,944
    others; decision by lots from one log same sign 5/8 random, 6/8 wear
-   (180 days 4/8): the mean repair is the weak point. HVLM studies
+   (180 days 4/8): the mean repair is the weak point. Cases done
+   2026-12-31 (no schema change): `LoadCurve.cases` / `BreakEvenOptions.cases`
+   (cases.rs: `EquipmentCase` (name, types over the spec's), `Verdict`
+   Holds(bool) | Depends | Unsettled), CLI `--case NAME=EQ.json`, py `cases=`
+   (after `progress`); break-even runs a case at its own repair times
+   (factor 1, no search); `apply_fit_at(.., Bound)`, `MajorFit::at` = ends of
+   the 95 % interval of probability x mttr_h (both corners at once were too
+   wide), `fit --equipment-range` -> `EQ.low.json` / `EQ.high.json` (tests
+   `break_even.rs` a_case_*, `load_curve.rs` a_case_*, `fit.rs`). HVLM, 24
+   logs: 0 hold, 21 depend, 3 unsettled (fitted alone 2 clearly wrong, 5
+   right); the true model needs ~100 major failures per type for one sign. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

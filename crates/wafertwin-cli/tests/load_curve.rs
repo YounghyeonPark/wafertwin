@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wafertwin_cli::{KeepUp, LoadCurve, Options, keep_up, load_curve, parse_combo};
+use wafertwin_cli::{KeepUp, LoadCurve, Options, Verdict, keep_up, load_curve, parse_combo};
 
 fn spec() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json")
@@ -169,4 +169,38 @@ fn bad_curves_are_refused() {
         let e = load_curve(&spec(), &opts(), &bad, &mut |_| {}).unwrap_err().to_string();
         assert!(e.contains(msg), "{e}");
     }
+}
+
+#[test]
+fn a_case_repeats_the_lines_with_other_equipment() {
+    let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(spec()).unwrap()).unwrap();
+    let mut eq = all["equipment"].as_array().unwrap().iter().find(|e| e["id"] == "IMPLANT").unwrap().clone();
+    eq["mttr_h"] = serde_json::json!(12.0);
+    let types = wafertwin_cli::equipment_from_json(&serde_json::json!({"IMPLANT": eq}).to_string()).unwrap();
+    let plain = LoadCurve::default().with(|c| {
+        c.factors = vec![0.8, 1.6];
+        c.lines = vec![("implant".into(), parse_combo("IMPLANT=tool").unwrap())];
+    });
+    let curve = plain.clone().with(|c| c.cases = vec![("long".into(), types.clone())]);
+    let mut seen = Vec::new();
+    let r = load_curve(&spec(), &opts(), &curve, &mut |l| seen.push((l.name.clone(), l.case.clone()))).unwrap();
+    let long = Some("long".to_string());
+    assert_eq!(seen[2..], [("as given".to_string(), long.clone()), ("implant".to_string(), long)]);
+    // the lines as given are as without cases, the case as with its equipment
+    let without = load_curve(&spec(), &opts(), &plain, &mut |_| {}).unwrap();
+    assert_eq!(r.lines, without.lines);
+    let mut o = opts();
+    o.equipment = types;
+    let alone = load_curve(&spec(), &o, &plain, &mut |_| {}).unwrap();
+    for (a, b) in r.cases.iter().zip(&alone.lines) {
+        assert_eq!((&a.name, &a.points), (&b.name, &b.points));
+    }
+    assert_ne!(r.cases[0].points, r.lines[0].points);
+    // overloaded, a tool more ships more whatever the repairs
+    assert_eq!(r.verdict(1, 1, |p| p.added_shipped), Some(Verdict::Holds(true)));
+    assert_eq!(r.verdict(0, 1, |p| p.added_shipped), None);
+    assert_eq!(r.verdict(1, 2, |p| p.added_shipped), None);
+    assert_eq!(without.verdict(1, 1, |p| p.added_shipped), None);
+    let one = curve.with(|c| c.seeds = 1);
+    assert!(load_curve(&spec(), &opts(), &one, &mut |_| {}).unwrap_err().to_string().contains("two seeds"));
 }

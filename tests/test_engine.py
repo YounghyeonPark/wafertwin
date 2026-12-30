@@ -709,6 +709,15 @@ def test_break_even_finds_the_repair_time_from_which_pms_pay(tmp_path):
     assert etch["factor"] > 1 and len(etch["clear_between"]) == 2
     assert sorted(json.loads(s)["factor"] for s in seen) == [t["factor"] for t in etch["trials"]]
     assert next(t for t in etch["trials"] if t["factor"] == 1)["gain"] > 0
+    assert etch["cases"] == [] and etch["verdict"] is None
+    # the same comparison should the repairs take a day instead
+    worn = next(q for q in spec["equipment"] if q["id"] == "ETCH") | {"mttr_h": 24.0}
+    cases = {"long": json.dumps({"ETCH": worn})}
+    (etch,) = json.loads(e.break_even(str(path), types=["ETCH"], seeds=3, cases=cases, horizon_h=24.0 * 30))
+    assert [c["case"] for c in etch["cases"]] == ["long"] and etch["cases"][0]["gain"] < 0
+    assert etch["verdict"] == "depends"
+    with pytest.raises(ValueError, match="case long"):
+        e.break_even(str(path), cases={"long": "{}x"})
     with pytest.raises(ValueError, match="shipped-first"):
         e.break_even(str(path), objective="shipped-first")
 
@@ -766,6 +775,16 @@ def test_load_curve_compares_lines_at_the_same_release_plans():
     for p in implant["points"]:
         assert p["failures"] == pytest.approx(sum(r["failures"] for r in p["runs"]) / 2)
         assert p["pm_h"] == 0.0 and p["down_h"] > 0 and len(p["saved_down_h"]) == len(p["added_failures"]) == 2
+    spec = json.loads(SPEC.read_text())
+    slow = next(q for q in spec["equipment"] if q["id"] == "IMPLANT") | {"mttr_h": 12.0}
+    cases = {"slow": json.dumps({"IMPLANT": slow})}
+    again = json.loads(
+        e.load_curve(
+            str(SPEC), lines={"implant": "IMPLANT=tool"}, factors=[1.6], seeds=3, cases=cases, horizon_h=24.0 * 30
+        )
+    )
+    assert [(c["name"], c["case"]) for c in again["cases"]] == [("as given", "slow"), ("implant", "slow")]
+    assert again["lines"][1]["points"][0]["verdict"]["shipped"] == "better"
     with pytest.raises(ValueError, match="load_curve"):
         e.load_curve(str(SPEC), factors=[])
     with pytest.raises(ValueError, match="a: "):
@@ -1827,6 +1846,13 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     )
     assert back.mttr_h == fits["worn"].repairs.mttr_h == pytest.approx(1.0, rel=0.3)
     assert analytics.apply_fit(back, fits["plain"]).major_failure is None
+    for i, bound in enumerate(("low", "high")):
+        at = analytics.apply_fit(fab.equipment["ETCH"], fits["worn"], bound=bound).major_failure
+        ends = major.probability_ci95[i] * major.mttr_ci95[i]
+        cost, fitted = at.probability * at.mttr_h, major.probability * major.mttr_h
+        assert ends <= cost < fitted if bound == "low" else fitted < cost <= ends
+    with pytest.raises(ValueError, match="low, fitted or high"):
+        analytics.apply_fit(back, fits["worn"], bound="upper")
 
 
 def test_failures_scrap_the_lots_they_hit(fab, run2):

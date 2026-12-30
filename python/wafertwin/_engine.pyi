@@ -157,7 +157,7 @@ def plan_pm(
     cycles: int = 20000,
     seed: int = 0,
 ) -> str: ...
-def apply_fit(equipment_: str, fit: str, alpha: float = 0.05) -> str: ...
+def apply_fit(equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted") -> str: ...
 def down_times(events_: EventsArg, key_of: str | None = None) -> str: ...
 def select_failure_models(
     events_: EventsArg, key_of: str | None = None, criterion: str = "aic", restorations: str | None = None
@@ -405,6 +405,7 @@ def break_even(
     min_factor: float = 0.015625,
     tolerance: float = 0.1,
     progress: Callable[[str], object] | None = None,
+    cases: dict[str, str] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,
@@ -607,6 +608,7 @@ def load_curve(
     slack: float = 0.005,
     base: str | None = None,
     progress: Callable[[str], object] | None = None,
+    cases: dict[str, str] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

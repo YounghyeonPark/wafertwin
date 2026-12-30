@@ -9,6 +9,7 @@ use std::path::Path;
 use wafertwin_core::{EquipmentType, FailureDist};
 use wafertwin_equipment::mean_ttr_h;
 
+use super::cases::{EquipmentCase, Verdict, check_cases, with_case};
 use super::downtime::{Objective, Variant, run_paired};
 use super::pm::{figure, scale_pm, tunable};
 use super::{BoxError, Options, Run, clear_of, paired_difference, setup};
@@ -38,6 +39,10 @@ pub struct BreakEvenOptions {
     /// Stop once the repair times tried around the break-even are within
     /// this share of each other.
     pub tolerance: f64,
+    /// Other equipment to compare both lines with, at its own repair times
+    /// (no search): [`BreakEven::verdict`] says whether the comparison comes
+    /// out alike. Needs two seeds.
+    pub cases: Vec<EquipmentCase>,
 }
 
 impl Default for BreakEvenOptions {
@@ -51,6 +56,7 @@ impl Default for BreakEvenOptions {
             max_factor: 64.0,
             min_factor: 1.0 / 64.0,
             tolerance: 0.1,
+            cases: Vec::new(),
         }
     }
 }
@@ -80,7 +86,7 @@ impl BreakEvenOptions {
         if !(self.tolerance > 0.0 && self.tolerance.is_finite()) {
             return Err("the tolerance must be above 0".into());
         }
-        Ok(())
+        check_cases(&self.cases, self.seeds)
     }
 }
 
@@ -90,6 +96,8 @@ impl BreakEvenOptions {
 pub struct BreakEvenTrial {
     /// Factor on the mean repair time.
     pub factor: f64,
+    /// The case it ran in (`None`: the equipment as given).
+    pub case: Option<String>,
     /// What fewer PMs gain in the objective's figure (hours of cycle time
     /// saved, lots shipped more, or lots with [`Objective::Worth`]; paired
     /// by seed): below 0 the PMs pay. `None` when nothing shipped.
@@ -117,6 +125,7 @@ impl BreakEvenTrial {
         let hours = paired_difference(&fewer, &given, |r| r.cycle_time_h);
         Self {
             factor,
+            case: None,
             gain: gain.map(|g| g.0),
             gain_ci95: gain.and_then(|g| g.1),
             shipped: shipped.map_or(0.0, |g| g.0),
@@ -166,9 +175,21 @@ pub struct BreakEven {
     pub at: BreakEvenAt,
     /// The repair times tried, by factor.
     pub trials: Vec<BreakEvenTrial>,
+    /// Both lines in each of `BreakEvenOptions::cases`, at the repair times
+    /// the case has.
+    pub cases: Vec<BreakEvenTrial>,
 }
 
 impl BreakEven {
+    /// Whether fewer PMs are better (`Holds(true)`), or the PMs as given
+    /// (`Holds(false)`), at the repair time as given and in every case.
+    /// `None` without cases or when not simulated.
+    #[must_use]
+    pub fn verdict(&self) -> Option<Verdict> {
+        let given = self.as_given().filter(|_| !self.cases.is_empty())?;
+        Some(Verdict::of(std::iter::once(given).chain(&self.cases).map(BreakEvenTrial::fewer_pays)))
+    }
+
     /// The factors tried around the break-even at which the seeds settle
     /// it: the longest repair up to which fewer PMs are clearly better, and
     /// the shortest from which the PMs clearly pay (`None`: at none tried).
@@ -283,7 +304,8 @@ fn fails(eq: &EquipmentType) -> bool {
 /// in the model are reported without a run ([`BreakEvenAt::Never`]). The
 /// answer holds for the failure model given, and the objective: a line
 /// overloaded by long repairs is better compared by lots shipped.
-/// `progress` sees the types and each trial as it ends. The longest
+/// In each of `options.cases` both lines run once more, at that case's
+/// repair times. `progress` sees the types and each trial as it ends. The longest
 /// break-evens come first.
 pub fn break_even(
     spec: &Path,
@@ -323,11 +345,15 @@ pub fn break_even(
     }
     let sets: Vec<Vec<String>> =
         if options.together { vec![types] } else { types.into_iter().map(|t| vec![t]).collect() };
-    let (sets, idle): (Vec<_>, Vec<_>) =
-        sets.into_iter().partition(|set| set.iter().any(|t| prevents(&s.fab.equipment[t])));
+    let worlds: Vec<BTreeMap<String, EquipmentType>> =
+        options.cases.iter().map(|c| with_case(&s.fab.equipment, c)).collect::<Result<_, _>>()?;
+    let (sets, idle): (Vec<_>, Vec<_>) = sets.into_iter().partition(|set| {
+        set.iter().any(|t| std::iter::once(&s.fab.equipment).chain(&worlds).any(|eq| prevents(&eq[t])))
+    });
     // the spec's equipment with the case's repairs and, if `fewer`, its PMs scaled
-    let equipment = |types: &[String], factor: f64, fewer: bool| -> Result<BTreeMap<String, EquipmentType>, BoxError> {
-        let mut all = s.fab.equipment.clone();
+    type Equipment = BTreeMap<String, EquipmentType>;
+    let changed = |of: &Equipment, types: &[String], factor: f64, fewer: bool| -> Result<Equipment, BoxError> {
+        let mut all = of.clone();
         for t in types {
             let mut eq = all[t].clone();
             if fewer {
@@ -338,6 +364,7 @@ pub fn break_even(
         }
         Ok(all)
     };
+    let equipment = |types: &[String], factor, fewer| changed(&s.fab.equipment, types, factor, fewer);
     let mut cases: Vec<Case> =
         sets.into_iter().map(|types| Case { types, trials: Vec::new(), lo: None, hi: None, over: false }).collect();
     // every open case's next repair time at once; the PMs as given at the
@@ -375,12 +402,37 @@ pub fn break_even(
         })?;
         baseline = Some(runs);
     }
+    // each case's line as given, then without the PMs of each set
+    let mut also: Vec<Vec<BreakEvenTrial>> = vec![Vec::new(); cases.len()];
+    if !cases.is_empty() {
+        let mut variants = Vec::new();
+        for eq in &worlds {
+            variants.push(Variant::new(eq.clone()));
+            for c in &cases {
+                variants.push(Variant::new(changed(eq, &c.types, 1.0, true)?));
+            }
+        }
+        if !variants.is_empty() {
+            let mut held: Vec<Run> = Vec::new();
+            run_paired(&s, &variants, opts.seed, options.seeds, baseline.as_deref(), &mut |v, _, runs| {
+                let (world, k) = (v / (cases.len() + 1), v % (cases.len() + 1));
+                if k == 0 {
+                    held = runs;
+                    return;
+                }
+                let mut trial = BreakEvenTrial::new(1.0, options.objective, held.clone(), runs);
+                trial.case = Some(options.cases[world].0.clone());
+                progress(&cases[k - 1].types, &trial);
+                also[k - 1].push(trial);
+            })?;
+        }
+    }
     let mttr = |types: &[String]| types.iter().filter_map(|t| mean_ttr_h(&s.fab.equipment[t])).collect::<Vec<_>>();
     let mut found = Vec::new();
-    for mut c in cases {
+    for (mut c, cases) in cases.into_iter().zip(also) {
         let at = c.at()?;
         c.trials.sort_by(|a, b| a.factor.total_cmp(&b.factor));
-        found.push(BreakEven { mttr_h: mttr(&c.types), types: c.types, at, trials: c.trials });
+        found.push(BreakEven { mttr_h: mttr(&c.types), types: c.types, at, trials: c.trials, cases });
     }
     let key = |b: &BreakEven| match b.at {
         BreakEvenAt::Never => (0, 0.0),
@@ -393,6 +445,7 @@ pub fn break_even(
         types,
         at: BreakEvenAt::Never,
         trials: Vec::new(),
+        cases: Vec::new(),
     }));
     found.sort_by(|a, b| {
         let (x, y) = (key(a), key(b));

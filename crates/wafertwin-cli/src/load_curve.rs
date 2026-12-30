@@ -4,9 +4,10 @@
 
 use std::path::Path;
 
+use super::cases::{EquipmentCase, Verdict, check_cases, with_case};
 use super::downtime::{Lever, mean_ci, with_base};
 use super::keep_up::{RateRun, RateTrial, rate_jobs};
-use super::{BoxError, Options, setup};
+use super::{BoxError, Options, clear_of, setup};
 
 /// What [`load_curve`] runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +26,10 @@ pub struct LoadCurve {
     pub slack: f64,
     /// Levers pulled on every line first, the one as given too.
     pub base: Vec<(String, Lever)>,
+    /// Other equipment to repeat every line and factor with, over
+    /// `Options::equipment`: [`LoadCurves::verdict`] says whether the
+    /// comparison comes out alike. Needs two seeds.
+    pub cases: Vec<EquipmentCase>,
 }
 
 impl Default for LoadCurve {
@@ -36,6 +41,7 @@ impl Default for LoadCurve {
             from_h: None,
             slack: 0.005,
             base: Vec::new(),
+            cases: Vec::new(),
         }
     }
 }
@@ -82,6 +88,8 @@ pub struct LoadPoint {
 pub struct LoadLine {
     /// Its name (the first line: [`AS_GIVEN`]).
     pub name: String,
+    /// The case it ran in (`None`: the equipment as given).
+    pub case: Option<String>,
     /// One point per factor.
     pub points: Vec<LoadPoint>,
 }
@@ -97,11 +105,31 @@ pub struct LoadCurves {
     pub from_h: f64,
     /// The line as given, then the others in their order.
     pub lines: Vec<LoadLine>,
+    /// The same lines in each of `LoadCurve::cases`, one case after the
+    /// other, each compared with the line as given in that case.
+    pub cases: Vec<LoadLine>,
+}
+
+impl LoadCurves {
+    /// Whether line `line` (index in `lines`) is better than the line as
+    /// given at factor `point` with the equipment as given and in every case,
+    /// by `gain` (such as `|p| p.added_shipped`; above 0 is better). `None`
+    /// without cases, for the line as given, or with an index out of range.
+    #[must_use]
+    pub fn verdict(&self, line: usize, point: usize, gain: impl Fn(&LoadPoint) -> Option<Paired>) -> Option<Verdict> {
+        let name = &self.lines.get(line).filter(|_| line > 0 && !self.cases.is_empty())?.name;
+        self.lines[line].points.get(point)?;
+        Some(Verdict::of(self.lines.iter().chain(&self.cases).filter(|l| l.name == *name).map(|l| {
+            let (mean, hw) = gain(&l.points[point])?;
+            clear_of(mean, hw, 0.0).then_some(mean > 0.0)
+        })))
+    }
 }
 
 /// Runs the line as given and each of `curve.lines` at every factor on the
 /// same seeds (capacity plan and layout as the spec gives them, simulation
-/// only). `progress` sees each line as it ends.
+/// only), then again in each of `curve.cases`. `progress` sees each line as
+/// it ends.
 ///
 /// # Errors
 ///
@@ -122,6 +150,7 @@ pub fn load_curve(
     if !(0.0..1.0).contains(&curve.slack) {
         return Err("load-curve: slack must be in [0, 1)".into());
     }
+    check_cases(&curve.cases, curve.seeds)?;
     let mut names = vec![AS_GIVEN];
     for (name, levers) in &curve.lines {
         if name.is_empty() || names.contains(&name.as_str()) {
@@ -133,22 +162,30 @@ pub fn load_curve(
         names.push(name);
     }
     // every line is set up before the first simulation, so a bad lever shows at once
-    let mut setups = Vec::with_capacity(names.len());
-    for levers in std::iter::once(&[][..]).chain(curve.lines.iter().map(|(_, l)| &l[..])) {
-        let mut s = setup(spec, opts)?;
-        with_base(&mut s, &curve.base)?;
-        with_base(&mut s, levers)?;
-        setups.push(s);
+    let mut setups = Vec::with_capacity(names.len() * (1 + curve.cases.len()));
+    for case in std::iter::once(None).chain(curve.cases.iter().map(Some)) {
+        for (name, levers) in names.iter().zip(std::iter::once(&[][..]).chain(curve.lines.iter().map(|(_, l)| &l[..])))
+        {
+            let mut s = setup(spec, opts)?;
+            if let Some(c) = case {
+                s.fab.equipment = with_case(&s.fab.equipment, c)?;
+            }
+            with_base(&mut s, &curve.base)?;
+            with_base(&mut s, levers)?;
+            setups.push((*name, case.map(|c| c.0.clone()), s));
+        }
     }
-    let horizon_h = setups[0].scenario.horizon_h;
+    let horizon_h = setups[0].2.scenario.horizon_h;
     let from_h = curve.from_h.unwrap_or(0.5 * horizon_h);
     if !(from_h >= 0.0 && from_h < horizon_h) {
         return Err(format!("load-curve: the window must start before the horizon ({horizon_h} h)").into());
     }
     let jobs: Vec<(f64, u64)> =
         curve.factors.iter().flat_map(|&f| (0..u64::from(curve.seeds)).map(move |k| (f, opts.seed + k))).collect();
-    let mut lines: Vec<LoadLine> = Vec::with_capacity(names.len());
-    for (name, s) in names.iter().zip(&setups) {
+    let mut lines: Vec<LoadLine> = Vec::with_capacity(setups.len());
+    for (k, (name, case, s)) in setups.iter().enumerate() {
+        // the line as given in the same case
+        let first = k - k % names.len();
         let runs = rate_jobs(s, &jobs, from_h)?;
         let points = curve
             .factors
@@ -156,7 +193,7 @@ pub fn load_curve(
             .zip(runs.chunks(curve.seeds as usize))
             .enumerate()
             .map(|(i, (&f, runs))| {
-                let given = lines.first().map(|g| &g.points[i].trial.runs[..]);
+                let given = lines.get(first).map(|g| &g.points[i].trial.runs[..]);
                 let diff = |figure: &dyn Fn(&RateRun, &RateRun) -> Option<f64>| {
                     let ds: Vec<f64> = given?.iter().zip(runs).filter_map(|(g, r)| figure(g, r)).collect();
                     let (mean, hw) = mean_ci(&ds);
@@ -174,9 +211,10 @@ pub fn load_curve(
                 }
             })
             .collect();
-        let line = LoadLine { name: (*name).to_string(), points };
+        let line = LoadLine { name: (*name).to_string(), case: case.clone(), points };
         progress(&line);
         lines.push(line);
     }
-    Ok(LoadCurves { from_h, lines })
+    let cases = lines.split_off(names.len());
+    Ok(LoadCurves { from_h, lines, cases })
 }

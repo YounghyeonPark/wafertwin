@@ -464,16 +464,22 @@ def plan_pm(
     return PmPlan.model_validate_json(out)
 
 
-def apply_fit(equipment: EquipmentType, fit: FailureFit, *, alpha: float = 0.05) -> EquipmentType:
+def apply_fit(
+    equipment: EquipmentType, fit: FailureFit, *, alpha: float = 0.05, bound: str = "fitted"
+) -> EquipmentType:
     """``equipment`` failing and repaired as ``fit`` found it, for the simulator.
 
     Failures: Weibull with the fitted shape and scale and every PM plan
     restoring the fitted restoration when the tools age (``ageing_p`` below
     ``alpha``); else random ones at the rate seen, the plans as they are.
     Repairs (8 or more seen): distribution, mean, coefficient of variation
-    and ``major_failure`` (``None`` when none was found)."""
+    and ``major_failure`` (``None`` when none was found).
+
+    ``bound`` ``"low"`` or ``"high"`` takes the major failures' probability
+    and repair hours at that end of the 95 % interval of their product, the
+    hours of major repair a failure costs on average."""
     e = engine.get()
-    out = engine.call(e.apply_fit, equipment.model_dump_json(), fit.model_dump_json(), alpha, error=ValueError)
+    out = engine.call(e.apply_fit, equipment.model_dump_json(), fit.model_dump_json(), alpha, bound, error=ValueError)
     return EquipmentType.model_validate_json(out)
 
 

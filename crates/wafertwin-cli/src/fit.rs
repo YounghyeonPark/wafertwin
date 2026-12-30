@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    Criterion, DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, SelectOptions,
-    apply_fit, down_times, fit_failures_with, plan_pm, select_failure_models_with,
+    Bound, Criterion, DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, SelectOptions,
+    apply_fit_at, down_times, fit_failures_with, plan_pm, select_failure_models_with,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
 
@@ -185,14 +185,21 @@ pub fn fit_events(
 
 /// The equipment types of the fab spec `spec` that `fitted` has a key for
 /// (keys are equipment type ids), failing and repaired as fitted
-/// ([`apply_fit`] with the ageing test's level `alpha`): what
-/// [`crate::Options::equipment`] takes. An error when no key is a type.
-pub fn fitted_equipment(spec: &Path, fitted: &Fitted, alpha: f64) -> Result<BTreeMap<String, EquipmentType>, BoxError> {
+/// ([`apply_fit_at`] with the ageing test's level `alpha`; `bound`:
+/// the fit, or an end of the 95 % interval of what major failures cost): what
+/// [`crate::Options::equipment`] and a case of [`crate::LoadCurve`] or
+/// [`crate::BreakEvenOptions`] take. An error when no key is a type.
+pub fn fitted_equipment(
+    spec: &Path,
+    fitted: &Fitted,
+    alpha: f64,
+    bound: Bound,
+) -> Result<BTreeMap<String, EquipmentType>, BoxError> {
     let types = wafertwin_ingest::load(spec, None, &crate::registry())?.equipment;
     let out: BTreeMap<String, EquipmentType> = fitted
         .keys
         .iter()
-        .filter_map(|k| Some((k.fit.key.clone(), apply_fit(types.get(&k.fit.key)?, &k.fit, alpha))))
+        .filter_map(|k| Some((k.fit.key.clone(), apply_fit_at(types.get(&k.fit.key)?, &k.fit, alpha, bound))))
         .collect();
     if out.is_empty() {
         return Err("no key of the events is an equipment type of the spec (map tool ids to type ids)".into());

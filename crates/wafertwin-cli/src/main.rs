@@ -20,7 +20,7 @@
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
 //! `wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F] [--objective cycle-time|shipped|worth[-lead]:W]
-//! [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [run options]`
+//! [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,.. [--worths-lead]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
@@ -30,11 +30,11 @@
 //! [--tolerance X] [--max-factor F] [--min-factor F] [--base T=L+T=L] [run options]`
 //!
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
-//! [--base T=L+T=L] [run options]`
+//! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
-//! [--spec SPEC --equipment-out EQUIPMENT.json]`
+//! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -249,7 +249,8 @@ intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
 
        wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F] [--objective cycle-time|shipped|worth[-lead]:W]
-                                 [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [run options]
+                                 [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X]
+                                 [--case NAME=EQUIPMENT.json]... [run options]
 
 Finds how long the repairs of each equipment type must take on average for
 its PMs to pay: runs the line with the PMs as given and without them (with
@@ -259,6 +260,10 @@ types as one, their repair times scaled alike. Compare a line with scrap or
 near its capacity by --objective shipped. Prints the break-even repair time,
 the repair times tried at which the seeds settle it, and the comparison as
 given. Types whose PMs prevent nothing in the model are named without a run.
+--case (repeatable) compares both lines once more with the equipment types of
+a file (as --equipment, over it) at their own repair times, and says whether
+the comparison as given holds in every case: with fit's EQUIPMENT.low.json and
+EQUIPMENT.high.json, whether the log is long enough to decide.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,
                                                        split:N:H,merge:W:H,cover:G]
@@ -356,7 +361,8 @@ stay as the spec (and --base) give them. Prints each factor's window and
 the factor found.
 
        wafertwin load-curve SPEC [--line NAME=TYPE=LEVER+TYPE=LEVER]... [--factors F,..] [--seeds N]
-                                 [--from-h H] [--slack X] [--base TYPE=LEVER+TYPE=LEVER] [run options]
+                                 [--from-h H] [--slack X] [--base TYPE=LEVER+TYPE=LEVER]
+                                 [--case NAME=EQUIPMENT.json]... [run options]
 
 Compares lines at the same release plans: the line as given and each --line
 (repeatable; its levers as improve's) at every factor on the wafer starts
@@ -364,14 +370,17 @@ Compares lines at the same release plans: the line as given and each --line
 factor and line the lots shipped from --from-h (default half the horizon) to
 the horizon, their share of the lots released, their cycle time and the WIP
 at the end, with the differences from the line as given (paired by seed,
-95 % intervals). --base pulls its levers on every line first.
+95 % intervals). --base pulls its levers on every line first. --case
+(repeatable) repeats it all with the equipment types of a file (as
+--equipment, over it) and says per line whether it ships more, and is
+quicker, in every case.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
-                            [--spec SPEC --equipment-out EQUIPMENT.json]
+                            [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]
 
 Fits a Weibull failure model with imperfect PM per tool group to an event
 file (events.parquet, events.jsonl or a run's output folder): shape, scale,
@@ -397,6 +406,9 @@ failures that damage the tool: probability, repair hours and the age they
 start at (0: at any age). --out writes the fits and plans as JSON;
 --equipment-out writes the equipment types of SPEC failing and repaired as
 fitted (keys = type ids), for the option --equipment of the other commands.
+--equipment-range writes EQUIPMENT.low.json and EQUIPMENT.high.json too, with
+the major failures' probability and repair hours at the lower and upper end of
+the 95 % interval of their product: cases for break-even and load-curve.
 
        wafertwin import WORKBOOK.xlsx [--out SPEC.json]
 
@@ -695,6 +707,25 @@ fn downtime(args: &[String]) -> ExitCode {
     }
 }
 
+/// `NAME=EQUIPMENT.json` of the option `--case`.
+fn case_of(text: &str) -> Result<wafertwin_cli::EquipmentCase, String> {
+    let (name, path) = text.split_once('=').ok_or_else(|| format!("--case: NAME=EQUIPMENT.json, not {text:?}"))?;
+    let read = std::fs::read_to_string(path).map_err(|e| format!("--case: {path}: {e}"))?;
+    let types = equipment_from_json(&read).map_err(|e| format!("--case: {path}: {e}"))?;
+    Ok((name.trim().to_string(), types))
+}
+
+/// What a comparison repeated in cases says.
+fn verdict_text(v: wafertwin_cli::Verdict, better: &str, worse: &str) -> String {
+    use wafertwin_cli::Verdict;
+    match v {
+        Verdict::Holds(true) => format!("holds in every case: {better}"),
+        Verdict::Holds(false) => format!("holds in every case: {worse}"),
+        Verdict::Depends => "depends on the case: narrow down what the cases differ in (a longer log)".into(),
+        _ => "not settled in every case: more seeds, unless the lines are level there".into(),
+    }
+}
+
 /// `wafertwin break-even`: how long repairs must take for the PMs to pay.
 fn break_even(args: &[String]) -> ExitCode {
     use wafertwin_cli::{BreakEvenAt, BreakEvenOptions, BreakEvenTrial, Objective};
@@ -714,6 +745,7 @@ fn break_even(args: &[String]) -> ExitCode {
                 "--max-factor" => options.max_factor = number(v()?)?,
                 "--min-factor" => options.min_factor = number(v()?)?,
                 "--tolerance" => options.tolerance = number(v()?)?,
+                "--case" => options.cases.push(case_of(&v()?)?),
                 _ => rest.push(a.clone()),
             }
         }
@@ -733,7 +765,8 @@ fn break_even(args: &[String]) -> ExitCode {
         t.gain.map_or("nothing shipped".into(), |g| format!("{g:+.digits$}{} {unit}", pm(t.gain_ci95)))
     };
     let mut progress = |types: &[String], t: &BreakEvenTrial| {
-        eprintln!("{} repairs x {:.3}: fewer PMs {}", types.join("+"), t.factor, gain(t));
+        let at = t.case.as_ref().map_or_else(|| format!("repairs x {:.3}", t.factor), |c| format!("case {c}"));
+        eprintln!("{} {at}: fewer PMs {}", types.join("+"), gain(t));
     };
     match wafertwin_cli::break_even(&spec, &opts, &options, &mut progress) {
         Ok(found) => {
@@ -759,6 +792,12 @@ fn break_even(args: &[String]) -> ExitCode {
                     edge(from),
                     edge(to)
                 );
+                for c in &b.cases {
+                    println!("{:>24}  case {}: fewer PMs {}", "", c.case.as_deref().unwrap_or(""), gain(c));
+                }
+                if let Some(v) = b.verdict() {
+                    println!("{:>24}  {}", "", verdict_text(v, "fewer PMs are better", "the PMs as given are better"));
+                }
             }
             ExitCode::SUCCESS
         }
@@ -1228,6 +1267,7 @@ fn load_curve(args: &[String]) -> ExitCode {
                 "--seeds" => curve.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
                 "--from-h" => curve.from_h = Some(num(&v()?)?),
                 "--slack" => curve.slack = num(&v()?)?,
+                "--case" => curve.cases.push(case_of(&v()?)?),
                 "--base" => curve.base = wafertwin_cli::parse_combo(&v()?).map_err(|e| format!("--base: {e}"))?,
                 _ => rest.push(a.clone()),
             }
@@ -1242,7 +1282,9 @@ fn load_curve(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     };
-    match wafertwin_cli::load_curve(&spec, &opts, &curve, &mut |l| eprintln!("ran {}", l.name)) {
+    match wafertwin_cli::load_curve(&spec, &opts, &curve, &mut |l| {
+        eprintln!("ran {}{}", l.name, l.case.as_ref().map_or(String::new(), |c| format!(" (case {c})")));
+    }) {
         Ok(r) => {
             let ci = |d: Option<wafertwin_cli::Paired>| match d {
                 None => String::new(),
@@ -1285,6 +1327,26 @@ fn load_curve(args: &[String]) -> ExitCode {
                         },
                     );
                 }
+                for (k, l) in r.lines.iter().enumerate().skip(1) {
+                    for c in r.cases.iter().filter(|c| c.name == l.name) {
+                        let p = &c.points[i];
+                        println!(
+                            "  {}, case {}: shipped {:.1}{}, cycle time {} h{}",
+                            c.name,
+                            c.case.as_deref().unwrap_or(""),
+                            p.trial.shipped(),
+                            ci(p.added_shipped),
+                            p.trial.cycle_time_h().map_or("-".into(), |v| format!("{v:.1}")),
+                            less(p.saved_cycle_time_h),
+                        );
+                    }
+                    if let Some(v) = r.verdict(k, i, |p| p.added_shipped) {
+                        println!("  {}, lots: {}", l.name, verdict_text(v, "it ships more", "it ships fewer"));
+                    }
+                    if let Some(v) = r.verdict(k, i, |p| p.saved_cycle_time_h) {
+                        println!("  {}, cycle time: {}", l.name, verdict_text(v, "it is shorter", "it is longer"));
+                    }
+                }
             }
             ExitCode::SUCCESS
         }
@@ -1300,7 +1362,7 @@ fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
     let (mut events, mut key_of, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
     let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
-    let mut criterion = false;
+    let (mut criterion, mut range) = (false, false);
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
         while let Some(a) = it.next() {
@@ -1349,6 +1411,7 @@ fn fit(args: &[String]) -> ExitCode {
                 }
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--spec" => spec = Some(PathBuf::from(v()?)),
+                "--equipment-range" => range = true,
                 "--equipment-out" => equipment_out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
@@ -1361,6 +1424,9 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if spec.is_some() != equipment_out.is_some() {
             return Err("--spec and --equipment-out go together".into());
+        }
+        if range && equipment_out.is_none() {
+            return Err("--equipment-range needs --equipment-out".into());
         }
         if run.select && (run.fit.restoration.is_some() || run.fit.pm_clock != wafertwin_analytics::PmClock::Stops) {
             return Err("--select chooses the PM clock and restoration: not with --pm-clock or --restoration".into());
@@ -1476,16 +1542,23 @@ fn fit(args: &[String]) -> ExitCode {
         println!("wrote {}", p.display());
     }
     if let (Some(spec), Some(p)) = (spec, equipment_out) {
-        let written = wafertwin_cli::fitted_equipment(&spec, &fitted, run.alpha).and_then(|eq| {
-            let text = serde_json::to_string_pretty(&eq)?;
-            std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
-            Ok(eq.len())
-        });
-        match written {
-            Ok(n) => println!("wrote {} ({n} equipment types)", p.display()),
-            Err(e) => {
-                eprintln!("wafertwin: {e}");
-                return ExitCode::FAILURE;
+        use wafertwin_analytics::Bound;
+        let mut files = vec![(p.clone(), Bound::Fitted)];
+        if range {
+            files.extend([(p.with_extension("low.json"), Bound::Low), (p.with_extension("high.json"), Bound::High)]);
+        }
+        for (p, bound) in files {
+            let written = wafertwin_cli::fitted_equipment(&spec, &fitted, run.alpha, bound).and_then(|eq| {
+                let text = serde_json::to_string_pretty(&eq)?;
+                std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
+                Ok(eq.len())
+            });
+            match written {
+                Ok(n) => println!("wrote {} ({n} equipment types)", p.display()),
+                Err(e) => {
+                    eprintln!("wafertwin: {e}");
+                    return ExitCode::FAILURE;
+                }
             }
         }
     }

@@ -71,6 +71,31 @@ pub struct MajorFit {
     pub from_age_p: f64,
 }
 
+impl MajorFit {
+    /// The probability and mean repair hours at `bound`: the pair at the end
+    /// of the 95 % interval of their product, the hours of major repair a
+    /// failure costs on average. Each moves by its own share of the
+    /// uncertainty (on the log scale, the two errors independent), so
+    /// neither goes as far as the end of its own interval.
+    #[must_use]
+    pub fn at(&self, bound: Bound) -> (f64, f64) {
+        let end = match bound {
+            Bound::Fitted => return (self.probability, self.mttr_h),
+            Bound::Low => 0,
+            Bound::High => 1,
+        };
+        // an interval can start at 0 once rounded
+        let p = ln(self.probability_ci95[end].max(1e-4) / self.probability);
+        let h = ln(self.mttr_ci95[end].max(0.01) / self.mttr_h);
+        let both = (p * p + h * h).sqrt();
+        if both == 0.0 {
+            return (self.probability, self.mttr_h);
+        }
+        let share = |of: f64| exp(of * of.abs() / both);
+        (py_round(self.probability * share(p), 4).clamp(1e-4, 1.0), py_round(self.mttr_h * share(h), 2).max(0.01))
+    }
+}
+
 /// Two kinds of repair; `log`: lognormal with means `m` of the log hours.
 #[derive(Clone, Copy)]
 struct Kinds {
@@ -291,6 +316,25 @@ pub(crate) fn fit_repairs(seen: &[(f64, f64)]) -> Option<RepairFit> {
     Some(RepairFit { dist, mttr_h: py_round(k.mean(0), 3), cv: if fixed { 0.0 } else { py_round(k.cv(), 3) }, major })
 }
 
+/// Which value of the major failures [`apply_fit_at`] takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Bound {
+    /// The lower end of the 95 % interval of what they cost
+    /// ([`MajorFit::at`]).
+    Low,
+    /// As fitted.
+    #[default]
+    Fitted,
+    /// Its upper end.
+    High,
+}
+
+/// [`apply_fit_at`] the values fitted.
+pub fn apply_fit(eq: &EquipmentType, fit: &FailureFit, alpha: f64) -> EquipmentType {
+    apply_fit_at(eq, fit, alpha, Bound::Fitted)
+}
+
 /// `eq` failing and repaired as `fit` found it, for the simulator.
 ///
 /// Its failures: Weibull with the fitted shape and scale, every PM plan
@@ -299,7 +343,13 @@ pub(crate) fn fit_repairs(seen: &[(f64, f64)]) -> Option<RepairFit> {
 /// repairs, with 8 or more seen: distribution, mean and coefficient of
 /// variation, and `major_failure` (none when none was found). What was not
 /// fitted stays as in `eq`.
-pub fn apply_fit(eq: &EquipmentType, fit: &FailureFit, alpha: f64) -> EquipmentType {
+///
+/// With `bound` the major failures are as rare and short, or as frequent and
+/// long, as the log leaves open: with a few of them seen, their share of the
+/// repair hours is by far the least certain figure. Several types at the
+/// same end at once are less likely than 5 %. The rest stays as fitted, the start age too, and a type
+/// whose log shows no major failures has none at either end.
+pub fn apply_fit_at(eq: &EquipmentType, fit: &FailureFit, alpha: f64, bound: Bound) -> EquipmentType {
     let mut out = eq.clone();
     match (fit.shape, fit.scale_h, fit.ageing_p) {
         (Some(k), Some(scale), Some(p)) if p < alpha => {
@@ -324,7 +374,8 @@ pub fn apply_fit(eq: &EquipmentType, fit: &FailureFit, alpha: f64) -> EquipmentT
         out.mttr_h = Some(r.mttr_h);
         out.repair_cv = r.cv;
         out.major_failure = r.major.as_ref().map(|m| {
-            let mut v = MajorFailure::new(m.probability, m.mttr_h);
+            let (p, h) = m.at(bound);
+            let mut v = MajorFailure::new(p, h);
             v.from_age_h = m.from_age_h;
             v
         });

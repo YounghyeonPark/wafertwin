@@ -53,6 +53,7 @@ use wafertwin_sensors::{
 use wafertwin_sim::SimInput;
 
 mod break_even;
+mod cases;
 mod downtime;
 mod fit;
 mod joint;
@@ -61,6 +62,7 @@ mod keep_up;
 mod load_curve;
 mod pm;
 pub use break_even::{BreakEven, BreakEvenAt, BreakEvenOptions, BreakEvenTrial, break_even};
+pub use cases::{EquipmentCase, Verdict};
 pub use downtime::{
     BudgetPoint, Cause, Combo, ConfirmedSet, Downtime, DowntimeCost, DowntimeOptions, Gain, GreedyStep, ImproveOptions,
     Improvement, Lever, Objective, PriceCase, PriceShare, RefineStep, Refined, SetGain, TrimmedSet, TunedSet,

@@ -316,6 +316,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `break-even` and `load-curve --case NAME=EQUIPMENT.json` (py `cases=`): the
+  same comparison with other equipment, and whether the answer holds in every
+  case. `wafertwin fit --equipment-range` (Rust `apply_fit_at`, `Bound`; py
+  `apply_fit(bound=)`) writes the cases a log leaves open: major failures at
+  both ends of the interval of their cost. HVLM: the PM decision holds for
+  none of 24 logs, two of which misled when read by their fitted values
+  (README). `wafertwin_cli::fitted_equipment` takes a `Bound`.
 - `FailureFit.repairs` (`RepairFit`, `MajorFit`; Rust, py, `wafertwin fit`):
   the repair times' distribution and the failures that damage the tool among
   them: probability, repair hours, the age they start at. `apply_fit` (Rust,

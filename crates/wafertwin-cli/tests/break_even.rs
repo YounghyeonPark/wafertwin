@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_cli::{BreakEvenAt, BreakEvenOptions, Objective, Options, break_even};
+use wafertwin_cli::{BreakEvenAt, BreakEvenOptions, Objective, Options, Verdict, break_even, equipment_from_json};
 
 /// The mini fab with ETCH wearing out (Weibull 4, 60 h, repaired in
 /// `mttr_h`) and renewed by a 2 h PM every 40 h, CMP failing at random with
@@ -198,4 +198,46 @@ fn what_cannot_be_compared_is_refused() {
     let found = break_even(&path, &opts(), &both, &mut |_, _| {}).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].types.len(), found[0].mttr_h.as_slice()), (2, &[4.0, 0.5][..]));
+}
+
+#[test]
+fn a_case_is_compared_at_its_own_repairs_and_decides_the_verdict() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = spec(dir.path(), 0.5);
+    let etch = |mttr_h: f64| {
+        let all: Value = serde_json::from_str(&std::fs::read_to_string(spec(dir.path(), mttr_h)).unwrap()).unwrap();
+        let eq = all["equipment"].as_array().unwrap().iter().find(|e| e["id"] == "ETCH").unwrap().clone();
+        equipment_from_json(&json!({"ETCH": eq}).to_string()).unwrap()
+    };
+    let only = BreakEvenOptions::default().with(|o| o.types = vec!["ETCH".into()]);
+    let with = |cases: Vec<(&str, f64)>| {
+        only.clone().with(|o| o.cases = cases.iter().map(|(n, h)| ((*n).to_string(), etch(*h))).collect())
+    };
+    let mut named = Vec::new();
+    let found =
+        break_even(&path, &opts(), &with(vec![("short", 0.4), ("long", 24.0)]), &mut |_, t| named.push(t.case.clone()))
+            .unwrap();
+    let b = &found[0];
+    // repairs of 0.5 h and 24 h lie on both sides of the break-even
+    assert_eq!(b.verdict(), Some(Verdict::Depends));
+    assert_eq!(b.cases.iter().map(|c| c.fewer_pays()).collect::<Vec<_>>(), [Some(true), Some(false)]);
+    assert_eq!(named[named.len() - 2..], [Some("short".to_string()), Some("long".to_string())]);
+    // a case is the line with that equipment; the search is as without cases
+    let mut long = opts();
+    long.equipment = etch(24.0);
+    let alone = break_even(&path, &long, &only, &mut |_, _| {}).unwrap();
+    let now = alone[0].as_given().unwrap();
+    assert_eq!((&now.given, &now.fewer), (&b.cases[1].given, &b.cases[1].fewer));
+    let plain = break_even(&path, &opts(), &only, &mut |_, _| {}).unwrap();
+    assert_eq!((plain[0].at, &plain[0].trials, plain[0].verdict()), (b.at, &b.trials, None));
+    // repairs alike short leave the answer as it is
+    let near = break_even(&path, &opts(), &with(vec![("short", 0.4), ("longer", 0.7)]), &mut |_, _| {}).unwrap();
+    assert_eq!(near[0].verdict(), Some(Verdict::Holds(true)));
+
+    let fails = |o: BreakEvenOptions| break_even(&path, &opts(), &o, &mut |_, _| {}).unwrap_err().to_string();
+    assert!(fails(with(vec![("a", 1.0), ("a", 2.0)])).contains("taken"));
+    assert!(fails(with(vec![("a", 1.0)]).with(|o| o.seeds = 1)).contains("two seeds"));
+    let mut bad = etch(1.0);
+    bad.get_mut("ETCH").unwrap().mttr_h = Some(-1.0);
+    assert!(fails(only.clone().with(|o| o.cases = vec![("a".into(), bad)])).contains("ETCH"));
 }
