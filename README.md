@@ -2109,21 +2109,26 @@ Reliability and sensors are part of each equipment type in the fab spec:
   its lots, hours and value, on `--confirm-seeds` later seeds too, and
   where the set changes the worth of an hour at which it is level with the
   one before: the fab then only has to say whether an hour is worth more or
-  less than that. Same lines, costs and levers as above, W 1, 3, 10 and 30,
+  less than that. The level comes with its 95 % interval, the worths at which
+  neither set is clearly the better one (`SetGain.level_ci95`; Fieller's, as
+  it is the ratio of two means): it has no upper end when the hours do not
+  tell the sets apart, starts at 0 when the lots do not, and is shown as not
+  settled then (`level_settled`). Same lines, costs and levers as above, W 1, 3, 10 and 30,
   confirmed on 20 later seeds:
 
   | p | W | cost | lots | CT h | level with the set above at |
   | --- | --- | --- | --- | --- | --- |
   | 0.1 | 1, 3 | 14 | +606 +/- 32 | -0.6 +/- 2.8 | |
-  | 0.1 | 10, 30 | 14 | +454 +/- 24 | -33.9 +/- 3.0 | 4.4 lots an hour (4.1 on the build's seeds) |
+  | 0.1 | 10, 30 | 14 | +454 +/- 24 | -33.9 +/- 3.0 | 4.4 lots an hour (3.6 to 5.2) |
   | 0.03 | 1 | 8 | +326 +/- 30 | -75.5 +/- 6.0 | |
-  | 0.03 | 3, 10, 30 | 8 | +295 +/- 21 | -78.6 +/- 6.2 | not settled: 9.8 (2.2 on the build's seeds) |
+  | 0.03 | 3, 10, 30 | 8 | +295 +/- 21 | -78.6 +/- 6.2 | 9.8, not settled (2.9 or more) |
 
   At 0.1 there are two sets and one question: is an hour worth more than
   about 4 lots? At 0.03 the sets differ in one lever (LithoTrack_FE_95's
   scrap or Implant_132's repairs) and by 3.1 +/- 4.3 h on the later seeds:
-  the level is the ratio of two small differences, so read it only where
-  both are clear of 0. Three of the eight sets came from another W's
+  below about 3 lots an hour the first is clearly better, above that nothing
+  is said (on the build's seeds 2.2, up to 6.5: there the lots are unclear).
+  The build's seeds also chose the sets, so read the later ones. Three of the eight sets came from another W's
   build. The four W took 78 and 56 min at 4 threads, where a build alone
   took 45 to 61.
 

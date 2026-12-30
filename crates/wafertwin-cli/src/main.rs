@@ -940,7 +940,19 @@ fn improve(args: &[String]) -> ExitCode {
                                 h(g.more_h, g.more_ci95),
                                 g.more_shipped,
                                 pm(g.more_shipped_ci95),
-                                g.level_at().map_or(String::new(), |w| format!(", level at {w:.1} lots an hour"))
+                                g.level_at().map_or(String::new(), |w| {
+                                    let sure = if g.level_settled() { "" } else { ", not settled" };
+                                    let range = match g.level_ci95 {
+                                        Some((low, Some(high))) if low > 0.0 => {
+                                            format!(" (95 %: {low:.1} to {high:.1})")
+                                        }
+                                        Some((_, Some(high))) => format!(" (95 %: up to {high:.1})"),
+                                        Some((low, None)) if low > 0.0 => format!(" (95 %: {low:.1} or more)"),
+                                        Some(_) => " (95 %: any)".into(),
+                                        None => String::new(),
+                                    };
+                                    format!(", level at {w:.1} lots an hour{sure}{range}")
+                                })
                             )
                         },
                     );

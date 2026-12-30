@@ -977,6 +977,12 @@ def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):
         for g in (w["gain"], w["confirmed"]):
             assert g["value"]["lots"] == pytest.approx(g["shipped"] + w["worth"] * g["cycle_time_h"])
             assert g["level_at"] is None or g["level_at"] > 0
+            if g["level_at"] is None:
+                assert g["level_ci95"] is None and not g["level_settled"]
+            else:
+                low, high = g["level_ci95"]
+                assert low <= g["level_at"] and (high is None or g["level_at"] <= high)
+                assert g["level_settled"] == (low > 0 and high is not None)
     few, many = (json.loads(e.tune_pm(str(path), objective=o, **kw))["best"] for o in ("worth:0.001", "worth:1000"))
     assert (few["factors"]["ETCH"], many["factors"]["ETCH"]) == (0.5, 0.0)
     with pytest.raises(ValueError, match="positive number"):

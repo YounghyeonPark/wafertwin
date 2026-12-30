@@ -319,8 +319,9 @@ below record schema and project milestones.
 - `improve --greedy N --worths W,..` (Rust `ImproveOptions.worths`,
   `Improvement.worths`, `WorthPoint`; py `worths=`): the set for each of
   several worths of an hour in one run, the best of all sets built, with the
-  worth at which one set is level with the next. HVLM with scrap 0.1: two
-  sets for W 1 to 30, level at about 4 lots an hour (README).
+  worth at which one set is level with the next and its 95 % interval
+  (`SetGain::level_at`, `level_ci95`, `level_settled`). HVLM with scrap 0.1:
+  two sets for W 1 to 30, level at 4.4 lots an hour (3.6 to 5.2, README).
 - `improve`, `tune-pm`, `tune-joint --objective worth:W` (py `"worth:W"`;
   Rust `Objective::Worth`, which costs `Objective` its `Eq`; `Gain.worth`,
   `GreedyStep.added_worth`): lots shipped plus W lots for each hour of cycle

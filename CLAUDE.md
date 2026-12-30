@@ -1020,9 +1020,10 @@ for the rest.
    > 0) -> `Improvement.worths` (`WorthPoint` set, own_build, gain, value,
    confirmed); `worth_points` after `curves`: a build per W on the shared
    `Tried`, then `choose` over all kept sets; `SetGain::level_at` (vs the set
-   before; noise unless both differences are clear) (test `improve.rs`
-   each_worth_*). HVLM, 20 later seeds: p 0.1 W 1, 3 +606 lots / -0.6 h, W
-   10, 30 +454 / -33.9 h, level ~4.4; p 0.03 one lever differs, not clear;
+   before), `level_ci95` (low, Option high; Fieller in `level_interval`: low 0
+   = lots unclear, no high = hours unclear), `level_settled()` (tests
+   `improve.rs` each_worth_*, unit a_level_is_open_*). HVLM, 20 later seeds: p 0.1 W 1, 3 +606 lots / -0.6 h, W
+   10, 30 +454 / -33.9 h, level 4.4 (3.6-5.2); p 0.03 one lever differs, not settled (2.9 up);
    78 + 56 min for four W each. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),

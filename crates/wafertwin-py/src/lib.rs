@@ -1505,7 +1505,10 @@ fn downtime(
 /// `worths` in the JSON, least first, with `worth`, `set`, `cost`,
 /// `own_build`, `gain`, its `more` against the set before, `value` in lots,
 /// `level_at`, the worth at which the two are level, null when neither
-/// trades lots for hours, and `confirmed` with its own `value`, `level_at`),
+/// trades lots for hours, `level_ci95`, its 95 % interval [low, high] (low 0:
+/// the lots do not tell the sets apart; high null: the hours do not),
+/// `level_settled`, whether both ends are there, and `confirmed` with its own
+/// of these),
 /// `types` to all; `progress` gets each gain's JSON as it ends, an exception
 /// there is raised after the runs. The other keywords are those of
 /// `run_options`.
@@ -1684,6 +1687,8 @@ fn improve(
                 let mut v = set_js(g);
                 v["value"] = json!({"lots": value.map(|c| c.0), "ci95": value.and_then(|c| c.1)});
                 v["level_at"] = json!(g.level_at());
+                v["level_ci95"] = json!(g.level_ci95);
+                v["level_settled"] = json!(g.level_settled());
                 v
             };
             json!({"worth": p.worth, "cost": p.cost, "own_build": p.own_build,

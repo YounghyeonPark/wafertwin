@@ -724,6 +724,7 @@ fn each_worth_of_an_hour_gets_its_set() {
         assert!(last.shipped + p.worth * last.cycle_time_h.unwrap() <= p.value.unwrap().0 + 1e-6 * p.worth.max(1.0));
     }
     // the more an hour is worth, the more hours and the fewer lots, level in between
+    let mut levels = 0;
     assert_ne!(d.worths[0].set, d.worths[2].set, "the test needs a trade-off");
     for w in d.worths.windows(2) {
         let g = &w[1].gain;
@@ -735,7 +736,28 @@ fn each_worth_of_an_hour_gets_its_set() {
             }
             None => assert!(g.more_shipped == 0.0 || g.more_h == Some(0.0)),
         }
+        for (g, before) in [(g, &w[0].gain), (w[1].confirmed.as_ref().unwrap(), w[0].confirmed.as_ref().unwrap())] {
+            // at an end of the interval the two sets' own 95 % interval touches 0
+            let at = |x: f64| {
+                let figure = |r: &wafertwin_cli::Run| Some(r.shipped as f64 - x * r.cycle_time_h?);
+                wafertwin_cli::paired_difference(&before.runs, &g.runs, figure).unwrap()
+            };
+            assert_eq!(g.level_at().is_some(), g.level_ci95.is_some());
+            let Some((low, high)) = g.level_ci95 else { continue };
+            levels += 1;
+            let level = g.level_at().unwrap();
+            assert!(low <= level && high.is_none_or(|h| level <= h));
+            for end in [Some(low).filter(|&l| l > 0.0), high].into_iter().flatten() {
+                let (mean, hw) = at(end);
+                assert!((mean.abs() - hw.unwrap()).abs() < 1e-6 * end.max(1.0), "{end}: {mean} +/- {hw:?}");
+            }
+            // open ends: the difference that does not tell the sets apart
+            assert_eq!(low > 0.0, g.more_shipped.abs() > g.more_shipped_ci95.unwrap());
+            assert_eq!(high.is_some(), g.more_h.unwrap().abs() > g.more_ci95.unwrap());
+            assert_eq!(g.level_settled(), low > 0.0 && high.is_some());
+        }
     }
+    assert!(levels > 0, "the test needs a level");
     let err = |f: &dyn Fn(&mut ImproveOptions)| run(f).unwrap_err().to_string();
     assert!(err(&|x| (x.greedy, x.budget, x.worths) = (0, None, vec![1.0])).contains("need the greedy build"));
     assert!(err(&|x| x.worths = vec![1.0, 0.0]).contains("positive number of lots"));

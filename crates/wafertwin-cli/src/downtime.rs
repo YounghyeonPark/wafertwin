@@ -1156,6 +1156,11 @@ pub struct SetGain {
     pub more_shipped: f64,
     /// Half-width of its 95 % interval.
     pub more_shipped_ci95: Option<f64>,
+    /// 95 % interval of [`SetGain::level_at`] (Fieller, paired by seed): the
+    /// worths of an hour at which neither set is clearly the better one. From
+    /// 0 when the lots do not tell them apart, without an upper end when the
+    /// hours do not. `None` without a level or with fewer than two seeds.
+    pub level_ci95: Option<(f64, Option<f64>)>,
     /// The runs with the set, by seed.
     pub runs: Vec<Run>,
 }
@@ -1164,11 +1169,18 @@ impl SetGain {
     /// The worth of an hour, in lots, at which this set and the one before are
     /// level: the lots one ships more over the hours the other saves more.
     /// `None` when one has both, or they are the same. A ratio of two means:
-    /// as sure as they are.
+    /// see [`SetGain::level_ci95`] and [`SetGain::level_settled`].
     #[must_use]
     pub fn level_at(&self) -> Option<f64> {
         let h = self.more_h?;
         (h * self.more_shipped < 0.0).then_some(-self.more_shipped / h)
+    }
+
+    /// Whether the level is bounded on both sides: one set clearly ships more
+    /// and the other clearly saves more hours.
+    #[must_use]
+    pub fn level_settled(&self) -> bool {
+        matches!(self.level_ci95, Some((low, Some(_))) if low > 0.0)
     }
 
     fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
@@ -1176,6 +1188,9 @@ impl SetGain {
         let sh = paired_difference(baseline, &runs, |r| Some(r.shipped as f64));
         let more = paired_difference(&runs, before, |r| r.cycle_time_h);
         let more_lots = paired_difference(before, &runs, |r| Some(r.shipped as f64));
+        let trades: Vec<(f64, f64)> = (runs.iter().zip(before))
+            .filter_map(|(r, b)| Some((b.cycle_time_h? - r.cycle_time_h?, r.shipped as f64 - b.shipped as f64)))
+            .collect();
         Self {
             cycle_time_h: ct.map(|c| c.0),
             cycle_time_ci95: ct.and_then(|c| c.1),
@@ -1185,9 +1200,37 @@ impl SetGain {
             more_ci95: more.and_then(|c| c.1),
             more_shipped: more_lots.map_or(0.0, |c| c.0),
             more_shipped_ci95: more_lots.and_then(|c| c.1),
+            level_ci95: level_interval(&trades),
             runs,
         }
     }
+}
+
+/// The 95 % interval of the worth x at which `lots + x hours` is 0 on the mean
+/// of the pairs (hours, lots), within x > 0 (Fieller): the x whose own paired
+/// interval holds 0, i.e. `a x^2 + 2 b x + c <= 0`. Its lower end is 0 when
+/// the lots alone hold 0, its upper end open when the hours do.
+fn level_interval(pairs: &[(f64, f64)]) -> Option<(f64, Option<f64>)> {
+    let n = pairs.len() as f64;
+    if pairs.len() < 2 {
+        return None;
+    }
+    let (h, s) = (pairs.iter().map(|p| p.0).sum::<f64>() / n, pairs.iter().map(|p| p.1).sum::<f64>() / n);
+    if h * s >= 0.0 {
+        return None;
+    }
+    let t = t95(pairs.len() - 1);
+    let q = t * t / (n * (n - 1.0));
+    let spread = |f: &dyn Fn(f64, f64) -> f64| q * pairs.iter().map(|p| f(p.0 - h, p.1 - s)).sum::<f64>();
+    let a = h * h - spread(&|dh, _| dh * dh);
+    let b = h * s - spread(&|dh, ds| dh * ds);
+    let c = s * s - spread(&|_, ds| ds * ds);
+    let root = (b * b - a * c).max(0.0).sqrt();
+    // the level itself lies inside, whatever the rounding
+    let level = -s / h;
+    let low = if c > 0.0 { (c / (root - b)).min(level) } else { 0.0 };
+    let high = (a > 0.0).then(|| ((root - b) / a).max(level));
+    Some((low, high))
 }
 
 /// The greedy set on seeds the build did not see.
@@ -2606,7 +2649,26 @@ fn variant_of(s: &Setup, set: &[&Gain]) -> Variant {
 
 #[cfg(test)]
 mod tests {
-    use super::{Merit, Objective, by_merit};
+    use super::{Merit, Objective, by_merit, level_interval};
+
+    #[test]
+    fn a_level_is_open_where_a_difference_is_unclear() {
+        let of = |hours: [f64; 4], lots: [f64; 4]| level_interval(&hours.into_iter().zip(lots).collect::<Vec<_>>());
+        // the same trade on every seed: a point
+        assert_eq!(of([10.0; 4], [-40.0; 4]), Some((4.0, Some(4.0))));
+        // both clear: both ends
+        let (low, high) = of([9.0, 11.0, 10.0, 10.0], [-41.0, -39.0, -42.0, -38.0]).unwrap();
+        assert!(3.0 < low && low < 4.0 && high.is_some_and(|h| 4.0 < h && h < 5.0));
+        // hours unclear: no upper end; lots unclear: from 0; both: any worth
+        let (low, high) = of([9.0, -7.0, 10.0, -8.0], [-41.0, -39.0, -42.0, -38.0]).unwrap();
+        assert!(low > 0.0 && high.is_none());
+        let (low, high) = of([9.0, 11.0, 10.0, 10.0], [-41.0, 39.0, -42.0, 38.0]).unwrap();
+        assert!(low == 0.0 && high.is_some_and(|h| h > 0.15));
+        assert_eq!(of([9.0, -7.0, 10.0, -8.0], [41.0, -39.0, -42.0, 38.0]), Some((0.0, None)));
+        // no trade, or one seed: none
+        assert_eq!(of([10.0; 4], [40.0; 4]), None);
+        assert_eq!(level_interval(&[(10.0, -40.0)]), None);
+    }
 
     #[test]
     fn lots_rank_before_hours_where_they_are_clear() {
