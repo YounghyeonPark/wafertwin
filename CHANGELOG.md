@@ -316,6 +316,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `tune-joint --worths W,..` (Rust `JointTuning.worths`, `JointTuned.worths`,
+  `JointWorth`, `JointTrial::WorthPm`, `WorthRelease`; py `worths=`): the PMs
+  and the release limit for each of several worths of an hour, with the lead
+  time and the worth at which two are level. HVLM with scrap 0.03: the limit
+  hardly binds below about 6.7 lots an hour; above it cycle time is bought
+  with lots and lead time (README). `tune-joint` no longer repeats a
+  simulation it has made; its results are the same.
 - `improve --greedy N --worths W,..` (Rust `ImproveOptions.worths`,
   `Improvement.worths`, `WorthPoint`; py `worths=`): the set for each of
   several worths of an hour in one run, the best of all sets built, with the

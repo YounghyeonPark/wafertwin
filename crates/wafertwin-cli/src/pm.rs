@@ -7,9 +7,10 @@ use wafertwin_analytics::{FitOptions, PmAdvice, PmClock, PmPlan, PmPlanOptions, 
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Objective, Options, Run, Setup, check_targets, ci95_of, clear_of, mean_of, paired_difference, runs_of,
-    seed_gap, setup, shipped_mean,
+    BoxError, Objective, Options, Run, Setup, check_targets, ci95_of, clear_of, mean_of, paired_difference, seed_gap,
+    setup, shipped_mean,
 };
+use crate::joint_worth::RunCache;
 
 /// What [`tune_pm`] searches, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -288,6 +289,17 @@ pub fn tune_pm(
     tuning: &PmTuning,
     progress: &mut dyn FnMut(&PmTrial),
 ) -> Result<PmTuned, BoxError> {
+    tune_pm_cached(spec, opts, tuning, &RunCache::default(), progress)
+}
+
+/// [`tune_pm`] that takes the runs `cache` holds and adds its own.
+pub(crate) fn tune_pm_cached(
+    spec: &Path,
+    opts: &Options,
+    tuning: &PmTuning,
+    cache: &RunCache,
+    progress: &mut dyn FnMut(&PmTrial),
+) -> Result<PmTuned, BoxError> {
     let PmTuning {
         types,
         factors,
@@ -348,7 +360,6 @@ pub fn tune_pm(
         return Err(format!("{t}: not an equipment type in the line with {}", knob.what()).into());
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let threads = crate::threads();
     let paired = both || *max_seeds > *seeds;
     let most = (*max_seeds).max(*seeds);
     let mut current: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
@@ -368,7 +379,7 @@ pub fn tune_pm(
                 sc
             })
             .collect();
-        Ok(Some(runs_of(&s, &scenarios, &equipment, &tool_group, threads)?.into_iter().map(|d| d.0).collect()))
+        cache.runs(&s, &scenarios, &equipment, &tool_group).map(Some)
     };
     // `t` on at least `n` seeds
     let extend = |t: &mut PmTrial, n: usize| -> Result<(), BoxError> {

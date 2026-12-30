@@ -6,9 +6,11 @@ use std::path::Path;
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
-    BoxError, Control, Objective, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, release_trial,
-    runs_of, setup, shipped_mean, tune_pm, tune_release_with,
+    BoxError, JointWorth, Objective, Options, PmTrial, PmTuned, PmTuning, Run, Trial, Tuned, Tuning, release_trial,
+    setup, shipped_mean, tune_release_with,
 };
+use crate::joint_worth::{RunCache, Search, limited, tunable_types};
+use crate::pm::tune_pm_cached;
 
 /// What [`tune_joint`] searches: the PM search and the limit search, each
 /// as on its own, and how many rounds of both.
@@ -30,11 +32,23 @@ pub struct JointTuning {
     /// seed, as the trials' do: a trial is compared with the baseline seed
     /// by seed, against `max_loss` of the baseline's mean over all of them.
     pub baseline_seeds: u32,
+    /// Searches the PMs and the limit again for each of these worths of an
+    /// hour in lots (as [`Objective::Worth`]): [`JointTuned::worths`]. The
+    /// lots lost are priced, so `max_loss` and the target do not bound them.
+    /// The runs already made are not repeated.
+    pub worths: Vec<f64>,
 }
 
 impl Default for JointTuning {
     fn default() -> Self {
-        Self { pm: PmTuning::default(), release: Tuning::default(), rounds: 2, confirm_seeds: 0, baseline_seeds: 0 }
+        Self {
+            pm: PmTuning::default(),
+            release: Tuning::default(),
+            rounds: 2,
+            confirm_seeds: 0,
+            baseline_seeds: 0,
+            worths: Vec::new(),
+        }
     }
 }
 
@@ -57,6 +71,10 @@ pub enum JointTrial<'a> {
     Pm(u32, &'a PmTrial),
     /// A limit trial of round `.0` (with the round's PMs).
     Release(u32, &'a Trial),
+    /// A PM trial for an hour worth `.0` lots.
+    WorthPm(f64, &'a PmTrial),
+    /// A limit trial for an hour worth `.0` lots.
+    WorthRelease(f64, &'a Trial),
 }
 
 /// One round of [`tune_joint`].
@@ -92,6 +110,8 @@ pub struct JointTuned {
     pub best: Trial,
     /// With `confirm_seeds`: the three runs again on fresh seeds.
     pub confirmed: Option<JointConfirmed>,
+    /// The PMs and the limit for each of [`JointTuning::worths`], the least worth first.
+    pub worths: Vec<JointWorth>,
 }
 
 /// [`JointTuned::confirmed`]: trials on seeds the search did not use
@@ -107,7 +127,7 @@ pub struct JointConfirmed {
     pub best: Trial,
 }
 
-/// Searches PM intervals ([`tune_pm`]) and the release-control limit
+/// Searches PM intervals ([`crate::tune_pm`]) and the release-control limit
 /// ([`tune_release_with`]) in turn, against one target: every trial must
 /// ship on average at least `1 - release.max_loss` of the lots the line
 /// ships with the spec's PMs and no release control (the baseline), so the
@@ -129,13 +149,20 @@ pub struct JointConfirmed {
 /// A later round's factors apply to the intervals found before, and a type whose
 /// PMs were dropped stays without. The tool counts stay as planned with the
 /// spec's types.
+///
+/// With `worths` it then looks for the PMs and the limit of the greatest
+/// value (lots shipped more than the baseline plus W for each hour of mean
+/// cycle time saved) for each W: from the best point tried so far, the PM
+/// search by [`Objective::Worth`] and a search of the limit in turn, for
+/// `rounds` at most. Each W gets the best of all points tried, by any of
+/// the searches, run on every seed of the baseline.
 pub fn tune_joint(
     spec: &Path,
     opts: &Options,
     tuning: &JointTuning,
     progress: &mut dyn FnMut(JointTrial<'_>),
 ) -> Result<JointTuned, BoxError> {
-    let JointTuning { pm, release, rounds, confirm_seeds, baseline_seeds } = tuning;
+    let JointTuning { pm, release, rounds, confirm_seeds, baseline_seeds, worths } = tuning;
     if *rounds == 0 {
         return Err("the joint search needs at least one round".into());
     }
@@ -145,6 +172,10 @@ pub fn tune_joint(
     if !(0.0..1.0).contains(&release.max_loss) {
         return Err(format!("max loss {} not in [0, 1)", release.max_loss).into());
     }
+    for &w in worths {
+        Objective::Worth(w).check()?;
+    }
+    let cache = RunCache::default();
     let mut base = opts.clone();
     base.conwip = None;
     base.bottleneck_h = None;
@@ -152,7 +183,6 @@ pub fn tune_joint(
     let s = setup(spec, &base)?;
     let tool_group: BTreeMap<String, String> =
         s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
-    let threads = crate::threads();
     // the runs of `o` (its equipment and limit) on seeds `from` .. `from + n`
     let runs_with = |o: &Options, from: u64, n: u32| -> Result<Vec<Run>, BoxError> {
         let s = setup(spec, o)?;
@@ -163,7 +193,7 @@ pub fn tune_joint(
                 sc
             })
             .collect();
-        Ok(runs_of(&s, &scenarios, &s.fab.equipment, &tool_group, threads)?.into_iter().map(|d| d.0).collect())
+        cache.runs(&s, &scenarios, &s.fab.equipment, &tool_group)
     };
     let n = [*baseline_seeds, release.seeds, release.max_seeds, pm.seeds, pm.max_seeds].into_iter().max().unwrap_or(1);
     let baseline = release_trial(None, runs_with(&base, opts.seed, n)?, true);
@@ -178,21 +208,14 @@ pub fn tune_joint(
     let mut equipment: BTreeMap<String, EquipmentType> = BTreeMap::new();
     let mut limit: Option<f64> = None;
     let mut done: Vec<JointRound> = Vec::new();
+    // every limit tried with its PMs
+    let mut points = Vec::new();
     for round in 0..*rounds {
         let mut at = base.clone();
         at.equipment.extend(equipment.clone());
-        match (release.control, limit) {
-            (_, None) => {}
-            (Control::Conwip, Some(l)) => at.conwip = Some(l as u32),
-            (Control::Workload, Some(l)) => at.bottleneck_h = Some(l),
-        }
+        limited(&mut at, release.control, limit);
         // a type whose PMs were dropped has none left to scale
-        let types: Vec<String> = pm
-            .types
-            .iter()
-            .filter(|id| equipment.get(*id).or_else(|| s.fab.equipment.get(*id)).is_none_or(|e| pm.knob.tunable(e)))
-            .cloned()
-            .collect();
+        let types = tunable_types(tuning, &s.fab.equipment, &equipment);
         let pm_tuned = if pm.types.is_empty() || !types.is_empty() {
             let pm_tuning = pm.clone().with(|t| {
                 t.types = types;
@@ -200,7 +223,7 @@ pub fn tune_joint(
                 t.target_shipped = Some(target);
                 t.target_by_seed.clone_from(&by_seed);
             });
-            Some(tune_pm(spec, &at, &pm_tuning, &mut |t| progress(JointTrial::Pm(round, t)))?)
+            Some(tune_pm_cached(spec, &at, &pm_tuning, &cache, &mut |t| progress(JointTrial::Pm(round, t)))?)
         } else {
             None
         };
@@ -225,6 +248,9 @@ pub fn tune_joint(
             t.target_by_seed.clone_from(&by_seed);
         });
         let tuned = tune_release_with(spec, &with, &release_tuning, &mut |t| progress(JointTrial::Release(round, t)))?;
+        for t in &tuned.trials {
+            points.push((equipment.clone(), t.limit, t.runs.clone()));
+        }
         let before = limit;
         limit = tuned.tightest.as_ref().and_then(|t| t.limit);
         done.push(JointRound { limit_before: before, pm: pm_tuned, release: tuned });
@@ -234,6 +260,7 @@ pub fn tune_joint(
     }
     let last = &done.last().expect("one round at least").release;
     let best = last.tightest.clone().unwrap_or_else(|| last.trials[0].clone());
+    let mut from = opts.seed;
     let confirmed = if *confirm_seeds > 0 {
         let most = done
             .iter()
@@ -244,14 +271,10 @@ pub fn tune_joint(
             .max()
             .unwrap_or(0)
             .max(baseline.runs.len());
-        let from = opts.seed + most as u64;
-        let limited = |o: &Options| {
+        from += most as u64;
+        let at_limit = |o: &Options| {
             let mut o = o.clone();
-            match (release.control, limit) {
-                (_, None) => {}
-                (Control::Conwip, Some(l)) => o.conwip = Some(l as u32),
-                (Control::Workload, Some(l)) => o.bottleneck_h = Some(l),
-            }
+            limited(&mut o, release.control, limit);
             o
         };
         let again = release_trial(None, runs_with(&base, from, *confirm_seeds)?, true);
@@ -261,13 +284,22 @@ pub fn tune_joint(
             let ok = shipped_mean(&runs) >= need;
             Ok(release_trial(limit, runs, ok))
         };
-        let limit_alone = trial(&limited(&base))?;
+        let limit_alone = trial(&at_limit(&base))?;
         let mut with = base.clone();
         with.equipment.extend(equipment.clone());
-        let best = trial(&limited(&with))?;
+        let best = trial(&at_limit(&with))?;
         Some(JointConfirmed { baseline: again, limit_alone, best })
     } else {
         None
     };
-    Ok(JointTuned { baseline, target_shipped: target, rounds: done, equipment, limit, best, confirmed })
+    let worths = if worths.is_empty() {
+        Vec::new()
+    } else {
+        let mut search = Search::new(spec, &base, tuning, &cache, &s.fab.equipment, &baseline.runs);
+        for (equipment, limit, runs) in &points {
+            search.add(equipment, *limit, runs);
+        }
+        search.worths(confirmed.as_ref().map(|c| (from, c.baseline.runs.as_slice())), progress)?
+    };
+    Ok(JointTuned { baseline, target_shipped: target, rounds: done, equipment, limit, best, confirmed, worths })
 }

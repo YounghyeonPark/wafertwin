@@ -677,6 +677,7 @@ def tune_joint(
     from_plan: bool = False,
     campaigns: bool = False,
     objective: str = "cycle_time",
+    worths: list[float] | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

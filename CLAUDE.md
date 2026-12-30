@@ -1024,7 +1024,20 @@ for the rest.
    = lots unclear, no high = hours unclear), `level_settled()` (tests
    `improve.rs` each_worth_*, unit a_level_is_open_*). HVLM, 20 later seeds: p 0.1 W 1, 3 +606 lots / -0.6 h, W
    10, 30 +454 / -33.9 h, level 4.4 (3.6-5.2); p 0.03 one lever differs, not settled (2.9 up);
-   78 + 56 min for four W each. HVLM studies
+   78 + 56 min for four W each. `tune-joint --worths W,..` done 2026-12-30 (no
+   schema change; src/joint_worth.rs): `JointTuning.worths` ->
+   `JointTuned.worths` (`JointWorth` equipment (only the types that differ),
+   limit, gain, value, lead_time_saved, confirmed*); `RunCache` (hash of
+   equipment + scenario, seed) shared by `tune_pm_cached` and the joint's own
+   runs (not `tune_on`'s; its trials go into `Search.points`); per W from the
+   best point: tune_pm by Worth with target 0 (no max_loss), `search_limit`
+   (grid x 1/4..4, longer at a best end, then geometric means), `best` gives
+   the leading point all baseline seeds (tests `tune_joint.rs` each_worth_*,
+   the_limit_for_a_worth_* against every CONWIP limit 1..60). HVLM 180 days,
+   p 0.03, 20 later seeds: W 1, 3 limit 161.5 h +109 lots / -29.0 h; 10
+   114.2 h -395 / -103.9, lead +61.8 h, level 6.7 (6.3-7.2); 30 80.7 h
+   -1,818 / -173.1, lead +367 h, level 20.6. W prices time in the line, not
+   the lead time. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

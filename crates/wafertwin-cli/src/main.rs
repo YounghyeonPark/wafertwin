@@ -14,8 +14,8 @@
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W] [--out EQUIPMENT.json]
-//! [run options]`
+//! [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W] [--worths W,..]
+//! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
@@ -209,7 +209,7 @@ lots). --out writes the tuned types as JSON
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
                                  [--from-plan] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth:W]
-                                 [--out EQUIPMENT.json] [run options]
+                                 [--worths W,..] [--out EQUIPMENT.json] [run options]
 
 Searches PM intervals (as tune-pm) and the release-control limit (as tune) in
 turn: a round tunes the PMs at the limit found so far (none at first), then
@@ -226,6 +226,10 @@ the limit so far (as tune-pm --from-plan); --campaigns tunes the setup
 campaigns instead of the PMs (as tune-pm --campaigns). --objective shipped
 shipped-first or worth:W tunes the PMs for lots shipped (as tune-pm); the limit must then
 keep 1 - F of the lots those PMs ship without control, not of the baseline's.
+--worths 1,3,10 then finds, for an hour of cycle time worth each of these
+lots, the PMs and the limit worth most (lots shipped more plus W for each hour
+saved; F does not bound them), and where they change the worth at which both
+are level, with its 95 % interval.
 
        wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]
 
@@ -940,19 +944,7 @@ fn improve(args: &[String]) -> ExitCode {
                                 h(g.more_h, g.more_ci95),
                                 g.more_shipped,
                                 pm(g.more_shipped_ci95),
-                                g.level_at().map_or(String::new(), |w| {
-                                    let sure = if g.level_settled() { "" } else { ", not settled" };
-                                    let range = match g.level_ci95 {
-                                        Some((low, Some(high))) if low > 0.0 => {
-                                            format!(" (95 %: {low:.1} to {high:.1})")
-                                        }
-                                        Some((_, Some(high))) => format!(" (95 %: up to {high:.1})"),
-                                        Some((low, None)) if low > 0.0 => format!(" (95 %: {low:.1} or more)"),
-                                        Some(_) => " (95 %: any)".into(),
-                                        None => String::new(),
-                                    };
-                                    format!(", level at {w:.1} lots an hour{sure}{range}")
-                                })
+                                level_text(g)
                             )
                         },
                     );
@@ -1650,6 +1642,22 @@ fn main() -> ExitCode {
     }
 }
 
+/// Where a set is level with the one before (", level at ..."; empty when
+/// they do not trade lots for hours).
+fn level_text(g: &wafertwin_cli::SetGain) -> String {
+    g.level_at().map_or(String::new(), |w| {
+        let sure = if g.level_settled() { "" } else { ", not settled" };
+        let range = match g.level_ci95 {
+            Some((low, Some(high))) if low > 0.0 => format!(" (95 %: {low:.1} to {high:.1})"),
+            Some((_, Some(high))) => format!(" (95 %: up to {high:.1})"),
+            Some((low, None)) if low > 0.0 => format!(" (95 %: {low:.1} or more)"),
+            Some(_) => " (95 %: any)".into(),
+            None => String::new(),
+        };
+        format!(", level at {w:.1} lots an hour{sure}{range}")
+    })
+}
+
 /// `wafertwin tune-joint`: PM intervals and the release-control limit in turn.
 fn tune_joints(args: &[String]) -> ExitCode {
     let mut tuning = JointTuning::default();
@@ -1693,6 +1701,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 "--from-plan" => tuning.pm.from_plan = true,
                 "--campaigns" => tuning.pm.knob = Knob::Campaigns,
                 "--objective" => tuning.pm.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
+                "--worths" => tuning.worths = list(v()?).into_iter().map(num).collect::<Result<_, _>>()?,
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--conwip" | "--bottleneck-h" => return Err(format!("{a}: tune-joint searches it")),
                 _ => rest.push(a.clone()),
@@ -1743,6 +1752,8 @@ fn tune_joints(args: &[String]) -> ExitCode {
         JointTrial::Baseline(t) => println!("baseline {}", release_line(t).trim_start()),
         JointTrial::Pm(r, t) => println!("round {} pm {}", r + 1, pm_line(t)),
         JointTrial::Release(r, t) => println!("round {} release {}", r + 1, release_line(t)),
+        JointTrial::WorthPm(w, t) => println!("worth {w} pm {}", pm_line(t)),
+        JointTrial::WorthRelease(w, t) => println!("worth {w} release {}", release_line(t)),
         _ => {}
     };
     match tune_joint(&spec, &opts, &tuning, &mut report) {
@@ -1784,6 +1795,50 @@ fn tune_joints(args: &[String]) -> ExitCode {
                         let hw = hw.map_or(String::new(), |h| format!(" ±{h:.0}"));
                         println!("{name:>11} - baseline: shipped {d:+.0}{hw} lots (seed by seed)");
                     }
+                }
+            }
+            for (k, p) in tuned.worths.iter().enumerate() {
+                let same = k > 0 && {
+                    let b = &tuned.worths[k - 1];
+                    b.limit == p.limit && b.equipment == p.equipment
+                };
+                let limit = p.limit.map_or("no release control".into(), |l| format!("limit {l:.1}{unit}"));
+                let types: Vec<&str> = p.equipment.keys().map(String::as_str).collect();
+                println!(
+                    "an hour worth {} lots: {}",
+                    p.worth,
+                    match () {
+                        () if same => "the same".into(),
+                        () if types.is_empty() => format!("{limit}, types as given"),
+                        () => format!("{limit}, changed {}", types.join(", ")),
+                    }
+                );
+                type Diff = Option<(f64, Option<f64>)>;
+                let h = |x: Diff| x.map_or("-".into(), |(m, ci)| format!("{m:+.1}{}", pm(ci, 1)));
+                let show = |what: &str, g: &wafertwin_cli::SetGain, value: Diff, lead: Diff| {
+                    println!(
+                        "  {what}: saves {} h (lead time {} h), shipped {:+.1}{}, worth {} lots{}",
+                        h(g.cycle_time_h.map(|x| (x, g.cycle_time_ci95))),
+                        h(lead),
+                        g.shipped,
+                        pm(g.shipped_ci95, 1),
+                        h(value),
+                        if k == 0 || same {
+                            String::new()
+                        } else {
+                            format!(
+                                "; more than the one before: {} h, {:+.1}{} lots{}",
+                                h(g.more_h.map(|x| (x, g.more_ci95))),
+                                g.more_shipped,
+                                pm(g.more_shipped_ci95, 1),
+                                level_text(g)
+                            )
+                        },
+                    );
+                };
+                show("search", &p.gain, p.value, p.lead_time_saved);
+                if let Some(c) = &p.confirmed {
+                    show("later seeds", c, p.confirmed_value, p.confirmed_lead_time_saved);
                 }
             }
             if let Some(path) = out {

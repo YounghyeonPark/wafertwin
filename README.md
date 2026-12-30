@@ -2704,6 +2704,39 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the queues the PMs falling due together had built. The PM changes add
   2 h of cycle time at most, within noise; the plan's start halves the
   search time.
+
+  `--worths W,..` (Rust `JointTuning.worths`, `JointTuned.worths`, py
+  `worths=`) then looks for the PMs and the limit worth most when an hour of
+  mean cycle time is worth W lots, for each W: from the best point tried so
+  far a PM search by `worth:W` and a search of the limit in turn (a grid of
+  halves and doubles, then between the best and its neighbours down to
+  `--tolerance`). The runs already made are not repeated, and each W gets the
+  best of all points tried, run on every seed of the baseline. The lots lost
+  are priced, so `--max-loss` does not bound these. Levels and intervals as
+  in `improve --worths`. The other results are the same with and without it.
+
+  HVLM, 180 days, scrap 0.03, release plan x 0.95, staggered, the PMs of
+  Planar_FE_77 and 79 (factors 0.5, 2, 3) and the workload limit; 3 seeds,
+  baseline on 10, confirmed on 20 later ones (as given 7,152 lots, CT 763.4
+  h); 29 min at 6 threads:
+
+  | W | limit | lots | CT h | lead time h | level with the row above at |
+  | --- | --- | --- | --- | --- | --- |
+  | search itself, max loss 1 % | 141.8 h | +44 | -39.9 | -18.7 | |
+  | 1, 3 | 161.5 h | +109 +/- 21 | -29.0 +/- 4.1 | -28.9 +/- 4.1 | |
+  | 10 | 114.2 h | -395 +/- 22 | -103.9 +/- 4.1 | +61.8 +/- 5.2 | 6.7 lots an hour (6.3 to 7.2) |
+  | 30 | 80.7 h | -1,818 +/- 25 | -173.1 +/- 3.7 | +367.2 +/- 4.8 | 20.6 (20.0 to 21.1) |
+
+  (The levels are between the rows with a W.) Up to about 6 lots an hour the
+  limit hardly binds and the gain is the PMs'; above it a tighter limit buys
+  cycle time with lots. That cycle time is release to ship: the lots wait
+  before the line instead, and the lead time from the planned release grows
+  by days (W 10) or two weeks (W 30, a quarter of the output lost). So give W
+  the worth of an hour in the line (WIP, risk to a lot), not of an earlier
+  delivery, and read the lead time next to it. The PMs come out six times
+  rarer on Planar_FE_77 and 36 times, in 180 days hardly any, on 79, the
+  same for every W: this line loses little by their failures in half a
+  year, which says nothing about a longer run.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

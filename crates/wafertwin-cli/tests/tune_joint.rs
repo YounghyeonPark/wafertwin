@@ -220,3 +220,111 @@ fn the_limit_does_not_spend_the_lots_the_pms_gained() {
     assert_eq!(quick.rounds[0].pm.as_ref().unwrap().best.factors["ETCH"], 1.0);
     assert!((quick.target_shipped - 0.99 * mean_of(&quick.baseline.runs)).abs() < 1e-9);
 }
+
+#[test]
+fn each_worth_of_an_hour_gets_its_pms_and_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = spec(dir.path());
+    let base = JointTuning::default().with(|t| {
+        t.pm.types = vec!["ETCH".into()];
+        t.pm.factors = vec![0.5, 2.0];
+        t.pm.seeds = 2;
+        t.release.seeds = 2;
+        t.release.tolerance = 0.2;
+        t.baseline_seeds = 4;
+        t.confirm_seeds = 3;
+        t.rounds = 1;
+    });
+    let run = |worths: &[f64], seen: &mut Vec<(f64, bool)>| {
+        tune_joint(&spec, &opts(), &base.clone().with(|t| t.worths = worths.to_vec()), &mut |t| match t {
+            JointTrial::WorthPm(w, _) => seen.push((w, true)),
+            JointTrial::WorthRelease(w, _) => seen.push((w, false)),
+            _ => {}
+        })
+    };
+    let mut seen = Vec::new();
+    let plain = run(&[], &mut seen).unwrap();
+    assert!(plain.worths.is_empty() && seen.is_empty());
+    let tuned = run(&[1000.0, 0.01, 5.0, 0.01], &mut seen).unwrap();
+    // the search itself is unchanged
+    assert_eq!((&plain.rounds, &plain.best, &plain.confirmed), (&tuned.rounds, &tuned.best, &tuned.confirmed));
+    assert_eq!(tuned.worths.iter().map(|p| p.worth).collect::<Vec<_>>(), [0.01, 5.0, 1000.0]);
+    assert!([0.01, 5.0, 1000.0].iter().all(|&w| seen.contains(&(w, true)) && seen.iter().any(|s| s.0 == w)));
+    let seeds = |g: &wafertwin_cli::SetGain| g.runs.iter().map(|r| r.seed).collect::<Vec<_>>();
+    let value = |g: &wafertwin_cli::SetGain, w: f64| g.shipped + w * g.cycle_time_h.unwrap();
+    for p in &tuned.worths {
+        // every seed of the baseline, whatever the search used
+        assert_eq!(seeds(&p.gain), [0, 1, 2, 3]);
+        assert_eq!(seeds(p.confirmed.as_ref().unwrap()), [4, 5, 6]);
+        let eps = 1e-6 * p.worth.max(1.0);
+        assert!((p.value.unwrap().0 - value(&p.gain, p.worth)).abs() < eps);
+        assert!(p.value.unwrap().0 >= 0.0, "as given is worth 0");
+        for q in &tuned.worths {
+            assert!(value(&q.gain, p.worth) <= value(&p.gain, p.worth) + eps);
+        }
+        assert!(p.lead_time_saved.is_some() && p.confirmed_lead_time_saved.is_some());
+        // only what differs from the spec
+        assert!(p.equipment.keys().all(|id| id == "ETCH"));
+        // a run with them gives the same figures
+        let mut o = opts();
+        o.equipment = p.equipment.clone();
+        o.bottleneck_h = p.limit;
+        let out = run_example(&spec, &dir.path().join("out"), &o).unwrap();
+        assert_eq!(out.kpis.lots_shipped, p.gain.runs[0].shipped);
+        assert_eq!(out.kpis.mean_cycle_time_h, p.gain.runs[0].cycle_time_h);
+    }
+    // the more an hour is worth, the tighter the limit; the target does not bound it
+    let [low, _, high] = tuned.worths.as_slice() else { panic!() };
+    assert!(high.limit.unwrap() < low.limit.unwrap_or(f64::INFINITY));
+    assert!(mean_of(&high.gain.runs) < tuned.target_shipped);
+    for w in tuned.worths.windows(2) {
+        let g = &w[1].gain;
+        assert!(g.more_h.unwrap() >= 0.0 && g.more_shipped <= 0.0);
+        if let Some(x) = g.level_at() {
+            assert!(w[0].worth <= x && x <= w[1].worth, "{x}");
+        }
+    }
+    assert!(run(&[0.0], &mut seen).unwrap_err().to_string().contains("positive number of lots"));
+}
+
+#[test]
+fn the_limit_for_a_worth_is_as_good_as_a_dense_grid() {
+    // CONWIP: every limit can be tried
+    let dir = tempfile::tempdir().unwrap();
+    let spec = spec(dir.path());
+    let tuning = JointTuning::default().with(|t| {
+        t.release.control = wafertwin_cli::Control::Conwip;
+        t.pm.types = vec!["ETCH".into()];
+        t.pm.factors = vec![1.0]; // nothing to try: the limit alone
+        t.release.seeds = 3;
+        t.pm.seeds = 3;
+        t.worths = vec![20.0, 200.0];
+    });
+    let tuned = tune_joint(&spec, &opts(), &tuning, &mut |_| {}).unwrap();
+    // simulations only: the PMs as given at each limit
+    let grid: Vec<Vec<wafertwin_cli::Run>> = (1..=60)
+        .map(|l| {
+            let mut o = opts();
+            o.conwip = Some(l);
+            let only = wafertwin_cli::PmTuning::default().with(|t| (t.seeds, t.factors) = (3, vec![1.0]));
+            tune_pm(&spec, &o, &only, &mut |_| {}).unwrap().trials.remove(0).runs
+        })
+        .collect();
+    let given = &tuned.baseline.runs;
+    for p in &tuned.worths {
+        assert!(p.equipment.is_empty());
+        let of = |runs: &[wafertwin_cli::Run]| {
+            let d = runs.iter().zip(given);
+            d.map(|(r, g)| {
+                r.shipped as f64 - g.shipped as f64 + p.worth * (g.cycle_time_h.unwrap() - r.cycle_time_h.unwrap())
+            })
+            .sum::<f64>()
+                / 3.0
+        };
+        let best = grid.iter().map(|g| of(g)).fold(0.0, f64::max);
+        let found = p.value.unwrap().0;
+        println!("worth {}: limit {:?}, {found} of {best}", p.worth, p.limit);
+        assert!(found <= best + 1e-6);
+        assert!(found >= 0.95 * best, "worth {}: {found} of {best}", p.worth);
+    }
+}

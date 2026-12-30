@@ -831,7 +831,7 @@ impl Objective {
 
     /// What `with` is worth more than `than`, in lots (paired by seed;
     /// `None` for the other objectives).
-    fn worth(self, with: &[Run], than: &[Run]) -> Option<Diff> {
+    pub(crate) fn worth(self, with: &[Run], than: &[Run]) -> Option<Diff> {
         let Self::Worth(_) = self else { return None };
         paired_difference(with, than, |r| figure(self, r))
     }
@@ -1183,7 +1183,7 @@ impl SetGain {
         matches!(self.level_ci95, Some((low, Some(_))) if low > 0.0)
     }
 
-    fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
+    pub(crate) fn new(baseline: &[Run], before: &[Run], runs: Vec<Run>) -> Self {
         let ct = paired_difference(&runs, baseline, |r| r.cycle_time_h);
         let sh = paired_difference(baseline, &runs, |r| Some(r.shipped as f64));
         let more = paired_difference(&runs, before, |r| r.cycle_time_h);

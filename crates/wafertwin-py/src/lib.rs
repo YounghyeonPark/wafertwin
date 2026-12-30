@@ -1407,9 +1407,6 @@ fn downtime(
         o.causes = causes;
         o.seeds = seeds;
     });
-    let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
-        runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
-    };
     let cost_js = |c: &wafertwin_cli::DowntimeCost| {
         json!({"type": c.type_id, "cause": c.cause.name(), "tools": c.tools,
                "cycle_time_h": c.cycle_time_h, "shipped": c.shipped,
@@ -1593,9 +1590,6 @@ fn improve(
             })
         });
     });
-    let runs_js = |runs: &[wafertwin_cli::Run]| -> Vec<Value> {
-        runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
-    };
     let gain_js = |g: &wafertwin_cli::Gain| {
         json!({"type": g.type_id, "lever": g.lever.name(), "tools": g.tools,
                "cycle_time_h": g.cycle_time_h, "shipped": g.shipped, "worth": g.worth,
@@ -1652,13 +1646,6 @@ fn improve(
         json!({"baseline": runs_js(&c.baseline), "steps": c.steps.iter().map(step_js).collect::<Vec<_>>(),
                "cost": c.cost(), "trimmed": trimmed})
     });
-    let set_js = |g: &wafertwin_cli::SetGain| {
-        json!({"cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
-               "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
-               "more": {"cycle_time_h": g.more_h, "ci95": g.more_ci95,
-                        "shipped": g.more_shipped, "shipped_ci95": g.more_shipped_ci95},
-               "runs": runs_js(&g.runs)})
-    };
     let part_js = |p: &(String, wafertwin_cli::Lever)| json!([p.0, p.1.name()]);
     let refined = d.refined.as_ref().map(|r| {
         let steps: Vec<Value> = r
@@ -1683,18 +1670,10 @@ fn improve(
         .worths
         .iter()
         .map(|p| {
-            let gain_js = |g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>| {
-                let mut v = set_js(g);
-                v["value"] = json!({"lots": value.map(|c| c.0), "ci95": value.and_then(|c| c.1)});
-                v["level_at"] = json!(g.level_at());
-                v["level_ci95"] = json!(g.level_ci95);
-                v["level_settled"] = json!(g.level_settled());
-                v
-            };
             json!({"worth": p.worth, "cost": p.cost, "own_build": p.own_build,
                    "set": p.set.iter().map(part_js).collect::<Vec<_>>(),
-                   "gain": gain_js(&p.gain, p.value),
-                   "confirmed": p.confirmed.as_ref().map(|g| gain_js(g, p.confirmed_value))})
+                   "gain": worth_js(&p.gain, p.value),
+                   "confirmed": p.confirmed.as_ref().map(|g| worth_js(g, p.confirmed_value))})
         })
         .collect();
     let prices: Vec<Value> = d
@@ -1908,6 +1887,30 @@ fn keep_up(
     .to_string())
 }
 
+/// Runs by seed, as JSON.
+fn runs_js(runs: &[wafertwin_cli::Run]) -> Vec<Value> {
+    runs.iter().map(|r| json!({"seed": r.seed, "shipped": r.shipped, "cycle_time_h": r.cycle_time_h})).collect()
+}
+
+/// What a set gains, as JSON.
+fn set_js(g: &wafertwin_cli::SetGain) -> Value {
+    json!({"cycle_time_h": g.cycle_time_h, "shipped": g.shipped,
+           "ci95": {"cycle_time_h": g.cycle_time_ci95, "shipped": g.shipped_ci95},
+           "more": {"cycle_time_h": g.more_h, "ci95": g.more_ci95,
+                    "shipped": g.more_shipped, "shipped_ci95": g.more_shipped_ci95},
+           "runs": runs_js(&g.runs)})
+}
+
+/// That with its value in lots and where it is level with the set before.
+fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Value {
+    let mut v = set_js(g);
+    v["value"] = json!({"lots": value.map(|c| c.0), "ci95": value.and_then(|c| c.1)});
+    v["level_at"] = json!(g.level_at());
+    v["level_ci95"] = json!(g.level_ci95);
+    v["level_settled"] = json!(g.level_settled());
+    v
+}
+
 /// `wafertwin tune-joint`: searches PM intervals and the release-control
 /// limit in turn against one output target (`1 - max_loss` of the spec's
 /// PMs without control) and returns the baseline, the target, the rounds
@@ -1918,13 +1921,19 @@ fn keep_up(
 /// best on later seeds), `baseline_seeds` (at least the most a trial may get) and `from_plan` (each round's PM search starts from fitted
 /// plans, as `tune_pm`'s), `campaigns` (the setup campaigns instead of the
 /// PMs, as `tune_pm`'s), `objective` (of the PM search, as `tune_pm`'s;
-/// all but "cycle_time" also raise the target to what the PMs found ship); `progress` gets `[stage, round, trial JSON]` with
-/// stage "baseline" (round None), "pm" or "release". The other keywords are
+/// all but "cycle_time" also raise the target to what the PMs found ship),
+/// `worths` (for each of these lots an hour is worth, the PMs and the limit
+/// worth most, `max_loss` aside; `worths` in the JSON, least first, with
+/// `worth`, `equipment` (the types that differ), `limit`, `gain` and
+/// `confirmed` as `improve`'s, each with `lead_time_saved` {h, ci95});
+/// `progress` gets `[stage, round, trial JSON]` with
+/// stage "baseline" (round None), "pm" or "release", or "worth_pm" or
+/// "worth_release" with the worth for the round. The other keywords are
 /// those of `run_options` (not `conwip` or `bottleneck_h`).
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -1944,6 +1953,7 @@ fn tune_joint(
     from_plan: bool,
     campaigns: bool,
     objective: &str,
+    worths: Option<Vec<f64>>,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1978,6 +1988,7 @@ fn tune_joint(
         t.rounds = rounds;
         t.confirm_seeds = confirm_seeds;
         t.baseline_seeds = baseline_seeds;
+        t.worths = worths.unwrap_or_default();
     });
     let mut failed: Option<PyErr> = None;
     let tuned = py.detach(|| {
@@ -1987,6 +1998,8 @@ fn tune_joint(
                 wafertwin_cli::JointTrial::Baseline(t) => json!(["baseline", null, trial_js(t)]),
                 wafertwin_cli::JointTrial::Pm(r, t) => json!(["pm", r, pm_trial_js(t)]),
                 wafertwin_cli::JointTrial::Release(r, t) => json!(["release", r, trial_js(t)]),
+                wafertwin_cli::JointTrial::WorthPm(w, t) => json!(["worth_pm", w, pm_trial_js(t)]),
+                wafertwin_cli::JointTrial::WorthRelease(w, t) => json!(["worth_release", w, trial_js(t)]),
                 _ => return,
             }
             .to_string();
@@ -2021,9 +2034,25 @@ fn tune_joint(
     let confirmed = tuned.confirmed.as_ref().map(|c| {
         json!({"baseline": trial_js(&c.baseline), "limit_alone": trial_js(&c.limit_alone), "best": trial_js(&c.best)})
     });
+    let worths: Vec<Value> = tuned
+        .worths
+        .iter()
+        .map(|p| {
+            type Diff = Option<(f64, Option<f64>)>;
+            let gain = |g: &wafertwin_cli::SetGain, value: Diff, lead: Diff| {
+                let mut v = worth_js(g, value);
+                v["lead_time_saved"] = json!({"h": lead.map(|c| c.0), "ci95": lead.and_then(|c| c.1)});
+                v
+            };
+            json!({"worth": p.worth, "equipment": p.equipment, "limit": p.limit,
+                   "gain": gain(&p.gain, p.value, p.lead_time_saved),
+                   "confirmed": p.confirmed.as_ref()
+                       .map(|g| gain(g, p.confirmed_value, p.confirmed_lead_time_saved))})
+        })
+        .collect();
     Ok(json!({"baseline": trial_js(&tuned.baseline), "target_shipped": tuned.target_shipped, "rounds": rounds,
               "equipment": tuned.equipment, "limit": tuned.limit, "best": trial_js(&tuned.best),
-              "confirmed": confirmed})
+              "confirmed": confirmed, "worths": worths})
     .to_string())
 }
 
