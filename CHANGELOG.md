@@ -316,6 +316,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin break-even` (Rust `break_even`, `BreakEvenOptions`,
+  `BreakEven`, `BreakEvenAt`; py `_engine.break_even`): the mean repair time
+  from which an equipment type's PMs pay, against none or rarer ones, by
+  simulation, with the repair times at which the seeds settle it. HVLM's two
+  planar types: 55 h, against repairs of 3.4 h (README).
 - `worth-lead:W` (`improve`, `tune-pm`, `tune-joint --objective`; Rust
   `Objective::WorthLead`) and `--worths-lead` (`worths_lead` in
   `ImproveOptions`, `JointTuning` and py): the hours are lead time, from the

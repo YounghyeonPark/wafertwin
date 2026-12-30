@@ -44,6 +44,7 @@ which writes `spec/schemas/`; `import`, SMT2020 workbook to fab spec; `generate`
 `downtime`, prices of PMs/failures/setups; `improve`, a tool more / setups, repairs, failures, scrap, PMs scaled;
 `keep-up`, the release-plan factor the line keeps up with;
 `load-curve`, lines compared at the same release plans;
+`break-even`, the repair time from which PMs pay;
 `--format parquet`, `--scene-hours`), wafertwin-parquet (events and sensor
 readings as Parquet: `parquet` crate without Arrow, Snappy) and wafertwin-py
 (the bindings; `Events` pyclass = Python `wafertwin.core.EventLog`, accepted
@@ -1046,7 +1047,17 @@ for the rest.
    2026-12-30 (README, no code; `load_curve` on spec variants, 20 seeds from
    200): planar 77/79 PM intervals x 3/6, 6/18, 6/36, none: +271-316 lots at
    360 days, +449-496 at 540, growing each half year; PM 17-68 h vs repair
-   3.4 h; the PMs pay again only at repairs of 40-67 h. HVLM studies
+   3.4 h; the PMs pay again only at repairs of 40-67 h. `wafertwin
+   break-even` done 2026-12-30 (no schema change; src/break_even.rs):
+   `BreakEvenOptions` types/together/pm_factor (0 | > 1)/seeds 5/objective
+   (not ShippedFirst)/max_factor 64/min_factor/tolerance 0.1; per case the
+   given line vs `scale_pm(pm_factor)` with mttr_h x f in both, f x 2 (or
+   / 2) from 1, geometric bisection, then `outwards` (<= 4 x) until
+   `clear_between` has both sides; `BreakEvenAt` Factor | Above | Below |
+   Never (`prevents` false: not run); all open cases of a round in one
+   `run_paired` (tests `tests/break_even.rs`). HVLM planar 77 + 79, 10
+   seeds, lots: 55 h (clear 27 / 64) at 360 d; 180 d 53 / 58 h at scrap 0 /
+   10 %, alone 50 / 57 h. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

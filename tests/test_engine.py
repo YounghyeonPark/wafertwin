@@ -690,6 +690,28 @@ def test_downtime_prices_each_cause(tmp_path):
     assert Scenario(id="s", pm_stagger=True).pm_stagger
 
 
+def test_break_even_finds_the_repair_time_from_which_pms_pay(tmp_path):
+    spec = json.loads(SPEC.read_text())
+    for eq in spec["equipment"]:
+        if eq["id"] == "ETCH":
+            eq |= {"mtbf_h": 60.0, "mttr_h": 0.5, "failure_dist": "weibull", "weibull_shape": 4.0}
+            eq["pm"] = [{"name": "clean", "every_h": 40.0, "duration_h": 2.0, "as_good_as_new": True}]
+        if eq["id"] == "CMP":
+            eq["pm"] = [{"name": "pad", "every_h": 24.0, "duration_h": 1.0}]
+    path = tmp_path / "fabspec.json"
+    path.write_text(json.dumps(spec))
+    e = engine.get()
+    seen = []
+    cmp, etch = json.loads(e.break_even(str(path), seeds=3, progress=seen.append, horizon_h=24.0 * 30))
+    assert (cmp["types"], cmp["at"], cmp["factor"], cmp["trials"]) == (["CMP"], "never", None, [])
+    assert (etch["types"], etch["mttr_h"], etch["at"]) == (["ETCH"], [0.5], "factor")
+    assert etch["factor"] > 1 and len(etch["clear_between"]) == 2
+    assert sorted(json.loads(s)["factor"] for s in seen) == [t["factor"] for t in etch["trials"]]
+    assert next(t for t in etch["trials"] if t["factor"] == 1)["gain"] > 0
+    with pytest.raises(ValueError, match="shipped-first"):
+        e.break_even(str(path), objective="shipped-first")
+
+
 def test_keep_up_finds_the_release_plan_the_line_keeps_up_with():
     e = engine.get()
     seen = []

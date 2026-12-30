@@ -2785,6 +2785,39 @@ Reliability and sensors are part of each equipment type in the fab spec:
   The failure model here (Weibull 3, PMs as good as new, 3 % scrap) is made
   up, and it knows no failure that damages the tool or drifts the product:
   check those before stretching a real PM.
+- `wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F]
+  [--objective ..] [--seeds N]` (Rust `wafertwin_cli::break_even`, Python
+  `_engine.break_even`) finds that repair time: how long an equipment
+  type's repairs must take on average for its PMs to pay. The line runs on
+  the same seeds with the PMs as given and without them (or with their
+  intervals times F); the repair time doubles from the given one (or
+  halves) until the better line changes, then the search narrows it down
+  to 10 % (`--tolerance`). The break-even is that of the means; next to it
+  stand the longest repair tried at which fewer PMs are clearly better and
+  the shortest at which the PMs clearly are (95 %, paired by seed; the
+  search steps on outwards, up to 4 times the break-even, until it has
+  both). Set a fab's own repair time against that range. A type whose PMs
+  prevent nothing in the model (no wear-out, or nothing restored; no drift
+  or monitoring) is named without a run. HVLM as above (Weibull 3, PMs as
+  good as new, 95 % of the release plan), Planar_FE_77 / 79 with PMs or
+  none, by lots shipped, 10 seeds, repairs 3.4 h as given:
+
+  | types | scrap | days | no PM, lots as given | PMs pay from | clearly not up to | clearly from |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | both together | 3 % | 360 | +315 +/- 39 | 55 h | 27 h | 64 h |
+  | both together | 0 | 180 | +145 +/- 42 | 53 h | 38 h | 108 h |
+  | both together | 10 % | 180 | +97 +/- 37 | 58 h | 27 h | 108 h |
+  | Planar_FE_77 | 3 % | 180 | +144 +/- 50 | 50 h | 38 h | 108 h |
+  | Planar_FE_79 | 3 % | 180 | +62 +/- 51 | 57 h | 27 h | 76 h |
+
+  The first row agrees with the table above (between 40 and 67 h). The
+  differences between the rows are far inside their ranges: neither the
+  scrap rate nor taking the types apart moves the answer visibly. PMs
+  that fall due at once raise it: on a small line with three tools of a
+  type (2 h PM every 40 h, a failure every 60 h without) they pay from
+  5.9 h of repair when all three stop together, and from 0.8 h with
+  `--pm-stagger`, by cycle time: one tool in a PM leaves the lots to the
+  others, a failure stops the lot it has.
 - The failure model can be read back from events, the simulator's or a
   fab's log: `analytics.fit_failures(events, key_of)` (Rust
   `wafertwin_analytics::fit_failures`) fits, per tool group or whatever

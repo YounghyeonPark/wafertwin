@@ -19,6 +19,9 @@
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
 //!
+//! `wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F] [--objective cycle-time|shipped|worth[-lead]:W]
+//! [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [run options]`
+//!
 //! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
 //! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,.. [--worths-lead]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
@@ -240,6 +243,18 @@ all types at once, and runs the line on the same N seeds (default 3). Prints per
 the cycle time the cause adds and the lots it costs (paired by seed, 95 %
 intervals), all types first, then most cycle time first. Each tool draws its
 own random numbers, so the other tools see the same ones.
+
+       wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F] [--objective cycle-time|shipped|worth[-lead]:W]
+                                 [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [run options]
+
+Finds how long the repairs of each equipment type must take on average for
+its PMs to pay: runs the line with the PMs as given and without them (with
+--pm-factor F their intervals times F) on the same N seeds (default 5) at
+longer or shorter repairs until the better line changes. --together takes the
+types as one, their repair times scaled alike. Compare a line with scrap or
+near its capacity by --objective shipped. Prints the break-even repair time,
+the repair times tried at which the seeds settle it, and the comparison as
+given. Types whose PMs prevent nothing in the model are named without a run.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,
                                                        split:N:H,merge:W:H,cover:G]
@@ -656,6 +671,80 @@ fn downtime(args: &[String]) -> ExitCode {
             );
             for c in &d.costs {
                 println!("{}", line(c));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("wafertwin: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `wafertwin break-even`: how long repairs must take for the PMs to pay.
+fn break_even(args: &[String]) -> ExitCode {
+    use wafertwin_cli::{BreakEvenAt, BreakEvenOptions, BreakEvenTrial, Objective};
+    let mut options = BreakEvenOptions::default();
+    let mut rest = vec!["run".to_string()];
+    let mut it = args.iter();
+    let parsed: Result<(), String> = (|| {
+        while let Some(a) = it.next() {
+            let mut v = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+            let number = |s: String| s.parse::<f64>().map_err(|e| format!("{a}: {e}"));
+            match a.as_str() {
+                "--types" => options.types = v()?.split(',').filter(|x| !x.is_empty()).map(str::to_owned).collect(),
+                "--together" => options.together = true,
+                "--pm-factor" => options.pm_factor = number(v()?)?,
+                "--objective" => options.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,
+                "--seeds" => options.seeds = v()?.parse().map_err(|e| format!("--seeds: {e}"))?,
+                "--max-factor" => options.max_factor = number(v()?)?,
+                "--min-factor" => options.min_factor = number(v()?)?,
+                "--tolerance" => options.tolerance = number(v()?)?,
+                _ => rest.push(a.clone()),
+            }
+        }
+        Ok(())
+    })();
+    let (spec, opts) = match parsed.and_then(|()| parse(&rest)) {
+        Ok((spec, _, opts)) => (spec, opts),
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return usage_error(&e),
+    };
+    let (unit, digits) = if options.objective == Objective::CycleTime { ("h", 2) } else { ("lots", 1) };
+    let pm = |ci: Option<f64>| ci.map_or(String::new(), |c| format!(" ±{c:.digits$}"));
+    let gain = |t: &BreakEvenTrial| {
+        t.gain.map_or("nothing shipped".into(), |g| format!("{g:+.digits$}{} {unit}", pm(t.gain_ci95)))
+    };
+    let mut progress = |types: &[String], t: &BreakEvenTrial| {
+        eprintln!("{} repairs x {:.3}: fewer PMs {}", types.join("+"), t.factor, gain(t));
+    };
+    match wafertwin_cli::break_even(&spec, &opts, &options, &mut progress) {
+        Ok(found) => {
+            for b in &found {
+                let hours = |f: f64| {
+                    let h: Vec<String> = b.mttr_h.iter().map(|h| format!("{:.1}", h * f)).collect();
+                    format!("{} h", h.join("/"))
+                };
+                let at = match b.at {
+                    BreakEvenAt::Factor(f) => format!("PMs pay from {} (x {f:.2})", hours(f)),
+                    BreakEvenAt::Above(f) => format!("PMs pay at none up to {} (x {f:.2})", hours(f)),
+                    BreakEvenAt::Below(f) => format!("PMs pay even at {} (x {f:.3})", hours(f)),
+                    _ => "PMs prevent nothing in the model".to_string(),
+                };
+                println!("{:>24}  repair {}  {at}", b.types.join("+"), hours(1.0));
+                let Some(now) = b.as_given() else { continue };
+                let (from, to) = b.clear_between();
+                let edge = |f: Option<f64>| f.map_or("none tried".into(), hours);
+                println!(
+                    "{:>24}  as given fewer PMs {}; clearly better up to {}, clearly worse from {}",
+                    "",
+                    gain(now),
+                    edge(from),
+                    edge(to)
+                );
             }
             ExitCode::SUCCESS
         }
@@ -1622,6 +1711,7 @@ fn main() -> ExitCode {
         Some("tune-pm") => return tune_pms(&args[1..]),
         Some("tune-joint") => return tune_joints(&args[1..]),
         Some("downtime") => return downtime(&args[1..]),
+        Some("break-even") => return break_even(&args[1..]),
         Some("improve") => return improve(&args[1..]),
         Some("fit") => return fit(&args[1..]),
         Some("load-curve") => return load_curve(&args[1..]),

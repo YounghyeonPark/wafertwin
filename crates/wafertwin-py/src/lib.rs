@@ -1434,6 +1434,88 @@ fn downtime(
     .to_string())
 }
 
+/// `wafertwin break-even`: how long an equipment type's repairs must take on
+/// average for its PMs to pay. Runs the line with the PMs as given and with
+/// their intervals times `pm_factor` (0: without them) on the same `seeds`
+/// seeds, at longer or shorter repair times until the better line changes;
+/// returns a JSON list, each with `types`, `mttr_h` (as given), `at`
+/// ("factor", "above", "below" or "never"), `factor` (on the repair time;
+/// None for "never"), `clear_between` (the factors tried up to which fewer
+/// PMs, and from which the PMs, are clearly better) and `trials` (`factor`,
+/// `gain` of fewer PMs in the objective's figure, `shipped`, `cycle_time_h`,
+/// `ci95`, `given`, `fewer`). `types` defaults to all with failures and PMs;
+/// `together` takes them as one. `progress` gets each trial's JSON with its
+/// `types`, an exception there is raised after the runs. The other keywords
+/// are those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, types=None, together=false, pm_factor=0.0, objective="cycle-time", seeds=5, max_factor=64.0,
+                    min_factor=1.0/64.0, tolerance=0.1, progress=None, **kwargs))]
+#[allow(clippy::too_many_arguments)]
+fn break_even(
+    py: Python<'_>,
+    spec: &str,
+    types: Option<Vec<String>>,
+    together: bool,
+    pm_factor: f64,
+    objective: &str,
+    seeds: u32,
+    max_factor: f64,
+    min_factor: f64,
+    tolerance: f64,
+    progress: Option<Py<PyAny>>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    use wafertwin_cli::BreakEvenAt;
+    let opts = options_of(py, kwargs)?;
+    let objective = objective.parse().map_err(|e: String| PyValueError::new_err(format!("objective: {e}")))?;
+    let options = wafertwin_cli::BreakEvenOptions::default().with(|o| {
+        o.types = types.unwrap_or_default();
+        o.together = together;
+        o.pm_factor = pm_factor;
+        o.objective = objective;
+        o.seeds = seeds;
+        o.max_factor = max_factor;
+        o.min_factor = min_factor;
+        o.tolerance = tolerance;
+    });
+    let trial_js = |t: &wafertwin_cli::BreakEvenTrial| {
+        json!({"factor": t.factor, "gain": t.gain, "shipped": t.shipped, "cycle_time_h": t.cycle_time_h,
+               "ci95": {"gain": t.gain_ci95, "shipped": t.shipped_ci95, "cycle_time_h": t.cycle_time_ci95},
+               "given": runs_js(&t.given), "fewer": runs_js(&t.fewer)})
+    };
+    let mut failed: Option<PyErr> = None;
+    let done = py.detach(|| {
+        let mut report = |types: &[String], t: &wafertwin_cli::BreakEvenTrial| {
+            let (Some(cb), None) = (progress.as_ref(), failed.as_ref()) else { return };
+            let mut js = trial_js(t);
+            js["types"] = json!(types);
+            if let Err(e) = Python::attach(|py| cb.call1(py, (js.to_string(),)).map(drop)) {
+                failed = Some(e);
+            }
+        };
+        wafertwin_cli::break_even(Path::new(spec), &opts, &options, &mut report)
+    });
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let found = done.map_err(|e| PyValueError::new_err(format!("break_even: {e}")))?;
+    let found: Vec<Value> = found
+        .iter()
+        .map(|b| {
+            let (at, factor) = match b.at {
+                BreakEvenAt::Factor(f) => ("factor", Some(f)),
+                BreakEvenAt::Above(f) => ("above", Some(f)),
+                BreakEvenAt::Below(f) => ("below", Some(f)),
+                _ => ("never", None),
+            };
+            let trials: Vec<Value> = b.trials.iter().map(trial_js).collect();
+            json!({"types": b.types, "mttr_h": b.mttr_h, "at": at, "factor": factor,
+                   "clear_between": b.clear_between(), "trials": trials})
+        })
+        .collect();
+    Ok(Value::from(found).to_string())
+}
+
 /// `wafertwin improve`: what one tool more in each group of an equipment
 /// type, or its setup times, mean repair time or PM durations times a
 /// factor, gains, each type in turn, on the
@@ -2092,6 +2174,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(alarm_stats, m)?)?;
     m.add_function(wrap_pyfunction!(tune_pm, m)?)?;
     m.add_function(wrap_pyfunction!(downtime, m)?)?;
+    m.add_function(wrap_pyfunction!(break_even, m)?)?;
     m.add_function(wrap_pyfunction!(improve, m)?)?;
     m.add_function(wrap_pyfunction!(keep_up, m)?)?;
     m.add_function(wrap_pyfunction!(load_curve, m)?)?;

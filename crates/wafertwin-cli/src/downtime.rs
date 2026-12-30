@@ -270,7 +270,7 @@ pub fn downtime_costs(
 
 /// The spec's line with some parts replaced (`None`: the spec's).
 #[derive(Clone)]
-struct Variant {
+pub(crate) struct Variant {
     routes: Option<BTreeMap<String, Route>>,
     groups: Option<Vec<ToolGroup>>,
     line: Option<Layout>,
@@ -278,20 +278,20 @@ struct Variant {
 }
 
 impl Variant {
-    fn new(equipment: BTreeMap<String, EquipmentType>) -> Self {
+    pub(crate) fn new(equipment: BTreeMap<String, EquipmentType>) -> Self {
         Self { routes: None, groups: None, line: None, equipment }
     }
 }
 
 /// What [`run_paired`] calls with a case's index, the baseline's runs and the case's.
-type CaseDone<'a> = dyn FnMut(usize, &[Run], Vec<Run>) + 'a;
+pub(crate) type CaseDone<'a> = dyn FnMut(usize, &[Run], Vec<Run>) + 'a;
 
 /// Runs the spec's line and each variant on `seeds` seeds from `seed` (the
 /// same in every case: the comparisons are paired), every (case, seed) as
 /// one job on the available threads. `done` sees each variant's runs, by
 /// seed, in order, with the baseline's; returns the baseline's. A `known`
 /// baseline (the same seeds) is not run again.
-fn run_paired(
+pub(crate) fn run_paired(
     s: &Setup,
     variants: &[Variant],
     seed: u64,
