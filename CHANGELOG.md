@@ -354,6 +354,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.59.0: tools with a model of their own (`EquipmentType.tools`,
+  `ToolModel`): failures, repairs and PM plans of single tools that differ from
+  their type's, run by the simulator. `wafertwin fit --set-apart --equipment-out`
+  writes them for the tools it sets apart (py `apply_fit(apart=)`),
+  `--with-plans` puts in the planned PM intervals. Lever `alike` of `improve`
+  and `load-curve`: what mending such tools is worth. On a generated fab the
+  plans save 3.7 h of 86 with staggered PMs and cost 1.1 h without (README).
 - `wafertwin fit --set-apart` (Rust `FitOptions::set_apart`,
   `SelectOptions::set_apart`, `FitRun::set_apart`, `FailureFit::apart`,
   `down_times_of`; py `set_apart=`, `down_times(fits=)`): the tools that fail more

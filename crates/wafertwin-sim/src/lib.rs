@@ -301,6 +301,16 @@ pub enum SimError {
         /// The missing group.
         group: String,
     },
+    /// `EquipmentType::tools` names a tool the type does not have in the line.
+    #[error(
+        "equipment type {equipment_type:?} has a model of tool {tool:?}, which is not one of its tools in the line"
+    )]
+    UnknownTool {
+        /// The equipment type.
+        equipment_type: String,
+        /// The missing tool.
+        tool: String,
+    },
     /// `Scenario::vehicle_contention` without an AMHS graph that has vehicles.
     #[error("vehicle contention needs an AMHS graph with at least one vehicle")]
     NoVehicles,
@@ -1124,7 +1134,8 @@ pub fn register(registry: &mut Registry) {
 
 /// Runs the scenario and returns its events in time order.
 pub fn run(input: SimInput<'_>, registry: &Registry) -> Result<Vec<SimEvent>, SimError> {
-    let mut sim = Sim::new(input, registry)?;
+    let own = own_models(&input);
+    let mut sim = Sim::new(input, &own, registry)?;
     sim.run(&mut |_| {});
     match sim.halt {
         Some(e) => Err(e),
@@ -1146,7 +1157,8 @@ pub fn run_with(
     registry: &Registry,
     sink: &mut dyn FnMut(&mut Vec<SimEvent>),
 ) -> Result<(), SimError> {
-    let mut sim = Sim::new(input, registry)?;
+    let own = own_models(&input);
+    let mut sim = Sim::new(input, &own, registry)?;
     sim.run(sink);
     if !sim.events.is_empty() {
         sink(&mut sim.events);
@@ -1155,6 +1167,14 @@ pub fn run_with(
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+/// The equipment of the tools with a model of their own, by type and tool id.
+type OwnModels = BTreeMap<String, BTreeMap<String, EquipmentType>>;
+
+fn own_models(input: &SimInput<'_>) -> OwnModels {
+    let own = input.equipment.iter().filter(|(_, eq)| !eq.tools.is_empty());
+    own.map(|(id, eq)| (id.clone(), eq.tools.keys().map(|t| (t.clone(), eq.of_tool(t))).collect())).collect()
 }
 
 /// Each product's flow allowance in minutes: a lot released at `t` is due at
@@ -1186,7 +1206,7 @@ fn event(t: f64, kind: EventKind) -> SimEvent {
 }
 
 impl<'a> Sim<'a> {
-    fn new(input: SimInput<'a>, registry: &Registry) -> Result<Self, SimError> {
+    fn new(input: SimInput<'a>, own: &'a OwnModels, registry: &Registry) -> Result<Self, SimError> {
         let group_index: HashMap<&str, usize> =
             input.tool_groups.iter().enumerate().map(|(i, tg)| (tg.id.as_str(), i)).collect();
 
@@ -1387,9 +1407,11 @@ impl<'a> Sim<'a> {
                 Some(t) => t.iter().map(|s| s.to_string()).collect(),
                 None => (1..=tg.count).map(|k| format!("{}-{k:02}", tg.id)).collect(),
             };
-            let eq = input.equipment.get(&tg.equipment_type);
+            let eq_of_type = input.equipment.get(&tg.equipment_type);
+            let own_of_type = own.get(&tg.equipment_type);
             let mut ids = Vec::new();
             for name in names {
+                let eq = own_of_type.and_then(|o| o.get(&name)).or(eq_of_type);
                 if let Some(&b) = bay_of_tool.get(name.as_str()).filter(|b| ***b != *bay_name) {
                     elsewhere.push((sim.tools.len(), b));
                 }
@@ -1470,6 +1492,14 @@ impl<'a> Sim<'a> {
             sim.track_work |= g.wants_next_work;
             sim.members.push(ids.clone());
             group_tools.push(ids);
+        }
+        for (id, models) in own {
+            let of_type = || (sim.groups.iter().zip(&sim.members)).filter(|(g, _)| g.tg.equipment_type == *id);
+            let has = |tool: &str| of_type().any(|(_, m)| m.iter().any(|&t| *sim.tools[t].id == *tool));
+            // a type that is not in the line runs nowhere, nor do its tools
+            if let Some(tool) = models.keys().find(|t| of_type().next().is_some() && !has(t)) {
+                return Err(SimError::UnknownTool { equipment_type: id.clone(), tool: tool.clone() });
+            }
         }
         // after the groups' bays, so a group in one bay keeps its index
         for (t, name) in elsewhere {

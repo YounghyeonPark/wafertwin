@@ -37,7 +37,7 @@ pub use reliability::{
     FailureFit, FitOptions, PmClock, RepairAge, combined_start_p, fit_failures, fit_failures_in, fit_failures_with,
 };
 mod repairs;
-pub use repairs::{Bound, MajorFit, RepairFit, apply_fit, apply_fit_at};
+pub use repairs::{Bound, MajorFit, RepairFit, apply_fit, apply_fit_at, apply_fits_at};
 mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 mod spread;

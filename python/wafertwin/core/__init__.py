@@ -35,6 +35,7 @@ from .models import (
     SiteSpec,
     Step,
     ToolGroup,
+    ToolModel,
     ToolSetting,
 )
 from .plugins import registry
@@ -73,6 +74,7 @@ __all__ = [
     "SiteSpec",
     "Step",
     "ToolGroup",
+    "ToolModel",
     "ToolSetting",
     "fab_uri",
     "read_jsonl",

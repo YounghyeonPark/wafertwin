@@ -1175,10 +1175,11 @@ fn plan_pm(
 
 /// An equipment type (JSON) failing and repaired as a failure fit (JSON)
 /// found it (`wafertwin_analytics::apply_fit_at`; `bound` "low" or "high":
-/// the major failures at that end of the 95 % interval of their cost). Returns JSON.
+/// the major failures at that end of the 95 % interval of their cost), with the
+/// tools of the fits `apart` (JSON each) in its `tools`. Returns JSON.
 #[pyfunction]
-#[pyo3(signature = (equipment_, fit, alpha=0.05, bound="fitted"))]
-fn apply_fit(equipment_: &str, fit: &str, alpha: f64, bound: &str) -> PyResult<String> {
+#[pyo3(signature = (equipment_, fit, alpha=0.05, bound="fitted", apart=None))]
+fn apply_fit(equipment_: &str, fit: &str, alpha: f64, bound: &str, apart: Option<Vec<String>>) -> PyResult<String> {
     let eq: EquipmentType = wafertwin_core::from_json(equipment_).map_err(|e| err("equipment", e))?;
     let fit: wafertwin_analytics::FailureFit = serde_json::from_str(fit).map_err(|e| err("fit", e))?;
     let bound = match bound {
@@ -1187,7 +1188,13 @@ fn apply_fit(equipment_: &str, fit: &str, alpha: f64, bound: &str) -> PyResult<S
         "high" => wafertwin_analytics::Bound::High,
         other => return Err(PyValueError::new_err(format!("bound: low, fitted or high, not {other:?}"))),
     };
-    Ok(to_json(&wafertwin_analytics::apply_fit_at(&eq, &fit, alpha, bound)))
+    let apart = apart.unwrap_or_default().into_iter().map(|f| serde_json::from_str(&f).map_err(|e| err("apart", e)));
+    let apart = apart.collect::<PyResult<Vec<wafertwin_analytics::FailureFit>>>()?;
+    if let Some(f) = apart.iter().find(|f| f.apart.is_none() || f.base_key() != fit.key) {
+        let e = format!("{:?} is not the fit of a tool set apart from {:?}", f.key, fit.key);
+        return Err(PyValueError::new_err(e));
+    }
+    Ok(to_json(&wafertwin_analytics::apply_fits_at(&eq, &fit, &apart, alpha, bound)))
 }
 
 /// Each product's flow allowance in minutes (due = release + allowance), as

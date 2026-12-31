@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.58.0";
+pub const SCHEMA_VERSION: &str = "0.59.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -893,6 +893,65 @@ pub struct EquipmentType {
     /// Failures that damage the tool: some take a much longer repair (without: every repair is drawn around mttr_h)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub major_failure: Option<MajorFailure>,
+    /// Tools (by id) that fail, are repaired or maintained unlike the others of the type
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, ToolModel>,
+}
+
+/// How one tool fails, is repaired and maintained where it differs from its
+/// equipment type (`EquipmentType::tools`): what is left out is as the type
+/// has it. The simulator runs it so; the capacity plan, which counts tools
+/// rather than naming them, takes every tool to be like its type.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct ToolModel {
+    /// Mean time between failures (calendar hours)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub mtbf_h: Option<f64>,
+    /// Distribution of time to failure
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_dist: Option<FailureDist>,
+    /// Shape k; k > 1 means wear-out
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub weibull_shape: Option<f64>,
+    /// Mean time to repair (hours); a tool with its own has the type's major failures only if they are given here too
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub mttr_h: Option<f64>,
+    /// Distribution of time to repair
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair_dist: Option<RepairDist>,
+    /// Coefficient of variation of repair time
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0))]
+    pub repair_cv: Option<f64>,
+    /// Failures that damage the tool
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major_failure: Option<MajorFailure>,
+    /// Preventive maintenance plans, in place of all the type's (an empty list: none)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pm: Option<Vec<Maintenance>>,
+}
+
+impl ToolModel {
+    /// What a tool that is as `own` has unlike its type `eq`, of the fields a
+    /// tool can have its own of.
+    pub fn between(eq: &EquipmentType, own: &EquipmentType) -> Self {
+        let repairs = own.mttr_h != eq.mttr_h || own.major_failure != eq.major_failure;
+        Self {
+            mtbf_h: own.mtbf_h.filter(|_| own.mtbf_h != eq.mtbf_h),
+            failure_dist: (own.failure_dist != eq.failure_dist).then_some(own.failure_dist),
+            weibull_shape: (own.weibull_shape != eq.weibull_shape).then_some(own.weibull_shape),
+            mttr_h: own.mttr_h.filter(|_| repairs),
+            repair_dist: (own.repair_dist != eq.repair_dist).then_some(own.repair_dist),
+            repair_cv: (own.repair_cv != eq.repair_cv).then_some(own.repair_cv),
+            major_failure: own.major_failure.clone().filter(|_| repairs),
+            pm: (own.pm != eq.pm).then(|| own.pm.clone()),
+        }
+    }
 }
 
 /// Failures of an equipment type that damage the tool (parts broken by a worn
@@ -1163,6 +1222,13 @@ impl Validate for EquipmentType {
         if let Some(m) = &self.monitoring {
             m.check(&format!("{path}.monitoring"), issues);
         }
+        // a tool's own model has to make sense in place of the type's
+        let sound = issues.len();
+        for id in self.tools.keys() {
+            if issues.len() == sound {
+                self.of_tool(id).check(&format!("{path}.tools[{id}]"), issues);
+            }
+        }
         // sensors with a common cause share its fault intervals
         let mut causes: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
         for (i, s) in self.sensors.iter().enumerate() {
@@ -1205,11 +1271,58 @@ impl Validate for SetupChange {
 }
 
 impl EquipmentType {
-    /// Multiplies the mean repair times, that after a major failure too.
+    /// The type as the tool `tool` has it: with its own model
+    /// (`EquipmentType::tools`) in place, and no `tools`.
+    pub fn of_tool(&self, tool: &str) -> EquipmentType {
+        let mut out = self.clone();
+        out.tools = BTreeMap::new();
+        let Some(own) = self.tools.get(tool) else { return out };
+        out.mtbf_h = own.mtbf_h.or(out.mtbf_h);
+        out.failure_dist = own.failure_dist.unwrap_or(out.failure_dist);
+        out.weibull_shape = own.weibull_shape.unwrap_or(out.weibull_shape);
+        if own.mttr_h.is_some() || own.major_failure.is_some() {
+            out.major_failure = own.major_failure.clone();
+        }
+        out.mttr_h = own.mttr_h.or(out.mttr_h);
+        out.repair_dist = own.repair_dist.unwrap_or(out.repair_dist);
+        out.repair_cv = own.repair_cv.unwrap_or(out.repair_cv);
+        if let Some(pm) = &own.pm {
+            out.pm = pm.clone();
+        }
+        out
+    }
+
+    /// The type as most of its tools have it, then as each tool with a model
+    /// of its own does ([`EquipmentType::of_tool`]).
+    pub fn models(&self) -> impl Iterator<Item = EquipmentType> + '_ {
+        // no tool has an empty id
+        std::iter::once("").chain(self.tools.keys().map(String::as_str)).map(|t| self.of_tool(t))
+    }
+
+    /// The type with `f` done to it and to each tool's own model alike; a
+    /// tool that is then like the type has none any more. Of a tool's model
+    /// only what [`ToolModel`] holds is kept.
+    #[must_use]
+    pub fn map_models(&self, mut f: impl FnMut(&EquipmentType) -> EquipmentType) -> EquipmentType {
+        let mut out = f(&self.of_tool(""));
+        let own = |id: &String| (id.clone(), ToolModel::between(&out, &f(&self.of_tool(id))));
+        let tools = self.tools.keys().map(own).filter(|(_, m)| *m != ToolModel::default()).collect();
+        out.tools = tools;
+        out
+    }
+
+    /// Multiplies the mean repair times, that after a major failure too, and
+    /// those of tools with their own.
     pub fn scale_repairs(&mut self, factor: f64) {
         self.mttr_h = self.mttr_h.map(|h| h * factor);
         if let Some(m) = &mut self.major_failure {
             m.mttr_h *= factor;
+        }
+        for t in self.tools.values_mut() {
+            t.mttr_h = t.mttr_h.map(|h| h * factor);
+            if let Some(m) = &mut t.major_failure {
+                m.mttr_h *= factor;
+            }
         }
     }
 
@@ -2164,6 +2277,7 @@ with!(
     SensorFault,
     ToolSetting,
     EquipmentType,
+    ToolModel,
     ConditionMonitoring,
     SetupChange,
     Maintenance,

@@ -35,6 +35,7 @@ from wafertwin.core import (
     SensorFault,
     SetupChange,
     ToolGroup,
+    ToolModel,
     engine,
     registry,
 )
@@ -1924,6 +1925,20 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     down = analytics.down_times(events_of["worn"], mixed, fits=apart)
     assert [d.key for d in down] == [f.key for f in apart]
     assert analytics.select_failure_models(events_of["worn"], mixed, set_apart=0.05)
+    # the tools set apart get models of their own in the type
+    eq = fab.equipment["ETCH"].model_copy(update={"tools": {"GONE-01": ToolModel(mtbf_h=1.0)}})
+    base = next(f for f in apart if f.key == "ALL")
+    both = analytics.apply_fit(eq, base, apart=own)
+    assert set(both.tools) == {f.apart.tool for f in own}
+    assert not analytics.apply_fit(eq, base).tools
+    t = own[0].apart.tool
+    assert both.of_tool(t) == analytics.apply_fit(eq, own[0])
+    assert both.of_tool("other") == analytics.apply_fit(eq, base)
+    with pytest.raises(ValueError, match="not the fit of a tool set apart"):
+        analytics.apply_fit(eq, base, apart=[base])
+    bad = {"pm": [{"name": "m", "at_drift": 0.1, "duration_h": 1}]}
+    with pytest.raises(ValueError, match="at_drift"):
+        EquipmentType(id="E", name="E", footprint_m=(1, 1), tools={"E-1": bad})
     # a tool taken out: its time ends there, and without that it shows by its silence
     left = [e for e in events_of["worn"] if e.tool_id != tool or e.t <= cut]
     plain, served = (

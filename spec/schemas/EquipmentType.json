@@ -559,9 +559,95 @@
         "setup_min"
       ],
       "type": "object"
+    },
+    "ToolModel": {
+      "additionalProperties": false,
+      "description": "How one tool fails, is repaired and maintained where it differs from its\nequipment type (`EquipmentType::tools`): what is left out is as the type\nhas it. The simulator runs it so; the capacity plan, which counts tools\nrather than naming them, takes every tool to be like its type.",
+      "properties": {
+        "failure_dist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FailureDist"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Distribution of time to failure"
+        },
+        "major_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MajorFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Failures that damage the tool"
+        },
+        "mtbf_h": {
+          "description": "Mean time between failures (calendar hours)",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mttr_h": {
+          "description": "Mean time to repair (hours); a tool with its own has the type's major failures only if they are given here too",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pm": {
+          "description": "Preventive maintenance plans, in place of all the type's (an empty list: none)",
+          "items": {
+            "$ref": "#/$defs/Maintenance"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "repair_cv": {
+          "description": "Coefficient of variation of repair time",
+          "format": "double",
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "repair_dist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepairDist"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Distribution of time to repair"
+        },
+        "weibull_shape": {
+          "description": "Shape k; k > 1 means wear-out",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/EquipmentType.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/EquipmentType.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A kind of tool: footprint, reliability, sensors and asset links.",
@@ -726,6 +812,13 @@
       },
       "type": "array"
     },
+    "tools": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ToolModel"
+      },
+      "description": "Tools (by id) that fail, are repaired or maintained unlike the others of the type",
+      "type": "object"
+    },
     "usd_asset": {
       "description": "Path/URI of the USD asset",
       "type": [
@@ -748,5 +841,5 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "x-wafertwin-schema-version": "0.58.0"
+  "x-wafertwin-schema-version": "0.59.0"
 }

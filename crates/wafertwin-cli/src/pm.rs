@@ -251,8 +251,21 @@ pub struct PmTuned {
 }
 
 /// `eq` with its PM intervals by time or wafers times `factor` (0: those
-/// plans dropped); `None` when a plan would no longer outlast its duration.
+/// plans dropped), those of tools with plans of their own too; `None` when a
+/// plan would no longer outlast its duration.
 pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
+    let mut fits = true;
+    let out = eq.map_models(|e| {
+        scale_model(e, factor).unwrap_or_else(|| {
+            fits = false;
+            e.clone()
+        })
+    });
+    fits.then_some(out)
+}
+
+/// [`scale_pm`] on one model.
+fn scale_model(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
     let mut out = eq.clone();
     if factor == 0.0 {
         out.retain_pm(|m| m.every_h.is_none() && m.every_wafers.is_none());
@@ -276,6 +289,13 @@ pub fn scale_pm(eq: &EquipmentType, factor: f64) -> Option<EquipmentType> {
 /// The largest factor on `eq`'s PM intervals by time or wafers that keeps
 /// each within `most` times that of the same plan in `given`; at least 1.
 fn room(given: &EquipmentType, eq: &EquipmentType, most: f64) -> f64 {
+    let own = given.tools.keys().chain(eq.tools.keys()).map(String::as_str);
+    let of = |tool: &str| room_of(&given.of_tool(tool), &eq.of_tool(tool), most);
+    std::iter::once("").chain(own).map(of).fold(f64::INFINITY, f64::min)
+}
+
+/// [`room`] on one model.
+fn room_of(given: &EquipmentType, eq: &EquipmentType, most: f64) -> f64 {
     let every = |m: &wafertwin_core::Maintenance| m.every_h.or(m.every_wafers.map(f64::from));
     let left = eq
         .pm
@@ -289,9 +309,10 @@ fn room(given: &EquipmentType, eq: &EquipmentType, most: f64) -> f64 {
     if left < 1.0 + 1e-9 { 1.0 } else { left }
 }
 
-/// Whether `eq` has a PM plan by time or wafers.
+/// Whether `eq` or a tool with a model of its own has a PM plan by time or wafers.
 pub(crate) fn tunable(eq: &EquipmentType) -> bool {
-    eq.pm.iter().any(|m| m.every_h.is_some() || m.every_wafers.is_some())
+    let own = eq.tools.values().filter_map(|t| t.pm.as_ref()).flatten();
+    eq.pm.iter().chain(own).any(|m| m.every_h.is_some() || m.every_wafers.is_some())
 }
 
 /// Searches each equipment type's PM intervals for the shortest mean cycle

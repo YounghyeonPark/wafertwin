@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmClock, PmPlan,
-    PmPlanOptions, SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_of, fit_failures_in,
+    Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmAdvice, PmClock,
+    PmPlan, PmPlanOptions, SelectOptions, SilentTool, apply_fits_at, combined_start_p, down_times_of, fit_failures_in,
     frequent_failers, plan_pm, select_failure_models_in, silent_tools,
 };
-use wafertwin_core::{EquipmentType, SimEvent};
+use wafertwin_core::{EquipmentType, SimEvent, ToolModel};
 
 use super::BoxError;
+use super::pm::scale_pm;
 
 /// How [`fit_events`] fits and plans.
 #[derive(Debug, Clone, PartialEq)]
@@ -233,10 +234,13 @@ pub fn fit_logs(
 
 /// The equipment types of the fab spec `spec` that `fitted` has a key for
 /// (keys are equipment type ids), failing and repaired as fitted
-/// ([`apply_fit_at`] with the ageing test's level `alpha`; `bound`:
+/// ([`apply_fits_at`] with the ageing test's level `alpha`; `bound`:
 /// the fit, or an end of the 95 % interval of what major failures cost): what
 /// [`crate::Options::equipment`] and a case of [`crate::LoadCurve`] or
-/// [`crate::BreakEvenOptions`] take. An error when no key is a type.
+/// [`crate::BreakEvenOptions`] take. Tools set apart (`FitRun.set_apart`) get
+/// models of their own in the type (`EquipmentType::tools`), unless there are
+/// several logs: the spec is of one line, and a tool belongs to its log. An
+/// error when no key is a type.
 pub fn fitted_equipment(
     spec: &Path,
     fitted: &Fitted,
@@ -247,12 +251,54 @@ pub fn fitted_equipment(
     let out: BTreeMap<String, EquipmentType> = fitted
         .keys
         .iter()
-        .filter_map(|k| Some((k.fit.key.clone(), apply_fit_at(types.get(&k.fit.key)?, &k.fit, alpha, bound))))
+        .filter_map(|k| {
+            let apart = fitted.keys.iter().map(|o| &o.fit).filter(|f| own_tool(f) && f.base_key() == k.fit.key);
+            let eq = apply_fits_at(types.get(&k.fit.key)?, &k.fit, apart, alpha, bound);
+            Some((k.fit.key.clone(), eq))
+        })
         .collect();
     if out.is_empty() {
         return Err("no key of the events is an equipment type of the spec (map tool ids to type ids)".into());
     }
     Ok(out)
+}
+
+/// Whether `f` is the fit of a tool set apart in a single log.
+fn own_tool(f: &FailureFit) -> bool {
+    f.apart.as_ref().is_some_and(|a| f.key == format!("{}/{}", a.key, a.share.tool))
+}
+
+/// `equipment` (of [`fitted_equipment`]) with the PMs `fitted` planned: each
+/// type's plans by time, and those of its tools set apart, with their
+/// intervals scaled so that the most frequent one comes as often as planned,
+/// or without them where no PM pays or the tools do not age. Types without a
+/// plan or without PMs by time stay as they are.
+pub fn planned_equipment(
+    equipment: &BTreeMap<String, EquipmentType>,
+    fitted: &Fitted,
+) -> BTreeMap<String, EquipmentType> {
+    let planned = |id: &str, eq: &EquipmentType, tool: &str| {
+        let model = eq.of_tool(tool);
+        let of = |f: &FailureFit| match &f.apart {
+            Some(a) => a.share.tool == tool && a.key == id && own_tool(f),
+            None => tool.is_empty() && f.key == id,
+        };
+        let plan = fitted.keys.iter().find(|k| of(&k.fit)).and_then(|k| k.plan.as_ref());
+        let every = model.pm.iter().filter_map(|m| m.every_h).fold(f64::INFINITY, f64::min);
+        let factor = match plan.map(|p| (p.advice, p.every_h)) {
+            Some((PmAdvice::Pm, Some(h))) => h / every,
+            Some((PmAdvice::NoGain | PmAdvice::NoAgeing, _)) => 0.0,
+            _ => 1.0,
+        };
+        if every.is_finite() { scale_pm(&model, factor).unwrap_or(model) } else { model }
+    };
+    let one = |(id, eq): (&String, &EquipmentType)| {
+        let mut out = planned(id, eq, "");
+        let own = eq.tools.keys().map(|t| (t.clone(), ToolModel::between(&out, &planned(id, eq, t)))).collect();
+        out.tools = own;
+        (id.clone(), out)
+    };
+    equipment.iter().map(one).collect()
 }
 
 /// The events of `path`: a `.parquet` file, a JSONL file, or a run's

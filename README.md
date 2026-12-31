@@ -563,6 +563,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   capacity plan and `plan_pm` take the mean repair over both kinds (with
   `from_age_h` the share of major ones of a tool renewed by repairs alone).
   The lever `repairs:F` and `break-even` scale both kinds.
+- Tools unlike their type: an equipment type's `tools` (schema 0.59.0) gives
+  single tools, by id, their own `mtbf_h`, `failure_dist`, `weibull_shape`,
+  `mttr_h`, `repair_dist`, `repair_cv`, `major_failure` or `pm` plans; what is
+  left out is as the type has it (a tool with its own `mttr_h` has major
+  failures only if they are given with it).
+
+  ```json
+  "tools": {"ETCH-02": {"mtbf_h": 50, "pm": [{"name": "clean", "every_h": 60, "duration_h": 1}]}}
+  ```
+
+  An id that is not one of the type's tools in the line stops the run. The
+  capacity plan takes all tools as like the type. Levers, `tune-pm` and
+  `break-even` change these tools with the others, and the lever `alike` makes
+  them like the others: what it is worth to find and mend the cause. HVLM,
+  one tool failing 8 times as often (every 21 h) in each of 12 types at once,
+  mended one type at a time (180 days, 95 % of the release plan, PMs
+  staggered, 10 seeds):
+
+  | type | tools | cycle time saved, h | lots |
+  | --- | --- | --- | --- |
+  | Planar_FE_77 | 2 | 33.5 +/- 7.7 | +192 +/- 47 |
+  | Dielectric_FE_130 | 4 | 6.8 +/- 4.3 | -2 +/- 23 |
+  | Implant_128 | 10 | 4.7 +/- 3.8 | +20 +/- 25 |
+  | Planar_FE_79 | 5 | 3.8 +/- 3.4 | +46 +/- 25 |
+
+  The other eight (5 with 20 tools or more) are not clear. One bad tool
+  counts where the group is the bottleneck and small.
 - Preventive maintenance: an equipment type's `pm` plans stop each tool for
   `duration_h`, every `every_h` calendar hours (first after `first_h`) or
   every `every_wafers` wafers. A PM that falls due during processing or a
@@ -1552,7 +1579,7 @@ Reliability and sensors are part of each equipment type in the fab spec:
   715.4; paired `lsm - ls` +0.9 +/- 3.0 h and +0.7 +/- 13.1 lots. The
   implanters rarely choose between setup states with more than one lot
   waiting: nothing to gather.
-- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--worths W,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
+- `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G,alike] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--worths W,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`
   (Rust `wafertwin_cli::improve_line`, Python `_engine.improve`) weighs
   improvements as `downtime` prices causes: one tool more in each group
   of a type (`tool`: it stands where the group's last tool does, so the
@@ -3402,7 +3429,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   restoration too high cancel out in it. With a restoration of its own the bad
   tool got no PM in 37 of 209 cases, now in 3. A plan mends nothing, though: a
   tool with a third of the life wants its cause found. `--equipment-out` writes
-  the others' model for the type.
+  the others' model for the type and, from one log, a model of its own for each
+  tool set apart (`tools`, above); Python `analytics.apply_fit(eq, fit, apart=..)`.
+  `--with-plans` (Rust `planned_equipment`) puts the planned PM intervals into
+  both, or takes out the PMs by time where none pays, and the file then goes
+  into the line with `--equipment`:
+
+  ```bash
+  wafertwin fit log.parquet --spec fab.json --set-apart --equipment-out seen.json --with-plans
+  wafertwin improve fab.json --equipment seen.json --levers alike --pm-stagger
+  ```
+
+  What the plans are worth in the line: a generated fab (158 tools, 12 layers;
+  shape 3, 900 h between failures, repair 24 h, PM 2 h every 700 h that takes
+  half the age), one tool in six groups of five with a third of the life. PMs
+  planned from a year's log, then run for 360 days in the true line; hours of
+  cycle time against the PMs as given (86.4 h), means over 6 logs with 8 seeds
+  each:
+
+  | PMs | one plan per type | `--set-apart` | difference |
+  | --- | --- | --- | --- |
+  | staggered (`--pm-stagger`) | -3.35 +/- 0.42 | -3.74 +/- 0.46 | -0.39 +/- 0.17 |
+  | together | +1.96 | +1.10 | -0.86 |
+
+  Mending the six tools (`alike`) is worth 1.1 h. The plans cut the
+  hours down (repairs and PMs) by a quarter either way, but they plan one tool at a time: PMs three
+  times as often that stop all five tools of a group at once cost the line more
+  than the failures they prevent. Stagger the PMs before following such a plan.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

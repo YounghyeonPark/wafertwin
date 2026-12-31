@@ -67,8 +67,8 @@
   ],
   "title": "ProductSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/ProductSpec.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/ProductSpec.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "SiteSpec": {
   "additionalProperties": false,
@@ -108,8 +108,8 @@
   ],
   "title": "SiteSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/SiteSpec.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/SiteSpec.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "Route": {
   "$defs": {
@@ -309,8 +309,8 @@
   ],
   "title": "Route",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/Route.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/Route.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "EquipmentType": {
   "$defs": {
@@ -910,6 +910,133 @@
     ],
     "title": "SetupChange",
     "type": "object"
+   },
+   "ToolModel": {
+    "additionalProperties": false,
+    "description": "How one tool fails, is repaired and maintained where it differs from its\nequipment type (``EquipmentType.tools``): what is left out is as the type\nhas it. The simulator runs it so; the capacity plan, which counts tools\nrather than naming them, takes every tool to be like its type.",
+    "properties": {
+     "mtbf_h": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Mean time between failures (calendar hours)",
+      "title": "Mtbf H"
+     },
+     "failure_dist": {
+      "anyOf": [
+       {
+        "enum": [
+         "exponential",
+         "weibull"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Distribution of time to failure",
+      "title": "Failure Dist"
+     },
+     "weibull_shape": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Shape k; k > 1 means wear-out",
+      "title": "Weibull Shape"
+     },
+     "mttr_h": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Mean time to repair (hours); a tool with its own has the type's major failures only if they are given here too",
+      "title": "Mttr H"
+     },
+     "repair_dist": {
+      "anyOf": [
+       {
+        "enum": [
+         "exponential",
+         "lognormal",
+         "fixed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Distribution of time to repair",
+      "title": "Repair Dist"
+     },
+     "repair_cv": {
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Coefficient of variation of repair time",
+      "title": "Repair Cv"
+     },
+     "major_failure": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/MajorFailure"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Failures that damage the tool"
+     },
+     "pm": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/Maintenance"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Preventive maintenance plans, in place of all the type's (an empty list: none)",
+      "title": "Pm"
+     }
+    },
+    "title": "ToolModel",
+    "type": "object"
    }
   },
   "additionalProperties": false,
@@ -1128,6 +1255,14 @@
     ],
     "default": null,
     "description": "Failures that damage the tool: some take a much longer repair (without: every repair is drawn around mttr_h)"
+   },
+   "tools": {
+    "additionalProperties": {
+     "$ref": "#/$defs/ToolModel"
+    },
+    "description": "Tools (by id) that fail, are repaired or maintained unlike the others of the type",
+    "title": "Tools",
+    "type": "object"
    }
   },
   "required": [
@@ -1137,8 +1272,8 @@
   ],
   "title": "EquipmentType",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/EquipmentType.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/EquipmentType.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "ToolGroup": {
   "additionalProperties": false,
@@ -1181,8 +1316,8 @@
   ],
   "title": "ToolGroup",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/ToolGroup.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/ToolGroup.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "Layout": {
   "$defs": {
@@ -1311,8 +1446,8 @@
   ],
   "title": "Layout",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/Layout.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/Layout.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "AmhsGraph": {
   "$defs": {
@@ -1481,8 +1616,8 @@
   ],
   "title": "AmhsGraph",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/AmhsGraph.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/AmhsGraph.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "Scenario": {
   "$defs": {
@@ -1817,8 +1952,8 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/Scenario.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/Scenario.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "SimEvent": {
   "additionalProperties": false,
@@ -1971,8 +2106,8 @@
   ],
   "title": "SimEvent",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/SimEvent.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/SimEvent.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "SensorSpec": {
   "$defs": {
@@ -2239,8 +2374,8 @@
   ],
   "title": "SensorSpec",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/SensorSpec.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/SensorSpec.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "SensorReading": {
   "additionalProperties": false,
@@ -2353,8 +2488,8 @@
   ],
   "title": "SensorReading",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/SensorReading.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/SensorReading.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "Recipe": {
   "$defs": {
@@ -2452,8 +2587,8 @@
   ],
   "title": "Recipe",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/Recipe.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/Recipe.json",
+  "x-wafertwin-schema-version": "0.59.0"
  },
  "ToolSetting": {
   "additionalProperties": false,
@@ -2504,7 +2639,7 @@
   ],
   "title": "ToolSetting",
   "type": "object",
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.58.0/ToolSetting.json",
-  "x-wafertwin-schema-version": "0.58.0"
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/ToolSetting.json",
+  "x-wafertwin-schema-version": "0.59.0"
  }
 }

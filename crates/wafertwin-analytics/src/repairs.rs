@@ -13,7 +13,7 @@
 //! how often they come, which may be never.
 
 use serde::{Deserialize, Serialize};
-use wafertwin_core::{EquipmentType, FailureDist, MajorFailure, RepairDist};
+use wafertwin_core::{EquipmentType, FailureDist, MajorFailure, RepairDist, ToolModel};
 use wafertwin_numeric::math::{erfc, exp, ln, pow};
 use wafertwin_numeric::{PyRandom, gamma, py_round};
 
@@ -429,6 +429,25 @@ fn step_ll(seen: impl Iterator<Item = (f64, bool)> + Clone) -> f64 {
     part(major) + part(usual)
 }
 
+/// [`apply_fit_at`] with the tools of `apart` (fits of tools set apart from
+/// `fit`'s key, `FitOptions::set_apart`) in `EquipmentType::tools`, each as its
+/// own fit found it.
+pub fn apply_fits_at<'a>(
+    eq: &EquipmentType,
+    fit: &FailureFit,
+    apart: impl IntoIterator<Item = &'a FailureFit>,
+    alpha: f64,
+    bound: Bound,
+) -> EquipmentType {
+    let mut out = apply_fit_at(eq, fit, alpha, bound);
+    for f in apart {
+        let Some(a) = &f.apart else { continue };
+        let own = ToolModel::between(&out, &apply_fit_at(eq, f, alpha, bound));
+        out.tools.insert(a.share.tool.clone(), own);
+    }
+    out
+}
+
 /// Which value of the major failures [`apply_fit_at`] takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -464,8 +483,11 @@ pub fn apply_fit(eq: &EquipmentType, fit: &FailureFit, alpha: f64) -> EquipmentT
 /// whose log shows no major failures has none at either end, unless their
 /// repair hours were given (`FitOptions::major_mttr_h`): then the upper end
 /// has as many as a log without any leaves possible.
+///
+/// `fit` speaks for every tool of the type: models of single tools
+/// (`EquipmentType::tools`) go. [`apply_fits_at`] keeps those set apart.
 pub fn apply_fit_at(eq: &EquipmentType, fit: &FailureFit, alpha: f64, bound: Bound) -> EquipmentType {
-    let mut out = eq.clone();
+    let mut out = eq.of_tool("");
     match (fit.shape, fit.scale_h, fit.ageing_p) {
         (Some(k), Some(scale), Some(p)) if p < alpha => {
             out.failure_dist = FailureDist::Weibull;

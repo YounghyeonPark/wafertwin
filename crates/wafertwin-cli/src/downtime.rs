@@ -51,6 +51,11 @@ impl Cause {
     /// setups loses its setup matrix for a zero change into each state its
     /// steps need (the campaigns go with it).
     fn remove(self, eq: &EquipmentType, setups: &Setups) -> Option<EquipmentType> {
+        on_models(eq, |e| self.remove_of(e, setups))
+    }
+
+    /// [`Cause::remove`] on one model.
+    fn remove_of(self, eq: &EquipmentType, setups: &Setups) -> Option<EquipmentType> {
         let mut out = eq.clone();
         match self {
             Cause::Pm => {
@@ -95,6 +100,30 @@ impl std::str::FromStr for Cause {
             other => Err(format!("{other:?} is not pm, failures or setups")),
         }
     }
+}
+
+/// `eq` with `f` done to the type and to each of its tools with a model of
+/// its own ([`EquipmentType::map_models`]); `None` where `f` finds nothing to
+/// change in any of them.
+fn on_models(eq: &EquipmentType, f: impl Fn(&EquipmentType) -> Option<EquipmentType>) -> Option<EquipmentType> {
+    let mut only_tools = None;
+    let on_type = f(&eq.of_tool(""));
+    let out = eq.map_models(|e| {
+        f(e).map_or_else(
+            || e.clone(),
+            |x| {
+                only_tools = Some((x.pm_merge.clone(), x.scrap_on_failure));
+                x
+            },
+        )
+    });
+    let (merge, scrap) = only_tools?;
+    let mut out = out;
+    if on_type.is_none() {
+        // found on a tool alone: what belongs to the type goes there
+        (out.pm_merge, out.scrap_on_failure) = (merge, scrap);
+    }
+    Some(out)
 }
 
 /// What [`downtime_costs`] takes away, and on how many seeds.
@@ -432,6 +461,11 @@ pub enum Lever {
         /// leaves the plans' own.
         grace: f64,
     },
+    /// The type's tools with a model of their own (`EquipmentType::tools`)
+    /// fail, are repaired and maintained like its others: what it is worth to
+    /// find and mend what makes a tool fail more often. For types with such
+    /// tools.
+    Alike,
 }
 
 impl Lever {
@@ -450,6 +484,7 @@ impl Lever {
             Lever::Merge { window, saved_h } => format!("merge:{window}:{saved_h}"),
             Lever::Cover { grace: 0.0 } => "cover".into(),
             Lever::Cover { grace } => format!("cover:{grace}"),
+            Lever::Alike => "alike".into(),
         }
     }
 
@@ -466,6 +501,7 @@ impl Lever {
             Lever::Split { .. } => "split",
             Lever::Merge { .. } => "merge",
             Lever::Cover { .. } => "cover",
+            Lever::Alike => "alike",
         }
     }
 
@@ -486,7 +522,7 @@ impl Lever {
     /// covering have none).
     fn factor(self) -> Option<f64> {
         match self {
-            Lever::Tool | Lever::Merge { .. } | Lever::Cover { .. } => None,
+            Lever::Tool | Lever::Merge { .. } | Lever::Cover { .. } | Lever::Alike => None,
             Lever::Setups(f) | Lever::Repairs(f) | Lever::Failures(f) | Lever::Scrap(f) | Lever::Pm(f) => Some(f),
             Lever::Split { parts, .. } => Some(1.0 / f64::from(parts)),
         }
@@ -496,10 +532,18 @@ impl Lever {
     /// nothing the lever changes (a tool more and the steps' setup times
     /// are not the type's fields: [`improve_line`] handles them).
     fn scale(self, eq: &EquipmentType) -> Option<EquipmentType> {
+        if self == Lever::Alike {
+            return (!eq.tools.is_empty()).then(|| eq.of_tool(""));
+        }
+        on_models(eq, |e| self.scale_of(e))
+    }
+
+    /// [`Lever::scale`] on one model.
+    fn scale_of(self, eq: &EquipmentType) -> Option<EquipmentType> {
         let mut out = eq.clone();
         let fails = matches!((eq.mtbf_h, eq.mttr_h), (Some(a), Some(b)) if a != 0.0 && b != 0.0);
         match self {
-            Lever::Tool => return Some(out),
+            Lever::Tool | Lever::Alike => return Some(out),
             Lever::Setups(f) => {
                 for c in &mut out.setup_changes {
                     c.setup_min *= f;
@@ -600,13 +644,16 @@ impl std::str::FromStr for Lever {
     /// (without: times 0.5), or
     /// `split` with `:N` and `:N:H` (without: in 2, no hours more), or
     /// `merge` with `:W` and `:W:H` (without: a window of 0.2, no hours saved),
-    /// or `cover` with `:G` (without: no plan waits).
+    /// or `cover` with `:G` (without: no plan waits), or `alike`.
     fn from_str(s: &str) -> Result<Self, String> {
         if s == "tool" {
             return Ok(Lever::Tool);
         }
         if s == "cover" {
             return Ok(Lever::Cover { grace: 0.0 });
+        }
+        if s == "alike" {
+            return Ok(Lever::Alike);
         }
         if let Some(g) = s.strip_prefix("cover:") {
             let grace = g.parse::<f64>().map_err(|e| format!("{s}: {e}"))?;
@@ -648,7 +695,7 @@ impl std::str::FromStr for Lever {
             _ => {
                 return Err(format!(
                     "{s:?} is not tool, setups, repairs, failures, scrap or pm (with :F), split (:N:H), \
-                     merge (:W:H) or cover (:G)"
+                     merge (:W:H), cover (:G) or alike"
                 ));
             }
         };
@@ -1600,7 +1647,8 @@ fn pull(s: &Setup, v: &mut Variant, id: &str, lever: Lever) -> bool {
         | Lever::Pm(_)
         | Lever::Split { .. }
         | Lever::Merge { .. }
-        | Lever::Cover { .. } => {
+        | Lever::Cover { .. }
+        | Lever::Alike => {
             let Some(eq) = v.equipment.get(id).and_then(|e| lever.scale(e)) else { return false };
             v.equipment.insert(id.to_string(), eq);
             true

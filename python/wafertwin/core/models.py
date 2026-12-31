@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.58.0"
+SCHEMA_VERSION = "0.59.0"
 
 
 class _Model(BaseModel):
@@ -520,6 +520,34 @@ class MajorFailure(_Model):
     )
 
 
+class ToolModel(_Model):
+    """How one tool fails, is repaired and maintained where it differs from its
+    equipment type (``EquipmentType.tools``): what is left out is as the type
+    has it. The simulator runs it so; the capacity plan, which counts tools
+    rather than naming them, takes every tool to be like its type."""
+
+    mtbf_h: float | None = Field(default=None, gt=0, description="Mean time between failures (calendar hours)")
+    failure_dist: Literal["exponential", "weibull"] | None = Field(
+        default=None, description="Distribution of time to failure"
+    )
+    weibull_shape: float | None = Field(default=None, gt=0, description="Shape k; k > 1 means wear-out")
+    mttr_h: float | None = Field(
+        default=None,
+        gt=0,
+        description="Mean time to repair (hours); a tool with its own has the type's major failures only if they are"
+        " given here too",
+    )
+    repair_dist: Literal["exponential", "lognormal", "fixed"] | None = Field(
+        default=None, description="Distribution of time to repair"
+    )
+    repair_cv: float | None = Field(default=None, ge=0, description="Coefficient of variation of repair time")
+    major_failure: MajorFailure | None = Field(default=None, description="Failures that damage the tool")
+    pm: list[Maintenance] | None = Field(
+        default=None,
+        description="Preventive maintenance plans, in place of all the type's (an empty list: none)",
+    )
+
+
 class EquipmentType(_Model):
     id: str
     name: str
@@ -569,6 +597,24 @@ class EquipmentType(_Model):
         description="Failures that damage the tool: some take a much longer repair (without: every repair is drawn"
         " around mttr_h)",
     )
+    tools: dict[str, ToolModel] = Field(
+        default_factory=dict,
+        description="Tools (by id) that fail, are repaired or maintained unlike the others of the type",
+    )
+
+    def of_tool(self, tool_id: str) -> EquipmentType:
+        """The type as the tool ``tool_id`` has it: with its own model in place, and no ``tools``."""
+        own = self.tools.get(tool_id, ToolModel())
+        given = {k: v for k in ToolModel.model_fields if (v := getattr(own, k)) is not None}
+        if "mttr_h" in given:
+            given.setdefault("major_failure", None)
+        return EquipmentType(**{k: getattr(self, k) for k in EquipmentType.model_fields} | given | {"tools": {}})
+
+    @model_validator(mode="after")
+    def _tools_make_sense(self) -> EquipmentType:
+        for tool_id in self.tools:
+            self.of_tool(tool_id)
+        return self
 
     @model_validator(mode="after")
     def _common_causes_agree(self) -> EquipmentType:

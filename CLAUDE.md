@@ -1193,6 +1193,21 @@ for the rest.
    key_of, fits)` (tests `logs.rs` tools_set_apart_*). Plans: gain on the bad
    tools only (6.8 -> 4.9 % down), the others' interval 208 -> 200 h. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
+   Tool models done 2027-01-01, schema 0.59.0: `EquipmentType.tools` (tool id ->
+   `ToolModel`: mtbf_h, failure_dist, weibull_shape, mttr_h (own one drops the
+   type's major failures), repair_dist, repair_cv, major_failure, pm; None = the
+   type's); core `of_tool`, `models`, `map_models(f)`, `ToolModel::between`
+   (canonical: a tool like its type has none); sim `own_models` resolves them
+   before `Sim::new`, `SimError::UnknownTool` (py KeyError); capacity ignores
+   them. Levers, causes, `scale_pm`, `room`, `scale_repairs` act on the tools' own
+   too (`on_models`); lever `alike` drops them. analytics `apply_fits_at(eq, fit,
+   apart, ..)` (`apply_fit_at` clears `tools`), py `apply_fit(apart=)`; cli
+   `fitted_equipment` (tools of one log only), `planned_equipment`, `fit
+   --with-plans` (tests core `tool_model.rs`, sim and cli `tool_models.rs`).
+   Generated fab, 6 logs: plans vs PMs given -3.35 (one plan) / -3.74 h (apart)
+   staggered, +1.96 / +1.10 h when PMs fall due together. HVLM 180 d, one tool
+   with MTBF / 8 in 12 types, `alike`: Planar_FE_77 +33.5 +/- 7.7 h / +192 lots,
+   Dielectric_FE_130 +6.8, Implant_128 +4.7, Planar_FE_79 +3.8 h, the rest unclear.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

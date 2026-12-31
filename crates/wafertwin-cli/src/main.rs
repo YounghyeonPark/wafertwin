@@ -22,7 +22,7 @@
 //! `wafertwin break-even SPEC [--types A,B [--together]] [--pm-factor F] [--objective cycle-time|shipped|worth[-lead]:W]
 //! [--seeds N] [--max-factor F] [--min-factor F] [--tolerance X] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G] [--combo T=L+T=L]...
+//! `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G,alike] [--combo T=L+T=L]...
 //! [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,.. [--price-factors F,..]] [--worths W,.. [--worths-lead]] [--tune workload|conwip [--max-loss X] [--tolerance X]]]
 //! [--base T=L+T=L] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--seeds N [--max-seeds K]] [--confirm-seeds M] [--refine N [--refine-seeds K]] [run options]`
 //!
@@ -34,7 +34,7 @@
 //!
 //! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--set-apart] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
-//! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
+//! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range] [--with-plans]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
 //!
@@ -266,7 +266,7 @@ the comparison as given holds in every case: with fit's EQUIPMENT.low.json and
 EQUIPMENT.high.json, whether the log is long enough to decide.
 
        wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,
-                                                       split:N:H,merge:W:H,cover:G]
+                                                       split:N:H,merge:W:H,cover:G,alike]
                               [--combo TYPE=LEVER+TYPE=LEVER]... [--greedy N [--rerank K]]
                               [--cost [TYPE=]LEVER=C]... [--budget B] [--budgets B,.. [--price-factors F,..]]
                               [--worths W,.. [--worths-lead]]
@@ -287,7 +287,9 @@ the other plans due, and shorter ones within the share W of their interval of
 falling due, join it, each H hours shorter than alone (default 0.2, 0 h).
 cover:G makes every PM include the work of the type's shorter ones, which then
 count their interval from it and may run over it by the share G to wait for it
-(default 0). Prints per lever and type the cycle time it
+(default 0). alike makes the type's tools with models of their own (`tools`,
+as fit --set-apart writes them) fail and be maintained like its others: what
+mending them is worth. Prints per lever and type the cycle time it
 saves and the lots it adds (paired by seed, 95 % intervals), most cycle time first. --combo (repeatable) pulls its levers together and
 runs each part alone too: it prints the combination's gain, the sum of its
 parts' and the difference (paired, 95 %: above 0 they help each other,
@@ -382,7 +384,7 @@ quicker, in every case.
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
-                            [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]
+                            [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range] [--with-plans]]
 
 Fits a Weibull failure model with imperfect PM per tool group to an event
 file (events.parquet, events.jsonl or a run's output folder): shape, scale,
@@ -430,7 +432,10 @@ by the failures each had against those expected, by their repair hours and by
 how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
 --equipment-out writes the equipment types of SPEC failing and repaired as
-fitted (keys = type ids), for the option --equipment of the other commands.
+fitted (keys = type ids), for the option --equipment of the other commands. With
+--set-apart, the tools set apart get models of their own in their type (one log;
+with several their fits stay out of it). --with-plans gives types and
+tools the PM intervals planned too, or no PMs by time where none pays.
 --equipment-range writes EQUIPMENT.low.json and EQUIPMENT.high.json too, with
 the major failures' probability and repair hours at the lower and upper end of
 the 95 % interval of their product: cases for break-even and load-curve.
@@ -1389,7 +1394,7 @@ fn fit(args: &[String]) -> ExitCode {
     let mut carries_on = Vec::<bool>::new();
     let (mut start_ages, mut in_use, mut service) = (Vec::<PathBuf>::new(), false, Vec::<PathBuf>::new());
     let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
-    let (mut criterion, mut range) = (false, false);
+    let (mut criterion, mut range, mut with_plans) = (false, false, false);
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
         while let Some(a) = it.next() {
@@ -1459,6 +1464,7 @@ fn fit(args: &[String]) -> ExitCode {
                 "--out" => out = Some(PathBuf::from(v()?)),
                 "--spec" => spec = Some(PathBuf::from(v()?)),
                 "--equipment-range" => range = true,
+                "--with-plans" => with_plans = true,
                 "--equipment-out" => equipment_out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
@@ -1490,6 +1496,9 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if range && equipment_out.is_none() {
             return Err("--equipment-range needs --equipment-out".into());
+        }
+        if with_plans && (equipment_out.is_none() || !run.plan) {
+            return Err("--with-plans needs --equipment-out, and not --no-plan".into());
         }
         if run.select && (run.fit.restoration.is_some() || run.fit.pm_clock != wafertwin_analytics::PmClock::Stops) {
             return Err("--select chooses the PM clock and restoration: not with --pm-clock or --restoration".into());
@@ -1778,12 +1787,17 @@ fn fit(args: &[String]) -> ExitCode {
         }
         for (p, bound) in files {
             let written = wafertwin_cli::fitted_equipment(&spec, &fitted, run.alpha, bound).and_then(|eq| {
+                let eq = if with_plans { wafertwin_cli::planned_equipment(&eq, &fitted) } else { eq };
                 let text = serde_json::to_string_pretty(&eq)?;
                 std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
-                Ok(eq.len())
+                Ok((eq.len(), eq.values().map(|e| e.tools.len()).sum::<usize>()))
             });
             match written {
-                Ok(n) => println!("wrote {} ({n} equipment types)", p.display()),
+                Ok((n, tools)) => {
+                    let own =
+                        if tools > 0 { format!(", {tools} tools with models of their own") } else { String::new() };
+                    println!("wrote {} ({n} equipment types{own})", p.display());
+                }
                 Err(e) => {
                     eprintln!("wafertwin: {e}");
                     return ExitCode::FAILURE;

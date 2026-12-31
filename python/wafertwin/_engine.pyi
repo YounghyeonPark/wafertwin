@@ -166,7 +166,9 @@ def plan_pm(
     cycles: int = 20000,
     seed: int = 0,
 ) -> str: ...
-def apply_fit(equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted") -> str: ...
+def apply_fit(
+    equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted", apart: list[str] | None = None
+) -> str: ...
 def silent_tools(
     events_: EventsArg,
     alpha: float = 0.05,

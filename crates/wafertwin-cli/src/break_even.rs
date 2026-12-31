@@ -291,7 +291,7 @@ fn prevents(eq: &EquipmentType) -> bool {
 }
 
 fn fails(eq: &EquipmentType) -> bool {
-    eq.mtbf_h.is_some_and(|h| h > 0.0) && eq.mttr_h.is_some_and(|h| h > 0.0)
+    eq.models().any(|e| e.mtbf_h.is_some_and(|h| h > 0.0) && e.mttr_h.is_some_and(|h| h > 0.0))
 }
 
 /// Finds, for each equipment type, how long its repairs must take on
@@ -348,7 +348,8 @@ pub fn break_even(
     let worlds: Vec<BTreeMap<String, EquipmentType>> =
         options.cases.iter().map(|c| with_case(&s.fab.equipment, c)).collect::<Result<_, _>>()?;
     let (sets, idle): (Vec<_>, Vec<_>) = sets.into_iter().partition(|set| {
-        set.iter().any(|t| std::iter::once(&s.fab.equipment).chain(&worlds).any(|eq| prevents(&eq[t])))
+        set.iter()
+            .any(|t| std::iter::once(&s.fab.equipment).chain(&worlds).any(|eq| eq[t].models().any(|e| prevents(&e))))
     });
     // the spec's equipment with the case's repairs and, if `fewer`, its PMs scaled
     type Equipment = BTreeMap<String, EquipmentType>;

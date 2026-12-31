@@ -682,7 +682,12 @@ def plan_pm(
 
 
 def apply_fit(
-    equipment: EquipmentType, fit: FailureFit, *, alpha: float = 0.05, bound: str = "fitted"
+    equipment: EquipmentType,
+    fit: FailureFit,
+    *,
+    alpha: float = 0.05,
+    bound: str = "fitted",
+    apart: Iterable[FailureFit] = (),
 ) -> EquipmentType:
     """``equipment`` failing and repaired as ``fit`` found it, for the simulator.
 
@@ -694,9 +699,21 @@ def apply_fit(
 
     ``bound`` ``"low"`` or ``"high"`` takes the major failures' probability
     and repair hours at that end of the 95 % interval of their product, the
-    hours of major repair a failure costs on average."""
+    hours of major repair a failure costs on average.
+
+    ``fit`` speaks for all tools of the type: its ``tools`` go. Those of
+    ``apart`` (fits ``set_apart`` from ``fit``'s key) get models of their own
+    there; ``ValueError`` for another fit."""
     e = engine.get()
-    out = engine.call(e.apply_fit, equipment.model_dump_json(), fit.model_dump_json(), alpha, bound, error=ValueError)
+    out = engine.call(
+        e.apply_fit,
+        equipment.model_dump_json(),
+        fit.model_dump_json(),
+        alpha,
+        bound,
+        [f.model_dump_json() for f in apart],
+        error=ValueError,
+    )
     return EquipmentType.model_validate_json(out)
 
 
