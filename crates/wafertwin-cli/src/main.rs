@@ -33,7 +33,7 @@
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
 //! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
-//! [--restoration-of KEY=R]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
+//! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
@@ -376,7 +376,7 @@ at the end, with the differences from the line as given (paired by seed,
 quicker, in every case.
 
        wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
-                            [--restoration R] [--restoration-of KEY=R]...
+                            [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
@@ -403,7 +403,10 @@ break-even take one mean repair time and then undervalue the PMs. It can say
 nothing about tools older than the oldest failure seen. From the same repairs
 it fits their distribution and, where a few take several times as long, the
 failures that damage the tool: probability, repair hours and the age they
-start at (0: at any age). --out writes the fits and plans as JSON;
+start at (0: at any age). --major-mttr-of KEY=H (repeatable) gives the mean
+hours of such a repair where they are known: only the probability and the
+start age are fitted then, and a log without any still says how frequent they
+can be at most. --out writes the fits and plans as JSON;
 --equipment-out writes the equipment types of SPEC failing and repaired as
 fitted (keys = type ids), for the option --equipment of the other commands.
 --equipment-range writes EQUIPMENT.low.json and EQUIPMENT.high.json too, with
@@ -1383,6 +1386,15 @@ fn fit(args: &[String]) -> ExitCode {
                     let (key, r) = v.rsplit_once('=').ok_or_else(|| format!("{a}: KEY=R, not {v:?}"))?;
                     run.fit.restorations.insert(key.to_string(), share(num(r.to_string())?)?);
                 }
+                "--major-mttr-of" => {
+                    let v = v()?;
+                    let (key, h) = v.rsplit_once('=').ok_or_else(|| format!("{a}: KEY=H, not {v:?}"))?;
+                    let h = num(h.to_string())?;
+                    if !(h > 0.0 && h.is_finite()) {
+                        return Err(format!("{a}: {h} hours"));
+                    }
+                    run.fit.major_mttr_h.insert(key.to_string(), h);
+                }
                 "--plan-restoration" => run.plan_restoration = Some(share(num(v()?)?)?),
                 "--plan-restoration-of" => {
                     let v = v()?;
@@ -1521,8 +1533,9 @@ fn fit(args: &[String]) -> ExitCode {
                 .from_age_ci95
                 .map_or("at any age".into(), |[a, b]| format!("from {:.0} h of age [{a:.0}, {b:.0}]", m.from_age_h));
             let ([pa, pb], [ha, hb]) = (m.probability_ci95, m.mttr_ci95);
+            let of = if ha == hb { "(given)".into() } else { format!("[{ha:.0}, {hb:.0}]") };
             println!(
-                "{:>24} about {:.0} major failures: {:.1} % [{:.1}, {:.1}] {from}, repair {:.0} h [{ha:.0}, {hb:.0}], else {:.1} h",
+                "{:>24} about {:.0} major failures: {:.1} % [{:.1}, {:.1}] {from}, repair {:.0} h {of}, else {:.1} h",
                 "",
                 m.failures,
                 100.0 * m.probability,
@@ -1530,6 +1543,11 @@ fn fit(args: &[String]) -> ExitCode {
                 100.0 * pb,
                 m.mttr_h,
                 r.mttr_h
+            );
+        } else if let Some(h) = run.fit.major_mttr_h.get(&f.key) {
+            println!(
+                "{:>24} major repairs of {h} h not told apart: fewer than 8 repairs, or the usual ones over a third as long",
+                ""
             );
         }
     }

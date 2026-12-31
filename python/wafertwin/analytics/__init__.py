@@ -228,13 +228,14 @@ class MajorFit(BaseModel):
     """Failures that damage the tool, as ``EquipmentType.major_failure`` has them."""
 
     failures: float
-    """Major failures seen (their expected number)."""
+    """Major failures seen (their expected number; can be 0 with ``major_mttr_h``)."""
     probability: float
     """Probability that a failure at or past ``from_age_h`` is a major one."""
     probability_ci95: tuple[float, float]
     mttr_h: float
     """Mean hours of a major repair."""
     mttr_ci95: tuple[float, float]
+    """Both ends ``mttr_h`` when that was given."""
     from_age_h: float
     """Age from which failures are major ones; 0 when the failures do not show one."""
     from_age_ci95: tuple[float, float] | None
@@ -301,6 +302,7 @@ def fit_failures(
     pm_clock: str = "stops",
     restoration: float | None = None,
     restorations: dict[str, float] | None = None,
+    major_mttr_h: dict[str, float] | None = None,
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -309,19 +311,25 @@ def fit_failures(
     ``restoration``: a known restoration in [0, 1] (``None``: fitted); at
     shape 1 a fitted one is not identified, which makes the shape interval
     too narrow around 1, so fix it to test for ageing. ``restorations``:
-    known restorations per key, over ``restoration``.
+    known restorations per key, over ``restoration``. ``major_mttr_h``: known
+    mean hours of a repair after a failure that damages the tool, per key:
+    ``repairs.major`` then has only its probability (0 and an upper bound
+    when the log shows none) and start age fitted.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
-    ``restorations`` without tools, ``ValueError`` for another ``pm_clock``
-    or a restoration outside [0, 1]."""
+    ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
+    another ``pm_clock``, a restoration outside [0, 1] or hours not above 0."""
     if pm_clock not in ("stops", "runs"):
         raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
     if restoration is not None and not 0.0 <= restoration <= 1.0:
         raise ValueError(f"restoration {restoration} not in [0, 1]")
     mapping = json.dumps(key_of) if key_of else None
     known = _restorations(restorations)
+    major = _major_mttr(major_mttr_h)
     e = engine.get()
-    out = engine.call(e.fit_failures, engine.events_js(events), mapping, pm_clock, restoration, known, error=KeyError)
+    out = engine.call(
+        e.fit_failures, engine.events_js(events), mapping, pm_clock, restoration, known, major, error=KeyError
+    )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
 
@@ -361,11 +369,22 @@ def _restorations(restorations: dict[str, float] | None) -> str | None:
     return json.dumps(restorations)
 
 
+def _major_mttr(hours: dict[str, float] | None) -> str | None:
+    """Known hours of a major repair as JSON, each checked to be above 0."""
+    if not hours:
+        return None
+    for k, h in hours.items():
+        if not 0.0 < h < float("inf"):
+            raise ValueError(f"major_mttr_h of {k}: {h} hours")
+    return json.dumps(hours)
+
+
 def select_failure_models(
     events: Iterable[SimEvent],
     key_of: dict[str, str] | None = None,
     criterion: str = "aic",
     restorations: dict[str, float] | None = None,
+    major_mttr_h: dict[str, float] | None = None,
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -373,17 +392,20 @@ def select_failure_models(
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
-    known restoration.
+    known restoration. ``major_mttr_h`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
-    ``restorations`` without tools, ``ValueError`` for another criterion or
-    a restoration outside [0, 1]."""
+    ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
+    another criterion, a restoration outside [0, 1] or hours not above 0."""
     if criterion not in ("aic", "bic"):
         raise ValueError(f"criterion: aic or bic, not {criterion}")
     mapping = json.dumps(key_of) if key_of else None
     known = _restorations(restorations)
+    major = _major_mttr(major_mttr_h)
     e = engine.get()
-    out = engine.call(e.select_failure_models, engine.events_js(events), mapping, criterion, known, error=KeyError)
+    out = engine.call(
+        e.select_failure_models, engine.events_js(events), mapping, criterion, known, major, error=KeyError
+    )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
 

@@ -69,6 +69,13 @@ pub struct FitOptions {
     /// fitted). A key not in the events is an error
     /// ([`AnalyticsError::UnknownKey`]).
     pub restorations: BTreeMap<String, f64>,
+    /// Known mean hours of a repair after a failure that damages the tool,
+    /// per key (not above 0 or NaN: fitted; an unknown key is an error): a
+    /// handful of such repairs does not fix their mean, the maintenance crew
+    /// may know it. `FailureFit::repairs` then has `major` even when the log
+    /// shows none (probability 0 with its upper bound), unless the hours are
+    /// less than three times the usual repair.
+    pub major_mttr_h: BTreeMap<String, f64>,
 }
 
 impl FitOptions {
@@ -312,7 +319,7 @@ pub fn fit_failures_with(
         k.maintenances += maintenances;
         k.stretches.push(stretches);
     }
-    if let Some(key) = options.restorations.keys().find(|k| !keys.contains_key(*k)) {
+    if let Some(key) = options.restorations.keys().chain(options.major_mttr_h.keys()).find(|k| !keys.contains_key(*k)) {
         return Err(AnalyticsError::UnknownKey(key.clone()));
     }
     let known = |r: f64| Some(r).filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
@@ -320,7 +327,8 @@ pub fn fit_failures_with(
     let keys: Vec<(String, Key)> = keys.into_iter().collect();
     Ok(crate::par_map(&keys, |(key, k)| {
         let fixed = options.restorations.get(key).map_or(fixed, |&r| known(r));
-        fit(key.clone(), k, fixed)
+        let major = options.major_mttr_h.get(key).copied().filter(|&h| h > 0.0 && h.is_finite());
+        fit(key.clone(), k, fixed, major)
     }))
 }
 
@@ -436,7 +444,7 @@ impl Data<'_> {
     }
 }
 
-fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
+fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> FailureFit {
     let failures = k.stretches.iter().flatten().filter(|s| s.failed).count();
     let exposure_h = k.stretches.iter().flatten().map(|s| s.hours).sum::<f64>();
     let mut out = FailureFit {
@@ -509,7 +517,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>) -> FailureFit {
         k.stretches.iter().flat_map(|t| ages(t, r)).filter_map(|(age, s)| Some((age, s.repair_h?))).collect();
     seen.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.repair_age = repair_age(&seen);
-    out.repairs = fit_repairs(&seen);
+    out.repairs = fit_repairs(&seen, major_mttr_h);
     out
 }
 

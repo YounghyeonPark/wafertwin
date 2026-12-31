@@ -1107,7 +1107,15 @@ for the rest.
    wide), `fit --equipment-range` -> `EQ.low.json` / `EQ.high.json` (tests
    `break_even.rs` a_case_*, `load_curve.rs` a_case_*, `fit.rs`). HVLM, 24
    logs: 0 hold, 21 depend, 3 unsettled (fitted alone 2 clearly wrong, 5
-   right); the true model needs ~100 major failures per type for one sign. HVLM studies
+   right); the true model needs ~100 major failures per type for one sign. Known repair hours done
+   2026-12-31 (no schema change): `FitOptions.major_mttr_h` /
+   `SelectOptions.major_mttr_h` (key -> hours; CLI `fit --major-mttr-of
+   KEY=H`, py `major_mttr_h=`): `fit_repairs(.., known)` always two kinds
+   (None when H < 3 x the usual repairs), probability may be 0 with an upper
+   bound, `MajorFit::at` = the probability's end at H (tests `repairs.rs`
+   a_known_repair_time_*, a_log_without_damage_*, `fit.rs`). HVLM, same 24
+   logs, H 336: 0 hold, 6 depend, 18 unsettled; fitted alone 7 right, 0
+   wrong; range a third narrower. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

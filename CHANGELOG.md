@@ -316,6 +316,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --major-mttr-of KEY=H` (Rust `FitOptions.major_mttr_h`,
+  `SelectOptions.major_mttr_h`; py `major_mttr_h=` on `fit_failures` and
+  `select_failure_models`): the known mean hours of a repair after a failure
+  that damages the tool; the log then gives only how often they come (with an
+  upper bound when it holds none) and from what age. HVLM: a third less
+  between the ends of the range, still no decision from one log (README).
 - `break-even` and `load-curve --case NAME=EQUIPMENT.json` (py `cases=`): the
   same comparison with other equipment, and whether the answer holds in every
   case. `wafertwin fit --equipment-range` (Rust `apply_fit_at`, `Bound`; py

@@ -17,8 +17,8 @@ use super::BoxError;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct FitRun {
-    /// The fit (PM clock, a known restoration, known ones per key; with
-    /// `select` only the latter count).
+    /// The fit (PM clock, a known restoration, known ones and major repair
+    /// hours per key; with `select` only those per key count).
     pub fit: FitOptions,
     /// Choose the PM clock and restoration per key by AIC or BIC (`criterion`)
     /// ([`select_failure_models_with`]) instead of `fit`'s.
@@ -120,6 +120,7 @@ pub fn fit_events(
         let o = SelectOptions::default().with(|o| {
             o.criterion = run.criterion;
             o.restorations = run.fit.restorations.clone();
+            o.major_mttr_h = run.fit.major_mttr_h.clone();
         });
         select_failure_models_with(events, key_of, &o)?
             .into_iter()

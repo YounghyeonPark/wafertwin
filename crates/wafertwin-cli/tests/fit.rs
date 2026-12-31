@@ -188,6 +188,20 @@ fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
         at.get_mut("ETCH").unwrap().major_failure.clone_from(&etch.major_failure);
         assert_eq!(at, eq);
     }
+    // the repair hours given: only how often they come is left open, with --select too
+    for select in [false, true] {
+        let known = run.clone().with(|r| {
+            r.select = select;
+            r.fit.major_mttr_h.insert("ETCH".into(), 40.0);
+        });
+        let fitted = fit_events(&read_event_file(&out).unwrap(), None, &known).unwrap();
+        for (bound, end) in [(Bound::Low, 0), (Bound::High, 1)] {
+            let at = fitted_equipment(&path, &fitted, run.alpha, bound).unwrap();
+            let m = fitted.keys.iter().find(|k| k.fit.key == "ETCH").unwrap().fit.repairs.clone().unwrap().major;
+            let v = at["ETCH"].major_failure.as_ref().unwrap();
+            assert_eq!((v.probability, v.mttr_h), (m.unwrap().probability_ci95[end], 40.0));
+        }
+    }
     // keys that are no equipment types
     let map = read_event_file(&out)
         .unwrap()

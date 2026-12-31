@@ -1826,11 +1826,12 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     tg = {p.tool_id: p.tool_group for p in line.placements}
     wears = {"failure_dist": "weibull", "weibull_shape": 3.0, "mtbf_h": 60.0, "mttr_h": 1.0}
     worn = {"major_failure": MajorFailure(probability=1.0, mttr_h=20.0, from_age_h=70.0)}
-    found, fits = {}, {}
+    found, fits, events_of = {}, {}, {}
     for name, extra in (("plain", {}), ("worn", worn)):
         eq = dict(fab.equipment)
         eq["ETCH"] = eq["ETCH"].model_copy(update=wears | extra)
         events = sim.run(fab.products, fab.routes, groups, line, Scenario(id="t", horizon_h=24 * 120), rails, eq)
+        events_of[name] = events
         fits[name] = next(f for f in analytics.fit_failures(events, tg) if f.key == "ETCH")
         found[name] = fits[name].repair_age
     assert found["worn"].p < 0.001 < found["plain"].p
@@ -1851,6 +1852,20 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
         ends = major.probability_ci95[i] * major.mttr_ci95[i]
         cost, fitted = at.probability * at.mttr_h, major.probability * major.mttr_h
         assert ends <= cost < fitted if bound == "low" else fitted < cost <= ends
+    # their repair hours known: the plain log then bounds how often they come
+    known = next(
+        f for f in analytics.fit_failures(events_of["plain"], tg, major_mttr_h={"ETCH": 20.0}) if f.key == "ETCH"
+    )
+    none = known.repairs.major
+    assert none.mttr_ci95 == (20.0, 20.0) and none.probability == 0.0 < none.probability_ci95[1] < 0.2
+    assert analytics.apply_fit(back, known).major_failure is None
+    assert analytics.apply_fit(back, known, bound="high").major_failure.probability == none.probability_ci95[1]
+    chosen = analytics.select_failure_models(events_of["worn"], tg, major_mttr_h={"ETCH": 20.0})
+    assert next(s for s in chosen if s.fit.key == "ETCH").fit.repairs.major.mttr_h == 20.0
+    with pytest.raises(ValueError, match="hours"):
+        analytics.fit_failures(events_of["plain"], tg, major_mttr_h={"ETCH": 0.0})
+    with pytest.raises(KeyError):
+        analytics.fit_failures(events_of["plain"], tg, major_mttr_h={"NONE": 5.0})
     with pytest.raises(ValueError, match="low, fitted or high"):
         analytics.apply_fit(back, fits["worn"], bound="upper")
 

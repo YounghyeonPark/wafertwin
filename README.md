@@ -3125,8 +3125,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
 
   With 100 the means agree in sign; a year of these logs holds 2 to 24. Past
   that the spread between the simulated seeds is what is left, which more
-  `--seeds` narrow. Where the maintenance crew knows what such a repair
-  takes, put that in as `major_failure` rather than wait for a longer log.
+  `--seeds` narrow.
+
+  Where the maintenance crew knows what such a repair takes, give it:
+  `--major-mttr-of KEY=H` (repeatable; Rust `FitOptions.major_mttr_h`, Python
+  `major_mttr_h={key: hours}`) holds the mean at H hours and reads from the
+  log only how often these repairs come and from what age. The probability
+  then has an upper bound even when the log holds none of them, and
+  `--equipment-range` spans that probability alone. The same 24 logs with
+  the true 336 h given, 10 seeds each:
+
+  | logs | fitted values alone: right / wrong way / not clear | both ends: holds / depends / not settled | lots between the ends, before -> now |
+  | --- | --- | --- | --- |
+  | 10 % at random, 360 days | 3 / 0 / 5 | 0 / 2 / 6 | 1,476 -> 973 |
+  | 28 % past 120 h, 360 days | 3 / 0 / 5 | 0 / 0 / 8 | 2,561 -> 1,660 |
+  | 28 % past 120 h, 180 days | 1 / 0 / 7 | 0 / 4 / 4 | 2,662 -> 1,761 |
+
+  The range is a third narrower and no fitted model points clearly the wrong
+  way any more (two did), but still no single log carries the decision: how
+  often such failures come is itself seen too few times (the interval held
+  the true probability in 43 of 48 fits). A wrong H goes straight into the
+  cost, so give the hours only where they are known.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

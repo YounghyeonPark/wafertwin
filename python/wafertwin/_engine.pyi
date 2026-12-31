@@ -146,6 +146,7 @@ def fit_failures(
     pm_clock: str = "stops",
     restoration: float | None = None,
     restorations: str | None = None,
+    major_mttr_h: str | None = None,
 ) -> str: ...
 def plan_pm(
     fit: str,
@@ -160,7 +161,11 @@ def plan_pm(
 def apply_fit(equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted") -> str: ...
 def down_times(events_: EventsArg, key_of: str | None = None) -> str: ...
 def select_failure_models(
-    events_: EventsArg, key_of: str | None = None, criterion: str = "aic", restorations: str | None = None
+    events_: EventsArg,
+    key_of: str | None = None,
+    criterion: str = "aic",
+    restorations: str | None = None,
+    major_mttr_h: str | None = None,
 ) -> str: ...
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...

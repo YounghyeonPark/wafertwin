@@ -85,6 +85,9 @@ pub struct SelectOptions {
     /// the clock stopping and running at it. A key not in the events is
     /// an error.
     pub restorations: BTreeMap<String, f64>,
+    /// Known mean hours of a major repair per key, as
+    /// [`FitOptions::major_mttr_h`].
+    pub major_mttr_h: BTreeMap<String, f64>,
 }
 
 impl SelectOptions {
@@ -142,6 +145,7 @@ pub fn select_failure_models_with(
             let o = FitOptions::default().with(|o| {
                 o.pm_clock = clock;
                 o.restoration = r;
+                o.major_mttr_h.clone_from(&options.major_mttr_h);
                 o.restorations = if r.is_some() { known.clone() } else { BTreeMap::new() };
             });
             fit_failures_with(events, key_of, &o)

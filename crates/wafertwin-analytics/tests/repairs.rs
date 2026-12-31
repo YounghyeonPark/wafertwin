@@ -1,6 +1,8 @@
 //! `FailureFit::repairs`: the usual repairs and the failures that damage the tool, and `apply_fit`.
 
-use wafertwin_analytics::{FailureFit, MajorFit, apply_fit, fit_failures};
+use wafertwin_analytics::{
+    AnalyticsError, Bound, FailureFit, FitOptions, MajorFit, apply_fit, apply_fit_at, fit_failures, fit_failures_with,
+};
 use wafertwin_core::{EquipmentType, EventKind, FailureDist, Maintenance, RepairDist, SimEvent, Validate};
 use wafertwin_numeric::PyRandom;
 use wafertwin_numeric::math::ln;
@@ -13,7 +15,19 @@ fn ev(t_h: f64, kind: EventKind, state: Option<&str>) -> SimEvent {
 }
 
 /// `n` failures of one tool, Weibull 3 with scale 100 h, each repaired in the hours `repair` answers for its age.
-fn fit(n: usize, seed: u64, mut repair: impl FnMut(f64, &mut PyRandom) -> f64) -> FailureFit {
+fn fit(n: usize, seed: u64, repair: impl FnMut(f64, &mut PyRandom) -> f64) -> FailureFit {
+    fit_failures(&log(n, seed, repair), None).unwrap().remove(0)
+}
+
+/// The same with a known mean of the major repairs.
+fn fit_known(h: f64, n: usize, seed: u64, repair: impl FnMut(f64, &mut PyRandom) -> f64) -> FailureFit {
+    let o = FitOptions::default().with(|o| {
+        o.major_mttr_h.insert("T".into(), h);
+    });
+    fit_failures_with(&log(n, seed, repair), None, &o).unwrap().remove(0)
+}
+
+fn log(n: usize, seed: u64, mut repair: impl FnMut(f64, &mut PyRandom) -> f64) -> Vec<SimEvent> {
     let mut rng = PyRandom::new(seed);
     let mut t = 0.0;
     let mut out = vec![ev(0.0, EventKind::ToolState, Some("IDLE"))];
@@ -24,7 +38,7 @@ fn fit(n: usize, seed: u64, mut repair: impl FnMut(f64, &mut PyRandom) -> f64) -
         t += repair(age, &mut rng);
         out.push(ev(t, EventKind::Repair, None));
     }
-    fit_failures(&out, None).unwrap().remove(0)
+    out
 }
 
 /// A repair of mean `m` hours, CV 0.5.
@@ -130,4 +144,78 @@ fn a_fit_becomes_an_equipment_type() {
     };
     let out = apply_fit(&eq, &random, 0.05);
     assert_eq!((out.failure_dist, &out.pm), (FailureDist::Exponential, &eq.pm));
+}
+
+#[test]
+fn a_known_repair_time_leaves_how_often_it_comes() {
+    // few failures: about 3 major ones a log, where an interval from the true counts holds 91 to 93 % too
+    let (mut found, mut p_in, mut free, mut aged) = (0, 0, 0, 0);
+    let mut width = [0.0; 2];
+    for seed in 0..SEEDS {
+        for exponential in [false, true] {
+            let repair = |_: f64, r: &mut PyRandom| {
+                let m = if r.random() < 0.1 { 168.0 } else { 3.4 };
+                if exponential { r.expovariate(1.0 / m) } else { usual(m, r) }
+            };
+            let f = fit_known(168.0, 30, seed, repair);
+            let m = major(&f).expect("always there");
+            assert_eq!((m.mttr_h, m.mttr_ci95), (168.0, [168.0; 2]));
+            found += 1;
+            aged += u32::from(m.from_age_h > 0.0);
+            p_in += u32::from(m.probability_ci95[0] <= 0.1 && 0.1 <= m.probability_ci95[1]);
+            let cost = |m: &MajorFit, b: Bound| {
+                let (p, h) = m.at(b);
+                p * h
+            };
+            if let Some(o) = major(&fit(30, seed, repair)) {
+                free += 1;
+                width[0] += (cost(o, Bound::High) / cost(o, Bound::Low)).ln();
+                width[1] += (cost(m, Bound::High) / cost(m, Bound::Low).max(1e-3)).ln();
+            }
+        }
+    }
+    println!("{found} {p_in} {free} {aged} {width:?}");
+    assert!(found == 120 && p_in >= 100 && aged <= 14, "{p_in} {aged}");
+    // logs of one or two damaged tools say nothing without it
+    assert!(free < 115, "{free}");
+    assert!(width[1] < 0.9 * width[0], "{width:?}");
+}
+
+#[test]
+fn a_log_without_damage_bounds_how_often_it_comes() {
+    let f = fit_known(168.0, 60, 4, |_, r| usual(3.4, r));
+    let m = major(&f).unwrap();
+    assert!(m.failures == 0.0 && m.probability == 0.0 && m.probability_ci95[0] == 0.0, "{m:?}");
+    // the likelihood's bound for none in 60: 1 - e^(-1.92 / 60)
+    assert!((m.probability_ci95[1] - 0.0315).abs() < 0.001, "{m:?}");
+    let eq = EquipmentType::default();
+    let at = |b| apply_fit_at(&eq, &f, 0.05, b).major_failure;
+    assert!(at(Bound::Low).is_none() && at(Bound::Fitted).is_none());
+    let high = at(Bound::High).unwrap();
+    assert_eq!((high.probability, high.mttr_h, high.from_age_h), (m.probability_ci95[1], 168.0, 0.0));
+    // hours like the usual ones are no second kind
+    assert!(major(&fit_known(6.0, 60, 4, |_, r| usual(3.4, r))).is_none());
+    // and a key without tools is an error
+    let o = FitOptions::default().with(|o| {
+        o.major_mttr_h.insert("X".into(), 10.0);
+    });
+    let e = fit_failures_with(&log(9, 1, |_, r| usual(3.4, r)), None, &o).unwrap_err();
+    assert!(matches!(e, AnalyticsError::UnknownKey(k) if k == "X"));
+}
+
+#[test]
+fn a_known_repair_time_keeps_the_start_age() {
+    let (mut aged, mut a_in, mut p_in) = (0, 0, 0);
+    for seed in 0..SEEDS {
+        let wear = |age: f64, r: &mut PyRandom| {
+            if age >= 110.0 && r.random() < 0.5 { usual(168.0, r) } else { usual(3.4, r) }
+        };
+        let f = fit_known(168.0, 150, seed, wear);
+        let m = major(&f).unwrap();
+        let Some([lo, hi]) = m.from_age_ci95 else { continue };
+        aged += 1;
+        a_in += u32::from(lo <= 110.0 && 110.0 <= hi);
+        p_in += u32::from(m.probability_ci95[0] <= 0.5 && 0.5 <= m.probability_ci95[1]);
+    }
+    assert!(aged >= 57 && a_in >= 52 && p_in >= 50, "{aged} {a_in} {p_in}");
 }
