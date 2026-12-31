@@ -291,6 +291,40 @@ class LogAgreement(BaseModel):
     logs"; when the fit has major failures and two or more were seen."""
 
 
+class ToolShare(BaseModel):
+    """One tool's part in a key's fit."""
+
+    tool: str
+    log: int
+    """Which log it is in: 0 is ``events``, then those of ``more_logs`` in order."""
+    failures: int
+    expected_failures: float
+    """Failures expected at its ages if it failed like the key's tools together."""
+    times: float | None
+    """Its failure rate over that of the key's other tools; ``None`` when those did not fail."""
+    p: float
+    """One-sided p-value of "it fails no more often than the others"."""
+
+
+class ToolSpread(BaseModel):
+    """Whether the tools of a key fail alike (their rates vary by a gamma factor per tool)."""
+
+    p: float
+    """p-value of "all tools fail alike", a likelihood ratio."""
+    spread: float
+    """Standard deviation of the tools' failure rates as a share of their mean."""
+    shape: float
+    """Weibull shape of a single tool; the fit's own ``shape`` is lower when the tools differ."""
+    shape_ci95: tuple[float, float]
+    tools: list[ToolShare]
+
+
+class FrequentFailer(ToolShare):
+    """A tool that fails more often than the others of its key (see ``frequent_failers``)."""
+
+    key: str
+
+
 class FailureFit(BaseModel):
     """A failure model fitted to the tools of one key: Weibull time to failure
     with imperfect PM by virtual age (Kijima type I), by maximum likelihood.
@@ -335,6 +369,8 @@ class FailureFit(BaseModel):
     """The repair times and the failures that damage the tool; with 8 or more repairs."""
     agreement: LogAgreement | None = None
     """Whether the logs agree; with two logs or more that have tools of the key."""
+    tool_spread: ToolSpread | None = None
+    """Whether the tools fail alike; with 8 failures or more and two tools or more."""
 
 
 _ServiceTimes = (
@@ -422,6 +458,13 @@ def fit_failures(
         _service(service),
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
+
+
+def frequent_failers(fits: Iterable[FailureFit], alpha: float = 0.05) -> list[FrequentFailer]:
+    """The tools of ``fits`` that fail more often than the others of their key, the surest first.
+    ``alpha`` is the chance to name any tool when all fail alike (Holm's method over all tools)."""
+    found = engine.call(engine.get().frequent_failers, engine.js(fits), alpha)
+    return [FrequentFailer.model_validate(f) for f in json.loads(found)]
 
 
 def combined_start_p(fits: Iterable[FailureFit]) -> float | None:

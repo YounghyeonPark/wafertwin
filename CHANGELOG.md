@@ -354,6 +354,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit` tests whether the tools of a key fail alike, gives the shape of
+  a single tool where they do not, and names the tools that fail more often than
+  the others (Rust `FailureFit::tool_spread`, `ToolSpread`, `ToolShare`,
+  `frequent_failers`, `Fitted::often`; py `tool_spread`, `frequent_failers`).
+  One bad tool of 10 (a third of the life): shape 3 fits as 2.0, that of a single
+  tool as 2.9 (README).
 - `wafertwin fit --service SERVICE.json` (Rust `Service`,
   `FailureLog::serving`; py `service=` on `fit_failures`,
   `select_failure_models` and `down_times`): when tools came into the line and

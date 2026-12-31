@@ -27,16 +27,17 @@ use wafertwin_numeric::{PyRandom, py_round};
 use crate::AnalyticsError;
 use crate::logs::{FailureLog, LogAgreement, LogShare, Mark, Step, ToolLog, agreement, chi2_tail};
 use crate::repairs::{RepairFit, fit_repairs};
+use crate::spread::{AtShape, ToolSpread, spread};
 
 /// Half the 95 % quantile of chi-square with one degree of freedom.
 pub(crate) const CHI2_HALF: f64 = 1.920_729_410_347_062;
 /// The shapes searched.
-const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
+pub(crate) const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
 /// Grid steps over restoration 0..=1 before the refinement.
 const R_GRID: usize = 50;
 /// Shuffles of the repair times in [`RepairAge`]'s test.
 const SHUFFLES: u32 = 4_999;
-/// Failures it takes to test whether the tools began as new.
+/// Failures it takes to test whether the tools began as new, or fail alike.
 const LEAST_FAILURES: usize = 8;
 /// Repairs it takes at least.
 const LEAST_REPAIRS: usize = 8;
@@ -154,6 +155,10 @@ pub struct FailureFit {
     /// have tools of the key ([`fit_failures_in`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreement: Option<LogAgreement>,
+    /// Whether the key's tools fail alike, and the shape of a single tool if
+    /// they do not; with 8 failures or more and two tools or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_spread: Option<ToolSpread>,
 }
 
 /// The repairs of one key against the tool's age at the failure (its
@@ -256,6 +261,8 @@ struct Key {
     maintenances: usize,
     /// Per tool.
     stretches: Vec<Vec<Stretch>>,
+    /// The tools, and the log each is in first.
+    names: Vec<(String, usize)>,
     /// Tools in each log.
     logs: BTreeMap<usize, usize>,
 }
@@ -307,6 +314,7 @@ pub fn fit_failures_in(
             k.pms += pms;
             k.maintenances += maintenances;
             k.stretches.push(stretches);
+            k.names.push((tool.id.to_string(), from + *parts.start()));
             for part in parts {
                 *k.logs.entry(from + part).or_default() += 1;
             }
@@ -560,6 +568,20 @@ impl Data<'_> {
         Sums { a, l, d }
     }
 
+    /// The tools apart. A failure in a PM counts as due in the middle of its
+    /// hazard there: 1 - e^-h is h e^(-h / 2) but for h^3 / 24.
+    fn by_tool(&self, k: f64, r: f64) -> AtShape {
+        let mut rest = 0.0;
+        let one = |tool: &Vec<Stretch>| {
+            let s = Data { tools: std::slice::from_ref(tool), ..*self }.sums(k, r);
+            let n = tool.iter().filter(|s| s.failed).count();
+            rest += (n - s.d.len()) as f64 * ln(k) + (k - 1.0) * s.l + s.d.iter().map(|&d| ln(d)).sum::<f64>();
+            (n as f64, s.a + s.d.iter().sum::<f64>() / 2.0)
+        };
+        let tools = self.tools.iter().map(one).collect();
+        (tools, rest)
+    }
+
     /// The best shape at restoration `r` and its log-likelihood.
     fn best_k(&self, r: f64) -> (f64, f64) {
         let (lo, hi) = (ln(SHAPE_RANGE.0), ln(SHAPE_RANGE.1));
@@ -600,6 +622,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         repair_age: None,
         repairs: None,
         agreement: None,
+        tool_spread: None,
     };
     if failures < 2 {
         return out;
@@ -656,6 +679,9 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     out.repair_age = repair_age(&seen);
     out.repairs = fit_repairs(&seen, major_mttr_h);
     out.agreement = agree(k, shape, r, d.theta(&sums), out.repairs.as_ref());
+    if failures >= LEAST_FAILURES {
+        out.tool_spread = spread(&k.names, |shape| d.by_tool(shape, r));
+    }
     out
 }
 
@@ -774,7 +800,7 @@ fn repair_age(seen: &[(f64, f64)]) -> Option<RepairAge> {
 }
 
 /// Index of the largest value (the first of equals; NaN never wins).
-fn argmax(values: impl Iterator<Item = f64>) -> usize {
+pub(crate) fn argmax(values: impl Iterator<Item = f64>) -> usize {
     let mut best = (0, f64::NEG_INFINITY);
     for (i, v) in values.enumerate() {
         if v > best.1 {
@@ -785,7 +811,7 @@ fn argmax(values: impl Iterator<Item = f64>) -> usize {
 }
 
 /// Golden-section search for the maximum of a unimodal `f` on `[lo, hi]`.
-fn golden(mut lo: f64, mut hi: f64, iterations: usize, f: impl Fn(f64) -> f64) -> f64 {
+pub(crate) fn golden(mut lo: f64, mut hi: f64, iterations: usize, f: impl Fn(f64) -> f64) -> f64 {
     const G: f64 = 0.618_033_988_749_894_8;
     let (mut a, mut b) = (hi - G * (hi - lo), lo + G * (hi - lo));
     let (mut fa, mut fb) = (f(a), f(b));
@@ -808,11 +834,16 @@ fn golden(mut lo: f64, mut hi: f64, iterations: usize, f: impl Fn(f64) -> f64) -
 /// The interval's end between `from` (inside) and `limit`: `limit` when it
 /// is inside, else where `inside` turns false, by bisection.
 pub(crate) fn bound(from: f64, limit: f64, inside: impl Fn(f64) -> bool) -> f64 {
+    bound_in(50, from, limit, inside)
+}
+
+/// [`bound`] by `halvings` of the interval.
+pub(crate) fn bound_in(halvings: usize, from: f64, limit: f64, inside: impl Fn(f64) -> bool) -> f64 {
     if inside(limit) {
         return limit;
     }
     let (mut a, mut b) = (from, limit);
-    for _ in 0..50 {
+    for _ in 0..halvings {
         let m = 0.5 * (a + b);
         if inside(m) {
             a = m;

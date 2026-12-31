@@ -40,6 +40,8 @@ mod repairs;
 pub use repairs::{Bound, MajorFit, RepairFit, apply_fit, apply_fit_at};
 mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
+mod spread;
+pub use spread::{FrequentFailer, ToolShare, ToolSpread, frequent_failers};
 mod down_times;
 pub use down_times::{DownTimes, down_times, down_times_in};
 mod select;

@@ -305,6 +305,17 @@ fn several_logs_give_one_fit_per_key() {
     let (ok, _, message) = fit(&[&a, "--service".as_ref(), &wrong]);
     assert!(!ok && message.contains("from_h must be below to_h"), "{message}");
     assert!(years.silent.is_empty(), "{:?}", years.silent);
+    // the tools of a run fail alike; one read as another type stands out there
+    assert!(years.often.is_empty(), "{:?}", years.often);
+    let tools = ["ETCH", "FURNACE", "LITHO", "IMPLANT", "CVD", "CMP", "WET", "METRO"];
+    let of: serde_json::Map<String, serde_json::Value> = tools
+        .iter()
+        .flat_map(|g| (1..=9).map(move |i| (format!("{g}-{i:02}"), json!(if *g == "ETCH" { "LITHO" } else { g }))))
+        .collect();
+    let of = write("key_of.json", &serde_json::Value::Object(of).to_string());
+    let mixed: serde_json::Value = serde_json::from_str(&fit(&[&a, "--key-of".as_ref(), &of]).1).unwrap();
+    let often = mixed["often"].as_array().unwrap();
+    assert!(!often.is_empty() && often.iter().all(|t| t["tool"].as_str().unwrap().starts_with("ETCH")), "{often:?}");
     let (ok, _, message) = fit(&["--then".as_ref(), &b]);
     assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();

@@ -953,6 +953,14 @@ fn logs_of(
     Ok(logs)
 }
 
+/// Tools that fail more often than the others of their key (`fits`: JSON list of `FailureFit`;
+/// `wafertwin_analytics::frequent_failers`), as a JSON list.
+#[pyfunction]
+fn frequent_failers(fits: &str, alpha: f64) -> PyResult<String> {
+    let fits: Vec<wafertwin_analytics::FailureFit> = serde_json::from_str(fits).map_err(|e| err("fits", e))?;
+    Ok(to_json(&wafertwin_analytics::frequent_failers(&fits, alpha)))
+}
+
 /// Tools that may have been taken out of service (`wafertwin_analytics::silent_tools`) in the logs
 /// that `events_`, `more_logs`, `carry_on` and `service` give as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
@@ -2407,6 +2415,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(apply_fit, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
     m.add_function(wrap_pyfunction!(silent_tools, m)?)?;
+    m.add_function(wrap_pyfunction!(frequent_failers, m)?)?;
     m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;

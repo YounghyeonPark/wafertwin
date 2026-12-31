@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use wafertwin_analytics::{
     AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, Service, combined_start_p, down_times,
-    down_times_in, fit_failures_in, fit_failures_with, select_failure_models_in, silent_tools,
+    down_times_in, fit_failures_in, fit_failures_with, frequent_failers, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EventKind, SimEvent};
 use wafertwin_numeric::PyRandom;
@@ -90,7 +90,11 @@ fn two_logs_give_the_fit_of_one_log_with_both_tools() {
     let same = log(&["T-1"], 3.0, 90.0, 5.0, 2);
     let (x, y) =
         (pooled(&[a.clone(), same.clone()], &FitOptions::default()), pooled(&[a.clone(), b], &FitOptions::default()));
-    assert_eq!(x, y);
+    let unnamed = |mut f: FailureFit| {
+        f.tool_spread.iter_mut().flat_map(|s| &mut s.tools).for_each(|t| t.tool.clear());
+        f
+    };
+    assert_eq!(unnamed(x), unnamed(y));
     // the mean repair hours are of all repairs
     let d = down_times_in(&[FailureLog::of(&a), FailureLog::of(&same)], None).unwrap().remove(0);
     let one = down_times(&both, None).unwrap().remove(0);
@@ -586,6 +590,53 @@ fn a_tool_taken_out_shows_by_its_silence() {
     let whole = FailureLog::of(&events(1));
     let log = joined(cut(&events(1), &[5000.0], false));
     assert_eq!(silent_tools(&[log], 0.05), silent_tools(&[whole], 0.05));
+}
+
+#[test]
+fn a_tool_that_fails_often_is_named_and_does_not_hide_the_ageing() {
+    // 10 tools of shape 3, one of them with the scale of `bad`
+    const N: u64 = 100;
+    let run = |bad: f64, seed: u64| {
+        let names: Vec<String> = (1..10).map(|i| format!("T-{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut events = log(&names, 3.0, 300.0, 5.0, 2 * seed);
+        events.extend(log(&["T-0"], 3.0, bad, 5.0, 2 * seed + 1));
+        events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let options = FitOptions::default().with(|o| o.restoration = Some(0.5));
+        let fits = fit_failures_with(&events, None, &options).unwrap();
+        let named: Vec<String> = frequent_failers(&fits, 0.05).into_iter().map(|f| f.share.tool).collect();
+        let s = fits[0].tool_spread.clone().unwrap();
+        assert_eq!(s.tools.iter().map(|t| t.failures).sum::<usize>(), fits[0].failures);
+        let expected: f64 = s.tools.iter().map(|t| t.expected_failures).sum();
+        assert!((expected - fits[0].failures as f64).abs() < 0.06);
+        (fits[0].clone(), s, named)
+    };
+    // the seeds over 8 threads
+    let runs = |bad: f64| {
+        std::thread::scope(|s| {
+            let run = &run;
+            let part = |k: u64| s.spawn(move || (k..N).step_by(8).map(|seed| run(bad, seed)).collect::<Vec<_>>());
+            let parts: Vec<_> = (0..8).map(part).collect();
+            parts.into_iter().flat_map(|p| p.join().unwrap()).collect::<Vec<_>>()
+        })
+    };
+    let holds = |ci: [f64; 2]| ci[0] <= 3.0 && 3.0 <= ci[1];
+    let (mut differ, mut named) = (0, 0);
+    for (_, s, names) in runs(300.0) {
+        differ += u32::from(s.p < 0.05);
+        named += u32::from(!names.is_empty());
+    }
+    println!("alike: {differ} {named}");
+    assert!(differ <= 11 && named <= 11, "{differ} {named}");
+    let (mut found, mut one, mut all) = (0, 0, 0);
+    for (f, s, names) in runs(100.0) {
+        found += u32::from(s.p < 0.05 && names == ["T-0"]);
+        one += u32::from(holds(s.shape_ci95));
+        all += u32::from(holds(f.shape_ci95.unwrap()));
+        assert!(s.shape > f.shape.unwrap() - 0.01);
+    }
+    println!("one bad: found {found}, intervals {one} {all}");
+    assert!(found >= 90 && one >= 88 && all <= 30, "{found} {one} {all}");
 }
 
 #[test]

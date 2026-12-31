@@ -1910,6 +1910,14 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
         analytics.fit_failures(rest, tg, start_ages=[{}, {}])
     with pytest.raises(KeyError, match="no such tool"):
         analytics.fit_failures(rest, tg, start_ages={"NONE-1": 1.0})
+    # a tool among others that fail less often: named, and the shape is that of a single tool
+    mixed = {t: "ALL" if g in ("ETCH", "LITHO") else g for t, g in tg.items()}
+    fit = next(f for f in analytics.fit_failures(events_of["worn"], mixed) if f.key == "ALL")
+    often = analytics.frequent_failers([fit])
+    assert often and all(tg[t.tool] == "ETCH" and t.key == "ALL" and t.times > 1 for t in often)
+    assert fit.tool_spread.p < 0.01 and fit.tool_spread.shape > fit.shape
+    assert sum(t.failures for t in fit.tool_spread.tools) == fit.failures
+    assert not analytics.frequent_failers(fits.values())
     # a tool taken out: its time ends there, and without that it shows by its silence
     left = [e for e in events_of["worn"] if e.tool_id != tool or e.t <= cut]
     plain, served = (

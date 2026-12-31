@@ -1665,6 +1665,17 @@ fn fit(args: &[String]) -> ExitCode {
                 }
             }
         }
+        if let Some(s) = f.tool_spread.as_ref().filter(|s| s.p < run.alpha) {
+            println!(
+                "{:>24} the tools do not fail alike (p {:.4}): rates +/- {:.0} %, shape of a single tool {:.2} [{:.2}, {:.2}]",
+                "",
+                s.p,
+                100.0 * s.spread,
+                s.shape,
+                s.shape_ci95[0],
+                s.shape_ci95[1]
+            );
+        }
         if let Some(r) = &f.repair_age {
             let note =
                 if r.p < run.alpha { "  longer with age: PMs prevent more than the mean repair says" } else { "" };
@@ -1723,6 +1734,27 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if fitted.silent.len() > 10 {
             println!("{:>24} and {} more", "", fitted.silent.len() - 10);
+        }
+    }
+    if !fitted.often.is_empty() {
+        println!(
+            "warning: {} tools fail more often than the others of their key; give them a key of their own (--key-of) \
+             to fit them apart:",
+            fitted.often.len()
+        );
+        for f in fitted.often.iter().take(10) {
+            let t = &f.share;
+            println!(
+                "{:>24} {} failures, {:.1} expected{}, p {:.1e}",
+                t.tool,
+                t.failures,
+                t.expected_failures,
+                t.times.map_or(String::new(), |x| format!(", {x:.1} times the others' rate")),
+                t.p
+            );
+        }
+        if fitted.often.len() > 10 {
+            println!("{:>24} and {} more", "", fitted.often.len() - 10);
         }
     }
     if let Some(p) = out {

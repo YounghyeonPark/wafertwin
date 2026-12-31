@@ -3339,6 +3339,40 @@ Reliability and sensors are part of each equipment type in the fab spec:
   at half-time it named 795 of the 1,115 that were up then: a tool with
   few events is missed.
 
+  Tools of one type that do not fail alike hide the ageing as well: the short
+  lives are those of the bad tools, the long ones those of the good, which looks
+  like failures at random. `FailureFit::tool_spread` gives each tool a failure
+  rate of its own around the common one (gamma distributed) and holds the
+  p-value of "all alike", how far the rates spread, and the shape of a single
+  tool. Apart from that, `wafertwin fit` names the tools that fail more often
+  than the others of their key (`Fitted::often`, Rust and Python
+  `frequent_failers`: the binomial chance of so many of the key's failures,
+  corrected for the number of tools in the whole fab). A year's log, 300 runs,
+  median shapes; "holds" counts the 95 % intervals with the true shape in them:
+
+  | tools, hours between failures, shape | that differ | p < 0.05 | shape (holds) | of a single tool (holds) | bad tools named | runs with another named |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 10, 900 h, 1 | none | 8 | 1.00 (287) | 1.01 (285) | | 13 |
+  | 10, 900 h, 3 | none | 10 | 3.02 (283) | 3.04 (284) | | 20 |
+  | 40, 900 h, 3 | none | 10 | 3.02 (286) | 3.03 (288) | | 18 |
+  | 10, 3,600 h, 3 | none | 7 | 3.10 (281) | 3.26 (279) | | 19 |
+  | 10, 900 h, 1 | one, hazard x 4 | 296 | 0.87 (133) | 1.00 (286) | 300 of 300 | 0 |
+  | 10, 900 h, 3 | one, x 4 | 184 | 2.78 (250) | 2.97 (288) | 278 of 300 | 6 |
+  | 10, 900 h, 3 | one, x 30 | 300 | 2.01 (0) | 2.91 (283) | 300 of 300 | 1 |
+  | 10, 900 h, 3 | two, x 30 | 300 | 1.68 (0) | 2.96 (287) | 600 of 600 | 0 |
+  | 40, 900 h, 3 | two, x 10 | 300 | 2.67 (45) | 2.93 (278) | 600 of 600 | 6 |
+  | 10, 3,600 h, 3 | one, x 30 | 253 | 2.03 (81) | 2.68 (284) | 300 of 300 | 2 |
+  | 10, 900 h, 3 | all, by +/- 50 % | 211 | 2.65 (187) | 2.98 (292) | | |
+
+  At shape 3 a hazard x 30 is a life of a third. On 16 HVLM logs of a year,
+  whose tools of a type are alike, none of 16,624 tools was named and 27 of 1,616
+  keys had p < 0.05 (1.7 %: the test is on the careful side). The shape of a
+  single tool uses the fit's PM restoration. Where that is fitted it suffers
+  from the bad tool, too: one x 30 with a PM each 700 h that takes half the age
+  gives 2.67 (holds 232), with the restoration known (`--restoration 0.5`) 2.87
+  (280). The fit itself and the PM plan stay those of all tools together; a
+  named tool gets its own with `--key-of`.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

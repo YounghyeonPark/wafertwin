@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions,
-    SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_in, fit_failures_in, plan_pm,
-    select_failure_models_in, silent_tools,
+    Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmClock, PmPlan,
+    PmPlanOptions, SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_in, fit_failures_in,
+    frequent_failers, plan_pm, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
 
@@ -113,6 +113,9 @@ pub struct Fitted {
     /// Tools that may have been taken out of service ([`silent_tools`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub silent: Vec<SilentTool>,
+    /// Tools that fail more often than the others of their key ([`frequent_failers`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub often: Vec<FrequentFailer>,
     /// The keys.
     pub keys: Vec<KeyFit>,
 }
@@ -151,6 +154,7 @@ pub fn fit_logs(
     if let Some(k) = run.plan_restorations.keys().find(|k| !fits.iter().any(|f| &f.0.key == *k)) {
         return Err(format!("plan restoration of {k:?}: no such key in the events").into());
     }
+    let often = frequent_failers(fits.iter().map(|f| &f.0), run.alpha);
     let start_p = combined_start_p(fits.iter().map(|f| &f.0));
     let mut down: BTreeMap<String, DownTimes> =
         down_times_in(logs, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
@@ -205,6 +209,7 @@ pub fn fit_logs(
         span_h: logs.iter().map(FailureLog::span_h).sum(),
         start_p,
         silent: silent_tools(logs, run.alpha),
+        often,
         keys,
     })
 }
