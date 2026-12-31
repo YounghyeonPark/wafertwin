@@ -6,7 +6,7 @@ Runs on the engine (crate ``wafertwin-analytics``).
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -258,6 +258,31 @@ class RepairFit(BaseModel):
     """``None`` when one kind of repair explains the hours."""
 
 
+class LogShare(BaseModel):
+    """One log's part in a key's fit."""
+
+    log: int
+    """Which log: 0 is ``events``, then those of ``more_logs`` in order."""
+    tools: int
+    failures: int
+    expected_failures: float
+    """Failures the model fitted to all logs expects in it."""
+    repairs: int
+    mttr_h: float | None
+    """Mean repair hours in it."""
+
+
+class LogAgreement(BaseModel):
+    """Whether the logs fitted together tell the same story."""
+
+    logs: list[LogShare]
+    failures_p: float | None
+    """p-value of "the tools fail alike in all logs" (chi-square of failures
+    against expected ones; ``None`` unless two logs expect at least one)."""
+    repairs_p: float | None
+    """p-value of "repairs take as long in all logs"; with 8 or more repairs."""
+
+
 class FailureFit(BaseModel):
     """A failure model fitted to the tools of one key: Weibull time to failure
     with imperfect PM by virtual age (Kijima type I), by maximum likelihood.
@@ -293,6 +318,8 @@ class FailureFit(BaseModel):
     """Whether repairs take longer the older the tool failed; with 8 or more repairs."""
     repairs: RepairFit | None = None
     """The repair times and the failures that damage the tool; with 8 or more repairs."""
+    agreement: LogAgreement | None = None
+    """Whether the logs agree; with two logs or more that have tools of the key."""
 
 
 def fit_failures(
@@ -303,6 +330,7 @@ def fit_failures(
     restoration: float | None = None,
     restorations: dict[str, float] | None = None,
     major_mttr_h: dict[str, float] | None = None,
+    more_logs: Sequence[Iterable[SimEvent]] = (),
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -314,7 +342,11 @@ def fit_failures(
     known restorations per key, over ``restoration``. ``major_mttr_h``: known
     mean hours of a repair after a failure that damages the tool, per key:
     ``repairs.major`` then has only its probability (0 and an upper bound
-    when the log shows none) and start age fitted.
+    when the log shows none) and start age fitted. ``more_logs``: further
+    logs (other years, other fabs with the same types) fitted together with
+    ``events``, one model per key; a tool belongs to its log and counts as new
+    at its first event there, and ``agreement`` says whether the logs fit one
+    model.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
@@ -328,7 +360,15 @@ def fit_failures(
     major = _major_mttr(major_mttr_h)
     e = engine.get()
     out = engine.call(
-        e.fit_failures, engine.events_js(events), mapping, pm_clock, restoration, known, major, error=KeyError
+        e.fit_failures,
+        engine.events_js(events),
+        mapping,
+        pm_clock,
+        restoration,
+        known,
+        major,
+        [engine.events_js(m) for m in more_logs],
+        error=KeyError,
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
@@ -385,6 +425,7 @@ def select_failure_models(
     criterion: str = "aic",
     restorations: dict[str, float] | None = None,
     major_mttr_h: dict[str, float] | None = None,
+    more_logs: Sequence[Iterable[SimEvent]] = (),
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -392,7 +433,7 @@ def select_failure_models(
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
-    known restoration. ``major_mttr_h`` as for ``fit_failures``.
+    known restoration. ``major_mttr_h`` and ``more_logs`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
@@ -404,7 +445,14 @@ def select_failure_models(
     major = _major_mttr(major_mttr_h)
     e = engine.get()
     out = engine.call(
-        e.select_failure_models, engine.events_js(events), mapping, criterion, known, major, error=KeyError
+        e.select_failure_models,
+        engine.events_js(events),
+        mapping,
+        criterion,
+        known,
+        major,
+        [engine.events_js(m) for m in more_logs],
+        error=KeyError,
     )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
@@ -424,16 +472,22 @@ class DownTimes(BaseModel):
     """Mean hours of a PM."""
 
 
-def down_times(events: Iterable[SimEvent], key_of: dict[str, str] | None = None) -> list[DownTimes]:
-    """Mean repair and PM hours per key, sorted by key (``key_of`` as for
-    ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
+def down_times(
+    events: Iterable[SimEvent],
+    key_of: dict[str, str] | None = None,
+    more_logs: Sequence[Iterable[SimEvent]] = (),
+) -> list[DownTimes]:
+    """Mean repair and PM hours per key, sorted by key (``key_of`` and
+    ``more_logs`` as for ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
     PM lasts from the tool entering state PM to its next state; back-to-back
     PMs count one each, a maintenance after a condition alarm none.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map."""
     mapping = json.dumps(key_of) if key_of else None
     e = engine.get()
-    out = engine.call(e.down_times, engine.events_js(events), mapping, error=KeyError)
+    out = engine.call(
+        e.down_times, engine.events_js(events), mapping, [engine.events_js(m) for m in more_logs], error=KeyError
+    )
     return [DownTimes.model_validate(d) for d in json.loads(out)]
 
 
@@ -511,6 +565,8 @@ __all__ = [
     "FailureFit",
     "GroupKpi",
     "Kpis",
+    "LogAgreement",
+    "LogShare",
     "MajorFit",
     "ModelChoice",
     "PmPlan",

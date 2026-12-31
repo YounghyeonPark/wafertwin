@@ -3147,6 +3147,53 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the true probability in 43 of 48 fits). A wrong H goes straight into the
   cost, so give the hours only where they are known.
 
+  More failures come from more logs. `wafertwin fit` takes several, years or
+  fabs with the same equipment types, and fits one model per key to the tools
+  of all (Rust `FailureLog`, `fit_failures_in`, `fit_logs`; Python
+  `fit_failures(events, more_logs=[...])`, also `select_failure_models` and
+  `down_times`):
+
+  ```bash
+  wafertwin fit 2024.parquet 2025.parquet other-fab.parquet --spec fab.json \
+    --major-mttr-of Planar_FE_77=336 --equipment-out seen.json --equipment-range
+  ```
+
+  A tool belongs to its log: the same id in two logs is two tools, each new
+  at its first event there, so a year that carries on where another ended
+  loses the age its tools had. `--key-of` is given once, or once per log when
+  the fabs name their tools differently. A Parquet or JSONL file is read event
+  by event and only failures, repairs and PMs are kept, so memory no longer
+  grows with the log.
+
+  One model for all is wrong where the logs differ, so each key is tested
+  (`FailureFit::agreement`): the failures of each log against those the common
+  model expects for the ages its tools ran through, and the repair hours of
+  the logs against each other. Where a p-value is below `--alpha` the logs are
+  listed. With 106 keys about five say so by chance: on pooled HVLM logs of
+  one model 6.0 % (failures) and 4.1 % (repairs) did. The first test sees how
+  often tools fail, not another shape at the same number of failures, and the
+  second hardly sees a few long repairs that come for another reason: a log
+  with damage at random and one with damage by wear passed as alike (p 0.27).
+  High p-values do not prove that logs belong together.
+
+  The planar decision again, eight 360-day logs of each kind fitted in twos,
+  in fours and all together, 336 h given, 20 seeds each (single logs: 10):
+
+  | logs together | at random: lots between the ends | past 120 h | fitted values alone: right / wrong way / not clear, both kinds |
+  | --- | --- | --- | --- |
+  | 1 | 973 | 1,660 | 6 / 0 / 10 |
+  | 2 | 904 | 1,428 | 5 / 0 / 3 |
+  | 4 | 645 | 1,093 | 2 / 0 / 2 |
+  | 8 | 494 | 696 | 2 / 0 / 0 |
+
+  With eight logs (207 and 121 major failures) both ends have the sign of the
+  true model for the first time, and 80 seeds settle it: dropping the PMs
+  ships +722 +/- 130 / +515 +/- 137 / +250 +/- 143 lots (low / fitted / high)
+  where damage comes at random, and -301 +/- 220 / -716 +/- 214 /
+  -1,155 +/- 227 where it comes with wear. The answer holds in all cases, for
+  one pool of each kind. Without the repair hours given, eight logs do not do
+  it: the ends still disagree (+658 / -272 and +136 / -937).
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

@@ -1862,6 +1862,17 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     assert analytics.apply_fit(back, known, bound="high").major_failure.probability == none.probability_ci95[1]
     chosen = analytics.select_failure_models(events_of["worn"], tg, major_mttr_h={"ETCH": 20.0})
     assert next(s for s in chosen if s.fit.key == "ETCH").fit.repairs.major.mttr_h == 20.0
+    # the two logs together: one model, which the longer repairs of one do not fit
+    more = {"more_logs": [events_of["worn"]]}
+    both = next(f for f in analytics.fit_failures(events_of["plain"], tg, **more) if f.key == "ETCH")
+    assert both.failures == fits["plain"].failures + fits["worn"].failures
+    assert both.agreement.repairs_p < 0.01 and fits["plain"].agreement is None
+    assert [s.failures for s in both.agreement.logs] == [fits["plain"].failures, fits["worn"].failures]
+    assert sum(s.expected_failures for s in both.agreement.logs) == pytest.approx(both.failures, abs=0.02)
+    chosen = analytics.select_failure_models(events_of["plain"], tg, **more)
+    assert all(s.fit.agreement is not None for s in chosen if s.fit.failures >= 2)
+    down = {d.key: d.repairs for d in analytics.down_times(events_of["plain"], tg, **more)}
+    assert down["ETCH"] == sum(s.repairs for s in both.agreement.logs)
     with pytest.raises(ValueError, match="hours"):
         analytics.fit_failures(events_of["plain"], tg, major_mttr_h={"ETCH": 0.0})
     with pytest.raises(KeyError):

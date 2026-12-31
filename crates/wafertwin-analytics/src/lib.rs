@@ -30,17 +30,20 @@ use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
+mod logs;
+pub use logs::{FailureLog, LogAgreement, LogShare};
 mod reliability;
-pub use reliability::{FailureFit, FitOptions, PmClock, RepairAge, fit_failures, fit_failures_with};
+pub use reliability::{FailureFit, FitOptions, PmClock, RepairAge, fit_failures, fit_failures_in, fit_failures_with};
 mod repairs;
 pub use repairs::{Bound, MajorFit, RepairFit, apply_fit, apply_fit_at};
 mod pm_plan;
 pub use pm_plan::{PmAdvice, PmPlan, PmPlanOptions, plan_pm};
 mod down_times;
-pub use down_times::{DownTimes, down_times};
+pub use down_times::{DownTimes, down_times, down_times_in};
 mod select;
 pub use select::{
-    Criterion, ModelChoice, SelectOptions, SelectedFit, select_failure_models, select_failure_models_with,
+    Criterion, ModelChoice, SelectOptions, SelectedFit, select_failure_models, select_failure_models_in,
+    select_failure_models_with,
 };
 
 /// `f` over `items` on the available cores, results in the items' order.

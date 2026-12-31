@@ -4,8 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use wafertwin_analytics::{Bound, PmAdvice};
-use wafertwin_cli::{FitRun, Format, Options, fit_events, fitted_equipment, read_event_file, run_example};
+use wafertwin_analytics::{Bound, FailureLog, PmAdvice};
+use wafertwin_cli::{
+    FitRun, Format, Options, fit_events, fit_logs, fitted_equipment, read_event_file, read_failure_log, run_example,
+};
 
 /// The mini fab with ETCH failing by wear-out (Weibull 3) and a 1 h PM every
 /// 48 h that restores half its age.
@@ -212,4 +214,49 @@ fn a_log_with_damaged_tools_gives_the_equipment_it_came_from() {
         fit_events(&read_event_file(&out).unwrap(), Some(&map.collect()), &FitRun::default().with(|r| r.plan = false))
             .unwrap();
     assert!(fitted_equipment(&path, &other, 0.05, Bound::Fitted).unwrap_err().to_string().contains("equipment type"));
+}
+
+#[test]
+fn several_logs_give_one_fit_per_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = spec(dir.path());
+    let outs = [(1, Format::Text), (2, Format::Parquet), (3, Format::Parquet)].map(|(seed, format)| {
+        let out = dir.path().join(format!("run-{seed}"));
+        let opts = {
+            let mut v = Options::default();
+            v.horizon_h = 24.0 * 90.0;
+            v.seed = seed;
+            v.format = format;
+            v.sensor_period_min = 1440.0;
+            v.scene_hours = Some(1.0);
+            v
+        };
+        run_example(&spec, &out, &opts).unwrap();
+        out
+    });
+    let logs = outs.clone().map(|out| read_failure_log(&out).unwrap());
+    let run = FitRun::default().with(|r| r.cycles = 500);
+    let single = outs.map(|out| {
+        let events = read_event_file(&out).unwrap();
+        (FailureLog::of(&events), fit_events(&events, None, &run).unwrap())
+    });
+    // read event by event: the same log, the same fit
+    for (log, (of, fit)) in logs.iter().zip(&single) {
+        assert_eq!(log, of);
+        assert_eq!(&fit_logs(std::slice::from_ref(log), None, &run).unwrap(), fit);
+    }
+    let all = fit_logs(&logs, None, &run).unwrap();
+    assert_eq!((all.logs, all.events), (3, single.iter().map(|s| s.1.events).sum()));
+    let width = |k: &wafertwin_cli::KeyFit| k.fit.shape_ci95.map(|[a, b]| b - a).unwrap();
+    for (i, k) in all.keys.iter().enumerate() {
+        let ones: Vec<_> = single.iter().map(|s| &s.1.keys[i]).collect();
+        assert!(ones.iter().all(|o| o.fit.key == k.fit.key && o.fit.agreement.is_none()));
+        assert_eq!(k.fit.failures, ones.iter().map(|o| o.fit.failures).sum::<usize>());
+        assert_eq!(k.down.repairs, ones.iter().map(|o| o.down.repairs).sum::<usize>());
+        if k.fit.key == "ETCH" {
+            assert!(ones.iter().all(|o| width(k) < width(o)), "{k:?}");
+            assert!(k.fit.shape_ci95.unwrap()[0] <= 3.0 && 3.0 <= k.fit.shape_ci95.unwrap()[1], "{k:?}");
+            assert_eq!(k.fit.agreement.as_ref().unwrap().logs.len(), 3);
+        }
+    }
 }

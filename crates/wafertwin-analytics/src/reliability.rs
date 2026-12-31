@@ -15,14 +15,15 @@
 //! form without such failures), `k` and `r` are searched. The 95 %
 //! intervals are profile-likelihood ones.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use wafertwin_core::{EventKind, Name, SimEvent};
+use wafertwin_core::SimEvent;
 use wafertwin_numeric::math::{erfc, exp, expm1, ln, pow};
 use wafertwin_numeric::{PyRandom, py_round};
 
 use crate::AnalyticsError;
+use crate::logs::{FailureLog, LogAgreement, LogShare, Mark, ToolLog, agreement};
 use crate::repairs::{RepairFit, fit_repairs};
 
 /// Half the 95 % quantile of chi-square with one degree of freedom.
@@ -133,6 +134,10 @@ pub struct FailureFit {
     /// with 8 or more repairs.
     #[serde(default)]
     pub repairs: Option<RepairFit>,
+    /// Whether the logs fitted together agree; with two logs or more that
+    /// have tools of the key ([`fit_failures_in`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement: Option<LogAgreement>,
 }
 
 /// The repairs of one key against the tool's age at the failure (its
@@ -194,10 +199,12 @@ enum Clock {
 
 #[derive(Default)]
 struct Key {
-    tools: usize,
     pms: usize,
     maintenances: usize,
+    /// Per tool.
     stretches: Vec<Vec<Stretch>>,
+    /// The log of each tool, ascending.
+    logs: Vec<usize>,
 }
 
 /// Fits a failure model per key: `key_of` maps tool id -> key (e.g. its
@@ -218,106 +225,31 @@ pub fn fit_failures_with(
     key_of: Option<&BTreeMap<String, String>>,
     options: &FitOptions,
 ) -> Result<Vec<FailureFit>, AnalyticsError> {
+    fit_failures_in(&[FailureLog::of(events)], key_of, options)
+}
+
+/// One model per key fitted to the tools of all `logs` (several years, or
+/// several fabs with the same equipment types). A log without tools of a key
+/// adds nothing to it. With two logs or more
+/// [`FailureFit::agreement`] says whether they fit one model. A tool is taken
+/// as new at its first event in each log, so a year that carries on where
+/// another ended loses the age its tools had.
+pub fn fit_failures_in(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    options: &FitOptions,
+) -> Result<Vec<FailureFit>, AnalyticsError> {
     let runs = options.pm_clock == PmClock::Runs;
-    // hours of a PM (back to back) since `since` up to `t` that age the tool
-    let during = |since: f64, t: f64| if runs { (t - since) / 60.0 } else { 0.0 };
-    let map = key_of.filter(|m| !m.is_empty());
-    let horizon = events.iter().map(|e| e.t).reduce(f64::max).unwrap_or(0.0);
-    let mut order: Vec<Name> = Vec::new();
-    let mut tools: HashMap<Name, (Clock, Vec<Stretch>, bool, usize, usize)> = HashMap::new();
-    for e in events {
-        let Some(id) = &e.tool_id else { continue };
-        let entry = tools.entry(id.clone()).or_insert_with(|| {
-            order.push(id.clone());
-            (Clock::Running { since: e.t, restored: 0 }, Vec::new(), false, 0, 0)
-        });
-        let (clock, stretches, renewing_next, pms, maintenances) = entry;
-        match e.kind {
-            EventKind::Failure => match *clock {
-                Clock::Running { since, restored } => {
-                    stretches.push(Stretch {
-                        repair_h: None,
-                        hours: (e.t - since) / 60.0,
-                        failed: true,
-                        restored,
-                        pm_h: 0.0,
-                    });
-                    *clock = Clock::Down { since: e.t };
-                }
-                // a failure due during a PM that does not restore shows at
-                // its end; its clock ran through the PM, it was due in it
-                Clock::Pm { since, hours, restored, .. } => {
-                    let pm_h = (e.t - since) / 60.0;
-                    stretches.push(Stretch { repair_h: None, hours: hours + pm_h, failed: true, restored, pm_h });
-                    *clock = Clock::Down { since: e.t };
-                }
-                Clock::Down { .. } => {}
-            },
-            EventKind::Repair => {
-                if let Clock::Down { since } = *clock {
-                    stretches.last_mut().expect("it failed").repair_h = Some((e.t - since) / 60.0);
-                    *clock = Clock::Running { since: e.t, restored: 0 };
-                }
-            }
-            EventKind::PredictiveMaintenance => *renewing_next = true,
-            EventKind::ToolState => {
-                let pm = e.state.as_deref() == Some("PM");
-                match *clock {
-                    Clock::Running { since, restored } if pm => {
-                        let renewing = std::mem::take(renewing_next);
-                        *clock = Clock::Pm { since: e.t, hours: (e.t - since) / 60.0, restored, pms: 1, renewing };
-                    }
-                    // the next PM due starts as one ends
-                    Clock::Pm { ref mut pms, ref mut renewing, .. } if pm => {
-                        *pms += 1;
-                        *renewing |= std::mem::take(renewing_next);
-                    }
-                    Clock::Pm { since, hours, restored, pms: n, renewing } if e.state.as_deref() != Some("DOWN") => {
-                        let hours = hours + during(since, e.t);
-                        stretches.push(Stretch { repair_h: None, hours, failed: false, restored, pm_h: 0.0 });
-                        if renewing {
-                            *maintenances += 1;
-                            *pms += n as usize - 1;
-                        } else {
-                            *pms += n as usize;
-                        }
-                        *clock = Clock::Running { since: e.t, restored: if renewing { 0 } else { n } };
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-    }
     let mut keys: BTreeMap<String, Key> = BTreeMap::new();
-    for id in order {
-        let (clock, mut stretches, _, pms, maintenances) = tools.remove(&id).expect("listed");
-        match clock {
-            Clock::Running { since, restored } => {
-                stretches.push(Stretch {
-                    repair_h: None,
-                    hours: (horizon - since) / 60.0,
-                    failed: false,
-                    restored,
-                    pm_h: 0.0,
-                });
-            }
-            Clock::Pm { since, hours, restored, .. } => {
-                let hours = hours + during(since, horizon);
-                stretches.push(Stretch { repair_h: None, hours, failed: false, restored, pm_h: 0.0 });
-            }
-            Clock::Down { .. } => {}
+    for (i, log) in logs.iter().enumerate() {
+        for tool in &log.tools {
+            let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
+            let (stretches, pms, maintenances) = stretches(tool, log.end(), runs);
+            k.pms += pms;
+            k.maintenances += maintenances;
+            k.stretches.push(stretches);
+            k.logs.push(i);
         }
-        let tid: &str = &id;
-        let key = match map {
-            Some(m) => m.get(tid).cloned().ok_or_else(|| AnalyticsError::UnknownTool(tid.into()))?,
-            None => tid.rsplit_once('-').map_or(tid, |(g, _)| g).to_string(),
-        };
-        let k = keys.entry(key).or_default();
-        k.tools += 1;
-        k.pms += pms;
-        k.maintenances += maintenances;
-        k.stretches.push(stretches);
     }
     if let Some(key) = options.restorations.keys().chain(options.major_mttr_h.keys()).find(|k| !keys.contains_key(*k)) {
         return Err(AnalyticsError::UnknownKey(key.clone()));
@@ -330,6 +262,71 @@ pub fn fit_failures_with(
         let major = options.major_mttr_h.get(key).copied().filter(|&h| h > 0.0 && h.is_finite());
         fit(key.clone(), k, fixed, major)
     }))
+}
+
+/// A tool's stretches up to the log's end (minute `horizon`), its PMs and its
+/// maintenances after condition alarms; `runs`: the clock runs through PMs.
+fn stretches(tool: &ToolLog, horizon: f64, runs: bool) -> (Vec<Stretch>, usize, usize) {
+    // hours of a PM (back to back) since `since` up to `t` that age the tool
+    let during = |since: f64, t: f64| if runs { (t - since) / 60.0 } else { 0.0 };
+    let mut clock = Clock::Running { since: tool.since, restored: 0 };
+    let mut stretches: Vec<Stretch> = Vec::new();
+    let (mut renewing_next, mut pms, mut maintenances) = (false, 0, 0);
+    for &(t, mark) in &tool.marks {
+        match (mark, &mut clock) {
+            (Mark::Failure, &mut Clock::Running { since, restored }) => {
+                let hours = (t - since) / 60.0;
+                stretches.push(Stretch { repair_h: None, hours, failed: true, restored, pm_h: 0.0 });
+                clock = Clock::Down { since: t };
+            }
+            // a failure due during a PM that does not restore shows at
+            // its end; its clock ran through the PM, it was due in it
+            (Mark::Failure, &mut Clock::Pm { since, hours, restored, .. }) => {
+                let pm_h = (t - since) / 60.0;
+                stretches.push(Stretch { repair_h: None, hours: hours + pm_h, failed: true, restored, pm_h });
+                clock = Clock::Down { since: t };
+            }
+            (Mark::Repair, &mut Clock::Down { since }) => {
+                stretches.last_mut().expect("it failed").repair_h = Some((t - since) / 60.0);
+                clock = Clock::Running { since: t, restored: 0 };
+            }
+            (Mark::Predictive, _) => renewing_next = true,
+            (Mark::Pm, &mut Clock::Running { since, restored }) => {
+                let renewing = std::mem::take(&mut renewing_next);
+                clock = Clock::Pm { since: t, hours: (t - since) / 60.0, restored, pms: 1, renewing };
+            }
+            // the next PM due starts as one ends
+            (Mark::Pm, Clock::Pm { pms, renewing, .. }) => {
+                *pms += 1;
+                *renewing |= std::mem::take(&mut renewing_next);
+            }
+            (Mark::Other, &mut Clock::Pm { since, hours, restored, pms: n, renewing }) => {
+                let hours = hours + during(since, t);
+                stretches.push(Stretch { repair_h: None, hours, failed: false, restored, pm_h: 0.0 });
+                if renewing {
+                    maintenances += 1;
+                    pms += n as usize - 1;
+                } else {
+                    pms += n as usize;
+                }
+                clock = Clock::Running { since: t, restored: if renewing { 0 } else { n } };
+            }
+            _ => {}
+        }
+    }
+    let last = match clock {
+        Clock::Running { since, restored } => Some(((horizon - since) / 60.0, restored)),
+        Clock::Pm { since, hours, restored, .. } => Some((hours + during(since, horizon), restored)),
+        Clock::Down { .. } => None,
+    };
+    stretches.extend(last.map(|(hours, restored)| Stretch {
+        repair_h: None,
+        hours,
+        failed: false,
+        restored,
+        pm_h: 0.0,
+    }));
+    (stretches, pms, maintenances)
 }
 
 /// The data of one key, for the likelihood.
@@ -449,7 +446,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     let exposure_h = k.stretches.iter().flatten().map(|s| s.hours).sum::<f64>();
     let mut out = FailureFit {
         key,
-        tools: k.tools,
+        tools: k.stretches.len(),
         failures,
         failures_in_pm: k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count(),
         pms: k.pms,
@@ -464,6 +461,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         ageing_p: None,
         repair_age: None,
         repairs: None,
+        agreement: None,
     };
     if failures < 2 {
         return out;
@@ -518,7 +516,37 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     seen.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.repair_age = repair_age(&seen);
     out.repairs = fit_repairs(&seen, major_mttr_h);
+    out.agreement = agree(k, shape, r, d.theta(&sums));
     out
+}
+
+/// The logs of a key against its fit (`theta` = scale^-shape); `None` with
+/// fewer than two.
+fn agree(k: &Key, shape: f64, r: f64, theta: f64) -> Option<LogAgreement> {
+    let (mut shares, mut repairs) = (Vec::new(), Vec::new());
+    let mut at = 0;
+    for logs in k.logs.chunk_by(|a, b| a == b) {
+        let tools = &k.stretches[at..at + logs.len()];
+        at += logs.len();
+        let failed = || tools.iter().flatten().filter(|s| s.failed);
+        let (failures, in_pm) = (failed().count(), failed().filter(|s| s.pm_h > 0.0).count());
+        let sums = Data { tools, failures: (failures - in_pm) as f64, in_pm }.sums(shape, r);
+        // the hazard run through; for a failure in a PM its mean up to it. Over
+        // all logs this sums to the failures seen, as the fitted scale makes it
+        let within = |d: &f64| 1.0 - theta * d / expm1(theta * d);
+        let expected = theta * sums.a + sums.d.iter().map(within).sum::<f64>();
+        let hours: Vec<f64> = failed().filter_map(|s| s.repair_h).collect();
+        shares.push(LogShare {
+            log: logs[0],
+            tools: tools.len(),
+            failures,
+            expected_failures: py_round(expected, 2),
+            repairs: hours.len(),
+            mttr_h: (!hours.is_empty()).then(|| py_round(hours.iter().sum::<f64>() / hours.len() as f64, 3)),
+        });
+        repairs.push(hours);
+    }
+    (shares.len() >= 2).then(|| agreement(shares, &repairs))
 }
 
 /// The age at the end of each stretch, a PM taking the share `r` off it.

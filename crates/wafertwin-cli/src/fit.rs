@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use wafertwin_analytics::{
-    Bound, Criterion, DownTimes, FailureFit, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions, SelectOptions,
-    apply_fit_at, down_times, fit_failures_with, plan_pm, select_failure_models_with,
+    Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions,
+    SelectOptions, apply_fit_at, down_times_in, fit_failures_in, plan_pm, select_failure_models_in,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
 
@@ -21,7 +21,7 @@ pub struct FitRun {
     /// hours per key; with `select` only those per key count).
     pub fit: FitOptions,
     /// Choose the PM clock and restoration per key by AIC or BIC (`criterion`)
-    /// ([`select_failure_models_with`]) instead of `fit`'s.
+    /// ([`select_failure_models_in`]) instead of `fit`'s.
     pub select: bool,
     /// The criterion `select` chooses by (default AIC).
     pub criterion: Criterion,
@@ -99,9 +99,11 @@ pub struct KeyFit {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Fitted {
-    /// Events read.
+    /// Logs read.
+    pub logs: usize,
+    /// Events read, in all logs.
     pub events: usize,
-    /// Hours from the first to the last event.
+    /// Hours from the first to the last event, summed over the logs.
     pub span_h: f64,
     /// The keys.
     pub keys: Vec<KeyFit>,
@@ -115,6 +117,17 @@ pub fn fit_events(
     key_of: Option<&BTreeMap<String, String>>,
     run: &FitRun,
 ) -> Result<Fitted, BoxError> {
+    fit_logs(&[FailureLog::of(events)], key_of, run)
+}
+
+/// [`fit_events`] on several logs together ([`read_failure_log`]): several
+/// years, or several fabs with the same equipment types. Each key gets one
+/// model and one plan; `FailureFit::agreement` says whether its logs agree.
+pub fn fit_logs(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    run: &FitRun,
+) -> Result<Fitted, BoxError> {
     type Fit = (FailureFit, Option<ModelChoice>, Vec<ModelChoice>);
     let fits: Vec<Fit> = if run.select {
         let o = SelectOptions::default().with(|o| {
@@ -122,18 +135,15 @@ pub fn fit_events(
             o.restorations = run.fit.restorations.clone();
             o.major_mttr_h = run.fit.major_mttr_h.clone();
         });
-        select_failure_models_with(events, key_of, &o)?
-            .into_iter()
-            .map(|s| (s.fit, Some(s.chosen), s.candidates))
-            .collect()
+        select_failure_models_in(logs, key_of, &o)?.into_iter().map(|s| (s.fit, Some(s.chosen), s.candidates)).collect()
     } else {
-        fit_failures_with(events, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
+        fit_failures_in(logs, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
     };
     if let Some(k) = run.plan_restorations.keys().find(|k| !fits.iter().any(|f| &f.0.key == *k)) {
         return Err(format!("plan restoration of {k:?}: no such key in the events").into());
     }
     let mut down: BTreeMap<String, DownTimes> =
-        down_times(events, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
+        down_times_in(logs, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
     let pairs: Vec<(Fit, DownTimes)> = fits
         .into_iter()
         .map(|f| {
@@ -179,9 +189,12 @@ pub fn fit_events(
             .collect();
         handles.into_iter().flat_map(|h| h.join().expect("worker panicked")).collect()
     });
-    let (lo, hi) = events.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), e| (a.min(e.t), b.max(e.t)));
-    let span_h = if events.is_empty() { 0.0 } else { (hi - lo) / 60.0 };
-    Ok(Fitted { events: events.len(), span_h, keys })
+    Ok(Fitted {
+        logs: logs.len(),
+        events: logs.iter().map(FailureLog::events).sum(),
+        span_h: logs.iter().map(FailureLog::span_h).sum(),
+        keys,
+    })
 }
 
 /// The equipment types of the fab spec `spec` that `fitted` has a key for
@@ -211,17 +224,38 @@ pub fn fitted_equipment(
 /// The events of `path`: a `.parquet` file, a JSONL file, or a run's
 /// output folder (its `events.parquet`, else `events.jsonl`).
 pub fn read_event_file(path: &Path) -> Result<Vec<SimEvent>, BoxError> {
-    let file: PathBuf = if path.is_dir() {
-        let parquet = path.join("events.parquet");
-        if parquet.exists() { parquet } else { path.join("events.jsonl") }
-    } else {
-        path.to_path_buf()
-    };
+    let file = event_file(path);
     if file.extension().is_some_and(|x| x == "parquet") {
         return Ok(wafertwin_parquet::read_events(&file)?);
     }
     let events = wafertwin_core::read_jsonl(&file)?.collect::<Result<Vec<_>, _>>()?;
     Ok(events)
+}
+
+/// What the failure fits read of the events of `path` (as
+/// [`read_event_file`]), without holding them all in memory.
+pub fn read_failure_log(path: &Path) -> Result<FailureLog, BoxError> {
+    let file = event_file(path);
+    let mut log = FailureLog::default();
+    if file.extension().is_some_and(|x| x == "parquet") {
+        wafertwin_parquet::for_each_event(&file, |e| {
+            log.push(&e);
+            Ok::<_, wafertwin_parquet::Error>(())
+        })?;
+    } else {
+        for e in wafertwin_core::read_jsonl(&file)? {
+            log.push(&e?);
+        }
+    }
+    Ok(log)
+}
+
+fn event_file(path: &Path) -> PathBuf {
+    if !path.is_dir() {
+        return path.to_path_buf();
+    }
+    let parquet = path.join("events.parquet");
+    if parquet.exists() { parquet } else { path.join("events.jsonl") }
 }
 
 /// `stops` or `runs`.

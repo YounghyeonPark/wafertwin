@@ -1115,7 +1115,19 @@ for the rest.
    bound, `MajorFit::at` = the probability's end at H (tests `repairs.rs`
    a_known_repair_time_*, a_log_without_damage_*, `fit.rs`). HVLM, same 24
    logs, H 336: 0 hold, 6 depend, 18 unsettled; fitted alone 7 right, 0
-   wrong; range a third narrower. HVLM studies
+   wrong; range a third narrower. Several logs done 2026-12-31 (no schema
+   change): analytics logs.rs `FailureLog` (push per event, keeps `Mark`s per
+   tool, own `keyed` map), `fit_failures_in` / `select_failure_models_in` /
+   `down_times_in` (`&[FailureLog]`; the old functions call them with one log),
+   `FailureFit.agreement` (`LogAgreement` logs `LogShare`, failures_p =
+   chi-square observed vs expected hazard over logs expecting >= 1, repairs_p =
+   shuffles; skipped in JSON with one log); cli `fit_logs`,
+   `read_failure_log` (streams), `Fitted.logs`, `fit EVENTS...`, `--key-of`
+   once or per log; py `more_logs=` (tests analytics `logs.rs`, cli `fit.rs`
+   several_logs_*). HVLM 360-day logs, H 336, lots between the ends at
+   1/2/4/8 logs: random 973/904/645/494, wear 1,660/1,428/1,093/696; 8 logs,
+   80 seeds: holds both (random high +250 +/- 143, wear low -301 +/- 220);
+   without H 8 logs do not settle. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

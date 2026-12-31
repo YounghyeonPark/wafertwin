@@ -32,7 +32,7 @@ use wafertwin_core::SimEvent;
 use wafertwin_numeric::math::ln;
 use wafertwin_numeric::py_round;
 
-use crate::{AnalyticsError, FailureFit, FitOptions, PmClock, fit_failures_with};
+use crate::{AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, fit_failures_in};
 
 /// One candidate reading of a key's PMs and how well it fits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +135,16 @@ pub fn select_failure_models_with(
     key_of: Option<&BTreeMap<String, String>>,
     options: &SelectOptions,
 ) -> Result<Vec<SelectedFit>, AnalyticsError> {
+    select_failure_models_in(&[FailureLog::of(events)], key_of, options)
+}
+
+/// [`select_failure_models_with`] on the tools of several logs, as
+/// [`fit_failures_in`].
+pub fn select_failure_models_in(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    options: &SelectOptions,
+) -> Result<Vec<SelectedFit>, AnalyticsError> {
     let criterion = options.criterion;
     let known: BTreeMap<String, f64> =
         options.restorations.iter().map(|(k, &r)| (k.clone(), r.clamp(0.0, 1.0))).collect();
@@ -148,7 +158,7 @@ pub fn select_failure_models_with(
                 o.major_mttr_h.clone_from(&options.major_mttr_h);
                 o.restorations = if r.is_some() { known.clone() } else { BTreeMap::new() };
             });
-            fit_failures_with(events, key_of, &o)
+            fit_failures_in(logs, key_of, &o)
         })
         .collect::<Result<_, _>>()?;
     let keys = fits[0].len();

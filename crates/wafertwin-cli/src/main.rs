@@ -32,7 +32,7 @@
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! `wafertwin fit EVENTS... [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
@@ -375,7 +375,7 @@ at the end, with the differences from the line as given (paired by seed,
 --equipment, over it) and says per line whether it ships more, and is
 quicker, in every case.
 
-       wafertwin fit EVENTS [--key-of MAP.json] [--select [--criterion aic|bic] | --pm-clock stops|runs]
+       wafertwin fit EVENTS... [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
@@ -406,7 +406,12 @@ failures that damage the tool: probability, repair hours and the age they
 start at (0: at any age). --major-mttr-of KEY=H (repeatable) gives the mean
 hours of such a repair where they are known: only the probability and the
 start age are fitted then, and a log without any still says how frequent they
-can be at most. --out writes the fits and plans as JSON;
+can be at most. Several EVENTS (years, or fabs with the same types) are fitted
+together, one model per key: a tool belongs to its log and counts as new at
+its first event there. For each key it tests whether the logs fit one model,
+by the failures each had against those expected and by their repair hours, and
+lists them where they do not (p below --alpha; expect that share of the keys
+by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
 --equipment-out writes the equipment types of SPEC failing and repaired as
 fitted (keys = type ids), for the option --equipment of the other commands.
 --equipment-range writes EQUIPMENT.low.json and EQUIPMENT.high.json too, with
@@ -1363,7 +1368,7 @@ fn load_curve(args: &[String]) -> ExitCode {
 /// `wafertwin fit`: failure models and PM plans from an event file.
 fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
-    let (mut events, mut key_of, mut out) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    let (mut events, mut key_of, mut out) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), None::<PathBuf>);
     let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
     let (mut criterion, mut range) = (false, false);
     let mut it = args.iter();
@@ -1376,7 +1381,7 @@ fn fit(args: &[String]) -> ExitCode {
             };
             let hours = |h: f64| if h >= 0.0 { Ok(h) } else { Err(format!("{a}: {h} is negative")) };
             match a.as_str() {
-                "--key-of" => key_of = Some(PathBuf::from(v()?)),
+                "--key-of" => key_of.push(PathBuf::from(v()?)),
                 "--pm-clock" => {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
                 }
@@ -1427,9 +1432,14 @@ fn fit(args: &[String]) -> ExitCode {
                 "--equipment-out" => equipment_out = Some(PathBuf::from(v()?)),
                 "-h" | "--help" => return Err(String::new()),
                 s if s.starts_with('-') => return Err(format!("unknown option {s}")),
-                s if events.is_none() => events = Some(PathBuf::from(s)),
-                s => return Err(format!("unexpected argument {s:?}")),
+                s => events.push(PathBuf::from(s)),
             }
+        }
+        if events.is_empty() {
+            return Err("missing EVENTS".into());
+        }
+        if key_of.len() > 1 && key_of.len() != events.len() {
+            return Err(format!("--key-of: {} maps for {} logs (one, or one per log)", key_of.len(), events.len()));
         }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
@@ -1445,24 +1455,31 @@ fn fit(args: &[String]) -> ExitCode {
         }
         Ok(())
     })();
-    let path = match parsed.and_then(|()| events.ok_or_else(|| "missing EVENTS".to_string())) {
-        Ok(p) => p,
+    match parsed {
+        Ok(()) => {}
         Err(e) if e.is_empty() => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         Err(e) => return usage_error(&e),
-    };
+    }
     let result = (|| -> Result<wafertwin_cli::Fitted, Box<dyn std::error::Error + Send + Sync>> {
-        let map: Option<std::collections::BTreeMap<String, String>> = match &key_of {
-            Some(p) => {
+        let maps = key_of
+            .iter()
+            .map(|p| {
                 let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
-                Some(serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?)
-            }
-            None => None,
-        };
-        let events = wafertwin_cli::read_event_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        wafertwin_cli::fit_events(&events, map.as_ref(), &run)
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
+            })
+            .collect::<Result<Vec<std::collections::BTreeMap<String, String>>, String>>()?;
+        let mut logs = Vec::with_capacity(events.len());
+        for (i, path) in events.iter().enumerate() {
+            let log = wafertwin_cli::read_failure_log(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            logs.push(match maps.get(if maps.len() == 1 { 0 } else { i }) {
+                Some(m) => log.keyed(m.clone()),
+                None => log,
+            });
+        }
+        wafertwin_cli::fit_logs(&logs, None, &run)
     })();
     let fitted = match result {
         Ok(f) => f,
@@ -1471,7 +1488,8 @@ fn fit(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    println!("{} events over {:.1} h", fitted.events, fitted.span_h);
+    let of = if fitted.logs > 1 { format!(" in {} logs", fitted.logs) } else { String::new() };
+    println!("{} events over {:.1} h{of}", fitted.events, fitted.span_h);
     let f2 = |x: Option<f64>, d: usize| x.map_or("-".into(), |x| format!("{x:.d$}"));
     let ci = |c: Option<[f64; 2]>| c.map_or(String::new(), |[a, b]| format!(" [{a:.2}, {b:.2}]"));
     for k in &fitted.keys {
@@ -1520,6 +1538,31 @@ fn fit(args: &[String]) -> ExitCode {
             d.pms,
             f2(d.pm_h, 2)
         );
+        if let Some(a) = &f.agreement {
+            let differ = |p: Option<f64>| p.is_some_and(|p| p < run.alpha);
+            let p = |p: Option<f64>| p.map_or("-".into(), |p| format!("{p:.4}"));
+            println!(
+                "{:>24} {} logs, are they alike: failures p {}, repair hours p {}{}",
+                "",
+                a.logs.len(),
+                p(a.failures_p),
+                p(a.repairs_p),
+                if differ(a.failures_p) || differ(a.repairs_p) { "  they differ: fit them apart" } else { "" }
+            );
+            if differ(a.failures_p) || differ(a.repairs_p) {
+                for l in &a.logs {
+                    println!(
+                        "{:>28} {}: {} failures, {:.1} expected, {} repairs {} h",
+                        "",
+                        events[l.log].display(),
+                        l.failures,
+                        l.expected_failures,
+                        l.repairs,
+                        f2(l.mttr_h, 2)
+                    );
+                }
+            }
+        }
         if let Some(r) = &f.repair_age {
             let note =
                 if r.p < run.alpha { "  longer with age: PMs prevent more than the mean repair says" } else { "" };
