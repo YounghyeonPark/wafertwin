@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use wafertwin_analytics::{
-    AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, down_times, down_times_in,
-    fit_failures_in, fit_failures_with, select_failure_models_in,
+    AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, combined_start_p, down_times,
+    down_times_in, fit_failures_in, fit_failures_with, select_failure_models_in,
 };
 use wafertwin_core::{EventKind, SimEvent};
 use wafertwin_numeric::PyRandom;
@@ -386,6 +386,19 @@ fn a_tool_in_use_starts_at_its_age_or_after_its_first_repair() {
 }
 
 #[test]
+fn a_tool_down_where_the_log_begins_is_new_after_its_repair() {
+    let mut events = vec![ev("T-1", 0.0, EventKind::ToolState, Some("DOWN"))];
+    for (k, t) in [30.0, 71.0, 107.0].into_iter().enumerate() {
+        events.push(ev("T-1", t, EventKind::Repair, None));
+        events.push(ev("T-1", t + 40.0 - 5.0 * k as f64, EventKind::Failure, None));
+    }
+    for log in [FailureLog::of(&events), FailureLog::of(&events).in_use()] {
+        let f = fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+        assert_eq!((f.failures, f.failures_left_out, f.exposure_h), (3, 0, 40.0 + 35.0 + 30.0));
+    }
+}
+
+#[test]
 fn a_pm_known_to_restore_all_ends_an_unknown_age() {
     let state = |t: f64, s| ev("T-1", t, EventKind::ToolState, Some(s));
     let (fail, repair) = (|t| ev("T-1", t, EventKind::Failure, None), |t| ev("T-1", t, EventKind::Repair, None));
@@ -468,16 +481,39 @@ fn a_log_of_tools_in_use_is_biased_when_they_are_taken_as_new() {
         events.push(ev("T-0", 8640.0, EventKind::Alarm, None));
         events.sort_by(|a, b| a.t.total_cmp(&b.t));
         let log = FailureLog::of(&events);
-        [log.clone(), log.clone().aged(ages), log.in_use()].map(|log| {
-            let f = fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
-            let [a, b] = f.shape_ci95.unwrap();
-            u32::from(a < 3.0 && 3.0 < b)
-        })
+        let fits = [log.clone(), log.clone().aged(ages), log.in_use()]
+            .map(|log| fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0));
+        // taken as new, they do not look it
+        assert!(fits[0].start_p.unwrap() < 0.01 && fits[1].start_p.is_none() && fits[2].start_p.is_none());
+        fits.map(|f| f.shape_ci95.unwrap()).map(|[a, b]| u32::from(a < 3.0 && 3.0 < b))
     };
     // how often the 95 % interval holds the shape
     let hits = (0..40).map(run).fold([0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
     println!("{hits:?}");
     assert!(hits[0] <= 4 && hits[1] >= 34 && hits[2] >= 34, "{hits:?}");
+}
+
+#[test]
+fn new_tools_look_new_and_keys_are_tested_together() {
+    // 4 keys a fab, 60 fabs: the test of a key and of a fab, each to say 5 % of them wrongly
+    let run = |fab: u64| {
+        let names = ["A-1", "A-2", "B-1", "B-2", "C-1", "C-2", "D-1", "D-2"];
+        let events = log(&names, 3.0, 100.0, 5.0, fab);
+        let fits = fit_failures_with(&events, None, &FitOptions::default()).unwrap();
+        let p: Vec<f64> = fits.iter().filter_map(|f| f.start_p).collect();
+        let all = combined_start_p(&fits).unwrap();
+        assert!(all <= 1.0 && combined_start_p(&fits[..1]).is_none_or(|q| (q - p[0]).abs() < 1e-5));
+        (p.len(), p.iter().filter(|&&p| p < 0.05).count(), usize::from(all < 0.05))
+    };
+    let sums = std::thread::scope(|s| {
+        let parts: Vec<_> =
+            (0..6).map(|k| s.spawn(move || (0..10).map(|i| run(10 * k + i)).collect::<Vec<_>>())).collect();
+        let all: Vec<_> = parts.into_iter().flat_map(|h| h.join().unwrap()).collect();
+        all.iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
+    });
+    println!("{sums:?}");
+    assert!(sums.0 > 200 && sums.1 <= 20 && sums.2 <= 7, "{sums:?}");
+    assert!(combined_start_p(&[]).is_none());
 }
 
 /// `n` failures (Weibull 3 of `scale` hours), of which those past `from` hours of age damage the tool with

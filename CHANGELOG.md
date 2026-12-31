@@ -354,6 +354,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit` warns when tools taken as new look in use before the log
+  begins (Rust `FailureFit::start_p`, `combined_start_p`, `Fitted::start_p`; py
+  `FailureFit.start_p`, `combined_start_p`). HVLM: none of 16 logs of new tools,
+  all 16 of tools in use (README).
+- Fixed: the first repair of a tool that a log shows down from its start was
+  ignored, and the tool aged through it. It is new after that repair.
 - `wafertwin fit --start-ages AGES.json` and `--in-use` (Rust
   `FailureLog::aged`, `FailureLog::in_use`, `FailureLog::has`; py `start_ages=`,
   `in_use=` on `fit_failures` and `select_failure_models`): the ages of tools that

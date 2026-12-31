@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions,
-    SelectOptions, apply_fit_at, down_times_in, fit_failures_in, plan_pm, select_failure_models_in,
+    SelectOptions, apply_fit_at, combined_start_p, down_times_in, fit_failures_in, plan_pm, select_failure_models_in,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
 
@@ -105,6 +105,10 @@ pub struct Fitted {
     pub events: usize,
     /// Hours from the first to the last event, summed over the logs.
     pub span_h: f64,
+    /// p-value of "the tools were new where the logs begin", all keys together
+    /// ([`combined_start_p`]); `None` when no tool was taken as new.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_p: Option<f64>,
     /// The keys.
     pub keys: Vec<KeyFit>,
 }
@@ -143,6 +147,7 @@ pub fn fit_logs(
     if let Some(k) = run.plan_restorations.keys().find(|k| !fits.iter().any(|f| &f.0.key == *k)) {
         return Err(format!("plan restoration of {k:?}: no such key in the events").into());
     }
+    let start_p = combined_start_p(fits.iter().map(|f| &f.0));
     let mut down: BTreeMap<String, DownTimes> =
         down_times_in(logs, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
     let pairs: Vec<(Fit, DownTimes)> = fits
@@ -194,6 +199,7 @@ pub fn fit_logs(
         logs: logs.iter().map(FailureLog::parts).sum(),
         events: logs.iter().map(FailureLog::events).sum(),
         span_h: logs.iter().map(FailureLog::span_h).sum(),
+        start_p,
         keys,
     })
 }

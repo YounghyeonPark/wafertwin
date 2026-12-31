@@ -1156,7 +1156,16 @@ for the rest.
    it does not show; CLI `--start-ages` (once or per log), `--in-use`, py
    `start_ages=`, `in_use=` (tests `logs.rs` *in_use*, ages_hold_*). A year
    after 3 of use, shape 3, a failure each 3,600 h, 10 tools, 300 runs: new
-   2.04 (CI holds 100), ages 3.10 (284), in use 3.18 (272). HVLM studies
+   2.04 (CI holds 100), ages 3.10 (284), in use 3.18 (272). Warning done
+   2026-12-31 (no schema change): `FailureFit.start_p` (reliability.rs
+   `start_p`: LR of one common age of the `Start::First` tools vs 0, shape
+   refitted, r held at the fit; p = erfc / 2; >= 8 failures; none with ages or
+   in_use), `combined_start_p` (Fisher; `chi2_tail` by logs), `Fitted.start_p`,
+   CLI warning below alpha (tests `logs.rs` new_tools_look_new_*): false 4-7 %
+   a key, found 63-100 % at shape 3; HVLM fabs 0/16 false, 16/16 found (needs
+   the tools' opening states; without them each starts at its first failure or
+   PM, unharmed). Fixed: a tool down where the log begins is new after its
+   first repair. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

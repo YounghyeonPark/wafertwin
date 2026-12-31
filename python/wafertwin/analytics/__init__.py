@@ -324,6 +324,10 @@ class FailureFit(BaseModel):
     """One-sided p-value of wear-out (shape > 1) against random failures,
     from the signed root of the likelihood ratio; with a fitted restoration
     too small at shape 1, so pass a known ``restoration`` to test."""
+    start_p: float | None = None
+    """p-value of "the tools were new where the log begins", for tools taken as new for want of an
+    age: below, their first failures do not fit new tools (see ``combined_start_p``). With 8
+    failures or more."""
     repair_age: RepairAge | None = None
     """Whether repairs take longer the older the tool failed; with 8 or more repairs."""
     repairs: RepairFit | None = None
@@ -395,6 +399,13 @@ def fit_failures(
         in_use,
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
+
+
+def combined_start_p(fits: Iterable[FailureFit]) -> float | None:
+    """p-value of "the tools were new where the logs begin" over all ``fits`` (their ``start_p``
+    combined by Fisher's method); ``None`` without any. Below 0.05, say, give ``fit_failures`` their
+    ``start_ages`` or pass ``in_use=True``: taken as new, tools that wear out get too small a shape."""
+    return engine.call(engine.get().combined_start_p, engine.js(fits))
 
 
 class ModelChoice(BaseModel):

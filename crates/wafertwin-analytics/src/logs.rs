@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use wafertwin_core::{EventKind, Name, SimEvent};
 use wafertwin_numeric::PyRandom;
-use wafertwin_numeric::math::{erfc, exp, pow};
+use wafertwin_numeric::math::{erfc, exp, ln, pow};
 use wafertwin_numeric::{gamma, py_round};
 
 use crate::AnalyticsError;
@@ -387,23 +387,21 @@ pub(crate) fn agreement(mut logs: Vec<LogShare>, repairs: &[Vec<(f64, f64)>], fi
 }
 
 /// Probability that chi-square with `df` >= 1 degrees of freedom reaches `x`.
-fn chi2_tail(x: f64, df: usize) -> f64 {
+pub(crate) fn chi2_tail(x: f64, df: usize) -> f64 {
     let h = x / 2.0;
-    let sum: f64 = if df % 2 == 0 {
-        let mut term = 1.0;
-        (0..df / 2)
-            .map(|j| {
-                if j > 0 {
-                    term *= h / j as f64;
-                }
-                term
-            })
-            .sum()
-    } else {
-        (1..=df / 2).map(|j| pow(h, j as f64 - 0.5) / gamma(j as f64 + 0.5)).sum()
-    };
-    let head = if df % 2 == 0 { 0.0 } else { erfc(h.sqrt()) };
-    (head + exp(-h) * sum).min(1.0)
+    if df % 2 == 0 {
+        // each term e^-h h^j / j!, by its logarithm: h may be large
+        let mut term = -h;
+        let terms = (0..df / 2).map(|j| {
+            if j > 0 {
+                term += ln(h / j as f64);
+            }
+            exp(term)
+        });
+        return terms.sum::<f64>().min(1.0);
+    }
+    let sum: f64 = (1..=df / 2).map(|j| pow(h, j as f64 - 0.5) / gamma(j as f64 + 0.5)).sum();
+    (erfc(h.sqrt()) + exp(-h) * sum).min(1.0)
 }
 
 fn repairs_p(repairs: &[Vec<f64>]) -> Option<f64> {
@@ -445,6 +443,8 @@ mod tests {
         for (df, x) in [(1, 3.841_459), (2, 5.991_465), (3, 7.814_728), (4, 9.487_729), (7, 14.067_140)] {
             assert!((chi2_tail(x, df) - 0.05).abs() < 1e-6, "{df}");
         }
-        assert_eq!(chi2_tail(0.0, 3), 1.0);
+        assert_eq!((chi2_tail(0.0, 3), chi2_tail(0.0, 4)), (1.0, 1.0));
+        // far out, where e^-h alone underflows
+        assert!((chi2_tail(2000.0, 2000) - 0.496).abs() < 0.01 && chi2_tail(4000.0, 200) == 0.0);
     }
 }

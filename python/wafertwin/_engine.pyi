@@ -152,6 +152,7 @@ def fit_failures(
     start_ages: str | None = None,
     in_use: bool = False,
 ) -> str: ...
+def combined_start_p(fits: str) -> float | None: ...
 def plan_pm(
     fit: str,
     mttr_h: float,

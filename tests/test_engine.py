@@ -1901,6 +1901,9 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     assert (aged.failures, new.failures_left_out) == (new.failures, 0) and aged.shape != new.shape
     assert used.failures_left_out > 0 and used.failures + used.failures_left_out == new.failures
     assert analytics.select_failure_models(rest, tg, start_ages=[{tool: 30.0}], in_use=True)
+    assert 0.0 <= new.start_p <= 1.0 and used.start_p is None
+    assert analytics.combined_start_p([new, used]) == pytest.approx(new.start_p, abs=1e-5)
+    assert analytics.combined_start_p([used]) is None
     with pytest.raises(ValueError, match="start age"):
         analytics.fit_failures(rest, tg, start_ages={tool: -1.0})
     with pytest.raises(ValueError, match="2 maps for 1 logs"):

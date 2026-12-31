@@ -417,7 +417,8 @@ refused when it overlaps the other or starts long after its end. A tool is new
 where a log first shows it. A log that begins with tools in use needs their ages:
 --start-ages AGES.json (tool id -> hours run since the last repair where the log
 begins; once, or once per log), or --in-use for tools not in it: what they did up
-to their first repair, or PM given a restoration of 1, is left out. For each key it tests whether the logs fit one model,
+to their first repair, or PM given a restoration of 1, is left out. Without either
+it warns when the tools do not look new (p below --alpha over all keys). For each key it tests whether the logs fit one model,
 by the failures each had against those expected, by their repair hours and by
 how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
@@ -1663,6 +1664,19 @@ fn fit(args: &[String]) -> ExitCode {
                 ""
             );
         }
+    }
+    if let Some(p) = fitted.start_p.filter(|&p| p < run.alpha) {
+        let mut keys: Vec<(f64, &str)> =
+            fitted.keys.iter().filter_map(|k| Some((k.fit.start_p?, k.fit.key.as_str()))).collect();
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let most: Vec<&str> = keys.iter().filter(|k| k.0 < run.alpha).take(5).map(|k| k.1).collect();
+        println!(
+            "warning: the tools were taken as new where the logs begin, but look in use before (p {p:.4}{}{}): \
+             shapes may come out wrong; give their ages (--start-ages) or leave out the time before their first \
+             repair (--in-use)",
+            if most.is_empty() { "" } else { ", most " },
+            most.join(", ")
+        );
     }
     if let Some(p) = out {
         let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");

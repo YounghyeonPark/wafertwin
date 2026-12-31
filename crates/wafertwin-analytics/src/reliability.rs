@@ -25,7 +25,7 @@ use wafertwin_numeric::math::{erfc, exp, expm1, ln, pow};
 use wafertwin_numeric::{PyRandom, py_round};
 
 use crate::AnalyticsError;
-use crate::logs::{FailureLog, LogAgreement, LogShare, Mark, Step, ToolLog, agreement};
+use crate::logs::{FailureLog, LogAgreement, LogShare, Mark, Step, ToolLog, agreement, chi2_tail};
 use crate::repairs::{RepairFit, fit_repairs};
 
 /// Half the 95 % quantile of chi-square with one degree of freedom.
@@ -36,6 +36,8 @@ const SHAPE_RANGE: (f64, f64) = (0.05, 20.0);
 const R_GRID: usize = 50;
 /// Shuffles of the repair times in [`RepairAge`]'s test.
 const SHUFFLES: u32 = 4_999;
+/// Failures it takes to test whether the tools began as new.
+const LEAST_FAILURES: usize = 8;
 /// Repairs it takes at least.
 const LEAST_REPAIRS: usize = 8;
 
@@ -133,6 +135,13 @@ pub struct FailureFit {
     /// restoration is not identified there); pass a known one to test.
     #[serde(default)]
     pub ageing_p: Option<f64>,
+    /// p-value of "the tools were new where the log begins": the likelihood
+    /// ratio of one age for all those taken as new for want of one against 0.
+    /// Below, their first failures come too early (too late at shapes under 1)
+    /// for new tools: give their ages, or leave out what they did before their
+    /// first repair ([`FailureLog::in_use`]). With 8 failures or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_p: Option<f64>,
     /// Whether the repairs take longer the older the tool failed; with 8 or
     /// more repairs.
     #[serde(default)]
@@ -183,13 +192,15 @@ enum Start {
     Same,
     /// The log's first event, at a given age in hours (NaN: not known).
     At(f64),
+    /// The tool's first event, taken as new for want of an age.
+    First,
 }
 
 impl Start {
     /// The age left of `end`, a PM taking the share `r` off it.
     fn age(self, end: f64, r: f64) -> f64 {
         match self {
-            Start::New => 0.0,
+            Start::New | Start::First => 0.0,
             Start::Pms(1) => (1.0 - r) * end,
             Start::Pms(n) => pow(1.0 - r, f64::from(n)) * end,
             Start::Same => end,
@@ -315,7 +326,7 @@ pub fn fit_failures_in(
                 let at = tool.iter().position(|s| match s.start {
                     Start::New => true,
                     Start::Pms(_) => renews,
-                    Start::Same | Start::At(_) => false,
+                    Start::Same | Start::At(_) | Start::First => false,
                 });
                 let unknown = tool.drain(..at.unwrap_or(tool.len()));
                 k.left_out += unknown.filter(|s| s.failed).count();
@@ -339,7 +350,7 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
     let first = &tool.spells[0];
     let (since, start) = match log.age(&tool.id) {
         Some(age) => (log.start(first.part), Start::At(age)),
-        None => (first.since, Start::New),
+        None => (first.since, Start::First),
     };
     let mut clock = Clock::Running { since, start };
     let mut left_out = 0;
@@ -372,7 +383,7 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
             // no hour run since a repair or the tool's first event: its age is
             // not known, or it did not run again
             (Mark::Failure, &mut Clock::Running { since, start })
-                if t <= since && matches!(start, Start::New | Start::At(0.0)) =>
+                if t <= since && matches!(start, Start::New | Start::First | Start::At(0.0)) =>
             {
                 clock = Clock::Down { since: t, seen: false };
                 left_out += 1;
@@ -394,6 +405,10 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
                 if seen {
                     stretches.last_mut().expect("it failed").repair_h = Some((t - since) / 60.0);
                 }
+                clock = Clock::Running { since: t, start: Start::New };
+            }
+            // broken down since before the log
+            (Mark::Repair, &mut Clock::Running { start: Start::First | Start::At(_), .. }) => {
                 clock = Clock::Running { since: t, start: Start::New };
             }
             (Mark::Predictive, _) => renewing_next = true,
@@ -438,12 +453,15 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
 }
 
 /// The data of one key, for the likelihood.
+#[derive(Clone, Copy)]
 struct Data<'a> {
     tools: &'a [Vec<Stretch>],
     /// Failures at a known age.
     failures: f64,
     /// Failures due in a PM (interval-censored).
     in_pm: usize,
+    /// Age where they start of the tools taken as new for want of one.
+    first: f64,
 }
 
 /// The sums of the likelihood at a shape and restoration.
@@ -514,7 +532,7 @@ impl Data<'_> {
         for tool in self.tools {
             let mut end = 0.0;
             for s in tool {
-                let v = s.start.age(end, r);
+                let v = if matches!(s.start, Start::First) { self.first } else { s.start.age(end, r) };
                 let x = v + s.hours;
                 if log.is_some_and(|l| l != s.log) {
                     end = x;
@@ -573,6 +591,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         restoration_ci95: None,
         log_likelihood: None,
         ageing_p: None,
+        start_p: None,
         repair_age: None,
         repairs: None,
         agreement: None,
@@ -581,7 +600,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         return out;
     }
     let in_pm = k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count();
-    let d = Data { tools: &k.stretches, failures: (failures - in_pm) as f64, in_pm };
+    let d = Data { tools: &k.stretches, failures: (failures - in_pm) as f64, in_pm, first: 0.0 };
     let pm_r = k.stretches.iter().flatten().any(|s| matches!(s.start, Start::Pms(_)));
     let with_r = pm_r && fixed.is_none();
     // profile over r: grid, then golden section around the best grid point
@@ -617,6 +636,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     let lr = (2.0 * (best - d.ll(1.0, r))).max(0.0);
     let z = if shape >= 1.0 { lr.sqrt() } else { -lr.sqrt() };
     out.ageing_p = Some(py_round(0.5 * erfc(z / std::f64::consts::SQRT_2), 6));
+    out.start_p = start_p(&d, r, scale, best);
     if pm_r && fixed.is_some() {
         out.restoration = Some(py_round(r, 3));
     }
@@ -634,13 +654,46 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     out
 }
 
+/// [`FailureFit::start_p`] at the restoration `r`, `best` the log-likelihood with
+/// tools new at the start. The shape is fitted again at each age.
+fn start_p(d: &Data, r: f64, scale: f64, best: f64) -> Option<f64> {
+    let first = d.tools.iter().flatten().any(|s| matches!(s.start, Start::First));
+    if !first || d.failures as usize + d.in_pm < LEAST_FAILURES {
+        return None;
+    }
+    let ll = |x: f64| {
+        let d = Data { first: scale * exp(x), ..*d };
+        let k = golden(ln(SHAPE_RANGE.0), ln(SHAPE_RANGE.1), 25, |k| d.ll(exp(k), r));
+        d.ll(exp(k), r)
+    };
+    // ages from a 20th to 4 times the scale, on a grid, then refined
+    let step = ln(80.0) / 9.0;
+    let grid: Vec<f64> = (0..10).map(|i| ln(0.05) + step * f64::from(i)).collect();
+    let i = argmax(grid.iter().map(|&x| ll(x)));
+    let x = golden(grid[i] - step, grid[i] + step, 10, ll);
+    let lr = (2.0 * (ll(x).max(ll(grid[i])) - best)).max(0.0);
+    // an age is not below 0: half the time the ratio is 1 when they were new
+    Some(if lr > 0.0 { py_round(0.5 * erfc((lr / 2.0).sqrt()), 6) } else { 1.0 })
+}
+
+/// p-value of "the tools were new where the logs begin" over all keys: the
+/// [`FailureFit::start_p`] of `fits` combined by Fisher's method; `None`
+/// without any. Whether a log begins with tools in use is a matter of the
+/// log, and among many keys some look so by chance.
+pub fn combined_start_p<'a>(fits: impl IntoIterator<Item = &'a FailureFit>) -> Option<f64> {
+    let p: Vec<f64> = fits.into_iter().filter_map(|f| f.start_p).collect();
+    // rounded to 6 digits: 0 is less than half of the last
+    let x = -2.0 * p.iter().map(|p| ln(p.max(5e-7))).sum::<f64>();
+    (!p.is_empty()).then(|| py_round(chi2_tail(x, 2 * p.len()), 6))
+}
+
 /// The logs of a key against its fit (`theta` = scale^-shape); `None` with
 /// fewer than two.
 fn agree(k: &Key, shape: f64, r: f64, theta: f64, fit: Option<&RepairFit>) -> Option<LogAgreement> {
     let (mut shares, mut repairs) = (Vec::new(), Vec::new());
     for (&log, &tools) in &k.logs {
         let failures = k.stretches.iter().flatten().filter(|s| s.failed && s.log == log).count();
-        let sums = Data { tools: &k.stretches, failures: 0.0, in_pm: 0 }.sums_in(Some(log), shape, r);
+        let sums = Data { tools: &k.stretches, failures: 0.0, in_pm: 0, first: 0.0 }.sums_in(Some(log), shape, r);
         // the hazard run through; for a failure in a PM its mean up to it. Over
         // all logs this sums to the failures seen, as the fitted scale makes it
         let within = |d: &f64| 1.0 - theta * d / expm1(theta * d);

@@ -1067,6 +1067,14 @@ fn down_times(
     Ok(to_json(&d))
 }
 
+/// p-value of "the tools were new where the logs begin" over all `fits` (a JSON array of
+/// `FailureFit`; `wafertwin_analytics::combined_start_p`).
+#[pyfunction]
+fn combined_start_p(fits: &str) -> PyResult<Option<f64>> {
+    let fits: Vec<wafertwin_analytics::FailureFit> = serde_json::from_str(fits).map_err(|e| err("fits", e))?;
+    Ok(wafertwin_analytics::combined_start_p(&fits))
+}
+
 /// A PM interval planned from a failure fit (`wafertwin_analytics::plan_pm`):
 /// `fit` one `FailureFit` as JSON; `mttr_h`, `pm_h` the hours a failure and
 /// a PM keep the tool down; `restoration` (None: the fit's, else 1). Returns
@@ -2352,6 +2360,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drift_apc_shares, m)?)?;
     m.add_function(wrap_pyfunction!(kpis, m)?)?;
     m.add_function(wrap_pyfunction!(fit_failures, m)?)?;
+    m.add_function(wrap_pyfunction!(combined_start_p, m)?)?;
     m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
     m.add_function(wrap_pyfunction!(apply_fit, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;

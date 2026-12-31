@@ -3280,8 +3280,32 @@ Reliability and sensors are part of each equipment type in the fab spec:
   price of not knowing the ages is about one failure a tool, which matters
   where a log holds two or three of each; with 14 failures left the interval
   is a little too narrow as well (272 of 300). At shape 1 age does not matter,
-  and all three hold it. `wafertwin fit` cannot see that tools were in use:
-  without either option they still count as new.
+  and all three hold it.
+
+  Without either option the tools count as new, and `wafertwin fit` warns when
+  they do not look it. Per key it compares the likelihood of one common age at
+  the start with that of age 0 (`FailureFit::start_p`, with 8 failures or
+  more), and combines the keys by Fisher's method (`Fitted::start_p`, Rust and
+  Python `combined_start_p`), as it is the log that begins with tools in use.
+  A year's log of one key, 400 runs, `start_p` below 0.05:
+
+  | tools, hours between failures | shape | new tools | after 3 years of use |
+  | --- | --- | --- | --- |
+  | 10, 3,600 h | 1 | 5 % | 6 % |
+  | 10, 3,600 h | 2 | 7 % | 70 % |
+  | 10, 3,600 h | 3 | 6 % | 94 % |
+  | 40, 3,600 h | 3 | 6 % | 100 % |
+  | 10, 500 h | 3 | 6 % | 98 % |
+  | 10, 1,500 h, PM each 700 h takes half the age | 3 | 4 % | 63 % |
+  | 10, 1,500 h | 0.7 | 6 % | 34 % |
+
+  At shape 1 there is nothing to see and nothing to mend. On 16 HVLM logs, 30
+  equipment types each, the keys together warned of none from the first day on
+  and of all 16 second halves that open with the state of each tool. The harm
+  is small there, as tools fail every 106 h: median shape 2.94 against 3.02
+  with `--in-use` (true 3), so a warning says that tools were in use, not how
+  much it matters. Logs without an opening state start each tool at its first
+  failure or PM and lose nothing.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

@@ -294,6 +294,9 @@ fn several_logs_give_one_fit_per_key() {
         let (ok, _, message) = fit(&[&a, "--start-ages".as_ref(), &write("wrong.json", text)]);
         assert!(!ok && message.contains(wrong), "{message}");
     }
+    // the runs begin with new tools, which show no other age
+    assert!(years.start_p.is_some_and(|p| p > 0.01), "{:?}", years.start_p);
+    assert!(!fit(&[&a, "--in-use".as_ref()]).1.contains("start_p"));
     let (ok, _, message) = fit(&["--then".as_ref(), &b]);
     assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();
