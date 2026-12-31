@@ -4,6 +4,44 @@ Release entries for the `wafertwin` distribution are added above by the
 release workflow (release-please, from Conventional Commits). The sections
 below record schema and project milestones.
 
+## [0.24.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.23.0...v0.24.0) (2026-12-31)
+
+
+### Features
+
+* **analytics:** fit several logs together and test whether they agree (fit EVENTS...) ([08d1222](https://github.com/YounghyeonPark/wafertwin/commit/08d12228936cb344b1f38b6dc81b42c11f5abd02))
+* **analytics:** known repair hours of the failures that damage the tool (fit --major-mttr-of) ([d3df9ed](https://github.com/YounghyeonPark/wafertwin/commit/d3df9ed270d44ccecfe56952581985f27f788933))
+* **analytics:** read the failures that damage the tool from a log (fit --equipment-out) ([a29cd5f](https://github.com/YounghyeonPark/wafertwin/commit/a29cd5f76ab8a8061d6b99113be46c77ae00f7f8))
+* **analytics:** test whether logs agree on the failures that damage the tool (fit) ([3615caa](https://github.com/YounghyeonPark/wafertwin/commit/3615caab0e08f60ccab0624f150b9d46215454a2))
+* **analytics:** whether repairs take longer with the tool's age (fit) ([b6b3b0d](https://github.com/YounghyeonPark/wafertwin/commit/b6b3b0dbada0629968269f24e831ed97793bf90c))
+* **cli:** a bound on the PM intervals the searches may set (--max-stretch) ([a211cf3](https://github.com/YounghyeonPark/wafertwin/commit/a211cf35850cb00138216fa95f901d018405abd5))
+* **cli:** a budget takes the best set any greedy build kept ([1f411c4](https://github.com/YounghyeonPark/wafertwin/commit/1f411c401450242283f2e3ce870e5b502d06cdfc))
+* **cli:** build the budgets' sets at other prices (improve --price-factors) ([135853c](https://github.com/YounghyeonPark/wafertwin/commit/135853c881f0c08d7f5cb39a55fbc5473e2af05f))
+* **cli:** check what the refining takes out on more seeds (improve --refine-seeds) ([e8e022b](https://github.com/YounghyeonPark/wafertwin/commit/e8e022bcf417ecebb47496608c2098029c941b16))
+* **cli:** failures and stop hours in load-curve; what a PM's grace costs ([e1776a2](https://github.com/YounghyeonPark/wafertwin/commit/e1776a2f6c232dd37e25c622df6d39e2f8f93e24))
+* **cli:** improve by fewer failures and less scrap (levers failures:F, scrap:F) ([10a963a](https://github.com/YounghyeonPark/wafertwin/commit/10a963a6d1dd02d66bd88b6c89ec0175b4993379))
+* **cli:** improve by lots where clear, by hours where not (improve --objective shipped-first) ([e700bfc](https://github.com/YounghyeonPark/wafertwin/commit/e700bfcad28dee169f1a9be95fdcc3069443b0d4))
+* **cli:** lots first, cycle time where they are unclear (--objective shipped-first) ([cc1dba5](https://github.com/YounghyeonPark/wafertwin/commit/cc1dba5494f86cf52682df1206d7c47b89444de8))
+* **cli:** more seeds for the steps a greedy build cannot decide (improve --max-seeds) ([2d6f65b](https://github.com/YounghyeonPark/wafertwin/commit/2d6f65b67ccbdb844f2c2b5ac4d87d006505d302))
+* **cli:** price hours of lead time (objective worth-lead:W, --worths-lead) ([a7556a9](https://github.com/YounghyeonPark/wafertwin/commit/a7556a979137c26c6704da0756fa5917f21c7abd))
+* **cli:** rank the levers again on top of the set (improve --rerank) ([b3699b2](https://github.com/YounghyeonPark/wafertwin/commit/b3699b2f44c91450105baf4b393e4be53b268c4b))
+* **cli:** refine the greedy set (improve --refine) ([2ee9a41](https://github.com/YounghyeonPark/wafertwin/commit/2ee9a412572ec746ac5f0d4349d0e62ad6f2e8dd))
+* **cli:** search PMs by lots shipped (tune-pm, tune-joint --objective shipped) ([afd0c15](https://github.com/YounghyeonPark/wafertwin/commit/afd0c158594bf32bc37ee47f22661d2ed919fc46))
+* **cli:** several factors of a lever are depths of one cut in improve ([f0ba67e](https://github.com/YounghyeonPark/wafertwin/commit/f0ba67e024c44750677f5c882dc4977bb577e623))
+* **cli:** show what each budget buys (improve --budgets) ([bf72fa1](https://github.com/YounghyeonPark/wafertwin/commit/bf72fa100d0560ffcecba51f7e477c50ffa513ff))
+* **cli:** split PMs into shorter, more frequent ones (lever split:N:H) ([1b882e6](https://github.com/YounghyeonPark/wafertwin/commit/1b882e630f684433c15f5b72cb97043d5874cf83))
+* **cli:** the level of two sets with its interval (improve --worths) ([0ad8d06](https://github.com/YounghyeonPark/wafertwin/commit/0ad8d06b63a5a420213f77cdb6dcc7fc370906fc))
+* **cli:** the PMs and the release limit for several worths of an hour (tune-joint --worths) ([0d2a7f9](https://github.com/YounghyeonPark/wafertwin/commit/0d2a7f9d1b6c9a6f557d6aef6dfbee48bdbceac1))
+* **cli:** the repair time from which PMs pay (wafertwin break-even) ([891d64b](https://github.com/YounghyeonPark/wafertwin/commit/891d64b0f06058c1fe8d6df1fb8e4ceff44fbb22))
+* **cli:** the set for several worths of an hour at once (improve --worths) ([1f34961](https://github.com/YounghyeonPark/wafertwin/commit/1f34961b1bb6b81f8e2be1c345400adbef316266))
+* **cli:** weigh lots against hours in one figure (objective worth:W) ([332d4cd](https://github.com/YounghyeonPark/wafertwin/commit/332d4cd2133b08671f5a325b6c6ee7fb855a4be8))
+* **cli:** whether a PM decision holds within what a log leaves open (break-even, load-curve --case) ([b3402ac](https://github.com/YounghyeonPark/wafertwin/commit/b3402ac165ffe72186571adeaa51f37bc6475694))
+* **sim:** a PM may run over to wait for one that covers it (Maintenance.grace) ([2ee53d0](https://github.com/YounghyeonPark/wafertwin/commit/2ee53d0e3d6a59483ec1f339320239b5fcdba7c9))
+* **sim:** failures may scrap the lots they hit (EquipmentType.scrap_on_failure) ([507a4c9](https://github.com/YounghyeonPark/wafertwin/commit/507a4c96d1acad52b43d2ba70503c9c3c8dd66cd))
+* **sim:** failures that damage the tool (EquipmentType.major_failure) ([e507b96](https://github.com/YounghyeonPark/wafertwin/commit/e507b96049500f516083e5c30a3cfe3f02b2f0f8))
+* **sim:** PMs due together in one stop (EquipmentType.pm_merge, lever merge:W:H) ([86ec732](https://github.com/YounghyeonPark/wafertwin/commit/86ec732ead6a66d400b8e16059e32b96dbe13585))
+* **sim:** PMs that include the work of others (Maintenance.covers, lever cover) ([19c1525](https://github.com/YounghyeonPark/wafertwin/commit/19c15254a09a34a85538062b26e57035a57f9924))
+
 ## [0.23.0](https://github.com/YounghyeonPark/wafertwin/compare/v0.22.1...v0.23.0) (2026-12-25)
 
 
