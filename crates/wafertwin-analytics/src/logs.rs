@@ -16,6 +16,7 @@ use wafertwin_numeric::math::{erfc, exp, pow};
 use wafertwin_numeric::{gamma, py_round};
 
 use crate::AnalyticsError;
+use crate::repairs::{RepairFit, majors_by_log};
 
 /// Shuffles of the repairs in [`LogAgreement::repairs_p`].
 const SHUFFLES: u32 = 4_999;
@@ -152,6 +153,13 @@ pub struct LogShare {
     pub repairs: usize,
     /// Their mean hours.
     pub mttr_h: Option<f64>,
+    /// Of them, repairs long enough to be of a major failure (at least as
+    /// likely one as a usual repair); when the fit has major failures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub majors: Option<usize>,
+    /// Least age of a tool at one of these, hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub youngest_major_h: Option<f64>,
 }
 
 /// Whether the logs fitted together tell the same story: one model for all is
@@ -170,16 +178,33 @@ pub struct LogAgreement {
     /// distributions of the repairs over the logs whose means lie as far
     /// apart; with 8 or more repairs in two or more logs.
     pub repairs_p: Option<f64>,
+    /// p-value of "failures damage the tool as often, from the same age, in
+    /// all logs": the likelihood ratio of a probability and start age per log
+    /// against the common ones, its distribution drawn from the fit at the ages
+    /// seen; when the fit has major failures and two or more were seen.
+    /// `repairs_p` hardly sees such a difference: a few long repairs make the
+    /// hours of every log vary widely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub majors_p: Option<f64>,
 }
 
-/// The agreement of `logs`, `repairs` their repair hours (one list per log).
-pub(crate) fn agreement(logs: Vec<LogShare>, repairs: &[Vec<f64>]) -> LogAgreement {
+/// The agreement of `logs`, `repairs` their repairs `(age, hours)` (one list
+/// per log) and `fit` the repairs' common fit.
+pub(crate) fn agreement(mut logs: Vec<LogShare>, repairs: &[Vec<(f64, f64)>], fit: Option<&RepairFit>) -> LogAgreement {
+    let majors = fit.and_then(|f| majors_by_log(repairs, f));
+    if let Some(m) = &majors {
+        for (l, &(n, youngest)) in logs.iter_mut().zip(&m.logs) {
+            l.majors = Some(n);
+            l.youngest_major_h = youngest.map(|a| py_round(a, 1));
+        }
+    }
     let tested: Vec<&LogShare> = logs.iter().filter(|l| l.expected_failures >= 1.0).collect();
     let failures_p = (tested.len() >= 2).then(|| {
         let x = tested.iter().map(|l| pow(l.failures as f64 - l.expected_failures, 2.0) / l.expected_failures).sum();
         py_round(chi2_tail(x, tested.len() - 1), 6)
     });
-    LogAgreement { failures_p, repairs_p: repairs_p(repairs), logs }
+    let hours: Vec<Vec<f64>> = repairs.iter().map(|l| l.iter().map(|s| s.1).collect()).collect();
+    LogAgreement { failures_p, repairs_p: repairs_p(&hours), majors_p: majors.and_then(|m| m.p), logs }
 }
 
 /// Probability that chi-square with `df` >= 1 degrees of freedom reaches `x`.

@@ -321,6 +321,8 @@ below record schema and project milestones.
   `FailureLog`, `fit_failures_in`, `select_failure_models_in`,
   `down_times_in`, `FailureFit::agreement`; CLI crate `fit_logs`,
   `read_failure_log`, `Fitted::logs`; py `more_logs=`, `FailureFit.agreement`).
+  `LogAgreement::majors_p` tests the failures that damage the tool, their
+  probability and start age, on their own.
   `--key-of` once or per log. The command reads a log event by event instead of
   holding it in memory. HVLM: eight years with the repair hours given settle
   the PM decision that no single one does (README).

@@ -1866,6 +1866,7 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     more = {"more_logs": [events_of["worn"]]}
     both = next(f for f in analytics.fit_failures(events_of["plain"], tg, **more) if f.key == "ETCH")
     assert both.failures == fits["plain"].failures + fits["worn"].failures
+    assert both.agreement.majors_p < 0.01 and [s.majors for s in both.agreement.logs][0] == 0
     assert both.agreement.repairs_p < 0.01 and fits["plain"].agreement is None
     assert [s.failures for s in both.agreement.logs] == [fits["plain"].failures, fits["worn"].failures]
     assert sum(s.expected_failures for s in both.agreement.logs) == pytest.approx(both.failures, abs=0.02)

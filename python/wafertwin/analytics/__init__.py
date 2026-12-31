@@ -270,6 +270,10 @@ class LogShare(BaseModel):
     repairs: int
     mttr_h: float | None
     """Mean repair hours in it."""
+    majors: int | None = None
+    """Repairs long enough to be of a major failure; when the fit has them."""
+    youngest_major_h: float | None = None
+    """Least age of a tool at one of these."""
 
 
 class LogAgreement(BaseModel):
@@ -281,6 +285,9 @@ class LogAgreement(BaseModel):
     against expected ones; ``None`` unless two logs expect at least one)."""
     repairs_p: float | None
     """p-value of "repairs take as long in all logs"; with 8 or more repairs."""
+    majors_p: float | None = None
+    """p-value of "failures damage the tool as often, from the same age, in all
+    logs"; when the fit has major failures and two or more were seen."""
 
 
 class FailureFit(BaseModel):

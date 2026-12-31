@@ -3171,10 +3171,24 @@ Reliability and sensors are part of each equipment type in the fab spec:
   the logs against each other. Where a p-value is below `--alpha` the logs are
   listed. With 106 keys about five say so by chance: on pooled HVLM logs of
   one model 6.0 % (failures) and 4.1 % (repairs) did. The first test sees how
-  often tools fail, not another shape at the same number of failures, and the
-  second hardly sees a few long repairs that come for another reason: a log
-  with damage at random and one with damage by wear passed as alike (p 0.27).
-  High p-values do not prove that logs belong together.
+  often tools fail, not another shape at the same number of failures.
+
+  The second hardly sees a few long repairs that come for another reason, so
+  failures that damage the tool have a test of their own (`majors_p`): the
+  likelihood ratio of a probability and start age per log against one of each
+  for all, its distribution drawn from the common fit at the ages seen. Logs
+  whose tools reach other ages, by other PMs say, do not count as different
+  for that (the repair hours then do differ, and their test says so). The
+  360-day HVLM logs below in pairs, the two planar types, p below 0.05:
+
+  | pairs of logs | major failures | repair hours |
+  | --- | --- | --- |
+  | both at random or both by wear | 6 of 112 | 2 of 112 |
+  | one of each | 117 of 127 | 31 of 128 |
+
+  With two or four logs of each kind it found every mix (40 of 40). A high
+  p-value still does not prove that logs belong together: with a handful of
+  major failures only a large difference shows.
 
   The planar decision again, eight 360-day logs of each kind fitted in twos,
   in fours and all together, 336 h given, 20 seeds each (single logs: 10):

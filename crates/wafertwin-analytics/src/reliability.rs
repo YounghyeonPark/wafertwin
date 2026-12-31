@@ -516,13 +516,13 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     seen.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.repair_age = repair_age(&seen);
     out.repairs = fit_repairs(&seen, major_mttr_h);
-    out.agreement = agree(k, shape, r, d.theta(&sums));
+    out.agreement = agree(k, shape, r, d.theta(&sums), out.repairs.as_ref());
     out
 }
 
 /// The logs of a key against its fit (`theta` = scale^-shape); `None` with
 /// fewer than two.
-fn agree(k: &Key, shape: f64, r: f64, theta: f64) -> Option<LogAgreement> {
+fn agree(k: &Key, shape: f64, r: f64, theta: f64, fit: Option<&RepairFit>) -> Option<LogAgreement> {
     let (mut shares, mut repairs) = (Vec::new(), Vec::new());
     let mut at = 0;
     for logs in k.logs.chunk_by(|a, b| a == b) {
@@ -535,18 +535,21 @@ fn agree(k: &Key, shape: f64, r: f64, theta: f64) -> Option<LogAgreement> {
         // all logs this sums to the failures seen, as the fitted scale makes it
         let within = |d: &f64| 1.0 - theta * d / expm1(theta * d);
         let expected = theta * sums.a + sums.d.iter().map(within).sum::<f64>();
-        let hours: Vec<f64> = failed().filter_map(|s| s.repair_h).collect();
+        let seen: Vec<(f64, f64)> =
+            tools.iter().flat_map(|t| ages(t, r)).filter_map(|(age, s)| Some((age, s.repair_h?))).collect();
         shares.push(LogShare {
             log: logs[0],
             tools: tools.len(),
             failures,
             expected_failures: py_round(expected, 2),
-            repairs: hours.len(),
-            mttr_h: (!hours.is_empty()).then(|| py_round(hours.iter().sum::<f64>() / hours.len() as f64, 3)),
+            repairs: seen.len(),
+            mttr_h: (!seen.is_empty()).then(|| py_round(seen.iter().map(|s| s.1).sum::<f64>() / seen.len() as f64, 3)),
+            majors: None,
+            youngest_major_h: None,
         });
-        repairs.push(hours);
+        repairs.push(seen);
     }
-    (shares.len() >= 2).then(|| agreement(shares, &repairs))
+    (shares.len() >= 2).then(|| agreement(shares, &repairs, fit))
 }
 
 /// The age at the end of each stretch, a PM taking the share `r` off it.

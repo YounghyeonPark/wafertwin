@@ -409,8 +409,8 @@ start age are fitted then, and a log without any still says how frequent they
 can be at most. Several EVENTS (years, or fabs with the same types) are fitted
 together, one model per key: a tool belongs to its log and counts as new at
 its first event there. For each key it tests whether the logs fit one model,
-by the failures each had against those expected and by their repair hours, and
-lists them where they do not (p below --alpha; expect that share of the keys
+by the failures each had against those expected, by their repair hours and by
+how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
 --equipment-out writes the equipment types of SPEC failing and repaired as
 fitted (keys = type ids), for the option --equipment of the other commands.
@@ -1541,24 +1541,31 @@ fn fit(args: &[String]) -> ExitCode {
         if let Some(a) = &f.agreement {
             let differ = |p: Option<f64>| p.is_some_and(|p| p < run.alpha);
             let p = |p: Option<f64>| p.map_or("-".into(), |p| format!("{p:.4}"));
+            let apart = [a.failures_p, a.repairs_p, a.majors_p].into_iter().any(differ);
             println!(
-                "{:>24} {} logs, are they alike: failures p {}, repair hours p {}{}",
+                "{:>24} {} logs, are they alike: failures p {}, repair hours p {}{}{}",
                 "",
                 a.logs.len(),
                 p(a.failures_p),
                 p(a.repairs_p),
-                if differ(a.failures_p) || differ(a.repairs_p) { "  they differ: fit them apart" } else { "" }
+                a.majors_p.map_or(String::new(), |p| format!(", major failures p {p:.4}")),
+                if apart { "  they differ: fit them apart" } else { "" }
             );
-            if differ(a.failures_p) || differ(a.repairs_p) {
+            if apart {
                 for l in &a.logs {
                     println!(
-                        "{:>28} {}: {} failures, {:.1} expected, {} repairs {} h",
+                        "{:>28} {}: {} failures, {:.1} expected, {} repairs {} h{}",
                         "",
                         events[l.log].display(),
                         l.failures,
                         l.expected_failures,
                         l.repairs,
-                        f2(l.mttr_h, 2)
+                        f2(l.mttr_h, 2),
+                        match (l.majors, l.youngest_major_h) {
+                            (Some(n), Some(a)) => format!(", {n} major from {a:.0} h of age"),
+                            (Some(_), None) => ", none major".into(),
+                            _ => String::new(),
+                        }
                     );
                 }
             }

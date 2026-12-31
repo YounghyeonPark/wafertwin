@@ -1127,7 +1127,13 @@ for the rest.
    several_logs_*). HVLM 360-day logs, H 336, lots between the ends at
    1/2/4/8 logs: random 973/904/645/494, wear 1,660/1,428/1,093/696; 8 logs,
    80 seeds: holds both (random high +250 +/- 143, wear low -301 +/- 220);
-   without H 8 logs do not settle. HVLM studies
+   without H 8 logs do not settle. Major failures per log done 2026-12-31 (no
+   schema change): `LogAgreement.majors_p`, `LogShare.majors` /
+   `youngest_major_h` (repairs.rs `majors_by_log`: repairs past the equal-odds
+   hours are major; LR of (p, start age = least major age) per log vs common,
+   4,999 draws from the fit at the ages seen) (tests `logs.rs`
+   logs_with_other_major_*). HVLM pairs of 360-day logs: false 6/112, wear +
+   random found 117/127 (repairs_p 31/128). HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

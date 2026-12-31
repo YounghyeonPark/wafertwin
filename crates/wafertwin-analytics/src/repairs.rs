@@ -14,8 +14,8 @@
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::{EquipmentType, FailureDist, MajorFailure, RepairDist};
-use wafertwin_numeric::math::{exp, ln, pow};
-use wafertwin_numeric::{gamma, py_round};
+use wafertwin_numeric::math::{erfc, exp, ln, pow};
+use wafertwin_numeric::{PyRandom, gamma, py_round};
 
 use crate::FailureFit;
 use crate::reliability::{CHI2_HALF, bound};
@@ -30,6 +30,8 @@ const LEAST_MAJOR: f64 = 1.5;
 const LEAST_SIGMA: f64 = 0.01;
 /// Ages tried at most as the start of the major failures.
 const MOST_AGES: usize = 400;
+/// Draws of the major failures in [`majors_by_log`].
+const DRAWS: u32 = 4_999;
 /// The start age is kept when its [`MajorFit::from_age_p`] is below this.
 const AGE_ALPHA: f64 = 0.05;
 
@@ -345,6 +347,86 @@ pub(crate) fn fit_repairs(seen: &[(f64, f64)], known: Option<f64>) -> Option<Rep
         _ => RepairDist::Exponential,
     };
     Some(RepairFit { dist, mttr_h: py_round(k.mean(0), 3), cv: if fixed { 0.0 } else { py_round(k.cv(), 3) }, major })
+}
+
+/// The major failures of several logs against each other.
+pub(crate) struct MajorsByLog {
+    /// Per log: repairs taken for major ones, and the least age at one.
+    pub logs: Vec<(usize, Option<f64>)>,
+    /// p-value of one probability and start age for all; with two or more.
+    pub p: Option<f64>,
+}
+
+/// Whether the major failures of `fit` are as likely, from the same age, in
+/// all `logs` (their repairs, `(age, hours)`). A repair is a major one from
+/// the hours at which `fit` makes both kinds equally likely. The statistic is
+/// the likelihood ratio of a probability and start age per log against one of
+/// each for all; its distribution is drawn from `fit` at the ages seen, so
+/// logs whose tools reach other ages (other PMs) are not taken for different.
+pub(crate) fn majors_by_log(logs: &[Vec<(f64, f64)>], fit: &RepairFit) -> Option<MajorsByLog> {
+    let m = fit.major.as_ref()?;
+    let (p, usual, long) = (m.probability, fit.mttr_h, m.mttr_h);
+    let odds = ln((1.0 - p).max(1e-3) / p.max(1e-3));
+    // the cut, and the chance that a usual and a major repair are past it
+    let (cut, past) = match fit.dist {
+        RepairDist::Exponential => {
+            let cut = ((odds + ln(long / usual)) / (1.0 / usual - 1.0 / long)).max(0.0);
+            (cut, [usual, long].map(|mean| exp(-cut / mean)))
+        }
+        RepairDist::Lognormal if fit.cv > 0.0 => {
+            let var = ln(1.0 + fit.cv * fit.cv);
+            let mu = [usual, long].map(|mean| ln(mean) - var / 2.0);
+            let x = 0.5 * (mu[0] + mu[1]) + var * odds / (mu[1] - mu[0]);
+            (exp(x), mu.map(|mu| 0.5 * erfc((x - mu) / (2.0 * var).sqrt())))
+        }
+        _ => ((usual * long).sqrt(), [0.0, 1.0]),
+    };
+    let ages: Vec<Vec<f64>> = logs.iter().map(|l| l.iter().map(|s| s.0).collect()).collect();
+    let seen: Vec<Vec<bool>> = logs.iter().map(|l| l.iter().map(|s| s.1 >= cut).collect()).collect();
+    let count = |s: &[bool]| s.iter().filter(|&&x| x).count();
+    let mut out = MajorsByLog { logs: Vec::new(), p: None };
+    for (a, s) in ages.iter().zip(&seen) {
+        out.logs.push((count(s), a.iter().zip(s).filter(|x| *x.1).map(|x| *x.0).reduce(f64::min)));
+    }
+    let total: usize = out.logs.iter().map(|l| l.0).sum();
+    if total < 2 || ages.iter().filter(|a| !a.is_empty()).count() < 2 {
+        return Some(out);
+    }
+    let ratio = |s: &[Vec<bool>]| {
+        let all = ages.iter().zip(s).flat_map(|(a, s)| a.iter().copied().zip(s.iter().copied()));
+        ages.iter().zip(s).map(|(a, s)| step_ll(a.iter().copied().zip(s.iter().copied()))).sum::<f64>() - step_ll(all)
+    };
+    let least = ratio(&seen) - 1e-9;
+    let [q0, q1] = past;
+    let mut rng = PyRandom::new(0);
+    let mut drawn = seen;
+    let mut reached = 1;
+    for _ in 0..DRAWS {
+        for (s, a) in drawn.iter_mut().flatten().zip(ages.iter().flatten()) {
+            let chance = if *a >= m.from_age_h { p * q1 + (1.0 - p) * q0 } else { q0 };
+            *s = rng.random() < chance;
+        }
+        reached += u32::from(ratio(&drawn) >= least);
+    }
+    out.p = Some(f64::from(reached) / f64::from(DRAWS + 1));
+    Some(out)
+}
+
+/// Log-likelihood of `(age, major)` at the best probability and start age:
+/// the start is the least age at a major one, as every usual repair it leaves
+/// below makes the rest more likely.
+fn step_ll(seen: impl Iterator<Item = (f64, bool)> + Clone) -> f64 {
+    let Some(from) = seen.clone().filter(|s| s.1).map(|s| s.0).reduce(f64::min) else { return 0.0 };
+    let (mut major, mut usual) = (0.0, 0.0);
+    for (age, is) in seen {
+        if is {
+            major += 1.0;
+        } else if age >= from {
+            usual += 1.0;
+        }
+    }
+    let part = |n: f64| if n > 0.0 { n * ln(n / (major + usual)) } else { 0.0 };
+    part(major) + part(usual)
 }
 
 /// Which value of the major failures [`apply_fit_at`] takes.

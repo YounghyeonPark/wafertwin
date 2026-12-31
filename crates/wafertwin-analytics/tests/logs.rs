@@ -153,3 +153,75 @@ fn logs_of_one_model_agree_and_others_do_not() {
     assert!(sooner[0] >= 150 && sooner[1] <= 18, "{sooner:?}");
     assert!(slower[1] >= 100 && slower[0] <= 18, "{slower:?}");
 }
+
+/// `n` failures (Weibull 3 of `scale` hours), of which those past `from` hours of age damage the tool with
+/// probability `p`.
+fn damaged(n: usize, scale: f64, p: f64, from: f64, r: &mut PyRandom) -> Vec<SimEvent> {
+    let mut t = 0.0;
+    let mut out = vec![ev("T-1", 0.0, EventKind::ToolState, Some("IDLE"))];
+    let sigma = 1.25_f64.ln().sqrt();
+    for _ in 0..n {
+        let age = r.weibullvariate(scale, 3.0);
+        t += age;
+        out.push(ev("T-1", t, EventKind::Failure, None));
+        let mean: f64 = if age >= from && r.random() < p { 168.0 } else { 3.4 };
+        t += r.lognormvariate(mean.ln() - sigma * sigma / 2.0, sigma);
+        out.push(ev("T-1", t, EventKind::Repair, None));
+    }
+    out
+}
+
+#[test]
+fn logs_with_other_major_failures_do_not_agree() {
+    const N: u64 = 60;
+    // (scale, probability, start age) of two logs
+    let cases = [
+        // the same, at random, by wear, and by wear where one log's tools fail younger
+        [(100.0, 0.1, 0.0), (100.0, 0.1, 0.0)],
+        [(100.0, 0.4, 110.0), (100.0, 0.4, 110.0)],
+        [(100.0, 0.4, 70.0), (70.0, 0.4, 70.0)],
+        // three times as often; as often, but by wear
+        [(100.0, 0.1, 0.0), (100.0, 0.3, 0.0)],
+        [(100.0, 0.13, 0.0), (100.0, 0.5, 110.0)],
+    ];
+    let run = |case: &[(f64, f64, f64); 2]| {
+        let mut hits = [0; 2];
+        for seed in 0..N {
+            let mut r = PyRandom::new(seed);
+            let logs = case.map(|(scale, p, from)| damaged(120, scale, p, from, &mut r));
+            let g = pooled(&logs, &FitOptions::default()).agreement.unwrap();
+            hits[0] += u32::from(g.majors_p.is_some_and(|p| p < 0.05));
+            hits[1] += u32::from(g.repairs_p.unwrap() < 0.05);
+        }
+        hits
+    };
+    let hits = std::thread::scope(|s| cases.each_ref().map(|c| s.spawn(move || run(c))).map(|h| h.join().unwrap()));
+    println!("{hits:?}");
+    assert!(hits[..3].iter().all(|h| h[0] <= 8), "{hits:?}");
+    assert!(hits[3][0] >= 48 && hits[4][0] >= 55, "{hits:?}");
+    // the repair hours alone hardly tell damage at random from damage by wear
+    assert!(hits[4][1] <= 15, "{hits:?}");
+}
+
+#[test]
+fn the_long_repairs_of_each_log_are_counted() {
+    let mut r = PyRandom::new(3);
+    let logs = [damaged(120, 100.0, 0.0, 0.0, &mut r), damaged(120, 100.0, 0.5, 110.0, &mut r)];
+    let long: Vec<usize> = logs
+        .iter()
+        .map(|l| {
+            let at = |k: EventKind| l.iter().filter(move |e| e.kind == k).map(|e| e.t);
+            at(EventKind::Failure).zip(at(EventKind::Repair)).filter(|(a, b)| b - a > 24.0 * 60.0).count()
+        })
+        .collect();
+    let f = pooled(&logs, &FitOptions::default());
+    let g = f.agreement.unwrap();
+    assert_eq!(g.logs.iter().map(|l| l.majors.unwrap()).collect::<Vec<_>>(), long);
+    assert!(long[0] == 0 && g.logs[0].youngest_major_h.is_none());
+    assert!((110.0..125.0).contains(&g.logs[1].youngest_major_h.unwrap()), "{g:?}");
+    assert!(g.majors_p.unwrap() < 0.01, "{g:?}");
+    // one kind of repair: nothing to compare
+    let none = [damaged(60, 100.0, 0.0, 0.0, &mut r), damaged(60, 100.0, 0.0, 0.0, &mut r)];
+    let g = pooled(&none, &FitOptions::default()).agreement.unwrap();
+    assert!(g.majors_p.is_none() && g.logs.iter().all(|l| l.majors.is_none()));
+}
