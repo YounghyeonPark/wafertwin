@@ -3307,6 +3307,38 @@ Reliability and sensors are part of each equipment type in the fab spec:
   much it matters. Logs without an opening state start each tool at its first
   failure or PM and lose nothing.
 
+  A tool also counts as running, and as not failing, until the log ends. One
+  that was taken out earlier makes the group look better than it is, and one
+  that came later should not count before. `--service SERVICE.json` (`FailureLog::serving`,
+  `service=`; `{"ETCH-03": {"from_h": 2000, "to_h": 9000}}`, hours of the
+  log, either end may be left out, one file or one per log) gives those times:
+  a tool brought in starts as new unless `--start-ages` gives its age. Three
+  years of 10 tools, three of them taken out at a random time, 300 runs, median
+  fit:
+
+  | hours between failures, shape | | shape | scale / true | 95 % interval holds the shape |
+  | --- | --- | --- | --- | --- |
+  | 3,600 h, 3 | to the log's end | 1.54 | 1.21 | 0 |
+  | | `--service` | 3.07 | 1.00 | 276 |
+  | 3,600 h, 1 | to the log's end | 0.89 | 1.13 | 241 |
+  | | `--service` | 1.02 | 1.00 | 287 |
+  | 500 h, 3 | to the log's end | 1.13 | 1.13 | 0 |
+  | | `--service` | 3.02 | 1.00 | 291 |
+
+  Three tools forgotten hide the ageing altogether, so `wafertwin fit` names
+  the tools that fell silent (`Fitted::silent`, Rust and Python
+  `silent_tools`): up, without an end given, and without any event for a day or
+  more, for at least twice their own longest gap, and for longer than chance
+  leaves among that many tools (`--alpha`). It is only a notice: whether a
+  tool was taken out or stood idle the log cannot say, and the fit stays as it
+  is until the times are given. With an event every 12 h it named 2,652 of the
+  2,700 tools taken out above and none of the others. No tool was named
+  in whole simulated logs (mini fab, 60 days, 10 seeds; a generated fab of 251
+  tools, 30 days, 4 seeds), nor in 16 HVLM logs of a year that hold only
+  failures, repairs and PMs (23,088 tools). With 1 tool in 20 taken out of those
+  at half-time it named 795 of the 1,115 that were up then: a tool with
+  few events is missed.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

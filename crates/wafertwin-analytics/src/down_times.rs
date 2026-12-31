@@ -91,7 +91,7 @@ fn of_tool(tool: &ToolLog, log: &FailureLog) -> Sums {
     for (_, t, step) in tool.steps(log) {
         let mark = match step {
             Step::Seen(mark) => mark,
-            Step::Cut => continue,
+            Step::Cut | Step::End => continue,
             Step::Repaired => {
                 (failed_at, pm_since, predictive_next, predictive) = (None, None, false, false);
                 continue;

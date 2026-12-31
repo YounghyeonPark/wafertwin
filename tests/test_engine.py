@@ -1910,6 +1910,22 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
         analytics.fit_failures(rest, tg, start_ages=[{}, {}])
     with pytest.raises(KeyError, match="no such tool"):
         analytics.fit_failures(rest, tg, start_ages={"NONE-1": 1.0})
+    # a tool taken out: its time ends there, and without that it shows by its silence
+    left = [e for e in events_of["worn"] if e.tool_id != tool or e.t <= cut]
+    plain, served = (
+        next(f for f in analytics.fit_failures(left, tg, **kw) if f.key == "ETCH")
+        for kw in ({}, {"service": {tool: (None, cut / 60)}})
+    )
+    silent = analytics.silent_tools(left)
+    assert [s.tool for s in silent] == [tool] and silent[0].last_h <= cut / 60 and silent[0].silent_h > 24
+    assert not analytics.silent_tools(left, service={tool: (None, cut / 60)})
+    assert not analytics.silent_tools(first, more_logs=[rest], carry_on=[1])
+    assert served.failures == plain.failures and served.exposure_h < plain.exposure_h - silent[0].silent_h / 2
+    assert analytics.down_times(left, tg, service=[{tool: (1.0, cut / 60)}])
+    with pytest.raises(ValueError, match="start must be below"):
+        analytics.fit_failures(left, tg, service={tool: (5.0, 2.0)})
+    with pytest.raises(KeyError, match="no such tool"):
+        analytics.down_times(left, tg, service={"NONE-1": (None, 2.0)})
     for number, match in ((1, "after the end"), (2, "carry_on")):
         with pytest.raises(ValueError, match=match):
             late = [e.model_copy(update={"t": e.t + cut + 5000.0}) for e in rest]

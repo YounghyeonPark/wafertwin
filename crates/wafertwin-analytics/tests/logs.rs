@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use wafertwin_analytics::{
-    AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, combined_start_p, down_times,
-    down_times_in, fit_failures_in, fit_failures_with, select_failure_models_in,
+    AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, Service, combined_start_p, down_times,
+    down_times_in, fit_failures_in, fit_failures_with, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EventKind, SimEvent};
 use wafertwin_numeric::PyRandom;
@@ -491,6 +491,101 @@ fn a_log_of_tools_in_use_is_biased_when_they_are_taken_as_new() {
     let hits = (0..40).map(run).fold([0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
     println!("{hits:?}");
     assert!(hits[0] <= 4 && hits[1] >= 34 && hits[2] >= 34, "{hits:?}");
+}
+
+fn serving(id: &str, from: Option<f64>, to: Option<f64>) -> BTreeMap<String, Service> {
+    BTreeMap::from([(id.to_string(), Service::new(from, to))])
+}
+
+#[test]
+fn a_tool_counts_only_while_in_service() {
+    let at = |t: f64, kind| ev("T-1", t, kind, None);
+    let (fail, repair) = (EventKind::Failure, EventKind::Repair);
+    let mut events = vec![ev("T-1", 0.0, EventKind::ToolState, Some("IDLE")), ev("T-2", 0.0, EventKind::Alarm, None)];
+    events.extend([
+        at(10.0, fail),
+        at(20.0, repair),
+        at(60.0, fail),
+        at(70.0, repair),
+        at(95.0, fail),
+        at(99.0, repair),
+    ]);
+    events.push(ev("T-2", 200.0, EventKind::Alarm, None));
+    let fit = |log: FailureLog| {
+        let f = fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+        (f.failures, f.exposure_h - 200.0)
+    };
+    let of = |from, to| fit(FailureLog::of(&events).serving(serving("T-1", from, to)));
+    assert_eq!(fit(FailureLog::of(&events)), (3, 10.0 + 40.0 + 25.0 + 101.0));
+    assert_eq!(of(None, Some(120.0)), (3, 10.0 + 40.0 + 25.0 + 21.0));
+    assert_eq!(of(Some(-5.0), Some(80.0)), (2, 10.0 + 40.0 + 10.0));
+    // installed as new while the log runs, whatever is said of the others
+    assert_eq!(of(Some(30.0), Some(80.0)), (1, 30.0 + 10.0));
+    let log = FailureLog::of(&events).serving(serving("T-1", Some(30.0), Some(98.0))).in_use();
+    let f = fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+    assert_eq!((f.failures, f.exposure_h), (2, 30.0 + 25.0));
+    // or at an age
+    let aged = FailureLog::of(&events)
+        .serving(serving("T-1", Some(30.0), Some(98.0)))
+        .aged(BTreeMap::from([("T-1".to_string(), 50.0)]));
+    let f = fit_failures_in(&[aged], None, &FitOptions::default()).unwrap().remove(0);
+    let scale = scale_of(&f, &[(50.0, 80.0), (0.0, 25.0), (0.0, 200.0)]);
+    assert!((f.scale_h.unwrap() - scale).abs() < 0.01 * scale, "{f:?} {scale}");
+    // repairs outside of it do not count either
+    let down = |log: FailureLog| down_times_in(&[log], None).unwrap()[0].repairs;
+    assert_eq!(down(FailureLog::of(&events).serving(serving("T-1", Some(30.0), Some(98.0)))), 1);
+    // joined logs: the hours of the first go for all, of a later one for that one's own clock
+    for restart in [false, true] {
+        for at in [65.0, 75.0, 97.0] {
+            let one = FailureLog::of(&events).serving(serving("T-1", Some(5.0), Some(80.0)));
+            let mut parts = cut(&events, &[at], restart).into_iter();
+            let (a, b) = (parts.next().unwrap(), parts.next().unwrap());
+            assert_eq!(
+                fit(a.clone().serving(serving("T-1", Some(5.0), Some(80.0))).then(b.clone()).unwrap()),
+                fit(one)
+            );
+            // the second log's clock starts at the first one's last event
+            let from = if restart { a.span_h() } else { 0.0 };
+            let late = b.serving(serving("T-1", None, Some(150.0 - from)));
+            assert_eq!(fit(a.then(late).unwrap()), of(None, Some(150.0)));
+        }
+    }
+    assert!(!Service::new(Some(3.0), Some(3.0)).is_valid() && Service::default().is_valid());
+}
+
+#[test]
+fn a_tool_taken_out_shows_by_its_silence() {
+    // 40 tools with an event every 20 h at random for a year; tool 0 stops after half of it, tool 1 lies broken down
+    let events = |seed: u64| {
+        let mut r = PyRandom::new(seed);
+        let mut out = Vec::new();
+        for i in 0..40 {
+            let (id, end) = (format!("T-{i}"), if i < 2 { 4320.0 } else { 8640.0 });
+            let mut t = 0.0;
+            while t < end {
+                out.push(ev(&id, t, EventKind::Alarm, None));
+                t += r.expovariate(1.0 / 20.0);
+            }
+        }
+        out.push(ev("T-1", 4320.0, EventKind::Failure, None));
+        out.sort_by(|a, b| a.t.total_cmp(&b.t));
+        out
+    };
+    let mut others = 0;
+    for seed in 0..100 {
+        let log = FailureLog::of(&events(seed));
+        let found = silent_tools(std::slice::from_ref(&log), 0.05);
+        assert_eq!((found[0].tool.as_str(), found[0].log), ("T-0", 0), "{found:?}");
+        assert!((found[0].last_h + found[0].silent_h - 8640.0).abs() < 40.0 && found[0].longest_h < 400.0);
+        others += found.len() - 1;
+        assert!(silent_tools(&[log.serving(serving("T-0", None, Some(4320.0)))], 0.05).len() < found.len());
+    }
+    // 5 of 100 logs may name another by chance
+    assert!(others <= 9, "{others}");
+    // cut in two: the silence is that of the whole
+    let whole = FailureLog::of(&events(1));
+    let log = joined(cut(&events(1), &[5000.0], false));
+    assert_eq!(silent_tools(&[log], 0.05), silent_tools(&[whole], 0.05));
 }
 
 #[test]

@@ -354,6 +354,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --service SERVICE.json` (Rust `Service`,
+  `FailureLog::serving`; py `service=` on `fit_failures`,
+  `select_failure_models` and `down_times`): when tools came into the line and
+  were taken out; they count only in between. `fit` names tools that fell
+  silent before the log ends (`Fitted::silent`, Rust and py `silent_tools`).
+  Three of 10 tools taken out and not told, shape 3 fits as 1.1-1.5 (README).
 - `wafertwin fit` warns when tools taken as new look in use before the log
   begins (Rust `FailureFit::start_p`, `combined_start_p`, `Fitted::start_p`; py
   `FailureFit.start_p`, `combined_start_p`). HVLM: none of 16 logs of new tools,

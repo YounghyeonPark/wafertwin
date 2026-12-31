@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, ModelChoice, PmClock, PmPlan, PmPlanOptions,
-    SelectOptions, apply_fit_at, combined_start_p, down_times_in, fit_failures_in, plan_pm, select_failure_models_in,
+    SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_in, fit_failures_in, plan_pm,
+    select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
 
@@ -109,6 +110,9 @@ pub struct Fitted {
     /// ([`combined_start_p`]); `None` when no tool was taken as new.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_p: Option<f64>,
+    /// Tools that may have been taken out of service ([`silent_tools`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub silent: Vec<SilentTool>,
     /// The keys.
     pub keys: Vec<KeyFit>,
 }
@@ -200,6 +204,7 @@ pub fn fit_logs(
         events: logs.iter().map(FailureLog::events).sum(),
         span_h: logs.iter().map(FailureLog::span_h).sum(),
         start_p,
+        silent: silent_tools(logs, run.alpha),
         keys,
     })
 }

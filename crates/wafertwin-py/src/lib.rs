@@ -887,7 +887,15 @@ fn logs_of(
     carry_on: &[usize],
     start_ages: Option<&str>,
     in_use: bool,
+    service: Option<&str>,
 ) -> PyResult<Vec<wafertwin_analytics::FailureLog>> {
+    let served: Vec<BTreeMap<String, wafertwin_analytics::Service>> =
+        service.map(serde_json::from_str).transpose().map_err(|e| err("service", e))?.unwrap_or_default();
+    if let Some((tool, _)) = served.iter().flatten().find(|(_, s)| !s.is_valid()) {
+        return Err(PyValueError::new_err(format!("service of {tool}: the start must be below the end")));
+    }
+    let mut unserved: Vec<std::collections::BTreeSet<String>> =
+        served.iter().map(|a| a.keys().cloned().collect()).collect();
     let ages: Vec<BTreeMap<String, f64>> =
         start_ages.map(serde_json::from_str).transpose().map_err(|e| err("start_ages", e))?.unwrap_or_default();
     if let Some((k, a)) = ages.iter().flatten().find(|(_, a)| !(**a >= 0.0 && a.is_finite())) {
@@ -902,6 +910,9 @@ fn logs_of(
     if ages.len() > 1 && ages.len() != n {
         return Err(PyValueError::new_err(format!("start_ages has {} maps for {n} logs", ages.len())));
     }
+    if served.len() > 1 && served.len() != n {
+        return Err(PyValueError::new_err(format!("service has {} maps for {n} logs", served.len())));
+    }
     let mut logs = Vec::<wafertwin_analytics::FailureLog>::with_capacity(n);
     for (i, o) in std::iter::once(first).chain(more.iter().flatten()).enumerate() {
         let events = events_of(o)?;
@@ -912,6 +923,14 @@ fn logs_of(
             Some(a) => {
                 unseen[at].retain(|tool| !log.has(tool));
                 log.aged(a.clone())
+            }
+            None => log,
+        };
+        let at = if served.len() == 1 { 0 } else { i };
+        let log = match served.get(at) {
+            Some(s) => {
+                unserved[at].retain(|tool| !log.has(tool));
+                log.serving(s.clone())
             }
             None => log,
         };
@@ -928,7 +947,26 @@ fn logs_of(
             "start age of {tool:?}: no such tool in the events"
         )));
     }
+    if let Some(tool) = unserved.iter().flatten().next() {
+        return Err(pyo3::exceptions::PyKeyError::new_err(format!("service of {tool:?}: no such tool in the events")));
+    }
     Ok(logs)
+}
+
+/// Tools that may have been taken out of service (`wafertwin_analytics::silent_tools`) in the logs
+/// that `events_`, `more_logs`, `carry_on` and `service` give as for `fit_failures`. Returns a JSON array.
+#[pyfunction]
+#[pyo3(signature = (events_, alpha=0.05, more_logs=None, carry_on=vec![], service=None))]
+fn silent_tools(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    alpha: f64,
+    more_logs: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: Vec<usize>,
+    service: Option<&str>,
+) -> PyResult<String> {
+    let logs = logs_of(py, events_, more_logs, &carry_on, None, false, service)?;
+    Ok(to_json(&wafertwin_analytics::silent_tools(&logs, alpha)))
 }
 
 /// A tool or key that is not there as a `KeyError`, other errors of the fits as a `ValueError`.
@@ -950,9 +988,10 @@ fn fit_err(e: wafertwin_analytics::AnalyticsError) -> PyErr {
 /// the one before (`FailureLog::then`); `start_ages` a JSON array of objects tool id
 /// -> hours of age where its log begins, one for all logs or one per log
 /// (`FailureLog::aged`), `in_use`: the other tools' ages are not known
-/// (`FailureLog::in_use`). Returns a JSON array.
+/// (`FailureLog::in_use`); `service` a JSON array of objects tool id -> {"from_h", "to_h"}, one or
+/// one per log (`FailureLog::serving`). Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None, restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![], start_ages=None, in_use=false))]
+#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None, restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![], start_ages=None, in_use=false, service=None))]
 #[allow(clippy::too_many_arguments)]
 fn fit_failures(
     py: Python<'_>,
@@ -966,8 +1005,9 @@ fn fit_failures(
     carry_on: Vec<usize>,
     start_ages: Option<&str>,
     in_use: bool,
+    service: Option<&str>,
 ) -> PyResult<String> {
-    let logs = logs_of(py, events_, more_logs, &carry_on, start_ages, in_use)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on, start_ages, in_use, service)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let clock = match pm_clock {
@@ -993,9 +1033,9 @@ fn fit_failures(
 /// Failure models per key with the PM clock and restoration chosen by
 /// `criterion` ("aic" or "bic"; `wafertwin_analytics::select_failure_models_in`);
 /// `key_of`, `restorations` (a key compares the two clocks at it) and
-/// `major_mttr_h`, `more_logs`, `carry_on`, `start_ages` and `in_use` as for `fit_failures`. Returns a JSON array.
+/// `major_mttr_h`, `more_logs`, `carry_on`, `start_ages`, `in_use` and `service` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, criterion="aic", restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![], start_ages=None, in_use=false))]
+#[pyo3(signature = (events_, key_of=None, criterion="aic", restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![], start_ages=None, in_use=false, service=None))]
 #[allow(clippy::too_many_arguments)]
 fn select_failure_models(
     py: Python<'_>,
@@ -1008,13 +1048,14 @@ fn select_failure_models(
     carry_on: Vec<usize>,
     start_ages: Option<&str>,
     in_use: bool,
+    service: Option<&str>,
 ) -> PyResult<String> {
     let criterion = match criterion {
         "aic" => wafertwin_analytics::Criterion::Aic,
         "bic" => wafertwin_analytics::Criterion::Bic,
         other => return Err(PyValueError::new_err(format!("criterion: aic or bic, not {other}"))),
     };
-    let logs = logs_of(py, events_, more_logs, &carry_on, start_ages, in_use)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on, start_ages, in_use, service)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let known = restorations_of(restorations)?;
@@ -1050,17 +1091,18 @@ fn major_mttr_of(js: Option<&str>) -> PyResult<BTreeMap<String, f64>> {
 }
 
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
-/// `key_of`, `more_logs` and `carry_on` as for `fit_failures`. Returns a JSON array.
+/// `key_of`, `more_logs`, `carry_on` and `service` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, more_logs=None, carry_on=vec![]))]
+#[pyo3(signature = (events_, key_of=None, more_logs=None, carry_on=vec![], service=None))]
 fn down_times(
     py: Python<'_>,
     events_: &Bound<'_, PyAny>,
     key_of: Option<&str>,
     more_logs: Option<Vec<Bound<'_, PyAny>>>,
     carry_on: Vec<usize>,
+    service: Option<&str>,
 ) -> PyResult<String> {
-    let logs = logs_of(py, events_, more_logs, &carry_on, None, false)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on, None, false, service)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let d = py.detach(|| wafertwin_analytics::down_times_in(&logs, map.as_ref())).map_err(fit_err)?;
@@ -2364,6 +2406,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plan_pm, m)?)?;
     m.add_function(wrap_pyfunction!(apply_fit, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
+    m.add_function(wrap_pyfunction!(silent_tools, m)?)?;
     m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;
     m.add_function(wrap_pyfunction!(usda, m)?)?;

@@ -1165,7 +1165,15 @@ for the rest.
    a key, found 63-100 % at shape 3; HVLM fabs 0/16 false, 16/16 found (needs
    the tools' opening states; without them each starts at its first failure or
    PM, unharmed). Fixed: a tool down where the log begins is new after its
-   first repair. HVLM studies
+   first repair. Service times done 2026-12-31 (no schema change): `Service`
+   (from_h, to_h), `FailureLog::serving` (`Step::End`, `steps()` clipped; a
+   tool brought in is New at from_h unless aged), CLI `--service` (once or per
+   log), py `service=`; `silent_tools(logs, alpha)` -> `Fitted.silent` (up, no
+   end given, silence >= 1 day, >= 2 x its own longest gap, prod j / (j + c) <
+   alpha / tools; notice only) (tests `logs.rs` a_tool_counts_only_*,
+   a_tool_taken_out_*). 3 of 10 tools out unsaid: shape 3 -> 1.13-1.54, CI
+   holds 0/300; given 3.02-3.07, 276-291. Notices: false 0 (23,088 HVLM tools,
+   mini, large), found 2,652/2,700, HVLM failures/PMs only 795/1,115. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

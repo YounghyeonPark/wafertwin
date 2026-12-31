@@ -32,7 +32,7 @@
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
@@ -376,7 +376,7 @@ at the end, with the differences from the line as given (paired by seed,
 quicker, in every case.
 
        wafertwin fit EVENTS [--then EVENTS]... [EVENTS [--then EVENTS]...]...
-                            [--start-ages AGES.json]... [--in-use]
+                            [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]...
                             [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
@@ -418,7 +418,11 @@ where a log first shows it. A log that begins with tools in use needs their ages
 --start-ages AGES.json (tool id -> hours run since the last repair where the log
 begins; once, or once per log), or --in-use for tools not in it: what they did up
 to their first repair, or PM given a restoration of 1, is left out. Without either
-it warns when the tools do not look new (p below --alpha over all keys). For each key it tests whether the logs fit one model,
+it warns when the tools do not look new (p below --alpha over all keys). A tool
+counts as running from its first event to the end of its log. --service
+SERVICE.json (tool id -> an object of from_h and to_h, either may be left out; hours
+on the log's clock; once, or once per log) says when it was installed, new, and taken
+out. Tools without an event for unusually long before the end are listed. For each key it tests whether the logs fit one model,
 by the failures each had against those expected, by their repair hours and by
 how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
@@ -1380,7 +1384,7 @@ fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
     let (mut events, mut key_of, mut out) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), None::<PathBuf>);
     let mut carries_on = Vec::<bool>::new();
-    let (mut start_ages, mut in_use) = (Vec::<PathBuf>::new(), false);
+    let (mut start_ages, mut in_use, mut service) = (Vec::<PathBuf>::new(), false, Vec::<PathBuf>::new());
     let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
     let (mut criterion, mut range) = (false, false);
     let mut it = args.iter();
@@ -1403,6 +1407,7 @@ fn fit(args: &[String]) -> ExitCode {
                 "--key-of" => key_of.push(PathBuf::from(v()?)),
                 "--start-ages" => start_ages.push(PathBuf::from(v()?)),
                 "--in-use" => in_use = true,
+                "--service" => service.push(PathBuf::from(v()?)),
                 "--pm-clock" => {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
                 }
@@ -1469,6 +1474,10 @@ fn fit(args: &[String]) -> ExitCode {
             let (n, logs) = (start_ages.len(), events.len());
             return Err(format!("--start-ages: {n} files for {logs} logs (one, or one per log)"));
         }
+        if service.len() > 1 && service.len() != events.len() {
+            let (n, logs) = (service.len(), events.len());
+            return Err(format!("--service: {n} files for {logs} logs (one, or one per log)"));
+        }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
         }
@@ -1511,8 +1520,21 @@ fn fit(args: &[String]) -> ExitCode {
                 }
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let mut unseen: Vec<std::collections::BTreeSet<String>> =
-            ages.iter().map(|a| a.keys().cloned().collect()).collect();
+        let served = service
+            .iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                let served: std::collections::BTreeMap<String, wafertwin_analytics::Service> =
+                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+                match served.iter().find(|(_, s)| !s.is_valid()) {
+                    Some((tool, _)) => Err(format!("{}: {tool}: from_h must be below to_h", p.display())),
+                    None => Ok(served),
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        type Names = std::collections::BTreeSet<String>;
+        let mut unseen: Vec<Names> = ages.iter().map(|a| a.keys().cloned().collect()).collect();
+        let mut unserved: Vec<Names> = served.iter().map(|a| a.keys().cloned().collect()).collect();
         let mut logs = Vec::<wafertwin_analytics::FailureLog>::with_capacity(events.len());
         for (i, path) in events.iter().enumerate() {
             let log = wafertwin_cli::read_failure_log(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1529,6 +1551,14 @@ fn fit(args: &[String]) -> ExitCode {
                 }
                 None => log,
             };
+            let at = if served.len() == 1 { 0 } else { i };
+            let log = match served.get(at) {
+                Some(s) => {
+                    unserved[at].retain(|tool| !log.has(tool));
+                    log.serving(s.clone())
+                }
+                None => log,
+            };
             let log = if carries_on[i] {
                 let before = logs.pop().expect("a log before --then");
                 before.then(log).map_err(|e| format!("{}: {e}", path.display()))?
@@ -1537,7 +1567,8 @@ fn fit(args: &[String]) -> ExitCode {
             };
             logs.push(log);
         }
-        if let Some((p, tool)) = start_ages.iter().zip(&unseen).find_map(|(p, u)| Some((p, u.first()?))) {
+        let (files, names) = (start_ages.iter().chain(&service), unseen.iter().chain(&unserved));
+        if let Some((p, tool)) = files.zip(names).find_map(|(p, u)| Some((p, u.first()?))) {
             return Err(format!("{}: no tool {tool:?} in the events", p.display()).into());
         }
         wafertwin_cli::fit_logs(&logs, None, &run)
@@ -1677,6 +1708,22 @@ fn fit(args: &[String]) -> ExitCode {
             if most.is_empty() { "" } else { ", most " },
             most.join(", ")
         );
+    }
+    if !fitted.silent.is_empty() {
+        println!(
+            "warning: {} tools show no event for long before their log ends, but count as running to its end; \
+             give the hour they were taken out at (--service), if they were:",
+            fitted.silent.len()
+        );
+        for s in fitted.silent.iter().take(10) {
+            println!(
+                "{:>24} silent for {:.0} h since hour {:.0} (before for {:.0} h at most)",
+                s.tool, s.silent_h, s.last_h, s.longest_h
+            );
+        }
+        if fitted.silent.len() > 10 {
+            println!("{:>24} and {} more", "", fitted.silent.len() - 10);
+        }
     }
     if let Some(p) = out {
         let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");

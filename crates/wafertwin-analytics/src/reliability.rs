@@ -300,12 +300,14 @@ pub fn fit_failures_in(
     for log in logs {
         for tool in &log.tools {
             let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
-            let (stretches, pms, maintenances, left_out) = stretches(tool, from, log, runs);
+            let steps = tool.steps(log);
+            let parts = steps[0].0..=steps[steps.len() - 1].0;
+            let (stretches, pms, maintenances, left_out) = stretches(tool, &steps, from, log, runs);
             k.left_out += left_out;
             k.pms += pms;
             k.maintenances += maintenances;
             k.stretches.push(stretches);
-            for part in tool.spells[0].part..log.parts() {
+            for part in parts {
                 *k.logs.entry(from + part).or_default() += 1;
             }
         }
@@ -340,23 +342,30 @@ pub fn fit_failures_in(
     }))
 }
 
-/// A tool's stretches up to the end of `log`, its PMs and its maintenances after condition alarms; `from`: the number
+/// A tool's stretches from its `steps` in `log`, its PMs and its maintenances after condition alarms; `from`: the number
 /// of the log's first part; `runs`: the clock runs through PMs.
 ///
 /// Also counts the failures without an age, which end no stretch.
-fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<Stretch>, usize, usize, usize) {
+fn stretches(
+    tool: &ToolLog,
+    steps: &[(usize, f64, Step)],
+    from: usize,
+    log: &FailureLog,
+    runs: bool,
+) -> (Vec<Stretch>, usize, usize, usize) {
     // hours of a PM (back to back) since `since` up to `t` that age the tool
     let during = |since: f64, t: f64| if runs { (t - since) / 60.0 } else { 0.0 };
     let first = &tool.spells[0];
-    let (since, start) = match log.age(&tool.id) {
-        Some(age) => (log.start(first.part), Start::At(age)),
-        None => (first.since, Start::First),
+    let (since, start) = match (log.installed(&tool.id), log.age(&tool.id)) {
+        (Some(t), age) => (t, age.filter(|a| !a.is_nan()).map_or(Start::New, Start::At)),
+        (None, Some(age)) => (log.start(first.part), Start::At(age)),
+        (None, None) => (first.since, Start::First),
     };
     let mut clock = Clock::Running { since, start };
     let mut left_out = 0;
     let mut stretches: Vec<Stretch> = Vec::new();
     let (mut renewing_next, mut pms, mut maintenances) = (false, 0, 0);
-    for (part, t, step) in tool.steps(log) {
+    for &(part, t, step) in steps {
         let log = from + part;
         let mark = match step {
             Step::Seen(mark) => mark,
@@ -364,6 +373,16 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
                 clock = Clock::Running { since: t, start: Start::New };
                 renewing_next = false;
                 continue;
+            }
+            Step::End => {
+                let (hours, start) = match clock {
+                    // taken out before its first event: no hour
+                    Clock::Running { since, start } => ((t - since).max(0.0) / 60.0, start),
+                    Clock::Pm { since, hours, start, .. } => (hours + during(since, t), start),
+                    Clock::Down { .. } => break,
+                };
+                stretches.push(Stretch { repair_h: None, hours, failed: false, start, pm_h: 0.0, log });
+                break;
             }
             Step::Cut => {
                 let (hours, start) = match &mut clock {
@@ -435,20 +454,6 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
             _ => {}
         }
     }
-    let (horizon, log) = (log.end(log.parts() - 1), from + log.parts() - 1);
-    let last = match clock {
-        Clock::Running { since, start } => Some(((horizon - since) / 60.0, start)),
-        Clock::Pm { since, hours, start, .. } => Some((hours + during(since, horizon), start)),
-        Clock::Down { .. } => None,
-    };
-    stretches.extend(last.map(|(hours, start)| Stretch {
-        repair_h: None,
-        hours,
-        failed: false,
-        start,
-        pm_h: 0.0,
-        log,
-    }));
     (stretches, pms, maintenances, left_out)
 }
 

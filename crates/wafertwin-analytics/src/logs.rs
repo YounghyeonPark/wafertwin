@@ -48,6 +48,12 @@ pub(crate) struct ToolLog {
     pub id: Name,
     /// Its events in each of them that has any, in order.
     pub spells: Vec<Spell>,
+    /// Minute of its last event.
+    last: f64,
+    /// Longest time between two of its events, minutes.
+    quiet: f64,
+    /// Times between two events at different minutes.
+    gaps: usize,
 }
 
 /// A tool's events in one log.
@@ -70,26 +76,35 @@ pub(crate) enum Step {
     /// Broken down at the end of a log and up in a later one: repaired in
     /// between, at a time not known.
     Repaired,
+    /// The last log ends or the tool goes out of service.
+    End,
 }
 
 impl ToolLog {
-    /// Its steps up to the end of `log`, each with its part and minute. A tool a
-    /// log does not show had no event in it: what it did goes on.
+    /// Its steps while in service in `log`, each with its part and minute, to
+    /// the last, [`Step::End`]. A tool a log does not show had no event in it:
+    /// what it did goes on.
     pub fn steps(&self, log: &FailureLog) -> Vec<(usize, f64, Step)> {
         let mut out = Vec::with_capacity(self.spells.iter().map(|s| s.marks.len() + 1).sum());
+        let installed = log.installed(&self.id);
+        let from = installed.unwrap_or(f64::NEG_INFINITY);
+        let to = log.removed(&self.id).unwrap_or(f64::INFINITY).min(log.end(log.spans.len() - 1));
+        let last = log.part_of(to);
         let (mut in_pm, mut down) = (false, false);
-        let mut part = self.spells[0].part;
-        for (i, s) in self.spells.iter().enumerate() {
+        let mut part = installed.map_or(self.spells[0].part, |t| log.part_of(t));
+        for s in self.spells.iter().filter(|s| s.part <= last) {
+            let begun = !out.is_empty();
+            let marks = s.marks.iter().filter(|m| from <= m.0 && m.0 <= to);
+            let first = marks.clone().next();
             out.extend((part..s.part).map(|p| (p, log.end(p), Step::Cut)));
-            part = s.part;
-            let first = s.marks.first();
+            part = part.max(s.part);
             if down && !matches!(first, None | Some((_, Mark::Repair | Mark::Down))) {
                 out.push((part, s.since, Step::Repaired));
                 (in_pm, down) = (false, false);
             }
             // the state a log opens with is not another PM
-            let known = i > 0 && in_pm && first == Some(&(log.spans[part].0, Mark::Pm));
-            for &(t, mark) in &s.marks[usize::from(known)..] {
+            let known = begun && in_pm && first == Some(&(log.spans[part].0, Mark::Pm));
+            for &(t, mark) in marks.skip(usize::from(known)) {
                 match mark {
                     Mark::Failure => down = true,
                     Mark::Repair => down = false,
@@ -100,9 +115,96 @@ impl ToolLog {
                 out.push((part, t, Step::Seen(mark)));
             }
         }
-        out.extend((part..log.spans.len() - 1).map(|p| (p, log.end(p), Step::Cut)));
+        out.extend((part..last).map(|p| (p, log.end(p), Step::Cut)));
+        out.push((last, to, Step::End));
         out
     }
+}
+
+/// When a tool was in service, in hours on its log's clock (that of the
+/// events' minutes): installed as new at `from_h`, taken out at `to_h`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Service {
+    /// It ran from here on, new (or at the age given by [`FailureLog::aged`]); `None`, or
+    /// before the log's first event: from its first event.
+    #[serde(default)]
+    pub from_h: Option<f64>,
+    /// It ran up to here; `None`: to the end of the log.
+    #[serde(default)]
+    pub to_h: Option<f64>,
+}
+
+impl Service {
+    /// In service from `from_h` to `to_h`.
+    pub fn new(from_h: Option<f64>, to_h: Option<f64>) -> Self {
+        Self { from_h, to_h }
+    }
+
+    /// Whether both are numbers, in order.
+    pub fn is_valid(&self) -> bool {
+        self.from_h.is_none_or(f64::is_finite)
+            && self.to_h.is_none_or(f64::is_finite)
+            && self.from_h.zip(self.to_h).is_none_or(|(a, b)| a < b)
+    }
+}
+
+/// A tool without an event for longer before the end of its log than it ever
+/// was ([`silent_tools`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SilentTool {
+    /// The log, from 0 in the order given (joined ones count one).
+    pub log: usize,
+    /// Its id.
+    pub tool: String,
+    /// Its last event, hours on the log's clock.
+    pub last_h: f64,
+    /// Hours from there to the end of the log.
+    pub silent_h: f64,
+    /// Longest time between two of its events before, hours.
+    pub longest_h: f64,
+    /// Probability of such a silence if its events came at random at a constant rate.
+    pub p: f64,
+}
+
+/// Tools that may have been taken out of service, the longest silent first:
+/// up and with no event for a day or more before the end of their log, at least twice as
+/// long as they ever were, and less likely than `alpha` over all tools if
+/// their events came at random. The fits take them as running without a failure
+/// to the end of the log; [`FailureLog::serving`] says until when they ran.
+pub fn silent_tools(logs: &[FailureLog], alpha: f64) -> Vec<SilentTool> {
+    let tools: usize = logs.iter().map(|l| l.tools.len()).sum();
+    let mut out = Vec::new();
+    for (i, log) in logs.iter().enumerate() {
+        for tool in log.tools.iter().filter(|t| t.gaps > 0 && log.removed(&t.id).is_none()) {
+            let silent = log.end(log.parts() - 1) - tool.last;
+            let c = silent / tool.quiet.max(1e-9);
+            let failed = tool.spells.iter().rev().flat_map(|s| s.marks.iter().rev()).find_map(|m| match m.1 {
+                Mark::Failure => Some(true),
+                Mark::Repair => Some(false),
+                _ => None,
+            });
+            if silent < LEAST_GAP || c < 2.0 || failed == Some(true) {
+                continue;
+            }
+            // the last of n + 1 exponential times over c times the longest other
+            let p = exp((1..=tool.gaps).map(|j| -ln(1.0 + c / j as f64)).sum::<f64>());
+            if p < alpha / tools as f64 {
+                out.push(SilentTool {
+                    log: i,
+                    tool: tool.id.to_string(),
+                    last_h: py_round(tool.last / 60.0, 1),
+                    silent_h: py_round(silent / 60.0, 1),
+                    longest_h: py_round(tool.quiet / 60.0, 1),
+                    p,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| b.silent_h.total_cmp(&a.silent_h));
+    out
 }
 
 /// One event log cut down to its tools' failures, repairs and PMs: what
@@ -126,6 +228,8 @@ pub struct FailureLog {
     ages: BTreeMap<String, Option<f64>>,
     /// The age of a tool not in `ages` is not known (else it is new).
     used: bool,
+    /// Minutes the tools were installed and taken out at.
+    service: BTreeMap<String, (Option<f64>, Option<f64>)>,
 }
 
 impl FailureLog {
@@ -166,6 +270,32 @@ impl FailureLog {
         self
     }
 
+    /// This log with the times its tools were in service: what a tool shows
+    /// outside of them is left out, and one taken out no longer runs. In logs
+    /// joined by [`FailureLog::then`] the first to give a tool's start or end
+    /// counts.
+    #[must_use]
+    pub fn serving(mut self, service: BTreeMap<String, Service>) -> Self {
+        let min = |h: f64| h * 60.0;
+        self.service = service.into_iter().map(|(t, s)| (t, (s.from_h.map(min), s.to_h.map(min)))).collect();
+        self
+    }
+
+    /// Minute the tool was installed at, when after the log's first event.
+    pub(crate) fn installed(&self, tool: &str) -> Option<f64> {
+        self.service.get(tool).and_then(|s| s.0).filter(|&t| t > self.start(0))
+    }
+
+    /// Minute the tool was taken out at.
+    fn removed(&self, tool: &str) -> Option<f64> {
+        self.service.get(tool).and_then(|s| s.1)
+    }
+
+    /// The part a minute falls in.
+    pub(crate) fn part_of(&self, t: f64) -> usize {
+        self.spans.iter().position(|s| t <= s.1).unwrap_or(self.spans.len() - 1)
+    }
+
     /// Whether it shows the tool.
     pub fn has(&self, tool: &str) -> bool {
         self.index.contains_key(tool)
@@ -185,7 +315,9 @@ impl FailureLog {
     /// logs stay two for [`FailureFit::agreement`](crate::FailureFit::agreement).
     ///
     /// `next`'s minutes go on from this log's, or start again at 0: they then
-    /// count from this log's last event. An error when the time between the two
+    /// count from this log's last event. They are read as going on when `next`'s
+    /// first event is not before this log's last one, so a restarted log needs
+    /// an event early on (the tools' opening states, say). An error when the time between the two
     /// is longer than a day and three times the longest either is without an
     /// event (a log is missing: what the tools went through is not known), when
     /// they overlap, when either is empty, or when they give a tool different
@@ -211,7 +343,12 @@ impl FailureLog {
             return order(format!("tool {tool:?} has another key in the log carrying on"));
         }
         let parts = self.spans.len();
+        for (tool, (from, to)) in &next.service {
+            let own = self.service.entry(tool.clone()).or_default();
+            *own = (own.0.or(from.map(|t| t + shift)), own.1.or(to.map(|t| t + shift)));
+        }
         for mut tool in next.tools {
+            tool.last += shift;
             for s in &mut tool.spells {
                 s.part += parts;
                 s.since += shift;
@@ -224,7 +361,12 @@ impl FailureLog {
                 self.tools.push(tool);
                 continue;
             };
-            self.tools[i].spells.append(&mut tool.spells);
+            let own = &mut self.tools[i];
+            let gap = tool.spells[0].since - own.last;
+            own.quiet = own.quiet.max(tool.quiet).max(gap);
+            own.gaps += tool.gaps + usize::from(gap > 0.0);
+            own.last = tool.last;
+            own.spells.append(&mut tool.spells);
         }
         self.keys.extend(next.keys);
         self.events += next.events;
@@ -249,11 +391,17 @@ impl FailureLog {
             Some(&i) => i,
             None => {
                 self.index.insert(id.clone(), self.tools.len());
-                self.tools.push(ToolLog { id: id.clone(), spells: Vec::new() });
+                self.tools.push(ToolLog { id: id.clone(), spells: Vec::new(), last: e.t, quiet: 0.0, gaps: 0 });
                 self.tools.len() - 1
             }
         };
-        let spells = &mut self.tools[i].spells;
+        let tool = &mut self.tools[i];
+        if e.t > tool.last {
+            tool.quiet = tool.quiet.max(e.t - tool.last);
+            tool.gaps += 1;
+            tool.last = e.t;
+        }
+        let spells = &mut tool.spells;
         if spells.last().is_none_or(|s| s.part < part) {
             // the first state is kept: a PM may have begun in the log before
             spells.push(Spell { part, since: e.t, marks: Vec::new(), after_pm: true });

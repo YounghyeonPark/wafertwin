@@ -297,6 +297,14 @@ fn several_logs_give_one_fit_per_key() {
     // the runs begin with new tools, which show no other age
     assert!(years.start_p.is_some_and(|p| p > 0.01), "{:?}", years.start_p);
     assert!(!fit(&[&a, "--in-use".as_ref()]).1.contains("start_p"));
+    // in service for the first 50 days only
+    let service = write("service.json", r#"{"ETCH-01": {"to_h": 1200}}"#);
+    let short = etch(&fit(&[&a, "--service".as_ref(), &service]).1);
+    assert!(short.0 < plain.0, "{plain:?} {short:?}");
+    let wrong = write("wrong.json", r#"{"ETCH-01": {"from_h": 9, "to_h": 3}}"#);
+    let (ok, _, message) = fit(&[&a, "--service".as_ref(), &wrong]);
+    assert!(!ok && message.contains("from_h must be below to_h"), "{message}");
+    assert!(years.silent.is_empty(), "{:?}", years.silent);
     let (ok, _, message) = fit(&["--then".as_ref(), &b]);
     assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();

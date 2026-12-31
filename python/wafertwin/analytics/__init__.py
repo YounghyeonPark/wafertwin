@@ -6,7 +6,8 @@ Runs on the engine (crate ``wafertwin-analytics``).
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+import math
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -336,6 +337,21 @@ class FailureFit(BaseModel):
     """Whether the logs agree; with two logs or more that have tools of the key."""
 
 
+_ServiceTimes = (
+    Mapping[str, tuple[float | None, float | None]] | Sequence[Mapping[str, tuple[float | None, float | None]]]
+)
+
+
+def _service(times: _ServiceTimes) -> str | None:
+    """Service times as a JSON array of dicts, each start checked to lie below its end."""
+    maps = [times] if isinstance(times, Mapping) else list(times)
+    for tool, (a, b) in (x for m in maps for x in m.items()):
+        if any(h is not None and not math.isfinite(h) for h in (a, b)) or (a is not None and b is not None and a >= b):
+            raise ValueError(f"service of {tool}: the start must be below the end")
+    out = [{t: {"from_h": a, "to_h": b} for t, (a, b) in m.items()} for m in maps]
+    return json.dumps(out) if out else None
+
+
 def fit_failures(
     events: Iterable[SimEvent],
     key_of: dict[str, str] | None = None,
@@ -348,6 +364,7 @@ def fit_failures(
     carry_on: Sequence[int] = (),
     start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
     in_use: bool = False,
+    service: _ServiceTimes = (),
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -371,11 +388,16 @@ def fit_failures(
     since its last repair where its log begins (tool id -> hours, one dict for
     all logs or one per log); a tool without one is new at its first event, or
     of unknown age with ``in_use``: what it did up to its first repair, or PM
-    given a restoration of 1, is then left out.
+    given a restoration of 1, is then left out. ``service``: when tools were in
+    service, tool id -> (hour installed as new, hour taken out) on the log's
+    clock, either ``None`` (one dict for all logs or one per log); without it a
+    tool counts as running from its first event to the end of its log (see
+    ``silent_tools``).
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
-    ``restorations`` or ``major_mttr_h`` or a tool of ``start_ages`` that is not
-    there, ``ValueError`` for a negative age, another ``pm_clock``, a restoration outside [0, 1], hours not above 0 or
+    ``restorations`` or ``major_mttr_h`` or a tool of ``start_ages`` or ``service`` that is not
+    there, ``ValueError`` for a negative age, a service that ends before it starts, another ``pm_clock``,
+    a restoration outside [0, 1], hours not above 0 or
     a log in ``carry_on`` that does not start where the one before ends."""
     if pm_clock not in ("stops", "runs"):
         raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
@@ -397,6 +419,7 @@ def fit_failures(
         list(carry_on),
         _start_ages(start_ages),
         in_use,
+        _service(service),
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
@@ -473,6 +496,7 @@ def select_failure_models(
     carry_on: Sequence[int] = (),
     start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
     in_use: bool = False,
+    service: _ServiceTimes = (),
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -480,8 +504,8 @@ def select_failure_models(
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
-    known restoration. ``major_mttr_h``, ``more_logs``, ``carry_on``, ``start_ages``
-    and ``in_use`` as for ``fit_failures``.
+    known restoration. ``major_mttr_h``, ``more_logs``, ``carry_on``, ``start_ages``,
+    ``in_use`` and ``service`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
@@ -504,6 +528,7 @@ def select_failure_models(
         list(carry_on),
         _start_ages(start_ages),
         in_use,
+        _service(service),
     )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
@@ -528,10 +553,12 @@ def down_times(
     key_of: dict[str, str] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
     carry_on: Sequence[int] = (),
+    service: _ServiceTimes = (),
 ) -> list[DownTimes]:
     """Mean repair and PM hours per key, sorted by key (``key_of``,
-    ``more_logs`` and ``carry_on`` as for ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
-    PM lasts from the tool entering state PM to its next state; back-to-back
+    ``more_logs``, ``carry_on`` and ``service`` as for ``fit_failures``):
+    what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A PM lasts from
+    the tool entering state PM to its next state; back-to-back
     PMs count one each, a maintenance after a condition alarm none.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map."""
@@ -543,6 +570,7 @@ def down_times(
         mapping,
         [engine.events_js(m) for m in more_logs],
         list(carry_on),
+        _service(service),
     )
     return [DownTimes.model_validate(d) for d in json.loads(out)]
 
@@ -638,3 +666,39 @@ __all__ = [
     "plan_pm",
     "select_failure_models",
 ]
+
+
+class SilentTool(BaseModel):
+    """A tool without an event for longer before the end of its log than it ever was (see ``silent_tools``)."""
+
+    log: int
+    """The log, from 0 in the order given (joined ones count one)."""
+    tool: str
+    last_h: float
+    """Its last event, hours on the log's clock."""
+    silent_h: float
+    """Hours from there to the end of the log."""
+    longest_h: float
+    """Longest time between two of its events before."""
+    p: float
+    """Probability of such a silence if its events came at random at a constant rate."""
+
+
+def silent_tools(
+    events: Iterable[SimEvent],
+    *,
+    alpha: float = 0.05,
+    more_logs: Sequence[Iterable[SimEvent]] = (),
+    carry_on: Sequence[int] = (),
+    service: _ServiceTimes = (),
+) -> list[SilentTool]:
+    """Tools that may have been taken out of service, the longest silent first: up and without an
+    event for a day or more before the end of their log, at least twice as long as they ever were,
+    and less likely than ``alpha`` over all tools if their events came at random. ``fit_failures``
+    takes them as running without a failure to the end; pass the hour they were taken out at as
+    ``service``. The logs are given as for ``fit_failures``."""
+    more = [engine.events_js(m) for m in more_logs]
+    out = engine.call(
+        engine.get().silent_tools, engine.events_js(events), alpha, more, list(carry_on), _service(service)
+    )
+    return [SilentTool.model_validate(s) for s in json.loads(out)]

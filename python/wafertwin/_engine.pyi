@@ -151,6 +151,7 @@ def fit_failures(
     carry_on: list[int] = ...,
     start_ages: str | None = None,
     in_use: bool = False,
+    service: str | None = None,
 ) -> str: ...
 def combined_start_p(fits: str) -> float | None: ...
 def plan_pm(
@@ -164,11 +165,19 @@ def plan_pm(
     seed: int = 0,
 ) -> str: ...
 def apply_fit(equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted") -> str: ...
+def silent_tools(
+    events_: EventsArg,
+    alpha: float = 0.05,
+    more_logs: list[EventsArg] | None = None,
+    carry_on: list[int] = ...,
+    service: str | None = None,
+) -> str: ...
 def down_times(
     events_: EventsArg,
     key_of: str | None = None,
     more_logs: list[EventsArg] | None = None,
     carry_on: list[int] = ...,
+    service: str | None = None,
 ) -> str: ...
 def select_failure_models(
     events_: EventsArg,
@@ -180,6 +189,7 @@ def select_failure_models(
     carry_on: list[int] = ...,
     start_ages: str | None = None,
     in_use: bool = False,
+    service: str | None = None,
 ) -> str: ...
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...
