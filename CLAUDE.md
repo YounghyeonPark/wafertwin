@@ -1147,7 +1147,16 @@ for the rest.
    drove the shape to 0.05, now left out (`Clock::Down.seen`). Shape 3, a
    failure each 5 months, 5 yearly logs: joined 3.02, apart 2.09 (CI holds 3
    288 vs 2 of 300); HVLM months: apart loses the long repairs (major p 28.4
-   -> 16.7 %). HVLM studies
+   -> 16.7 %). Ages at a log's start done 2026-12-31 (no schema change):
+   `FailureLog::aged(tool -> h)` (at the log's first event, NaN / < 0 = not
+   known), `in_use()` (all others not known), `has`; `Start::At(age)`;
+   `fit_failures_in` drains a tool's stretches up to its first `New` (or `Pms`
+   when the restoration is fixed at 1); `FailureFit.failures_left_out`
+   (skipped when 0); `then` keeps a tool's own age and takes next's for tools
+   it does not show; CLI `--start-ages` (once or per log), `--in-use`, py
+   `start_ages=`, `in_use=` (tests `logs.rs` *in_use*, ages_hold_*). A year
+   after 3 of use, shape 3, a failure each 3,600 h, 10 tools, 300 runs: new
+   2.04 (CI holds 100), ages 3.10 (284), in use 3.18 (272). HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

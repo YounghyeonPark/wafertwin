@@ -3254,6 +3254,35 @@ Reliability and sensors are part of each equipment type in the fab spec:
   failures and repairs and begin while the tools run (simulated ones begin
   with every tool's state).
 
+  A fab's first log begins with tools in use, too, and a tool taken as new
+  there fails too young. Give the ages where they are known, hours run since
+  the last repair where the log begins (`--start-ages AGES.json`, tool id ->
+  hours, once or per log; Rust `FailureLog::aged`, Python `start_ages=`).
+  `--in-use` (`FailureLog::in_use`, `in_use=True`) says that the other tools'
+  ages are not known: what a tool did is then left out up to its first repair,
+  or its first PM where the restoration is given as 1, and
+  `failures_left_out` counts the failures lost with it. A year of tools
+  after three years of use, no PMs, Weibull shape 3, 300 runs:
+
+  | tools, hours between failures | taken as | shape (median) | 95 % interval holds 3 | its width | failures fitted |
+  | --- | --- | --- | --- | --- | --- |
+  | 10, 3,600 h | new | 2.04 | 100 | 1.32 | 24 |
+  | | ages given | 3.10 | 284 | 1.94 | 24 |
+  | | in use | 3.18 | 272 | 2.56 | 14 |
+  | 40, 3,600 h | new | 1.96 | 0 | 0.63 | 96 |
+  | | ages given | 3.01 | 286 | 0.94 | 96 |
+  | | in use | 3.06 | 285 | 1.21 | 56 |
+  | 10, 500 h | new | 2.80 | 225 | 0.67 | 167 |
+  | | ages given | 3.03 | 285 | 0.72 | 167 |
+  | | in use | 3.03 | 286 | 0.73 | 157 |
+
+  More tools do not mend it: the interval closes around the wrong shape. The
+  price of not knowing the ages is about one failure a tool, which matters
+  where a log holds two or three of each; with 14 failures left the interval
+  is a little too narrow as well (272 of 300). At shape 1 age does not matter,
+  and all three hold it. `wafertwin fit` cannot see that tools were in use:
+  without either option they still count as new.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

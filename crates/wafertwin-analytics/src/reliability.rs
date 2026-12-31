@@ -100,6 +100,11 @@ pub struct FailureFit {
     pub tools: usize,
     /// Failures observed.
     pub failures: usize,
+    /// Failures left out of the fit: the tool's age was not known (its first
+    /// event, or a log of tools in use, [`FailureLog::in_use`]), or it had not
+    /// run since a repair.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failures_left_out: usize,
     /// Of them, failures shown at the end of a PM (due somewhere in it).
     #[serde(default)]
     pub failures_in_pm: usize,
@@ -176,6 +181,8 @@ enum Start {
     Pms(u32),
     /// The end of a log that another carries on: the age it had there.
     Same,
+    /// The log's first event, at a given age in hours (NaN: not known).
+    At(f64),
 }
 
 impl Start {
@@ -186,6 +193,7 @@ impl Start {
             Start::Pms(1) => (1.0 - r) * end,
             Start::Pms(n) => pow(1.0 - r, f64::from(n)) * end,
             Start::Same => end,
+            Start::At(age) => age,
         }
     }
 }
@@ -225,8 +233,14 @@ enum Clock {
     },
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Default)]
 struct Key {
+    /// Failures without an age.
+    left_out: usize,
     pms: usize,
     maintenances: usize,
     /// Per tool.
@@ -275,7 +289,8 @@ pub fn fit_failures_in(
     for log in logs {
         for tool in &log.tools {
             let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
-            let (stretches, pms, maintenances) = stretches(tool, from, log, runs);
+            let (stretches, pms, maintenances, left_out) = stretches(tool, from, log, runs);
+            k.left_out += left_out;
             k.pms += pms;
             k.maintenances += maintenances;
             k.stretches.push(stretches);
@@ -290,9 +305,25 @@ pub fn fit_failures_in(
     }
     let known = |r: f64| Some(r).filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
     let fixed = options.restoration.and_then(known);
-    let keys: Vec<(String, Key)> = keys.into_iter().collect();
+    let fixed_of = |key: &str| options.restorations.get(key).map_or(fixed, |&r| known(r));
+    let mut keys: Vec<(String, Key)> = keys.into_iter().collect();
+    for (key, k) in &mut keys {
+        let renews = fixed_of(key) == Some(1.0);
+        for tool in &mut k.stretches {
+            // from the first stretch on whose age is known
+            if tool.first().is_some_and(|s| matches!(s.start, Start::At(a) if a.is_nan())) {
+                let at = tool.iter().position(|s| match s.start {
+                    Start::New => true,
+                    Start::Pms(_) => renews,
+                    Start::Same | Start::At(_) => false,
+                });
+                let unknown = tool.drain(..at.unwrap_or(tool.len()));
+                k.left_out += unknown.filter(|s| s.failed).count();
+            }
+        }
+    }
     Ok(crate::par_map(&keys, |(key, k)| {
-        let fixed = options.restorations.get(key).map_or(fixed, |&r| known(r));
+        let fixed = fixed_of(key);
         let major = options.major_mttr_h.get(key).copied().filter(|&h| h > 0.0 && h.is_finite());
         fit(key.clone(), k, fixed, major)
     }))
@@ -300,10 +331,18 @@ pub fn fit_failures_in(
 
 /// A tool's stretches up to the end of `log`, its PMs and its maintenances after condition alarms; `from`: the number
 /// of the log's first part; `runs`: the clock runs through PMs.
-fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<Stretch>, usize, usize) {
+///
+/// Also counts the failures without an age, which end no stretch.
+fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<Stretch>, usize, usize, usize) {
     // hours of a PM (back to back) since `since` up to `t` that age the tool
     let during = |since: f64, t: f64| if runs { (t - since) / 60.0 } else { 0.0 };
-    let mut clock = Clock::Running { since: tool.spells[0].since, start: Start::New };
+    let first = &tool.spells[0];
+    let (since, start) = match log.age(&tool.id) {
+        Some(age) => (log.start(first.part), Start::At(age)),
+        None => (first.since, Start::New),
+    };
+    let mut clock = Clock::Running { since, start };
+    let mut left_out = 0;
     let mut stretches: Vec<Stretch> = Vec::new();
     let (mut renewing_next, mut pms, mut maintenances) = (false, 0, 0);
     for (part, t, step) in tool.steps(log) {
@@ -332,8 +371,11 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
         match (mark, &mut clock) {
             // no hour run since a repair or the tool's first event: its age is
             // not known, or it did not run again
-            (Mark::Failure, &mut Clock::Running { since, start: Start::New }) if t <= since => {
+            (Mark::Failure, &mut Clock::Running { since, start })
+                if t <= since && matches!(start, Start::New | Start::At(0.0)) =>
+            {
                 clock = Clock::Down { since: t, seen: false };
+                left_out += 1;
             }
             (Mark::Failure, &mut Clock::Running { since, start }) => {
                 let hours = (t - since) / 60.0;
@@ -392,7 +434,7 @@ fn stretches(tool: &ToolLog, from: usize, log: &FailureLog, runs: bool) -> (Vec<
         pm_h: 0.0,
         log,
     }));
-    (stretches, pms, maintenances)
+    (stretches, pms, maintenances, left_out)
 }
 
 /// The data of one key, for the likelihood.
@@ -519,6 +561,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         key,
         tools: k.stretches.len(),
         failures,
+        failures_left_out: k.left_out,
         failures_in_pm: k.stretches.iter().flatten().filter(|s| s.failed && s.pm_h > 0.0).count(),
         pms: k.pms,
         maintenances: k.maintenances,

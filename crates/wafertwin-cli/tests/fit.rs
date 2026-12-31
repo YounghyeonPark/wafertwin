@@ -273,6 +273,27 @@ fn several_logs_give_one_fit_per_key() {
     for (i, k) in years.keys.iter().enumerate() {
         assert_eq!(json["keys"][i]["fit"], serde_json::to_value(&k.fit).unwrap());
     }
+    // the ages of its tools where the log begins, or not known
+    let write = |name: &str, text: &str| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        p.into_os_string()
+    };
+    let etch = |text: &str| {
+        let json: serde_json::Value = serde_json::from_str(text).unwrap();
+        let fit = json["keys"].as_array().unwrap().iter().map(|k| &k["fit"]).find(|f| f["key"] == "ETCH").unwrap();
+        (fit["failures"].as_u64().unwrap(), fit["failures_left_out"].as_u64(), fit["shape"].as_f64().unwrap())
+    };
+    let plain = etch(&fit(&[&a]).1);
+    let used = etch(&fit(&[&a, "--in-use".as_ref()]).1);
+    assert!(plain.1.is_none() && used.1.unwrap() > 0 && used.0 + used.1.unwrap() == plain.0, "{plain:?} {used:?}");
+    let ages = write("ages.json", r#"{"ETCH-01": 30.0}"#);
+    let aged = etch(&fit(&[&a, "--start-ages".as_ref(), &ages]).1);
+    assert!(aged.0 == plain.0 && aged.2 != plain.2);
+    for (text, wrong) in [(r#"{"ETCH-99": 3.0}"#, "no tool \"ETCH-99\""), (r#"{"ETCH-01": -3.0}"#, "age of ETCH-01")] {
+        let (ok, _, message) = fit(&[&a, "--start-ages".as_ref(), &write("wrong.json", text)]);
+        assert!(!ok && message.contains(wrong), "{message}");
+    }
     let (ok, _, message) = fit(&["--then".as_ref(), &b]);
     assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();

@@ -32,7 +32,7 @@
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin fit EVENTS [--then EVENTS]... ... [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
@@ -376,6 +376,7 @@ at the end, with the differences from the line as given (paired by seed,
 quicker, in every case.
 
        wafertwin fit EVENTS [--then EVENTS]... [EVENTS [--then EVENTS]...]...
+                            [--start-ages AGES.json]... [--in-use]
                             [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
@@ -412,7 +413,11 @@ together, one model per key: a tool belongs to its log and counts as new at
 its first event there. --then EVENTS (repeatable) carries on the log named
 before it, as the next year of the same fab: its tools keep their age, and a
 repair or PM under way goes on. Its minutes go on or count from 0 again; it is
-refused when it overlaps the other or starts long after its end. For each key it tests whether the logs fit one model,
+refused when it overlaps the other or starts long after its end. A tool is new
+where a log first shows it. A log that begins with tools in use needs their ages:
+--start-ages AGES.json (tool id -> hours run since the last repair where the log
+begins; once, or once per log), or --in-use for tools not in it: what they did up
+to their first repair, or PM given a restoration of 1, is left out. For each key it tests whether the logs fit one model,
 by the failures each had against those expected, by their repair hours and by
 how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
@@ -1374,6 +1379,7 @@ fn fit(args: &[String]) -> ExitCode {
     let mut run = wafertwin_cli::FitRun::default();
     let (mut events, mut key_of, mut out) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), None::<PathBuf>);
     let mut carries_on = Vec::<bool>::new();
+    let (mut start_ages, mut in_use) = (Vec::<PathBuf>::new(), false);
     let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
     let (mut criterion, mut range) = (false, false);
     let mut it = args.iter();
@@ -1394,6 +1400,8 @@ fn fit(args: &[String]) -> ExitCode {
                     carries_on.push(true);
                 }
                 "--key-of" => key_of.push(PathBuf::from(v()?)),
+                "--start-ages" => start_ages.push(PathBuf::from(v()?)),
+                "--in-use" => in_use = true,
                 "--pm-clock" => {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
                 }
@@ -1456,6 +1464,10 @@ fn fit(args: &[String]) -> ExitCode {
         if key_of.len() > 1 && key_of.len() != events.len() {
             return Err(format!("--key-of: {} maps for {} logs (one, or one per log)", key_of.len(), events.len()));
         }
+        if start_ages.len() > 1 && start_ages.len() != events.len() {
+            let (n, logs) = (start_ages.len(), events.len());
+            return Err(format!("--start-ages: {n} files for {logs} logs (one, or one per log)"));
+        }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
         }
@@ -1486,11 +1498,34 @@ fn fit(args: &[String]) -> ExitCode {
                 serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
             })
             .collect::<Result<Vec<std::collections::BTreeMap<String, String>>, String>>()?;
+        let ages = start_ages
+            .iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                let ages: std::collections::BTreeMap<String, f64> =
+                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+                match ages.iter().find(|(_, a)| !(**a >= 0.0 && a.is_finite())) {
+                    Some((tool, a)) => Err(format!("{}: age of {tool}: {a} h", p.display())),
+                    None => Ok(ages),
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut unseen: Vec<std::collections::BTreeSet<String>> =
+            ages.iter().map(|a| a.keys().cloned().collect()).collect();
         let mut logs = Vec::<wafertwin_analytics::FailureLog>::with_capacity(events.len());
         for (i, path) in events.iter().enumerate() {
             let log = wafertwin_cli::read_failure_log(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let log = match maps.get(if maps.len() == 1 { 0 } else { i }) {
                 Some(m) => log.keyed(m.clone()),
+                None => log,
+            };
+            let log = if in_use { log.in_use() } else { log };
+            let at = if ages.len() == 1 { 0 } else { i };
+            let log = match ages.get(at) {
+                Some(a) => {
+                    unseen[at].retain(|tool| !log.has(tool));
+                    log.aged(a.clone())
+                }
                 None => log,
             };
             let log = if carries_on[i] {
@@ -1500,6 +1535,9 @@ fn fit(args: &[String]) -> ExitCode {
                 log
             };
             logs.push(log);
+        }
+        if let Some((p, tool)) = start_ages.iter().zip(&unseen).find_map(|(p, u)| Some((p, u.first()?))) {
+            return Err(format!("{}: no tool {tool:?} in the events", p.display()).into());
         }
         wafertwin_cli::fit_logs(&logs, None, &run)
     })();
@@ -1536,6 +1574,9 @@ fn fit(args: &[String]) -> ExitCode {
                 format!("  [clock {clock}{r}]")
             }),
         );
+        if f.failures_left_out > 0 {
+            println!("{:>24} {:>5} failures left out: the tool's age is not known", "", f.failures_left_out);
+        }
         let plan = match &k.plan {
             Some(p) => {
                 let every = p.every_h.map_or(String::new(), |h| format!(" every {h:.0} h"));

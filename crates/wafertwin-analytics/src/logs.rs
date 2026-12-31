@@ -121,6 +121,11 @@ pub struct FailureLog {
     spans: Vec<(f64, f64)>,
     /// Longest time between two events, minutes.
     quiet: f64,
+    /// Hours of age of its tools where it starts (NaN: not known; `None`: new
+    /// at its first event).
+    ages: BTreeMap<String, Option<f64>>,
+    /// The age of a tool not in `ages` is not known (else it is new).
+    used: bool,
 }
 
 impl FailureLog {
@@ -139,11 +144,44 @@ impl FailureLog {
         self
     }
 
+    /// This log with the ages of its tools at its first event: hours the
+    /// failure clock ran since the tool was as good as new (its last repair, or
+    /// a PM that restores all). Without one a tool is new at its first event, or
+    /// of unknown age ([`FailureLog::in_use`]); so is one given NaN or a
+    /// negative age.
+    #[must_use]
+    pub fn aged(mut self, ages: BTreeMap<String, f64>) -> Self {
+        let known = |a: f64| if a >= 0.0 && a.is_finite() { a } else { f64::NAN };
+        self.ages = ages.into_iter().map(|(tool, a)| (tool, Some(known(a)))).collect();
+        self
+    }
+
+    /// This log of tools that were in use before it: the fits leave out what a
+    /// tool not given an age ([`FailureLog::aged`]) did until it was first as
+    /// good as new, by a repair, a maintenance after a condition alarm or a
+    /// PM known to restore all.
+    #[must_use]
+    pub fn in_use(mut self) -> Self {
+        self.used = true;
+        self
+    }
+
+    /// Whether it shows the tool.
+    pub fn has(&self, tool: &str) -> bool {
+        self.index.contains_key(tool)
+    }
+
+    /// The age given to a tool, hours; NaN: not known, `None`: new at its first event.
+    pub(crate) fn age(&self, tool: &str) -> Option<f64> {
+        self.ages.get(tool).copied().unwrap_or(self.used.then_some(f64::NAN))
+    }
+
     /// This log and `next`, which carries on where it ends (the next year of
     /// the same fab): a tool in both is one tool. Its age, a repair or a PM
     /// under way go on; one that ends this log broken down and is up in `next`
     /// was repaired in between, at a time not known, and starts as new; one that
     /// a log does not show had no event in it, and what it did went on. The
+    /// ages given to `next` count for the tools that this log does not show. The
     /// logs stay two for [`FailureFit::agreement`](crate::FailureFit::agreement).
     ///
     /// `next`'s minutes go on from this log's, or start again at 0: they then
@@ -180,6 +218,8 @@ impl FailureLog {
                 s.marks.iter_mut().for_each(|m| m.0 += shift);
             }
             let Some(&i) = self.index.get(&tool.id) else {
+                let age = next.ages.get(&*tool.id).copied().unwrap_or(next.used.then_some(f64::NAN));
+                self.ages.insert(tool.id.to_string(), age);
                 self.index.insert(tool.id.clone(), self.tools.len());
                 self.tools.push(tool);
                 continue;
@@ -253,6 +293,11 @@ impl FailureLog {
     /// Logs it is made of: 1, and one more for each [`FailureLog::then`].
     pub fn parts(&self) -> usize {
         self.spans.len().max(1)
+    }
+
+    /// Minute of the first event of a part.
+    pub(crate) fn start(&self, part: usize) -> f64 {
+        self.spans[part].0
     }
 
     /// Minute of the last event of a part.

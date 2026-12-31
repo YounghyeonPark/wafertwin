@@ -354,6 +354,13 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --start-ages AGES.json` and `--in-use` (Rust
+  `FailureLog::aged`, `FailureLog::in_use`, `FailureLog::has`; py `start_ages=`,
+  `in_use=` on `fit_failures` and `select_failure_models`): the ages of tools that
+  were in use before the log begins, or leave out what they did until they were
+  first as good as new. `FailureFit::failures_left_out` counts the failures
+  without an age. Taken as new, tools of shape 3 that fail every five months
+  fit as shape 2 from a year's log (README).
 - `wafertwin fit EVENTS --then EVENTS`: a log that carries on another, as the
   next year of the same fab (Rust `FailureLog::then`, `FailureLog::parts`,
   `AnalyticsError::LogOrder`; py `carry_on=` on `fit_failures`,

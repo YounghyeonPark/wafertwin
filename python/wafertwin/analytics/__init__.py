@@ -301,6 +301,9 @@ class FailureFit(BaseModel):
     key: str
     tools: int
     failures: int
+    failures_left_out: int = 0
+    """Failures left out of the fit: the tool's age was not known (its first event, or ``in_use``),
+    or it had not run since a repair."""
     failures_in_pm: int = 0
     """Failures shown at the end of a PM (due somewhere in it)."""
     pms: int
@@ -339,6 +342,8 @@ def fit_failures(
     major_mttr_h: dict[str, float] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
     carry_on: Sequence[int] = (),
+    start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
+    in_use: bool = False,
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -358,11 +363,15 @@ def fit_failures(
     ``more_logs``) that each carry on the one before, as the next year of the
     same fab: their tools keep their age, and a repair or PM under way goes on.
     Such a log's minutes go on or count from 0 again; it must not overlap the
-    other or start long after its end.
+    other or start long after its end. ``start_ages``: hours each tool had run
+    since its last repair where its log begins (tool id -> hours, one dict for
+    all logs or one per log); a tool without one is new at its first event, or
+    of unknown age with ``in_use``: what it did up to its first repair, or PM
+    given a restoration of 1, is then left out.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
-    ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
-    another ``pm_clock``, a restoration outside [0, 1], hours not above 0 or
+    ``restorations`` or ``major_mttr_h`` or a tool of ``start_ages`` that is not
+    there, ``ValueError`` for a negative age, another ``pm_clock``, a restoration outside [0, 1], hours not above 0 or
     a log in ``carry_on`` that does not start where the one before ends."""
     if pm_clock not in ("stops", "runs"):
         raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
@@ -382,6 +391,8 @@ def fit_failures(
         major,
         [engine.events_js(m) for m in more_logs],
         list(carry_on),
+        _start_ages(start_ages),
+        in_use,
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
@@ -422,6 +433,15 @@ def _restorations(restorations: dict[str, float] | None) -> str | None:
     return json.dumps(restorations)
 
 
+def _start_ages(ages: dict[str, float] | Sequence[dict[str, float]]) -> str | None:
+    """Ages as a JSON array of dicts, each age checked to be 0 or more."""
+    maps = [ages] if isinstance(ages, dict) else list(ages)
+    for tool, a in (x for m in maps for x in m.items()):
+        if not 0.0 <= a < float("inf"):
+            raise ValueError(f"start age of {tool}: {a} h")
+    return json.dumps(maps) if maps else None
+
+
 def _major_mttr(hours: dict[str, float] | None) -> str | None:
     """Known hours of a major repair as JSON, each checked to be above 0."""
     if not hours:
@@ -440,6 +460,8 @@ def select_failure_models(
     major_mttr_h: dict[str, float] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
     carry_on: Sequence[int] = (),
+    start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
+    in_use: bool = False,
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -447,7 +469,8 @@ def select_failure_models(
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
-    known restoration. ``major_mttr_h``, ``more_logs`` and ``carry_on`` as for ``fit_failures``.
+    known restoration. ``major_mttr_h``, ``more_logs``, ``carry_on``, ``start_ages``
+    and ``in_use`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
@@ -468,6 +491,8 @@ def select_failure_models(
         major,
         [engine.events_js(m) for m in more_logs],
         list(carry_on),
+        _start_ages(start_ages),
+        in_use,
     )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 

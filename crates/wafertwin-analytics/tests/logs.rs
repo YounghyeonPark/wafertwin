@@ -351,6 +351,135 @@ fn a_log_that_does_not_carry_on_is_refused() {
     assert_eq!((log.parts(), log.span_h()), (2, 300.0));
 }
 
+/// The scale at the fitted shape: (sum of x^k - v^k / failures)^(1/k) over stretches from age v to x.
+fn scale_of(f: &FailureFit, stretches: &[(f64, f64)]) -> f64 {
+    let k = f.shape.unwrap();
+    let a: f64 = stretches.iter().map(|(v, x)| x.powf(k) - v.powf(k)).sum();
+    (a / f.failures as f64).powf(1.0 / k)
+}
+
+#[test]
+fn a_tool_in_use_starts_at_its_age_or_after_its_first_repair() {
+    let at = |t: f64, kind, state| ev("T-1", t, kind, state);
+    let (fail, repair) = (|t| at(t, EventKind::Failure, None), |t| at(t, EventKind::Repair, None));
+    // the log begins at hour 100; failures after 10 h (of T-1), 40, 35 and 9 h of running to the end
+    let mut events = vec![ev("T-2", 100.0, EventKind::Alarm, None)];
+    events.extend([fail(110.0), repair(111.0), fail(151.0), repair(152.0), fail(187.0), repair(188.0), fail(197.0)]);
+    let fit = |log: FailureLog| fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+    let ages = |a: f64| BTreeMap::from([("T-1".to_string(), a), ("T-2".into(), 5.0)]);
+    let known = fit(FailureLog::of(&events).aged(ages(20.0)));
+    assert_eq!((known.failures, known.failures_left_out, known.exposure_h), (4, 0, 10.0 + 40.0 + 35.0 + 9.0 + 97.0));
+    let scale = scale_of(&known, &[(20.0, 30.0), (0.0, 40.0), (0.0, 35.0), (0.0, 9.0), (5.0, 102.0)]);
+    assert!((known.scale_h.unwrap() - scale).abs() < 0.02 * scale, "{known:?} {scale}");
+    // not known: T-1 from its first repair on, T-2 not at all
+    let after = |f: FailureFit| {
+        assert_eq!((f.tools, f.failures, f.failures_left_out, f.exposure_h), (2, 3, 1, 40.0 + 35.0 + 9.0));
+        assert_eq!(f.repair_age, None);
+        let scale = scale_of(&f, &[(0.0, 40.0), (0.0, 35.0), (0.0, 9.0)]);
+        assert!((f.scale_h.unwrap() - scale).abs() < 0.01 * scale, "{f:?} {scale}");
+    };
+    after(fit(FailureLog::of(&events).in_use()));
+    after(fit(FailureLog::of(&events).aged(ages(f64::NAN).into_iter().chain([("T-2".into(), -1.0)]).collect())));
+    // the other tool's age is still taken
+    let one = fit(FailureLog::of(&events).aged(BTreeMap::from([("T-2".to_string(), 5.0)])).in_use());
+    assert_eq!((one.failures, one.exposure_h), (3, 40.0 + 35.0 + 9.0 + 97.0));
+}
+
+#[test]
+fn a_pm_known_to_restore_all_ends_an_unknown_age() {
+    let state = |t: f64, s| ev("T-1", t, EventKind::ToolState, Some(s));
+    let (fail, repair) = (|t| ev("T-1", t, EventKind::Failure, None), |t| ev("T-1", t, EventKind::Repair, None));
+    let events = [
+        state(0.0, "IDLE"),
+        fail(10.0),
+        repair(11.0),
+        state(20.0, "PM"),
+        state(22.0, "IDLE"),
+        fail(52.0),
+        repair(53.0),
+        fail(93.0),
+    ];
+    let of = |events: &[SimEvent], r: Option<f64>| {
+        let o = FitOptions::default().with(|o| o.restoration = r);
+        let f = fit_failures_in(&[FailureLog::of(events).in_use()], None, &o).unwrap().remove(0);
+        (f.failures, f.failures_left_out, f.exposure_h)
+    };
+    for r in [None, Some(0.5), Some(1.0)] {
+        assert_eq!(of(&events, r), (2, 1, 9.0 + 30.0 + 40.0));
+        // begun after the repair: a PM that may leave an age does not tell it
+        let later = if r == Some(1.0) { (2, 0, 30.0 + 40.0) } else { (1, 1, 40.0) };
+        assert_eq!(of(&events[3..], r), later);
+    }
+}
+
+#[test]
+fn ages_hold_for_logs_joined() {
+    let whole = log(&["T-1", "T-2", "T-3"], 3.0, 90.0, 5.0, 4);
+    let fit = |log: FailureLog| fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+    let age = |a: f64| BTreeMap::from([("T-1".to_string(), a), ("T-2".into(), a), ("T-3".into(), a)]);
+    for (one, parts) in [
+        (FailureLog::of(&whole).in_use(), cut(&whole, &[30.0, 1500.0], true)),
+        (FailureLog::of(&whole).aged(age(50.0)), cut(&whole, &[30.0, 1500.0], true)),
+    ] {
+        let aged = one.clone();
+        let one = fit(one);
+        // an age given to a later part is not needed: the tool brings its own
+        let mut parts = parts.into_iter();
+        let first = parts.next().unwrap();
+        let first = if one.failures_left_out > 0 { first.in_use() } else { first.aged(age(50.0)) };
+        let two = fit(parts.fold(first, |a, b| a.then(b.aged(age(7.0))).unwrap()));
+        assert_eq!((two.failures, two.failures_left_out), (one.failures, one.failures_left_out));
+        assert!(close(two.shape, one.shape) && close(two.scale_h, one.scale_h), "{two:?} {one:?}");
+        assert!(aged.has("T-1") && !aged.has("T-9"));
+    }
+    // a tool the first log does not show comes with what its own log says
+    let part = |id: &str, t: f64| {
+        FailureLog::of(&[ev(id, t, EventKind::Alarm, None), ev(id, t + 10.0, EventKind::Alarm, None)])
+    };
+    let exposure = |b: FailureLog| fit(part("T-1", 0.0).then(b).unwrap()).exposure_h;
+    assert_eq!(exposure(part("T-2", 10.0)), 20.0 + 10.0);
+    assert_eq!(exposure(part("T-2", 10.0).in_use()), 20.0);
+    assert_eq!(fit(part("T-1", 0.0).in_use().then(part("T-2", 10.0)).unwrap()).exposure_h, 10.0);
+}
+
+#[test]
+fn a_log_of_tools_in_use_is_biased_when_they_are_taken_as_new() {
+    // 30 tools that fail every five months, seen for a year after three years of use
+    let run = |seed: u64| {
+        let (mut r, mut events, mut ages) = (PyRandom::new(seed), Vec::new(), BTreeMap::new());
+        for i in 0..30 {
+            let id = format!("T-{i}");
+            let (mut t, mut last) = (-3.0 * 8640.0, -3.0 * 8640.0);
+            events.push(ev(&id, 0.0, EventKind::ToolState, Some("IDLE")));
+            loop {
+                t += r.weibullvariate(4000.0, 3.0);
+                if t > 8640.0 {
+                    break;
+                }
+                if t > 0.0 {
+                    events.push(ev(&id, t, EventKind::Failure, None));
+                    events.push(ev(&id, t, EventKind::Repair, None));
+                } else {
+                    last = t;
+                }
+            }
+            ages.insert(id, -last);
+        }
+        events.push(ev("T-0", 8640.0, EventKind::Alarm, None));
+        events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let log = FailureLog::of(&events);
+        [log.clone(), log.clone().aged(ages), log.in_use()].map(|log| {
+            let f = fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0);
+            let [a, b] = f.shape_ci95.unwrap();
+            u32::from(a < 3.0 && 3.0 < b)
+        })
+    };
+    // how often the 95 % interval holds the shape
+    let hits = (0..40).map(run).fold([0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+    println!("{hits:?}");
+    assert!(hits[0] <= 4 && hits[1] >= 34 && hits[2] >= 34, "{hits:?}");
+}
+
 /// `n` failures (Weibull 3 of `scale` hours), of which those past `from` hours of age damage the tool with
 /// probability `p`.
 fn damaged(n: usize, scale: f64, p: f64, from: f64, r: &mut PyRandom) -> Vec<SimEvent> {

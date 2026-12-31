@@ -1891,6 +1891,22 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
         (d.repairs, d.pms) for d in analytics.down_times(events_of["worn"], tg)
     ]
     assert analytics.select_failure_models(first, tg, more_logs=[rest], carry_on=[1])
+    # tools in use where the log begins: their ages, or without what they did up to the first repair
+    tool = min(t for t, g in tg.items() if g == "ETCH")
+    aged, used = (
+        next(f for f in analytics.fit_failures(rest, tg, **kw) if f.key == "ETCH")
+        for kw in ({"start_ages": {tool: 30.0}}, {"in_use": True})
+    )
+    new = next(f for f in analytics.fit_failures(rest, tg) if f.key == "ETCH")
+    assert (aged.failures, new.failures_left_out) == (new.failures, 0) and aged.shape != new.shape
+    assert used.failures_left_out > 0 and used.failures + used.failures_left_out == new.failures
+    assert analytics.select_failure_models(rest, tg, start_ages=[{tool: 30.0}], in_use=True)
+    with pytest.raises(ValueError, match="start age"):
+        analytics.fit_failures(rest, tg, start_ages={tool: -1.0})
+    with pytest.raises(ValueError, match="2 maps for 1 logs"):
+        analytics.fit_failures(rest, tg, start_ages=[{}, {}])
+    with pytest.raises(KeyError, match="no such tool"):
+        analytics.fit_failures(rest, tg, start_ages={"NONE-1": 1.0})
     for number, match in ((1, "after the end"), (2, "carry_on")):
         with pytest.raises(ValueError, match=match):
             late = [e.model_copy(update={"t": e.t + cut + 5000.0}) for e in rest]
