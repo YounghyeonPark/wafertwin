@@ -99,7 +99,7 @@ pub struct KeyFit {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Fitted {
-    /// Logs read.
+    /// Logs read (those that carry another on count too).
     pub logs: usize,
     /// Events read, in all logs.
     pub events: usize,
@@ -122,7 +122,8 @@ pub fn fit_events(
 
 /// [`fit_events`] on several logs together ([`read_failure_log`]): several
 /// years, or several fabs with the same equipment types. Each key gets one
-/// model and one plan; `FailureFit::agreement` says whether its logs agree.
+/// model and one plan; `FailureFit::agreement` says whether its logs agree. A
+/// year that carries another on is joined to it by [`FailureLog::then`].
 pub fn fit_logs(
     logs: &[FailureLog],
     key_of: Option<&BTreeMap<String, String>>,
@@ -190,7 +191,7 @@ pub fn fit_logs(
         handles.into_iter().flat_map(|h| h.join().expect("worker panicked")).collect()
     });
     Ok(Fitted {
-        logs: logs.len(),
+        logs: logs.iter().map(FailureLog::parts).sum(),
         events: logs.iter().map(FailureLog::events).sum(),
         span_h: logs.iter().map(FailureLog::span_h).sum(),
         keys,

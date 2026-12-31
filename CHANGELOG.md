@@ -354,6 +354,15 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit EVENTS --then EVENTS`: a log that carries on another, as the
+  next year of the same fab (Rust `FailureLog::then`, `FailureLog::parts`,
+  `AnalyticsError::LogOrder`; py `carry_on=` on `fit_failures`,
+  `select_failure_models` and `down_times`): its tools keep their age, and repairs
+  and PMs under way go on. The pieces of a cut log give the fit of the whole
+  one; fitted apart, tools that fail every few months lose a third of
+  their shape (README).
+- Fixed: a failure as a tool's first event counted as one at age 0 and drove
+  the fitted shape to 0.05. It is left out: the tool's age is not known.
 - `wafertwin fit EVENTS...`: several logs (years, or fabs with the same types)
   fitted together, one model per key, with a test whether they agree (Rust
   `FailureLog`, `fit_failures_in`, `select_failure_models_in`,

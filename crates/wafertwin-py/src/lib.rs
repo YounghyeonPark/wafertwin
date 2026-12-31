@@ -878,19 +878,40 @@ fn kpis(
     Ok(wafertwin_analytics::to_json(&k))
 }
 
-/// The logs to fit together: `first` and `more`, each events as [`events_of`] takes them.
+/// The logs to fit together: `first` and `more`, each events as [`events_of`] takes them; those numbered
+/// in `carry_on` (`first` is 0) are joined to the one before.
 fn logs_of(
     py: Python<'_>,
     first: &Bound<'_, PyAny>,
     more: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: &[usize],
 ) -> PyResult<Vec<wafertwin_analytics::FailureLog>> {
-    std::iter::once(first)
-        .chain(more.iter().flatten())
-        .map(|o| {
-            let events = events_of(o)?;
-            Ok(py.detach(|| wafertwin_analytics::FailureLog::of(&events)))
-        })
-        .collect()
+    let n = 1 + more.as_ref().map_or(0, Vec::len);
+    if let Some(i) = carry_on.iter().find(|&&i| i == 0 || i >= n) {
+        return Err(PyValueError::new_err(format!("carry_on {i} is not one of more_logs (1 to {})", n - 1)));
+    }
+    let mut logs = Vec::<wafertwin_analytics::FailureLog>::with_capacity(n);
+    for (i, o) in std::iter::once(first).chain(more.iter().flatten()).enumerate() {
+        let events = events_of(o)?;
+        let log = py.detach(|| wafertwin_analytics::FailureLog::of(&events));
+        let log = if carry_on.contains(&i) {
+            let before = logs.pop().expect("a log before it");
+            before.then(log).map_err(|e| PyValueError::new_err(format!("log {i}: {e}")))?
+        } else {
+            log
+        };
+        logs.push(log);
+    }
+    Ok(logs)
+}
+
+/// A tool or key that is not there as a `KeyError`, other errors of the fits as a `ValueError`.
+fn fit_err(e: wafertwin_analytics::AnalyticsError) -> PyErr {
+    use wafertwin_analytics::AnalyticsError::{UnknownKey, UnknownTool};
+    match e {
+        UnknownTool(_) | UnknownKey(_) => pyo3::exceptions::PyKeyError::new_err(e.to_string()),
+        e => err("analytics", e),
+    }
 }
 
 /// Failure models fitted to an event stream (`wafertwin_analytics::fit_failures`);
@@ -899,9 +920,10 @@ fn logs_of(
 /// 0..=1 (None: fitted); `restorations` a JSON object key -> known
 /// restoration, over `restoration`; `major_mttr_h` one key -> known mean
 /// hours of a major repair; `more_logs` further logs (events each) fitted
-/// together with the first. Returns a JSON array.
+/// together with the first, those numbered in `carry_on` (from 1) each carrying on
+/// the one before (`FailureLog::then`). Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None, restorations=None, major_mttr_h=None, more_logs=None))]
+#[pyo3(signature = (events_, key_of=None, pm_clock="stops", restoration=None, restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![]))]
 #[allow(clippy::too_many_arguments)]
 fn fit_failures(
     py: Python<'_>,
@@ -912,8 +934,9 @@ fn fit_failures(
     restorations: Option<&str>,
     major_mttr_h: Option<&str>,
     more_logs: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: Vec<usize>,
 ) -> PyResult<String> {
-    let logs = logs_of(py, events_, more_logs)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let clock = match pm_clock {
@@ -932,18 +955,17 @@ fn fit_failures(
         o.restorations = known;
         o.major_mttr_h = major;
     });
-    let fits = py
-        .detach(|| wafertwin_analytics::fit_failures_in(&logs, map.as_ref(), &options))
-        .map_err(|e| err("analytics", e))?;
+    let fits = py.detach(|| wafertwin_analytics::fit_failures_in(&logs, map.as_ref(), &options)).map_err(fit_err)?;
     Ok(to_json(&fits))
 }
 
 /// Failure models per key with the PM clock and restoration chosen by
 /// `criterion` ("aic" or "bic"; `wafertwin_analytics::select_failure_models_in`);
 /// `key_of`, `restorations` (a key compares the two clocks at it) and
-/// `major_mttr_h` and `more_logs` as for `fit_failures`. Returns a JSON array.
+/// `major_mttr_h`, `more_logs` and `carry_on` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, criterion="aic", restorations=None, major_mttr_h=None, more_logs=None))]
+#[pyo3(signature = (events_, key_of=None, criterion="aic", restorations=None, major_mttr_h=None, more_logs=None, carry_on=vec![]))]
+#[allow(clippy::too_many_arguments)]
 fn select_failure_models(
     py: Python<'_>,
     events_: &Bound<'_, PyAny>,
@@ -952,13 +974,14 @@ fn select_failure_models(
     restorations: Option<&str>,
     major_mttr_h: Option<&str>,
     more_logs: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: Vec<usize>,
 ) -> PyResult<String> {
     let criterion = match criterion {
         "aic" => wafertwin_analytics::Criterion::Aic,
         "bic" => wafertwin_analytics::Criterion::Bic,
         other => return Err(PyValueError::new_err(format!("criterion: aic or bic, not {other}"))),
     };
-    let logs = logs_of(py, events_, more_logs)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let known = restorations_of(restorations)?;
@@ -968,9 +991,8 @@ fn select_failure_models(
         o.restorations = known;
         o.major_mttr_h = major;
     });
-    let s = py
-        .detach(|| wafertwin_analytics::select_failure_models_in(&logs, map.as_ref(), &options))
-        .map_err(|e| err("analytics", e))?;
+    let s =
+        py.detach(|| wafertwin_analytics::select_failure_models_in(&logs, map.as_ref(), &options)).map_err(fit_err)?;
     Ok(to_json(&s))
 }
 
@@ -995,19 +1017,20 @@ fn major_mttr_of(js: Option<&str>) -> PyResult<BTreeMap<String, f64>> {
 }
 
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
-/// `key_of` and `more_logs` as for `fit_failures`. Returns a JSON array.
+/// `key_of`, `more_logs` and `carry_on` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
-#[pyo3(signature = (events_, key_of=None, more_logs=None))]
+#[pyo3(signature = (events_, key_of=None, more_logs=None, carry_on=vec![]))]
 fn down_times(
     py: Python<'_>,
     events_: &Bound<'_, PyAny>,
     key_of: Option<&str>,
     more_logs: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: Vec<usize>,
 ) -> PyResult<String> {
-    let logs = logs_of(py, events_, more_logs)?;
+    let logs = logs_of(py, events_, more_logs, &carry_on)?;
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
-    let d = py.detach(|| wafertwin_analytics::down_times_in(&logs, map.as_ref())).map_err(|e| err("analytics", e))?;
+    let d = py.detach(|| wafertwin_analytics::down_times_in(&logs, map.as_ref())).map_err(fit_err)?;
     Ok(to_json(&d))
 }
 

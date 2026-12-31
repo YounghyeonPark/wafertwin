@@ -148,6 +148,7 @@ def fit_failures(
     restorations: str | None = None,
     major_mttr_h: str | None = None,
     more_logs: list[EventsArg] | None = None,
+    carry_on: list[int] = ...,
 ) -> str: ...
 def plan_pm(
     fit: str,
@@ -160,7 +161,12 @@ def plan_pm(
     seed: int = 0,
 ) -> str: ...
 def apply_fit(equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted") -> str: ...
-def down_times(events_: EventsArg, key_of: str | None = None, more_logs: list[EventsArg] | None = None) -> str: ...
+def down_times(
+    events_: EventsArg,
+    key_of: str | None = None,
+    more_logs: list[EventsArg] | None = None,
+    carry_on: list[int] = ...,
+) -> str: ...
 def select_failure_models(
     events_: EventsArg,
     key_of: str | None = None,
@@ -168,6 +174,7 @@ def select_failure_models(
     restorations: str | None = None,
     major_mttr_h: str | None = None,
     more_logs: list[EventsArg] | None = None,
+    carry_on: list[int] = ...,
 ) -> str: ...
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...

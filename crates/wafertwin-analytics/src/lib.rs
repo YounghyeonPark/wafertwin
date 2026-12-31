@@ -324,6 +324,10 @@ pub enum AnalyticsError {
     /// A key given a restoration has no tools in the events.
     #[error("key {0:?} has no tools in the events")]
     UnknownKey(String),
+    /// A log does not carry on where the one before ends
+    /// ([`FailureLog::then`]).
+    #[error("{0}")]
+    LogOrder(String),
 }
 
 /// A map that remembers the order keys were first inserted (a Python dict).

@@ -112,8 +112,9 @@ fn a_hand_made_history_gives_the_closed_form() {
 
 #[test]
 fn tools_map_to_keys() {
-    let ev = |t: f64, tool: &str| SimEvent::new(t, EventKind::Failure).with(|e| e.tool_id = Some(tool.into()));
-    let events = [ev(5.0, "A-1"), ev(6.0, "B-1")];
+    let ev = |t: f64, tool: &str, kind| SimEvent::new(t, kind).with(|e| e.tool_id = Some(tool.into()));
+    let (up, failure) = (EventKind::ToolState, EventKind::Failure);
+    let events = [ev(0.0, "A-1", up), ev(0.0, "B-1", up), ev(5.0, "A-1", failure), ev(6.0, "B-1", failure)];
     let map = BTreeMap::from([("A-1".to_string(), "X".to_string()), ("B-1".to_string(), "X".to_string())]);
     let fits = fit_failures(&events, Some(&map)).unwrap();
     assert_eq!((fits.len(), fits[0].key.as_str(), fits[0].tools, fits[0].failures), (1, "X", 2, 2));

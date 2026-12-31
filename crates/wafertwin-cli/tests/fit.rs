@@ -240,11 +240,41 @@ fn several_logs_give_one_fit_per_key() {
         let events = read_event_file(&out).unwrap();
         (FailureLog::of(&events), fit_events(&events, None, &run).unwrap())
     });
+    let outs_of = |i: usize| dir.path().join(format!("run-{}", i + 1));
     // read event by event: the same log, the same fit
     for (log, (of, fit)) in logs.iter().zip(&single) {
         assert_eq!(log, of);
         assert_eq!(&fit_logs(std::slice::from_ref(log), None, &run).unwrap(), fit);
     }
+    // a run from the last one's end on, as the next year: a tool in both is one
+    let years = logs[..2].iter().cloned().reduce(|a, b| a.then(b).unwrap()).unwrap();
+    let years = fit_logs(&[years], None, &run).unwrap();
+    assert_eq!((years.logs, years.events), (2, single[..2].iter().map(|s| s.1.events).sum()));
+    for (i, k) in years.keys.iter().enumerate() {
+        assert_eq!(k.fit.tools, single[0].1.keys[i].fit.tools);
+        assert_eq!(k.fit.failures, single[..2].iter().map(|s| s.1.keys[i].fit.failures).sum::<usize>());
+    }
+    // the same on the command line: --then joins, without it the logs stay apart
+    let fit = |args: &[&std::ffi::OsStr]| {
+        let json = dir.path().join("fit.json");
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_wafertwin"))
+            .arg("fit")
+            .args(args)
+            .args(["--no-plan".as_ref(), "--out".as_ref(), json.as_os_str()])
+            .output()
+            .unwrap();
+        let text = std::fs::read_to_string(&json).unwrap_or_default();
+        (out.status.success(), text, String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let [a, b] = [outs_of(0), outs_of(1)].map(|p| p.into_os_string());
+    let (ok, text, _) = fit(&[&a, "--then".as_ref(), &b]);
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(ok && json["logs"] == 2);
+    for (i, k) in years.keys.iter().enumerate() {
+        assert_eq!(json["keys"][i]["fit"], serde_json::to_value(&k.fit).unwrap());
+    }
+    let (ok, _, message) = fit(&["--then".as_ref(), &b]);
+    assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();
     assert_eq!((all.logs, all.events), (3, single.iter().map(|s| s.1.events).sum()));
     let width = |k: &wafertwin_cli::KeyFit| k.fit.shape_ci95.map(|[a, b]| b - a).unwrap();

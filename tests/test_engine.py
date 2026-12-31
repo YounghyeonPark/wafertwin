@@ -1874,6 +1874,27 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     assert all(s.fit.agreement is not None for s in chosen if s.fit.failures >= 2)
     down = {d.key: d.repairs for d in analytics.down_times(events_of["plain"], tg, **more)}
     assert down["ETCH"] == sum(s.repairs for s in both.agreement.logs)
+    # a log cut in two, the second carrying on (its minutes from 0 again): the tools stay the same
+    cut = 24 * 60 * 30
+    first = [e for e in events_of["worn"] if e.t <= cut]
+    rest = [e.model_copy(update={"t": e.t - first[-1].t}) for e in events_of["worn"] if e.t > cut]
+    joined, apart = (
+        next(f for f in analytics.fit_failures(first, tg, more_logs=[rest], **kw) if f.key == "ETCH")
+        for kw in ({"carry_on": [1]}, {})
+    )
+    whole = fits["worn"]
+    assert (joined.tools, joined.failures, joined.pms) == (whole.tools, whole.failures, whole.pms)
+    assert joined.shape == pytest.approx(whole.shape, abs=2e-3) and apart.shape != joined.shape
+    assert joined.exposure_h == pytest.approx(whole.exposure_h, abs=0.2) and len(joined.agreement.logs) == 2
+    split = analytics.down_times(first, tg, [rest], [1])
+    assert [(d.repairs, d.pms) for d in split] == [
+        (d.repairs, d.pms) for d in analytics.down_times(events_of["worn"], tg)
+    ]
+    assert analytics.select_failure_models(first, tg, more_logs=[rest], carry_on=[1])
+    for number, match in ((1, "after the end"), (2, "carry_on")):
+        with pytest.raises(ValueError, match=match):
+            late = [e.model_copy(update={"t": e.t + cut + 5000.0}) for e in rest]
+            analytics.fit_failures(first, tg, more_logs=[late], carry_on=[number])
     with pytest.raises(ValueError, match="hours"):
         analytics.fit_failures(events_of["plain"], tg, major_mttr_h={"ETCH": 0.0})
     with pytest.raises(KeyError):

@@ -338,6 +338,7 @@ def fit_failures(
     restorations: dict[str, float] | None = None,
     major_mttr_h: dict[str, float] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
+    carry_on: Sequence[int] = (),
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -353,11 +354,16 @@ def fit_failures(
     logs (other years, other fabs with the same types) fitted together with
     ``events``, one model per key; a tool belongs to its log and counts as new
     at its first event there, and ``agreement`` says whether the logs fit one
-    model.
+    model. ``carry_on``: the numbers of the logs (1: the first of
+    ``more_logs``) that each carry on the one before, as the next year of the
+    same fab: their tools keep their age, and a repair or PM under way goes on.
+    Such a log's minutes go on or count from 0 again; it must not overlap the
+    other or start long after its end.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
-    another ``pm_clock``, a restoration outside [0, 1] or hours not above 0."""
+    another ``pm_clock``, a restoration outside [0, 1], hours not above 0 or
+    a log in ``carry_on`` that does not start where the one before ends."""
     if pm_clock not in ("stops", "runs"):
         raise ValueError(f"pm_clock: {pm_clock!r} is not stops or runs")
     if restoration is not None and not 0.0 <= restoration <= 1.0:
@@ -375,7 +381,7 @@ def fit_failures(
         known,
         major,
         [engine.events_js(m) for m in more_logs],
-        error=KeyError,
+        list(carry_on),
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
@@ -433,6 +439,7 @@ def select_failure_models(
     restorations: dict[str, float] | None = None,
     major_mttr_h: dict[str, float] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
+    carry_on: Sequence[int] = (),
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -440,11 +447,12 @@ def select_failure_models(
     restoration or restoration 0. A key with failures due during PMs gets no
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
-    known restoration. ``major_mttr_h`` and ``more_logs`` as for ``fit_failures``.
+    known restoration. ``major_mttr_h``, ``more_logs`` and ``carry_on`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
-    another criterion, a restoration outside [0, 1] or hours not above 0."""
+    another criterion, a restoration outside [0, 1], hours not above 0 or a log in
+    ``carry_on`` that does not start where the one before ends."""
     if criterion not in ("aic", "bic"):
         raise ValueError(f"criterion: aic or bic, not {criterion}")
     mapping = json.dumps(key_of) if key_of else None
@@ -459,7 +467,7 @@ def select_failure_models(
         known,
         major,
         [engine.events_js(m) for m in more_logs],
-        error=KeyError,
+        list(carry_on),
     )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
@@ -483,9 +491,10 @@ def down_times(
     events: Iterable[SimEvent],
     key_of: dict[str, str] | None = None,
     more_logs: Sequence[Iterable[SimEvent]] = (),
+    carry_on: Sequence[int] = (),
 ) -> list[DownTimes]:
-    """Mean repair and PM hours per key, sorted by key (``key_of`` and
-    ``more_logs`` as for ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
+    """Mean repair and PM hours per key, sorted by key (``key_of``,
+    ``more_logs`` and ``carry_on`` as for ``fit_failures``): what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A
     PM lasts from the tool entering state PM to its next state; back-to-back
     PMs count one each, a maintenance after a condition alarm none.
 
@@ -493,7 +502,11 @@ def down_times(
     mapping = json.dumps(key_of) if key_of else None
     e = engine.get()
     out = engine.call(
-        e.down_times, engine.events_js(events), mapping, [engine.events_js(m) for m in more_logs], error=KeyError
+        e.down_times,
+        engine.events_js(events),
+        mapping,
+        [engine.events_js(m) for m in more_logs],
+        list(carry_on),
     )
     return [DownTimes.model_validate(d) for d in json.loads(out)]
 

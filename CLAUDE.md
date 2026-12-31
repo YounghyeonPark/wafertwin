@@ -1133,7 +1133,21 @@ for the rest.
    hours are major; LR of (p, start age = least major age) per log vs common,
    4,999 draws from the fit at the ages seen) (tests `logs.rs`
    logs_with_other_major_*). HVLM pairs of 360-day logs: false 6/112, wear +
-   random found 117/127 (repairs_p 31/128). HVLM studies
+   random found 117/127 (repairs_p 31/128). Logs that carry on done
+   2026-12-31 (no schema change): `FailureLog::then(next)` (minutes go on or
+   restart at 0; refused when overlapping or after a gap > a day and 3 x the
+   longest quiet time; `ToolLog.spells` per part, `ToolLog::steps` = marks +
+   `Step::Cut` at each part's end + `Step::Repaired` (down, then up without a
+   repair: new)), `Stretch.start` (`Start` New | Pms(n) | Same) and `.log`, so
+   `agreement` still compares the parts; a tool a part does not show runs on
+   (or stays down); `AnalyticsError::LogOrder`; CLI `--then`, py `carry_on=`
+   (numbers in more_logs from 1; ValueError, unknown tools KeyError via
+   `fit_err`). Invariant: pieces joined = the log not cut (tests `logs.rs`
+   *carries_on*). Fixed with it: a failure at a tool's first event (age 0)
+   drove the shape to 0.05, now left out (`Clock::Down.seen`). Shape 3, a
+   failure each 5 months, 5 yearly logs: joined 3.02, apart 2.09 (CI holds 3
+   288 vs 2 of 300); HVLM months: apart loses the long repairs (major p 28.4
+   -> 16.7 %). HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

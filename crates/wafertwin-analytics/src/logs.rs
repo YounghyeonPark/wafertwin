@@ -5,7 +5,9 @@
 //! a PM. Several years, or several fabs with the same equipment types, hold
 //! more: [`fit_failures_in`](crate::fit_failures_in) fits one model per key
 //! to the tools of all logs. A tool belongs to its log: the same id in two
-//! logs is two tools, each new at its first event.
+//! logs is two tools, each new at its first event, unless one log carries on
+//! where the other ends ([`FailureLog::then`]): then it is one tool that keeps
+//! its age.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,6 +24,9 @@ use crate::repairs::{RepairFit, majors_by_log};
 const SHUFFLES: u32 = 4_999;
 /// Repairs it takes at least.
 const LEAST_REPAIRS: usize = 8;
+/// Minutes that may always lie between a log's end and the first event of the
+/// one carrying on (a day).
+const LEAST_GAP: f64 = 1440.0;
 
 /// What a tool's log says about its failures and PMs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,19 +36,73 @@ pub(crate) enum Mark {
     /// The next PM is a maintenance after a condition alarm.
     Predictive,
     Pm,
-    /// State DOWN right after a PM.
+    /// State DOWN right after a PM or as the first state in a log.
     Down,
-    /// The first other state after a PM.
+    /// The first other state after a PM or in a log.
     Other,
 }
 
+/// A tool in the logs that carry each other on.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ToolLog {
     pub id: Name,
+    /// Its events in each of them that has any, in order.
+    pub spells: Vec<Spell>,
+}
+
+/// A tool's events in one log.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Spell {
+    /// Which of the logs that carry each other on.
+    pub part: usize,
     /// Minute of its first event.
     pub since: f64,
     pub marks: Vec<(f64, Mark)>,
     after_pm: bool,
+}
+
+/// What happens to a tool, in the logs that carry each other on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Step {
+    Seen(Mark),
+    /// The log ends here and the next carries on.
+    Cut,
+    /// Broken down at the end of a log and up in a later one: repaired in
+    /// between, at a time not known.
+    Repaired,
+}
+
+impl ToolLog {
+    /// Its steps up to the end of `log`, each with its part and minute. A tool a
+    /// log does not show had no event in it: what it did goes on.
+    pub fn steps(&self, log: &FailureLog) -> Vec<(usize, f64, Step)> {
+        let mut out = Vec::with_capacity(self.spells.iter().map(|s| s.marks.len() + 1).sum());
+        let (mut in_pm, mut down) = (false, false);
+        let mut part = self.spells[0].part;
+        for (i, s) in self.spells.iter().enumerate() {
+            out.extend((part..s.part).map(|p| (p, log.end(p), Step::Cut)));
+            part = s.part;
+            let first = s.marks.first();
+            if down && !matches!(first, None | Some((_, Mark::Repair | Mark::Down))) {
+                out.push((part, s.since, Step::Repaired));
+                (in_pm, down) = (false, false);
+            }
+            // the state a log opens with is not another PM
+            let known = i > 0 && in_pm && first == Some(&(log.spans[part].0, Mark::Pm));
+            for &(t, mark) in &s.marks[usize::from(known)..] {
+                match mark {
+                    Mark::Failure => down = true,
+                    Mark::Repair => down = false,
+                    Mark::Pm => in_pm = true,
+                    Mark::Down | Mark::Other => in_pm = false,
+                    Mark::Predictive => {}
+                }
+                out.push((part, t, Step::Seen(mark)));
+            }
+        }
+        out.extend((part..log.spans.len() - 1).map(|p| (p, log.end(p), Step::Cut)));
+        out
+    }
 }
 
 /// One event log cut down to its tools' failures, repairs and PMs: what
@@ -57,7 +116,11 @@ pub struct FailureLog {
     index: HashMap<Name, usize>,
     keys: BTreeMap<String, String>,
     events: usize,
-    span: Option<(f64, f64)>,
+    /// First and last minute of this log and of those carrying it on; one
+    /// at least once an event was seen.
+    spans: Vec<(f64, f64)>,
+    /// Longest time between two events, minutes.
+    quiet: f64,
 }
 
 impl FailureLog {
@@ -76,20 +139,86 @@ impl FailureLog {
         self
     }
 
+    /// This log and `next`, which carries on where it ends (the next year of
+    /// the same fab): a tool in both is one tool. Its age, a repair or a PM
+    /// under way go on; one that ends this log broken down and is up in `next`
+    /// was repaired in between, at a time not known, and starts as new; one that
+    /// a log does not show had no event in it, and what it did went on. The
+    /// logs stay two for [`FailureFit::agreement`](crate::FailureFit::agreement).
+    ///
+    /// `next`'s minutes go on from this log's, or start again at 0: they then
+    /// count from this log's last event. An error when the time between the two
+    /// is longer than a day and three times the longest either is without an
+    /// event (a log is missing: what the tools went through is not known), when
+    /// they overlap, when either is empty, or when they give a tool different
+    /// keys.
+    pub fn then(mut self, next: FailureLog) -> Result<FailureLog, AnalyticsError> {
+        let order = |text: String| Err(AnalyticsError::LogOrder(text));
+        let (Some(&(_, end)), Some(&(start, _))) = (self.spans.last(), next.spans.first()) else {
+            return order("a log without events carries nothing on".into());
+        };
+        let shift = if start >= end { 0.0 } else { end };
+        let gap = start + shift - end;
+        if gap > LEAST_GAP.max(3.0 * self.quiet.max(next.quiet)) {
+            return order(if shift > 0.0 {
+                format!("a log carrying on overlaps the one before: it starts at minute {start}, that ends at {end}")
+            } else {
+                format!(
+                    "a log carrying on starts {:.0} h after the end of the one before, longer than they are ever quiet",
+                    gap / 60.0
+                )
+            });
+        }
+        if let Some((tool, _)) = next.keys.iter().find(|(t, k)| self.keys.get(*t).is_some_and(|own| own != *k)) {
+            return order(format!("tool {tool:?} has another key in the log carrying on"));
+        }
+        let parts = self.spans.len();
+        for mut tool in next.tools {
+            for s in &mut tool.spells {
+                s.part += parts;
+                s.since += shift;
+                s.marks.iter_mut().for_each(|m| m.0 += shift);
+            }
+            let Some(&i) = self.index.get(&tool.id) else {
+                self.index.insert(tool.id.clone(), self.tools.len());
+                self.tools.push(tool);
+                continue;
+            };
+            self.tools[i].spells.append(&mut tool.spells);
+        }
+        self.keys.extend(next.keys);
+        self.events += next.events;
+        self.quiet = self.quiet.max(next.quiet).max(gap);
+        self.spans.extend(next.spans.iter().map(|&(a, b)| (a + shift, b + shift)));
+        Ok(self)
+    }
+
     /// Adds the next event.
     pub fn push(&mut self, e: &SimEvent) {
         self.events += 1;
-        self.span = Some(self.span.map_or((e.t, e.t), |(a, b)| (a.min(e.t), b.max(e.t))));
+        match self.spans.last_mut() {
+            Some((a, b)) => {
+                self.quiet = self.quiet.max(e.t - *b);
+                (*a, *b) = (a.min(e.t), b.max(e.t));
+            }
+            None => self.spans.push((e.t, e.t)),
+        }
+        let part = self.spans.len() - 1;
         let Some(id) = &e.tool_id else { return };
         let i = match self.index.get(id) {
             Some(&i) => i,
             None => {
                 self.index.insert(id.clone(), self.tools.len());
-                self.tools.push(ToolLog { id: id.clone(), since: e.t, marks: Vec::new(), after_pm: false });
+                self.tools.push(ToolLog { id: id.clone(), spells: Vec::new() });
                 self.tools.len() - 1
             }
         };
-        let tool = &mut self.tools[i];
+        let spells = &mut self.tools[i].spells;
+        if spells.last().is_none_or(|s| s.part < part) {
+            // the first state is kept: a PM may have begun in the log before
+            spells.push(Spell { part, since: e.t, marks: Vec::new(), after_pm: true });
+        }
+        let tool = spells.last_mut().expect("just added");
         let mark = match e.kind {
             EventKind::Failure => Mark::Failure,
             EventKind::Repair => Mark::Repair,
@@ -116,14 +245,19 @@ impl FailureLog {
         self.events
     }
 
-    /// Hours from the first to the last event.
+    /// Hours from the first to the last event, of each log carrying on summed.
     pub fn span_h(&self) -> f64 {
-        self.span.map_or(0.0, |(a, b)| (b - a) / 60.0)
+        self.spans.iter().map(|(a, b)| (b - a) / 60.0).sum()
     }
 
-    /// Minute of the last event.
-    pub(crate) fn end(&self) -> f64 {
-        self.span.map_or(0.0, |s| s.1)
+    /// Logs it is made of: 1, and one more for each [`FailureLog::then`].
+    pub fn parts(&self) -> usize {
+        self.spans.len().max(1)
+    }
+
+    /// Minute of the last event of a part.
+    pub(crate) fn end(&self, part: usize) -> f64 {
+        self.spans[part].1
     }
 
     /// The key of a tool: the log's own map, else `key_of`, else its id up to
@@ -140,9 +274,9 @@ impl FailureLog {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct LogShare {
-    /// Which log, from 0 in the order given.
+    /// Which log, from 0 in the order given (those carrying on count too).
     pub log: usize,
-    /// Its tools of the key.
+    /// Its tools of the key (one that carries on counts in each log).
     pub tools: usize,
     /// Failures observed in it.
     pub failures: usize,

@@ -14,7 +14,7 @@ use wafertwin_core::SimEvent;
 use wafertwin_numeric::py_round;
 
 use crate::AnalyticsError;
-use crate::logs::{FailureLog, Mark, ToolLog};
+use crate::logs::{FailureLog, Mark, Step, ToolLog};
 
 /// How long failures and PMs kept the tools of one key down.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,7 +61,7 @@ pub fn down_times_in(
     let mut keys: BTreeMap<String, Sums> = BTreeMap::new();
     for log in logs {
         for tool in &log.tools {
-            let s = of_tool(tool);
+            let s = of_tool(tool, log);
             let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
             k.tools += 1;
             k.repairs += s.repairs;
@@ -84,11 +84,19 @@ pub fn down_times_in(
         .collect())
 }
 
-fn of_tool(tool: &ToolLog) -> Sums {
+fn of_tool(tool: &ToolLog, log: &FailureLog) -> Sums {
     let mut sums = Sums::default();
     let (mut failed_at, mut pm_since) = (None, None);
     let (mut predictive_next, mut predictive) = (false, false);
-    for &(t, mark) in &tool.marks {
+    for (_, t, step) in tool.steps(log) {
+        let mark = match step {
+            Step::Seen(mark) => mark,
+            Step::Cut => continue,
+            Step::Repaired => {
+                (failed_at, pm_since, predictive_next, predictive) = (None, None, false, false);
+                continue;
+            }
+        };
         match mark {
             Mark::Failure => {
                 failed_at.get_or_insert(t);

@@ -3159,8 +3159,8 @@ Reliability and sensors are part of each equipment type in the fab spec:
   ```
 
   A tool belongs to its log: the same id in two logs is two tools, each new
-  at its first event there, so a year that carries on where another ended
-  loses the age its tools had. `--key-of` is given once, or once per log when
+  at its first event there. A year that carries on where another ended is
+  joined to it by `--then` (below). `--key-of` is given once, or once per log when
   the fabs name their tools differently. A Parquet or JSONL file is read event
   by event and only failures, repairs and PMs are kept, so memory no longer
   grows with the log.
@@ -3207,6 +3207,52 @@ Reliability and sensors are part of each equipment type in the fab spec:
   -1,155 +/- 227 where it comes with wear. The answer holds in all cases, for
   one pool of each kind. Without the repair hours given, eight logs do not do
   it: the ends still disagree (+658 / -272 and +136 / -937).
+
+  Logs of one fab, year after year, are one log cut in pieces.
+  `--then EVENTS` (repeatable; Rust `FailureLog::then`, Python `carry_on=[1]`,
+  the numbers of the logs in `more_logs` that carry on the one before) joins
+  them again:
+
+  ```bash
+  wafertwin fit 2024.parquet --then 2025.parquet other-fab.parquet
+  ```
+
+  Its tools keep their age, a repair or a PM under way goes on, and a tool
+  that a log does not show had no event in it. One that ends a log broken
+  down and is up in the next was repaired at a time not known and starts as
+  new. The minutes go on or count from 0 again. A log that overlaps the one
+  before, or starts later than a day and three times the longest quiet time in
+  the two after its end, is refused. The pieces stay logs of their own in the
+  tests above, so a year in which tools failed or were repaired differently
+  still shows.
+
+  Joined, the pieces give the fit of the log not cut; as separate logs they do
+  not. Ten synthetic tools that fail every five months (Weibull shape 3, no
+  PMs), five logs of a year, 300 runs:
+
+  | five years fitted | shape (median, true 3) | 95 % interval holds it | scale / true |
+  | --- | --- | --- | --- |
+  | as one log, or joined | 3.02 | 288 of 300 | 1.00 |
+  | as separate logs | 2.09 | 2 of 300 | 0.89 |
+
+  Joined, the test of the failures between the years flags 15 of 300 (5 %).
+  Tools that fail often lose little age at a cut, but long repairs: the 16
+  HVLM year logs above, their five planar types (a failure every 106 h) cut into
+  months. The shape stays 3.01 in all three fits:
+
+  | | repairs seen | major failures' probability, at random (true 10 %) | past 120 h (true 28 %) |
+  | --- | --- | --- | --- |
+  | the year, or its months joined | 10,314 | 10.2 % | 28.4 % |
+  | months as separate logs | 8,930 | 7.0 % | 16.7 % |
+
+  A repair of two weeks often runs over the end of a month, and the longest
+  are the major ones.
+
+  A failure as a tool's first event in a log is left out of the fit since
+  then, as its age is not known. It counted as a failure at age 0, which
+  drove the shape to its lower bound 0.05: this struck logs that list only
+  failures and repairs and begin while the tools run (simulated ones begin
+  with every tool's state).
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

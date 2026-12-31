@@ -154,6 +154,203 @@ fn logs_of_one_model_agree_and_others_do_not() {
     assert!(slower[1] >= 100 && slower[0] <= 18, "{slower:?}");
 }
 
+/// `events` cut into logs at the hours `at`, each from its own minute 0 if `restart`.
+fn cut(events: &[SimEvent], at: &[f64], restart: bool) -> Vec<FailureLog> {
+    let mut logs = Vec::new();
+    let (mut rest, mut from) = (events, 0.0);
+    for h in at.iter().copied().chain([f64::INFINITY]) {
+        let (now, later) = rest.split_at(rest.partition_point(|e| e.t <= h * 60.0));
+        let moved: Vec<SimEvent> = now.iter().map(|e| e.clone().with(|e| e.t -= from)).collect();
+        logs.push(FailureLog::of(&moved));
+        if restart {
+            from = now.last().unwrap().t;
+        }
+        rest = later;
+    }
+    logs
+}
+
+fn joined(logs: Vec<FailureLog>) -> FailureLog {
+    logs.into_iter().reduce(|a, b| a.then(b).unwrap()).unwrap()
+}
+
+/// The hours at which `e` holds for two events in a row.
+fn between(events: &[SimEvent], e: impl Fn(&SimEvent) -> bool) -> f64 {
+    let i = events.iter().skip(200).position(e).unwrap() + 200;
+    let next = events[i..].iter().find(|e| e.t > events[i].t).unwrap();
+    (events[i].t + next.t) / 120.0
+}
+
+#[test]
+fn a_log_that_carries_on_gives_the_fit_of_the_log_not_cut() {
+    let whole = log(&["T-1", "T-2", "T-3"], 3.0, 90.0, 5.0, 1);
+    // cut while all run, in a repair, in a PM, and in all of them
+    let down = between(&whole, |e| e.kind == EventKind::Failure);
+    let in_pm = between(&whole, |e| e.state.as_deref() == Some("PM"));
+    let mut all = vec![700.0, down, in_pm, 2500.0];
+    all.sort_by(f64::total_cmp);
+    let d = down_times(&whole, None).unwrap();
+    let check = |clock: PmClock, at: &[f64]| {
+        let o = FitOptions::default().with(|o| o.pm_clock = clock);
+        let one = fit_failures_with(&whole, None, &o).unwrap().remove(0);
+        let apart = fit_failures_in(&cut(&whole, at, false), None, &o).unwrap().remove(0);
+        for restart in [false, true] {
+            let log = joined(cut(&whole, at, restart));
+            assert_eq!((log.parts(), log.events()), (at.len() + 1, whole.len()));
+            assert_eq!(down_times_in(std::slice::from_ref(&log), None).unwrap(), d);
+            let f = fit_failures_in(&[log], None, &o).unwrap().remove(0);
+            assert_eq!((f.tools, f.failures, f.pms), (one.tools, one.failures, one.pms), "{at:?}");
+            assert_eq!(f.failures_in_pm, one.failures_in_pm);
+            assert!(close(f.shape, one.shape) && close(f.scale_h, one.scale_h), "{f:?} {one:?}");
+            assert!(close(f.restoration, one.restoration) && close(f.log_likelihood, one.log_likelihood));
+            assert_eq!(f.repair_age, one.repair_age);
+            assert_ne!(apart.shape, f.shape);
+            // each part still is a log of its own in the test of agreement
+            let g = f.agreement.unwrap();
+            let parts: Vec<_> = (0..=at.len()).map(|i| (i, 3)).collect();
+            assert_eq!(g.logs.iter().map(|l| (l.log, l.tools)).collect::<Vec<_>>(), parts);
+            assert_eq!(g.logs.iter().map(|l| l.failures).sum::<usize>(), f.failures);
+            let expected: f64 = g.logs.iter().map(|l| l.expected_failures).sum();
+            assert!((expected - f.failures as f64).abs() < 0.05, "{g:?}");
+        }
+    };
+    let cuts = [vec![700.0], vec![down], vec![in_pm], all];
+    std::thread::scope(|s| {
+        for clock in [PmClock::Stops, PmClock::Runs] {
+            for at in &cuts {
+                let check = &check;
+                s.spawn(move || check(clock, at));
+            }
+        }
+    });
+}
+
+#[test]
+fn a_failure_in_a_pm_over_the_cut_was_due_somewhere_in_the_whole_pm() {
+    let idle = |id: &str| ev(id, 0.0, EventKind::ToolState, Some("IDLE"));
+    let mut events = vec![idle("T-1"), idle("T-2")];
+    for (id, n) in [("T-1", 0.0), ("T-2", 7.0)] {
+        for k in 0..6 {
+            let t = 100.0 * f64::from(k) + n;
+            events.push(ev(id, t + 60.0, EventKind::ToolState, Some("PM")));
+            events.push(ev(id, t + 70.0, EventKind::Failure, None));
+            events.push(ev(id, t + 70.0, EventKind::ToolState, Some("DOWN")));
+            events.push(ev(id, t + 75.0 + f64::from(k), EventKind::Repair, None));
+            events.push(ev(id, t + 75.0 + f64::from(k), EventKind::ToolState, Some("IDLE")));
+        }
+    }
+    events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let o = FitOptions::default().with(|o| o.pm_clock = PmClock::Runs);
+    let one = fit_failures_with(&events, None, &o).unwrap().remove(0);
+    // hour 268: T-1 in its PM, T-2 just in its own; the next log opens with the states
+    let mut parts = cut(&events, &[268.0], false);
+    let snapshot = ["T-1", "T-2"].map(|id| ev(id, 268.0, EventKind::ToolState, Some("PM")));
+    let later: Vec<SimEvent> = events.iter().filter(|e| e.t > 268.0 * 60.0).cloned().collect();
+    for next in [parts.pop().unwrap(), FailureLog::of(&[snapshot.to_vec(), later].concat())] {
+        let log = parts[0].clone().then(next).unwrap();
+        assert_eq!(down_times_in(std::slice::from_ref(&log), None).unwrap(), down_times(&events, None).unwrap());
+        let f = fit_failures_in(&[log], None, &o).unwrap().remove(0);
+        assert_eq!((f.failures_in_pm, one.failures_in_pm), (12, 12));
+        assert!(close(f.shape, one.shape) && close(f.scale_h, one.scale_h), "{f:?} {one:?}");
+        assert_eq!(f.agreement.unwrap().logs.iter().map(|l| l.failures).collect::<Vec<_>>(), [4, 8]);
+    }
+}
+
+#[test]
+fn what_a_tool_did_goes_on_unless_it_was_repaired_between_the_logs() {
+    let fail = |t: f64| ev("T-1", t, EventKind::Failure, None);
+    let up = |id: &str, t: f64| ev(id, t, EventKind::ToolState, Some("IDLE"));
+    let repair = |t: f64| ev("T-1", t, EventKind::Repair, None);
+    // T-1 breaks down at 100 h and is up when the next log begins at 110 h
+    let a = [up("T-1", 0.0), up("T-2", 0.0), fail(100.0)];
+    let b = [up("T-1", 110.0), up("T-2", 110.0), fail(150.0), repair(160.0)];
+    let fit = |logs: Vec<FailureLog>| {
+        let log = joined(logs);
+        let d = down_times_in(std::slice::from_ref(&log), None).unwrap().remove(0);
+        (fit_failures_in(&[log], None, &FitOptions::default()).unwrap().remove(0), d)
+    };
+    let (f, d) = fit(vec![FailureLog::of(&a), FailureLog::of(&b)]);
+    // T-1 100 + 40 h, T-2 160 h; its repair in between is not one of 60 h
+    assert_eq!((f.tools, f.failures, f.exposure_h), (2, 2, 300.0));
+    assert_eq!((d.repairs, d.mttr_h), (1, Some(10.0)));
+    // broken down till its repair in the next log
+    let (f, d) = fit(vec![FailureLog::of(&a), FailureLog::of(&[up("T-2", 110.0), repair(120.0), fail(150.0)])]);
+    assert_eq!((f.exposure_h, d.repairs, d.mttr_h), (100.0 + 30.0 + 150.0, 1, Some(20.0)));
+    // T-1 not seen in the second log: it ran on
+    let logs = [vec![up("T-1", 0.0), up("T-2", 100.0)], vec![up("T-2", 101.0), up("T-2", 200.0)]];
+    let last = vec![up("T-1", 201.0), up("T-2", 201.0), fail(251.0), repair(252.0), fail(262.0)];
+    let logs = logs.iter().chain([&last]).map(|l| FailureLog::of(l)).collect();
+    let (f, _) = fit(logs);
+    assert_eq!((f.tools, f.failures, f.exposure_h), (2, 2, 251.0 + 10.0 + 162.0));
+    assert_eq!(
+        f.agreement.unwrap().logs.iter().map(|l| (l.tools, l.failures)).collect::<Vec<_>>(),
+        [(2, 0), (2, 0), (2, 2)]
+    );
+    // or stayed broken down: the longest repairs show in none of the logs between
+    let logs = [vec![up("T-1", 0.0), up("T-2", 0.0), fail(100.0)], vec![up("T-2", 101.0), up("T-2", 200.0)]];
+    let last = vec![up("T-2", 201.0), repair(400.0), fail(450.0)];
+    let (f, d) = fit(logs.iter().chain([&last]).map(|l| FailureLog::of(l)).collect());
+    assert_eq!((f.failures, f.exposure_h, d.mttr_h), (2, 100.0 + 50.0 + 450.0, Some(300.0)));
+}
+
+#[test]
+fn a_failure_as_a_tools_first_event_says_nothing_about_its_age() {
+    // a list of failures and repairs only, begun while the tools ran
+    let mut r = PyRandom::new(5);
+    let mut events: Vec<SimEvent> = (0..8)
+        .flat_map(|i| {
+            let id = format!("T-{i}");
+            let mut t = 10.0 * r.random();
+            let mut out = Vec::new();
+            for _ in 0..25 {
+                out.push(ev(&id, t, EventKind::Failure, None));
+                out.push(ev(&id, t + 5.0, EventKind::Repair, None));
+                t += 5.0 + r.weibullvariate(100.0, 3.0);
+            }
+            out
+        })
+        .collect();
+    events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // while all of them still run
+    events.retain(|e| e.t < 1800.0 * 60.0);
+    let failures = events.iter().filter(|e| e.kind == EventKind::Failure).count();
+    let f = fit_failures_with(&events, None, &FitOptions::default()).unwrap().remove(0);
+    assert_eq!((f.tools, f.failures), (8, failures - 8));
+    let [low, high] = f.shape_ci95.unwrap();
+    assert!(low < 3.0 && 3.0 < high && (90.0..110.0).contains(&f.scale_h.unwrap()), "{f:?}");
+    // the repairs themselves were all seen
+    let repairs = events.iter().filter(|e| e.kind == EventKind::Repair).count();
+    assert_eq!(down_times(&events, None).unwrap()[0].repairs, repairs);
+    assert_eq!(f.repair_age.unwrap().repairs, repairs - 8);
+}
+
+#[test]
+fn a_log_that_does_not_carry_on_is_refused() {
+    let every = |h: f64, t: f64| {
+        let events: Vec<_> =
+            (0..=(100.0 / h) as u32).map(|k| ev("T-1", t + h * f64::from(k), EventKind::Alarm, None)).collect();
+        FailureLog::of(&events)
+    };
+    let at = |t: f64| every(1.0, t);
+    let message = |a: FailureLog, b: FailureLog| match a.then(b) {
+        Err(AnalyticsError::LogOrder(m)) => m,
+        other => panic!("{other:?}"),
+    };
+    assert!(message(at(0.0), at(125.0)).contains("25 h after the end"));
+    assert!(message(at(0.0), at(50.0)).contains("overlaps"));
+    // logs of few events are quiet for longer
+    assert!(every(20.0, 0.0).then(every(20.0, 125.0)).is_ok());
+    assert!(message(every(20.0, 0.0), every(20.0, 161.0)).contains("61 h after the end"));
+    assert!(message(at(0.0), FailureLog::default()).contains("without events"));
+    let key = |k: &str| BTreeMap::from([("T-1".to_string(), k.to_string())]);
+    assert!(message(at(0.0).keyed(key("A")), at(100.0).keyed(key("B"))).contains("another key"));
+    assert_eq!(at(0.0).then(at(123.0)).unwrap().span_h(), 200.0);
+    // events pushed after go on in the last log
+    let mut log = at(0.0).then(at(0.0)).unwrap();
+    log.push(&ev("T-1", 300.0, EventKind::Alarm, None));
+    assert_eq!((log.parts(), log.span_h()), (2, 300.0));
+}
+
 /// `n` failures (Weibull 3 of `scale` hours), of which those past `from` hours of age damage the tool with
 /// probability `p`.
 fn damaged(n: usize, scale: f64, p: f64, from: f64, r: &mut PyRandom) -> Vec<SimEvent> {
