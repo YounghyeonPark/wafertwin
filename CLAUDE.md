@@ -1176,13 +1176,14 @@ for the rest.
    mini, large), found 2,652/2,700, HVLM failures/PMs only 795/1,115. Tool spread
    done 2026-12-31 (no schema change): spread.rs: `FailureFit.tool_spread`
    (`ToolSpread` p, spread, shape, shape_ci95, tools: `ToolShare`): gamma frailty
-   per tool, k refitted, r held at the fit's, failure in a PM = middle of its
+   per tool, k and r (`restoration`, unless known) refitted, failure in a PM = middle of its
    hazard; LR against variance 0 (half chi2); >= 8 failures, >= 2 tools;
    per-tool one-sided binomial p, `frequent_failers(fits, alpha)` = Holm over
    all tools -> `Fitted.often`; fit and plan unchanged (tests `logs.rs`
    a_tool_that_fails_often_*, cli `fit.rs`). Level 2-3 % (p), 4-7 % (names);
    one of 10 x 30: shape 2.01 (holds 0/300) vs 2.91 (283); HVLM 0 of 16,624
-   named; fitted r with a bad tool: holds 232, known 280. HVLM studies
+   named; with PMs r 0.5, one x 30: fit r 0.74, spread's 0.49, holds 282
+   (232 at the fit's r). HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

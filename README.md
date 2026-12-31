@@ -3365,12 +3365,22 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | 10, 900 h, 3 | all, by +/- 50 % | 211 | 2.65 (187) | 2.98 (292) | | |
 
   At shape 3 a hazard x 30 is a life of a third. On 16 HVLM logs of a year,
-  whose tools of a type are alike, none of 16,624 tools was named and 27 of 1,616
-  keys had p < 0.05 (1.7 %: the test is on the careful side). The shape of a
-  single tool uses the fit's PM restoration. Where that is fitted it suffers
-  from the bad tool, too: one x 30 with a PM each 700 h that takes half the age
-  gives 2.67 (holds 232), with the restoration known (`--restoration 0.5`) 2.87
-  (280). The fit itself and the PM plan stay those of all tools together; a
+  whose tools of a type are alike, none of 16,624 tools was named and 29 of 1,616
+  keys had p < 0.05 (1.8 %: the test is on the careful side). A bad tool also
+  bends what the PMs seem to restore, so the restoration is fitted again along
+  with the spread (`ToolSpread::restoration`), unless it is known. The same
+  tools with a PM each 700 h that takes half the age, 300 runs:
+
+  | tools, shape | that differ | restoration: fit, single tool | shape (holds) | of a single tool (holds) | with the fit's restoration |
+  | --- | --- | --- | --- | --- | --- |
+  | 10, 3 | none | 0.50, 0.49 | 3.04 (279) | 3.06 (279) | 3.06 (276) |
+  | 10, 3 | one, hazard x 4 | 0.54, 0.50 | 2.78 (270) | 2.97 (291) | 2.97 (290) |
+  | 10, 3 | one, x 30 | 0.74, 0.49 | 1.92 (0) | 2.86 (282) | 2.67 (232) |
+  | 40, 3 | two, x 10 | 0.56, 0.49 | 2.63 (87) | 2.89 (278) | 2.90 (282) |
+  | 10, 1 | one, x 4 | 0, 0.79 | 0.86 (140) | 0.99 (278) | 0.99 (287) |
+
+  At shape 1 a restoration changes nothing, so any value fits there. The fit
+  itself and the PM plan stay those of all tools together; a
   named tool gets its own with `--key-of`.
 
   `--select` (Rust `select_failure_models`, Python

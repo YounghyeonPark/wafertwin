@@ -29,8 +29,11 @@ pub struct ToolSpread {
     /// Weibull shape of a single tool, the tools' rates allowed to differ; the
     /// fit's own `shape` is lower when they do.
     pub shape: f64,
-    /// Its 95 % profile-likelihood interval, at the fit's restoration.
+    /// Its 95 % profile-likelihood interval.
     pub shape_ci95: [f64; 2],
+    /// Share of the age a PM takes away, fitted along unless it is known; 0
+    /// without PMs.
+    pub restoration: f64,
     /// The tools, in the logs' order.
     pub tools: Vec<ToolShare>,
 }
@@ -59,16 +62,36 @@ pub struct ToolShare {
 /// of each, and the part of the log-likelihood that is the same for all rates.
 pub(crate) type AtShape = (Vec<(f64, f64)>, f64);
 
-/// The spread of the tools `names`, `at` giving them at a shape; `None` with
-/// fewer than two that ran.
-pub(crate) fn spread(names: &[(String, usize)], at: impl Fn(f64) -> AtShape) -> Option<ToolSpread> {
-    let alike = |k: f64| {
-        let (tools, rest) = at(k);
-        rest + rates(&tools, 0.0)
+/// The spread of the tools `names`, `at` giving them at a shape and restoration;
+/// `r`: the restoration, `None` to fit it with the spread. `None` with fewer than
+/// two tools that ran.
+pub(crate) fn spread(
+    names: &[(String, usize)],
+    r: Option<f64>,
+    at: impl Fn(f64, f64) -> AtShape,
+) -> Option<ToolSpread> {
+    // the likelihood `ll` at its best restoration, and that: a grid, then refined
+    let over_r = |ll: &dyn Fn(f64) -> f64| {
+        if let Some(r) = r {
+            return (r, ll(r));
+        }
+        let grid: Vec<f64> = (0..6).map(|i| ll(f64::from(i) / 5.0)).collect();
+        let i = argmax(grid.iter().copied());
+        let near = i as f64 / 5.0;
+        let x = golden((near - 0.2).max(0.0), (near + 0.2).min(1.0), 12, ll);
+        let refined = ll(x);
+        if refined > grid[i] { (x, refined) } else { (near, grid[i]) }
     };
-    // the best variance at a shape, 0 included
-    let apart = |k: f64| {
-        let (tools, rest) = at(k);
+    let alike = |k: f64| {
+        let ll = |r: f64| {
+            let (tools, rest) = at(k, r);
+            rest + rates(&tools, 0.0)
+        };
+        over_r(&ll).1
+    };
+    // the best variance at a shape and restoration, 0 included
+    let varied = |k: f64, r: f64| {
+        let (tools, rest) = at(k, r);
         let ll = |x: f64| rates(&tools, exp(x));
         let (lo, hi) = (ln(SPREAD_RANGE.0), ln(SPREAD_RANGE.1));
         let step = (hi - lo) / 11.0;
@@ -78,18 +101,21 @@ pub(crate) fn spread(names: &[(String, usize)], at: impl Fn(f64) -> AtShape) -> 
         let (none, some) = (rates(&tools, 0.0), ll(x));
         if some > none { (exp(x), rest + some) } else { (0.0, rest + none) }
     };
-    if at(1.0).0.iter().filter(|t| t.1 > 0.0).count() < 2 {
+    let apart = |k: f64| over_r(&|r| varied(k, r).1);
+    if at(1.0, r.unwrap_or(0.0)).0.iter().filter(|t| t.1 > 0.0).count() < 2 {
         return None;
     }
     let (lo, hi) = (ln(SHAPE_RANGE.0), ln(SHAPE_RANGE.1));
-    let one = alike(exp(golden(lo, hi, 40, |x| alike(exp(x)))));
-    let x = golden(lo, hi, 40, |x| apart(exp(x)).1);
-    let (shape, (variance, best)) = (exp(x), apart(exp(x)));
+    let one = alike(exp(golden(lo, hi, 30, |x| alike(exp(x)))));
+    let x = golden(lo, hi, 30, |x| apart(exp(x)).1);
+    let shape = exp(x);
+    let (restoration, best) = apart(shape);
+    let (variance, _) = varied(shape, restoration);
     let lr = 2.0 * (best - one);
     // a variance is not below 0: half the time the ratio is 1 when they are alike
     let p = if lr > 1e-9 { 0.5 * erfc((lr / 2.0).sqrt()) } else { 1.0 };
     let inside = |x: f64| apart(exp(x)).1 >= best - CHI2_HALF;
-    let (tools, _) = at(shape);
+    let (tools, _) = at(shape, restoration);
     let (failures, hazard) = tools.iter().fold((0.0, 0.0), |s, t| (s.0 + t.0, s.1 + t.1));
     let shares = names.iter().zip(&tools).map(|((tool, log), &(n, a))| {
         let others = (failures - n) / (hazard - a);
@@ -107,6 +133,7 @@ pub(crate) fn spread(names: &[(String, usize)], at: impl Fn(f64) -> AtShape) -> 
         spread: py_round(variance.sqrt(), 3),
         shape: py_round(shape, 3),
         shape_ci95: [py_round(exp(bound_in(20, x, lo, inside)), 3), py_round(exp(bound_in(20, x, hi, inside)), 3)],
+        restoration: py_round(restoration, 3),
         tools: shares.collect(),
     })
 }

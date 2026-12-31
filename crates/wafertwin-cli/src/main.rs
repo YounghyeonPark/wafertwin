@@ -1667,13 +1667,14 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if let Some(s) = f.tool_spread.as_ref().filter(|s| s.p < run.alpha) {
             println!(
-                "{:>24} the tools do not fail alike (p {:.4}): rates +/- {:.0} %, shape of a single tool {:.2} [{:.2}, {:.2}]",
+                "{:>24} the tools do not fail alike (p {:.4}): rates +/- {:.0} %, shape of a single tool {:.2} [{:.2}, {:.2}]{}",
                 "",
                 s.p,
                 100.0 * s.spread,
                 s.shape,
                 s.shape_ci95[0],
-                s.shape_ci95[1]
+                s.shape_ci95[1],
+                f.restoration.map_or(String::new(), |_| format!(", restoration {:.2}", s.restoration))
             );
         }
         if let Some(r) = &f.repair_age {

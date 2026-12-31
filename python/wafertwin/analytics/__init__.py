@@ -316,6 +316,8 @@ class ToolSpread(BaseModel):
     shape: float
     """Weibull shape of a single tool; the fit's own ``shape`` is lower when the tools differ."""
     shape_ci95: tuple[float, float]
+    restoration: float
+    """Share of the age a PM takes away, fitted along unless it is known; 0 without PMs."""
     tools: list[ToolShare]
 
 

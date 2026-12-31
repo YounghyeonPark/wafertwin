@@ -640,6 +640,35 @@ fn a_tool_that_fails_often_is_named_and_does_not_hide_the_ageing() {
 }
 
 #[test]
+fn a_tool_that_fails_often_does_not_change_what_pms_restore() {
+    // 10 tools of shape 3 whose PMs take half the age, one with a third of the life; the restoration is fitted
+    let run = |seed: u64| {
+        let names: Vec<String> = (1..10).map(|i| format!("T-{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut events = log(&names, 3.0, 300.0, 5.0, 2 * seed);
+        events.extend(log(&["T-0"], 3.0, 100.0, 5.0, 2 * seed + 1));
+        events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let fit = fit_failures_with(&events, None, &FitOptions::default()).unwrap().remove(0);
+        let s = fit.tool_spread.unwrap();
+        (fit.restoration.unwrap(), s.restoration, s.shape_ci95)
+    };
+    let mut all: Vec<_> = std::thread::scope(|s| {
+        let run = &run;
+        let part = |k: u64| s.spawn(move || (k..40).step_by(8).map(run).collect::<Vec<_>>());
+        let parts: Vec<_> = (0..8).map(part).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
+    let holds = all.iter().filter(|(_, _, ci)| ci[0] <= 3.0 && 3.0 <= ci[1]).count();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let pooled = all[20].0;
+    all.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let own = all[20].1;
+    println!("restoration {pooled} {own}, intervals {holds}");
+    assert!((own - 0.5).abs() < 0.1 && (own - 0.5).abs() < (pooled - 0.5).abs(), "{pooled} {own}");
+    assert!(holds >= 33, "{holds}");
+}
+
+#[test]
 fn new_tools_look_new_and_keys_are_tested_together() {
     // 4 keys a fab, 60 fabs: the test of a key and of a fab, each to say 5 % of them wrongly
     let run = |fab: u64| {

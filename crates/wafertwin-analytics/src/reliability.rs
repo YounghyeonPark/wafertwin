@@ -680,7 +680,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
     out.repairs = fit_repairs(&seen, major_mttr_h);
     out.agreement = agree(k, shape, r, d.theta(&sums), out.repairs.as_ref());
     if failures >= LEAST_FAILURES {
-        out.tool_spread = spread(&k.names, |shape| d.by_tool(shape, r));
+        out.tool_spread = spread(&k.names, (!with_r).then_some(r), |shape, r| d.by_tool(shape, r));
     }
     out
 }
