@@ -17,7 +17,7 @@
 //! form without such failures), `k` and `r` are searched. The 95 %
 //! intervals are profile-likelihood ones.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::SimEvent;
@@ -27,7 +27,7 @@ use wafertwin_numeric::{PyRandom, py_round};
 use crate::AnalyticsError;
 use crate::logs::{FailureLog, LogAgreement, LogShare, Mark, Step, ToolLog, agreement, chi2_tail};
 use crate::repairs::{RepairFit, fit_repairs};
-use crate::spread::{AtShape, ToolSpread, spread};
+use crate::spread::{Apart, AtShape, FrequentFailer, ToolSpread, own_key, set_apart, spread};
 
 /// Half the 95 % quantile of chi-square with one degree of freedom.
 pub(crate) const CHI2_HALF: f64 = 1.920_729_410_347_062;
@@ -82,6 +82,12 @@ pub struct FitOptions {
     /// shows none (probability 0 with its upper bound), unless the hours are
     /// less than three times the usual repair.
     pub major_mttr_h: BTreeMap<String, f64>,
+    /// Give each tool that fails more often than the others of its key a key of
+    /// its own, `KEY/TOOL` (`KEY/TOOL#LOG` with several logs), and fit the others
+    /// without it: the level of [`frequent_failers`](crate::frequent_failers)
+    /// (`None`: all together). What is known of `KEY` holds for its tools, and
+    /// what PMs restore is taken from the others.
+    pub set_apart: Option<f64>,
 }
 
 impl FitOptions {
@@ -159,6 +165,18 @@ pub struct FailureFit {
     /// they do not; with 8 failures or more and two tools or more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_spread: Option<ToolSpread>,
+    /// The one tool of the key, set apart from those of the key named here
+    /// ([`FitOptions::set_apart`]), and how it compared with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<FrequentFailer>,
+}
+
+impl FailureFit {
+    /// The key its tools came with: `key`, or for a tool set apart the one it
+    /// was taken from.
+    pub fn base_key(&self) -> &str {
+        self.apart.as_ref().map_or(&self.key, |f| &f.key)
+    }
 }
 
 /// The repairs of one key against the tool's age at the failure (its
@@ -261,10 +279,19 @@ struct Key {
     maintenances: usize,
     /// Per tool.
     stretches: Vec<Vec<Stretch>>,
+    /// The tool set apart, if it is that one's.
+    apart: Option<FrequentFailer>,
     /// The tools, and the log each is in first.
     names: Vec<(String, usize)>,
     /// Tools in each log.
     logs: BTreeMap<usize, usize>,
+}
+
+impl Key {
+    /// The key its tools came with, `key` being its own.
+    fn base<'a>(&'a self, key: &'a str) -> &'a str {
+        self.apart.as_ref().map_or(key, |f| &f.key)
+    }
 }
 
 /// Fits a failure model per key: `key_of` maps tool id -> key (e.g. its
@@ -301,14 +328,32 @@ pub fn fit_failures_in(
     key_of: Option<&BTreeMap<String, String>>,
     options: &FitOptions,
 ) -> Result<Vec<FailureFit>, AnalyticsError> {
+    let fit = |apart: &Apart, only: Option<&BTreeSet<String>>| fit_keys(logs, key_of, options, apart, only);
+    match options.set_apart {
+        Some(alpha) => set_apart(logs.len(), alpha, fit, |f| f),
+        None => fit(&Apart::new(), None),
+    }
+}
+
+/// The fits of the keys `only` (`None`: all), the tools `apart` in keys of their own.
+pub(crate) fn fit_keys(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    options: &FitOptions,
+    apart: &Apart,
+    only: Option<&BTreeSet<String>>,
+) -> Result<Vec<FailureFit>, AnalyticsError> {
     let runs = options.pm_clock == PmClock::Runs;
     let mut keys: BTreeMap<String, Key> = BTreeMap::new();
     let mut from = 0;
     for log in logs {
         for tool in &log.tools {
-            let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
             let steps = tool.steps(log);
             let parts = steps[0].0..=steps[steps.len() - 1].0;
+            let own = apart.get(&(from + *parts.start(), tool.id.to_string()));
+            let key = own.map_or_else(|| log.key(&tool.id, key_of), |f| Ok(own_key(f, logs.len())))?;
+            let k = keys.entry(key).or_default();
+            k.apart = own.cloned();
             let (stretches, pms, maintenances, left_out) = stretches(tool, &steps, from, log, runs);
             k.left_out += left_out;
             k.pms += pms;
@@ -327,9 +372,10 @@ pub fn fit_failures_in(
     let known = |r: f64| Some(r).filter(|r| !r.is_nan()).map(|r| r.clamp(0.0, 1.0));
     let fixed = options.restoration.and_then(known);
     let fixed_of = |key: &str| options.restorations.get(key).map_or(fixed, |&r| known(r));
-    let mut keys: Vec<(String, Key)> = keys.into_iter().collect();
+    let wanted = |key: &str| only.is_none_or(|o| o.contains(key));
+    let mut keys: Vec<(String, Key)> = keys.into_iter().filter(|(key, _)| wanted(key)).collect();
     for (key, k) in &mut keys {
-        let renews = fixed_of(key) == Some(1.0);
+        let renews = fixed_of(k.base(key)) == Some(1.0);
         for tool in &mut k.stretches {
             // from the first stretch on whose age is known
             if tool.first().is_some_and(|s| matches!(s.start, Start::At(a) if a.is_nan())) {
@@ -343,11 +389,25 @@ pub fn fit_failures_in(
             }
         }
     }
-    Ok(crate::par_map(&keys, |(key, k)| {
-        let fixed = fixed_of(key);
-        let major = options.major_mttr_h.get(key).copied().filter(|&h| h > 0.0 && h.is_finite());
-        fit(key.clone(), k, fixed, major)
-    }))
+    let fit_all = |keys: &[(String, Key)], others: &BTreeMap<String, f64>| {
+        crate::par_map(keys, |(key, k)| {
+            let base = k.base(key);
+            let fixed = fixed_of(base).or_else(|| others.get(base).copied());
+            let major = options.major_mttr_h.get(base).copied().filter(|&h| h > 0.0 && h.is_finite());
+            let mut out = fit(key.clone(), k, fixed, major);
+            out.apart.clone_from(&k.apart);
+            out
+        })
+    };
+    let (own, keys): (Vec<_>, Vec<_>) = keys.into_iter().partition(|(_, k)| k.apart.is_some());
+    let mut fits = fit_all(&keys, &BTreeMap::new());
+    if !own.is_empty() {
+        // one tool says little about what a PM restores; it is the PM of the others
+        let others = fits.iter().filter_map(|f| Some((f.key.clone(), f.restoration?))).collect();
+        fits.extend(fit_all(&own, &others));
+        fits.sort_by(|a, b| a.key.cmp(&b.key));
+    }
+    Ok(fits)
 }
 
 /// A tool's stretches from its `steps` in `log`, its PMs and its maintenances after condition alarms; `from`: the number
@@ -623,6 +683,7 @@ fn fit(key: String, k: &Key, fixed: Option<f64>, major_mttr_h: Option<f64>) -> F
         repairs: None,
         agreement: None,
         tool_spread: None,
+        apart: None,
     };
     if failures < 2 {
         return out;

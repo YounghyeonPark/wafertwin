@@ -3380,8 +3380,29 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | 10, 1 | one, x 4 | 0, 0.79 | 0.86 (140) | 0.99 (278) | 0.99 (287) |
 
   At shape 1 a restoration changes nothing, so any value fits there. The fit
-  itself and the PM plan stay those of all tools together; a
-  named tool gets its own with `--key-of`.
+  itself and the PM plan stay those of all tools together, unless `--set-apart`
+  (`FitOptions::set_apart`, `FitRun::set_apart`, `set_apart=0.05`) gives each named
+  tool a key of its own (`ETCH/ETCH-03`), and fits and plans the others without it,
+  until no more are named. One tool says little about what a PM restores, so that
+  is taken from the others, whose PM it is. PMs planned from a year's log (shape 3,
+  900 h between failures, repair 24 h, PM 2 h that takes half the age, done each
+  700 h so far), and how long the tools are then really down, 200 runs, gain
+  paired:
+
+  | tools | bad ones | down, one plan | `--set-apart` | gain | best possible | bad tools: one plan, `--set-apart` |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 10 | none | 1.602 % | 1.603 % | -0.001 +/- 0.001 | 1.563 % | |
+  | 10 | one, hazard x 4 | 1.73 % | 1.72 % | 0.01 +/- 0.03 | 1.65 % | 2.8, 2.6 % |
+  | 10 | one, x 30 | 2.12 % | 1.92 % | 0.20 +/- 0.02 | 1.88 % | 6.8, 4.9 % |
+  | 10 | two, x 30 | 2.60 % | 2.25 % | 0.35 +/- 0.03 | 2.20 % | 6.7, 4.9 % |
+  | 40 | two, x 30 | 1.83 % | 1.73 % | 0.10 +/- 0.00 | 1.72 % | 6.7, 4.8 % |
+
+  The gain is all on the bad tools, whose best PM comes three times as often (68
+  against 200 h). The others' plan hardly moves: a shape too low and a
+  restoration too high cancel out in it. With a restoration of its own the bad
+  tool got no PM in 37 of 209 cases, now in 3. A plan mends nothing, though: a
+  tool with a third of the life wants its cause found. `--equipment-out` writes
+  the others' model for the type.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four

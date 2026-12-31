@@ -1918,6 +1918,12 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     assert fit.tool_spread.p < 0.01 and fit.tool_spread.shape > fit.shape
     assert sum(t.failures for t in fit.tool_spread.tools) == fit.failures
     assert not analytics.frequent_failers(fits.values())
+    apart = analytics.fit_failures(events_of["worn"], mixed, set_apart=0.05)
+    own = [f for f in apart if f.apart]
+    assert {f.apart.tool for f in own} >= {t.tool for t in often} and own[0].key == f"ALL/{own[0].apart.tool}"
+    down = analytics.down_times(events_of["worn"], mixed, fits=apart)
+    assert [d.key for d in down] == [f.key for f in apart]
+    assert analytics.select_failure_models(events_of["worn"], mixed, set_apart=0.05)
     # a tool taken out: its time ends there, and without that it shows by its silence
     left = [e for e in events_of["worn"] if e.tool_id != tool or e.t <= cut]
     plain, served = (

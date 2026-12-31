@@ -1183,7 +1183,15 @@ for the rest.
    a_tool_that_fails_often_*, cli `fit.rs`). Level 2-3 % (p), 4-7 % (names);
    one of 10 x 30: shape 2.01 (holds 0/300) vs 2.91 (283); HVLM 0 of 16,624
    named; with PMs r 0.5, one x 30: fit r 0.74, spread's 0.49, holds 282
-   (232 at the fit's r). HVLM studies
+   (232 at the fit's r). Set apart done 2027-01-01 (no schema change):
+   `FitOptions`/`SelectOptions.set_apart` (Option alpha), `FitRun.set_apart`
+   (at `alpha`), CLI `--set-apart`, py `set_apart=`: spread.rs `set_apart` loops
+   (fit, name, refit the keys touched) -> keys `KEY/TOOL` (`#LOG` with several
+   logs), `FailureFit.apart` (`FrequentFailer`), `base_key()`; options of KEY hold
+   for its tools, restoration borrowed from the others (own: 37 of 209 no PM,
+   borrowed 3; also borrowing the shape: no better); `down_times_of(logs,
+   key_of, fits)` (tests `logs.rs` tools_set_apart_*). Plans: gain on the bad
+   tools only (6.8 -> 4.9 % down), the others' interval 208 -> 200 h. HVLM studies
    need ~9 GB free at `WAFERTWIN_THREADS=8`, ran with 6 GB free at 4.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x

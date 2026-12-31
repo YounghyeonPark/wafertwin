@@ -14,6 +14,7 @@ use wafertwin_core::SimEvent;
 use wafertwin_numeric::py_round;
 
 use crate::AnalyticsError;
+use crate::FailureFit;
 use crate::logs::{FailureLog, Mark, Step, ToolLog};
 
 /// How long failures and PMs kept the tools of one key down.
@@ -58,17 +59,36 @@ pub fn down_times_in(
     logs: &[FailureLog],
     key_of: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<DownTimes>, AnalyticsError> {
+    down_times_of(logs, key_of, [])
+}
+
+/// [`down_times_in`] by the keys of `fits`, those of the tools set apart
+/// ([`FitOptions::set_apart`](crate::FitOptions::set_apart)) included.
+pub fn down_times_of<'a>(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    fits: impl IntoIterator<Item = &'a FailureFit>,
+) -> Result<Vec<DownTimes>, AnalyticsError> {
+    let own = |f: &'a FailureFit| f.apart.as_ref().map(|a| ((a.share.log, a.share.tool.as_str()), &f.key));
+    let apart: BTreeMap<(usize, &str), &String> = fits.into_iter().filter_map(own).collect();
+    let mut from = 0;
     let mut keys: BTreeMap<String, Sums> = BTreeMap::new();
     for log in logs {
         for tool in &log.tools {
             let s = of_tool(tool, log);
-            let k = keys.entry(log.key(&tool.id, key_of)?).or_default();
+            let first = from + tool.steps(log)[0].0;
+            let key = match apart.get(&(first, &*tool.id)) {
+                Some(&key) => key.clone(),
+                None => log.key(&tool.id, key_of)?,
+            };
+            let k = keys.entry(key).or_default();
             k.tools += 1;
             k.repairs += s.repairs;
             k.repair_h += s.repair_h;
             k.pms += s.pms;
             k.pm_h += s.pm_h;
         }
+        from += log.parts();
     }
     let mean = |h: f64, n: usize| (n > 0).then(|| py_round(h / n as f64, 4));
     Ok(keys

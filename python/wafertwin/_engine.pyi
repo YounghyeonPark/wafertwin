@@ -152,6 +152,7 @@ def fit_failures(
     start_ages: str | None = None,
     in_use: bool = False,
     service: str | None = None,
+    set_apart: float | None = None,
 ) -> str: ...
 def combined_start_p(fits: str) -> float | None: ...
 def frequent_failers(fits: str, alpha: float) -> str: ...
@@ -179,6 +180,7 @@ def down_times(
     more_logs: list[EventsArg] | None = None,
     carry_on: list[int] = ...,
     service: str | None = None,
+    fits: str | None = None,
 ) -> str: ...
 def select_failure_models(
     events_: EventsArg,
@@ -191,6 +193,7 @@ def select_failure_models(
     start_ages: str | None = None,
     in_use: bool = False,
     service: str | None = None,
+    set_apart: float | None = None,
 ) -> str: ...
 def due_allowances(products: str, routes_: str) -> str: ...
 def usda(layout: str, equipment_: str = "[]", amhs: str | None = None, templates: bool = False) -> str: ...

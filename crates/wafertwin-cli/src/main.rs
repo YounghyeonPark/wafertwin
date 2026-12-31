@@ -32,7 +32,7 @@
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--set-apart] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range]]`
 //!
@@ -376,7 +376,7 @@ at the end, with the differences from the line as given (paired by seed,
 quicker, in every case.
 
        wafertwin fit EVENTS [--then EVENTS]... [EVENTS [--then EVENTS]...]...
-                            [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]...
+                            [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--set-apart]
                             [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
@@ -422,7 +422,10 @@ it warns when the tools do not look new (p below --alpha over all keys). A tool
 counts as running from its first event to the end of its log. --service
 SERVICE.json (tool id -> an object of from_h and to_h, either may be left out; hours
 on the log's clock; once, or once per log) says when it was installed, new, and taken
-out. Tools without an event for unusually long before the end are listed. For each key it tests whether the logs fit one model,
+out. Tools without an event for unusually long before the end are listed.
+Tools that fail more often than the others of their key are listed, too; --set-apart gives each
+a key of its own (KEY/TOOL), a fit and a PM plan, and fits and plans the others without them.
+For each key it tests whether the logs fit one model,
 by the failures each had against those expected, by their repair hours and by
 how often and from what age failures damage the tool, and lists them where they do not (p below --alpha; expect that share of the keys
 by chance). --key-of is given once, or once per log in their order. --out writes the fits and plans as JSON;
@@ -1407,6 +1410,7 @@ fn fit(args: &[String]) -> ExitCode {
                 "--key-of" => key_of.push(PathBuf::from(v()?)),
                 "--start-ages" => start_ages.push(PathBuf::from(v()?)),
                 "--in-use" => in_use = true,
+                "--set-apart" => run.set_apart = true,
                 "--service" => service.push(PathBuf::from(v()?)),
                 "--pm-clock" => {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
@@ -1701,7 +1705,7 @@ fn fit(args: &[String]) -> ExitCode {
                 m.mttr_h,
                 r.mttr_h
             );
-        } else if let Some(h) = run.fit.major_mttr_h.get(&f.key) {
+        } else if let Some(h) = run.fit.major_mttr_h.get(f.base_key()) {
             println!(
                 "{:>24} major repairs of {h} h not told apart: fewer than 8 repairs, or the usual ones over a third as long",
                 ""
@@ -1739,9 +1743,9 @@ fn fit(args: &[String]) -> ExitCode {
     }
     if !fitted.often.is_empty() {
         println!(
-            "warning: {} tools fail more often than the others of their key; give them a key of their own (--key-of) \
-             to fit them apart:",
-            fitted.often.len()
+            "{} tools fail more often than the others of their key{}:",
+            if run.set_apart { fitted.often.len().to_string() } else { format!("warning: {}", fitted.often.len()) },
+            if run.set_apart { " and are fitted apart" } else { "; --set-apart fits and plans them apart" }
         );
         for f in fitted.often.iter().take(10) {
             let t = &f.share;

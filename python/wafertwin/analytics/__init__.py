@@ -373,6 +373,8 @@ class FailureFit(BaseModel):
     """Whether the logs agree; with two logs or more that have tools of the key."""
     tool_spread: ToolSpread | None = None
     """Whether the tools fail alike; with 8 failures or more and two tools or more."""
+    apart: FrequentFailer | None = None
+    """The one tool of the key, set apart from those of the key it names (``set_apart``)."""
 
 
 _ServiceTimes = (
@@ -403,6 +405,7 @@ def fit_failures(
     start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
     in_use: bool = False,
     service: _ServiceTimes = (),
+    set_apart: float | None = None,
 ) -> list[FailureFit]:
     """Failure models per key, sorted by key: ``key_of`` maps tool id -> key
     (tool group or equipment type); by default the id up to its last ``-``.
@@ -430,7 +433,10 @@ def fit_failures(
     service, tool id -> (hour installed as new, hour taken out) on the log's
     clock, either ``None`` (one dict for all logs or one per log); without it a
     tool counts as running from its first event to the end of its log (see
-    ``silent_tools``).
+    ``silent_tools``). ``set_apart``: gives each tool that ``frequent_failers`` names at this
+    level (0.05, say) a key of its own, ``KEY/TOOL`` (``KEY/TOOL#LOG`` with several logs; see
+    ``FailureFit.apart``), and fits the others without it; what its PMs restore is taken from
+    the others.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` or a tool of ``start_ages`` or ``service`` that is not
@@ -458,6 +464,7 @@ def fit_failures(
         _start_ages(start_ages),
         in_use,
         _service(service),
+        set_apart,
     )
     return [FailureFit.model_validate(f) for f in json.loads(out)]
 
@@ -542,6 +549,7 @@ def select_failure_models(
     start_ages: dict[str, float] | Sequence[dict[str, float]] = (),
     in_use: bool = False,
     service: _ServiceTimes = (),
+    set_apart: float | None = None,
 ) -> list[SelectedFit]:
     """Failure models per key (``key_of`` as for ``fit_failures``) with the
     PM reading chosen by ``criterion`` (``"aic"`` or ``"bic"``) among: the clock stopping in PMs with a fitted
@@ -550,7 +558,7 @@ def select_failure_models(
     stopped reading (it cannot produce them); a key without a fit keeps the
     first. A key in ``restorations`` compares only the two clocks at its
     known restoration. ``major_mttr_h``, ``more_logs``, ``carry_on``, ``start_ages``,
-    ``in_use`` and ``service`` as for ``fit_failures``.
+    ``in_use``, ``service`` and ``set_apart`` as for ``fit_failures``.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map or a key of
     ``restorations`` or ``major_mttr_h`` without tools, ``ValueError`` for
@@ -574,6 +582,7 @@ def select_failure_models(
         _start_ages(start_ages),
         in_use,
         _service(service),
+        set_apart,
     )
     return [SelectedFit.model_validate(s) for s in json.loads(out)]
 
@@ -599,12 +608,14 @@ def down_times(
     more_logs: Sequence[Iterable[SimEvent]] = (),
     carry_on: Sequence[int] = (),
     service: _ServiceTimes = (),
+    fits: Iterable[FailureFit] = (),
 ) -> list[DownTimes]:
     """Mean repair and PM hours per key, sorted by key (``key_of``,
     ``more_logs``, ``carry_on`` and ``service`` as for ``fit_failures``):
     what ``plan_pm`` wants as ``mttr_h`` and ``pm_h``. A PM lasts from
     the tool entering state PM to its next state; back-to-back
-    PMs count one each, a maintenance after a condition alarm none.
+    PMs count one each, a maintenance after a condition alarm none. ``fits``: the tools that
+    ``fit_failures`` or ``select_failure_models`` set apart in them get their own keys here, too.
 
     Raises ``KeyError`` for a tool that ``key_of`` does not map."""
     mapping = json.dumps(key_of) if key_of else None
@@ -616,6 +627,7 @@ def down_times(
         [engine.events_js(m) for m in more_logs],
         list(carry_on),
         _service(service),
+        engine.js(fits),
     )
     return [DownTimes.model_validate(d) for d in json.loads(out)]
 

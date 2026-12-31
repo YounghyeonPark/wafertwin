@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmClock, PmPlan,
-    PmPlanOptions, SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_in, fit_failures_in,
+    PmPlanOptions, SelectOptions, SilentTool, apply_fit_at, combined_start_p, down_times_of, fit_failures_in,
     frequent_failers, plan_pm, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EquipmentType, SimEvent};
@@ -26,6 +26,10 @@ pub struct FitRun {
     pub select: bool,
     /// The criterion `select` chooses by (default AIC).
     pub criterion: Criterion,
+    /// Fit and plan the tools that fail more often than the others of their key
+    /// apart from them, at the level `alpha` ([`FitOptions::set_apart`], which
+    /// this sets).
+    pub set_apart: bool,
     /// Plan PM intervals (default true).
     pub plan: bool,
     /// Hours a failure keeps a tool down, for every key (`None`: each key's
@@ -55,6 +59,7 @@ impl Default for FitRun {
             fit: FitOptions::default(),
             select: false,
             criterion: Criterion::Aic,
+            set_apart: false,
             plan: true,
             mttr_h: None,
             pm_h: None,
@@ -113,7 +118,8 @@ pub struct Fitted {
     /// Tools that may have been taken out of service ([`silent_tools`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub silent: Vec<SilentTool>,
-    /// Tools that fail more often than the others of their key ([`frequent_failers`]).
+    /// Tools that fail more often than the others of their key ([`frequent_failers`]);
+    /// with `FitRun.set_apart` those set apart.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub often: Vec<FrequentFailer>,
     /// The keys.
@@ -141,23 +147,34 @@ pub fn fit_logs(
     run: &FitRun,
 ) -> Result<Fitted, BoxError> {
     type Fit = (FailureFit, Option<ModelChoice>, Vec<ModelChoice>);
+    let set_apart = run.set_apart.then_some(run.alpha);
     let fits: Vec<Fit> = if run.select {
         let o = SelectOptions::default().with(|o| {
             o.criterion = run.criterion;
             o.restorations = run.fit.restorations.clone();
             o.major_mttr_h = run.fit.major_mttr_h.clone();
+            o.set_apart = set_apart;
         });
         select_failure_models_in(logs, key_of, &o)?.into_iter().map(|s| (s.fit, Some(s.chosen), s.candidates)).collect()
     } else {
-        fit_failures_in(logs, key_of, &run.fit)?.into_iter().map(|f| (f, None, Vec::new())).collect()
+        fit_failures_in(logs, key_of, &run.fit.clone().with(|o| o.set_apart = set_apart))?
+            .into_iter()
+            .map(|f| (f, None, Vec::new()))
+            .collect()
     };
     if let Some(k) = run.plan_restorations.keys().find(|k| !fits.iter().any(|f| &f.0.key == *k)) {
         return Err(format!("plan restoration of {k:?}: no such key in the events").into());
     }
-    let often = frequent_failers(fits.iter().map(|f| &f.0), run.alpha);
+    let often = if run.set_apart {
+        let mut apart: Vec<FrequentFailer> = fits.iter().filter_map(|f| f.0.apart.clone()).collect();
+        apart.sort_by(|a, b| a.share.p.total_cmp(&b.share.p));
+        apart
+    } else {
+        frequent_failers(fits.iter().map(|f| &f.0), run.alpha)
+    };
     let start_p = combined_start_p(fits.iter().map(|f| &f.0));
     let mut down: BTreeMap<String, DownTimes> =
-        down_times_in(logs, key_of)?.into_iter().map(|d| (d.key.clone(), d)).collect();
+        down_times_of(logs, key_of, fits.iter().map(|f| &f.0))?.into_iter().map(|d| (d.key.clone(), d)).collect();
     let pairs: Vec<(Fit, DownTimes)> = fits
         .into_iter()
         .map(|f| {
@@ -174,10 +191,10 @@ pub fn fit_logs(
                 &PmPlanOptions::new(mttr, pm).with(|o| {
                     o.restoration = run
                         .plan_restorations
-                        .get(&fit.key)
+                        .get(fit.base_key())
                         .copied()
                         .or(run.plan_restoration)
-                        .or_else(|| run.fit.restorations.get(&fit.key).copied().filter(|r| !r.is_nan()));
+                        .or_else(|| run.fit.restorations.get(fit.base_key()).copied().filter(|r| !r.is_nan()));
                     o.pm_clock = clock;
                     o.alpha = run.alpha;
                     o.cycles = run.cycles;

@@ -354,6 +354,12 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --set-apart` (Rust `FitOptions::set_apart`,
+  `SelectOptions::set_apart`, `FitRun::set_apart`, `FailureFit::apart`,
+  `down_times_of`; py `set_apart=`, `down_times(fits=)`): the tools that fail more
+  often than the others of their key get a fit and a PM plan of their own, and
+  the others one without them. Two of 10 tools with a third of the life: down 2.25 %
+  instead of 2.60 % (README).
 - `wafertwin fit` tests whether the tools of a key fail alike, gives the shape of
   a single tool where they do not, and names the tools that fail more often than
   the others (Rust `FailureFit::tool_spread`, `ToolSpread`, `ToolShare`,

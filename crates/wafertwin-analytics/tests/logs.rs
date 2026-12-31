@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use wafertwin_analytics::{
     AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, Service, combined_start_p, down_times,
-    down_times_in, fit_failures_in, fit_failures_with, frequent_failers, select_failure_models_in, silent_tools,
+    down_times_in, down_times_of, fit_failures_in, fit_failures_with, frequent_failers, select_failure_models_in,
+    silent_tools,
 };
 use wafertwin_core::{EventKind, SimEvent};
 use wafertwin_numeric::PyRandom;
@@ -637,6 +638,61 @@ fn a_tool_that_fails_often_is_named_and_does_not_hide_the_ageing() {
     }
     println!("one bad: found {found}, intervals {one} {all}");
     assert!(found >= 90 && one >= 88 && all <= 30, "{found} {one} {all}");
+}
+
+#[test]
+fn tools_set_apart_get_a_fit_of_their_own() {
+    // two logs of 6 tools of shape 3, one with a fifth of the life in the first, two worse than usual in the second
+    let of = |bad: &[(&str, f64)], seed: u64| {
+        let names: Vec<String> = (bad.len()..6).map(|i| format!("T-{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut events = log(&names, 3.0, 300.0, 5.0, seed);
+        for (i, &(id, scale)) in bad.iter().enumerate() {
+            events.extend(log(&[id], 3.0, scale, 5.0, seed + 100 + i as u64));
+        }
+        events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        FailureLog::of(&events)
+    };
+    let logs = [of(&[("T-0", 60.0)], 1), of(&[("T-0", 60.0), ("T-1", 110.0)], 2)];
+    let apart = FitOptions::default().with(|o| o.set_apart = Some(0.05));
+    let fits = fit_failures_in(&logs, None, &apart).unwrap();
+    let keys: Vec<&str> = fits.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, ["T", "T/T-0#0", "T/T-0#1", "T/T-1#1"]);
+    let rest = &fits[0];
+    let all = &fit_failures_in(&logs, None, &FitOptions::default()).unwrap()[0];
+    assert_eq!((rest.tools, fits.iter().map(|f| f.failures).sum::<usize>()), (9, all.failures));
+    assert!(rest.shape > all.shape && frequent_failers(&fits, 0.05).is_empty());
+    for f in &fits[1..] {
+        let a = f.apart.as_ref().unwrap();
+        assert_eq!((f.tools, f.base_key(), a.key.as_str()), (1, "T", "T"));
+        assert_eq!((a.share.failures, f.restoration, f.restoration_ci95), (f.failures, rest.restoration, None));
+        assert!(f.scale_h < rest.scale_h && a.share.p < 0.05);
+    }
+    // the same as naming the keys by hand
+    let map = |own: &[&str]| -> BTreeMap<String, String> {
+        (0..6).map(|i| format!("T-{i}")).map(|t| (t.clone(), if own.contains(&&*t) { t } else { "T".into() })).collect()
+    };
+    let by_hand = [logs[0].clone().keyed(map(&["T-0"])), logs[1].clone().keyed(map(&["T-0", "T-1"]))];
+    let hand = fit_failures_in(&by_hand, None, &FitOptions::default()).unwrap();
+    assert_eq!((hand[0].shape, hand[0].scale_h, hand[0].restoration), (rest.shape, rest.scale_h, rest.restoration));
+    // the repairs go with the tools, and what is known of the key holds for them
+    let down = down_times_of(&logs, None, &fits).unwrap();
+    assert_eq!(down.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), keys);
+    assert_eq!(down.iter().map(|d| d.tools).collect::<Vec<_>>(), [9, 1, 1, 1]);
+    let known = apart.clone().with(|o| o.restorations = BTreeMap::from([("T".into(), 0.5)]));
+    assert!(fit_failures_in(&logs, None, &known).unwrap().iter().all(|f| f.restoration == Some(0.5)));
+    let select = SelectOptions::default().with(|o| {
+        o.set_apart = Some(0.05);
+        o.restorations.clone_from(&known.restorations);
+    });
+    let chosen = select_failure_models_in(&logs, None, &select).unwrap();
+    assert!(chosen.iter().any(|s| s.fit.key == "T/T-0#0" && s.candidates.len() == 2));
+    // nothing to set apart: the fits as they are
+    let alike = [of(&[], 5)];
+    assert_eq!(
+        fit_failures_in(&alike, None, &apart).unwrap(),
+        fit_failures_in(&alike, None, &FitOptions::default()).unwrap()
+    );
 }
 
 #[test]

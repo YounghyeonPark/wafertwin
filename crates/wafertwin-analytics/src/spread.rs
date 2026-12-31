@@ -7,10 +7,13 @@
 //! with mean 1 (a frailty): its variance is what the tools differ by, and the
 //! shape is that of a single tool.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use wafertwin_numeric::math::{erfc, exp, ln};
 use wafertwin_numeric::py_round;
 
+use crate::AnalyticsError;
 use crate::reliability::{CHI2_HALF, FailureFit, SHAPE_RANGE, argmax, bound_in, golden};
 
 /// Variances of the tools' factors looked at.
@@ -228,6 +231,46 @@ pub fn frequent_failers<'a>(fits: impl IntoIterator<Item = &'a FailureFit>, alph
     let named = all.iter().enumerate().take_while(|(i, f)| f.share.p * ((n - i) as f64) < alpha).count();
     all.truncate(named);
     all
+}
+
+/// The tools set apart: (log, tool) -> what they were named for.
+pub(crate) type Apart = BTreeMap<(usize, String), FrequentFailer>;
+
+/// The key of a tool set apart, one of its own.
+pub(crate) fn own_key(f: &FrequentFailer, logs: usize) -> String {
+    let ToolShare { tool, log, .. } = &f.share;
+    if logs > 1 { format!("{}/{tool}#{log}", f.key) } else { format!("{}/{tool}", f.key) }
+}
+
+/// The fits of `fit` with the tools that fail more often than the others in keys
+/// of their own, fitted again until no more are named: a very bad tool hides a
+/// bad one. `fit` takes the tools set apart and the keys wanted (`None`: all),
+/// `of` gives a result's failure model.
+pub(crate) fn set_apart<T>(
+    logs: usize,
+    alpha: f64,
+    fit: impl Fn(&Apart, Option<&BTreeSet<String>>) -> Result<Vec<T>, AnalyticsError>,
+    of: impl Fn(&T) -> &FailureFit,
+) -> Result<Vec<T>, AnalyticsError> {
+    let mut apart = Apart::new();
+    let mut fits = fit(&apart, None)?;
+    loop {
+        let named = frequent_failers(fits.iter().map(&of), alpha);
+        if named.is_empty() {
+            return Ok(fits);
+        }
+        let mut again = BTreeSet::new();
+        for f in named {
+            again.extend([f.key.clone(), own_key(&f, logs)]);
+            apart.insert((f.share.log, f.share.tool.clone()), f);
+        }
+        // a tool takes the restoration of those it left, which are fitted again
+        let own: Vec<String> = apart.values().filter(|f| again.contains(&f.key)).map(|f| own_key(f, logs)).collect();
+        again.extend(own);
+        fits.retain(|f| !again.contains(&of(f).key));
+        fits.extend(fit(&apart, Some(&again))?);
+        fits.sort_by(|a, b| of(a).key.cmp(&of(b).key));
+    }
 }
 
 #[cfg(test)]

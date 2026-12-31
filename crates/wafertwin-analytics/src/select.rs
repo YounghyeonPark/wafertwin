@@ -25,14 +25,16 @@
 //! A key whose restoration is known ([`SelectOptions::restorations`]) gets
 //! only the two clocks at that restoration (2 parameters each).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use wafertwin_core::SimEvent;
 use wafertwin_numeric::math::ln;
 use wafertwin_numeric::py_round;
 
-use crate::{AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, fit_failures_in};
+use crate::reliability::fit_keys;
+use crate::spread::{Apart, set_apart};
+use crate::{AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock};
 
 /// One candidate reading of a key's PMs and how well it fits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,6 +90,9 @@ pub struct SelectOptions {
     /// Known mean hours of a major repair per key, as
     /// [`FitOptions::major_mttr_h`].
     pub major_mttr_h: BTreeMap<String, f64>,
+    /// Keys of their own for the tools that fail often, as
+    /// [`FitOptions::set_apart`]; each gets its own choice.
+    pub set_apart: Option<f64>,
 }
 
 impl SelectOptions {
@@ -139,11 +144,26 @@ pub fn select_failure_models_with(
 }
 
 /// [`select_failure_models_with`] on the tools of several logs, as
-/// [`fit_failures_in`].
+/// [`fit_failures_in`](crate::fit_failures_in).
 pub fn select_failure_models_in(
     logs: &[FailureLog],
     key_of: Option<&BTreeMap<String, String>>,
     options: &SelectOptions,
+) -> Result<Vec<SelectedFit>, AnalyticsError> {
+    let select = |apart: &Apart, only: Option<&BTreeSet<String>>| select_keys(logs, key_of, options, apart, only);
+    match options.set_apart {
+        Some(alpha) => set_apart(logs.len(), alpha, select, |s| &s.fit),
+        None => select(&Apart::new(), None),
+    }
+}
+
+/// The choices of the keys `only` (`None`: all), the tools `apart` in keys of their own.
+fn select_keys(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+    options: &SelectOptions,
+    apart: &Apart,
+    only: Option<&BTreeSet<String>>,
 ) -> Result<Vec<SelectedFit>, AnalyticsError> {
     let criterion = options.criterion;
     let known: BTreeMap<String, f64> =
@@ -158,13 +178,13 @@ pub fn select_failure_models_in(
                 o.major_mttr_h.clone_from(&options.major_mttr_h);
                 o.restorations = if r.is_some() { known.clone() } else { BTreeMap::new() };
             });
-            fit_failures_in(logs, key_of, &o)
+            fit_keys(logs, key_of, &o, apart, only)
         })
         .collect::<Result<_, _>>()?;
     let keys = fits[0].len();
     let mut out = Vec::with_capacity(keys);
     for i in 0..keys {
-        let r_known = known.get(&fits[0][i].key).copied();
+        let r_known = known.get(fits[0][i].base_key()).copied();
         let (choices, fitted): (Vec<_>, Vec<_>) = CANDIDATES
             .iter()
             .zip(&fits)

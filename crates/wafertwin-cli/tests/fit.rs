@@ -316,6 +316,11 @@ fn several_logs_give_one_fit_per_key() {
     let mixed: serde_json::Value = serde_json::from_str(&fit(&[&a, "--key-of".as_ref(), &of]).1).unwrap();
     let often = mixed["often"].as_array().unwrap();
     assert!(!often.is_empty() && often.iter().all(|t| t["tool"].as_str().unwrap().starts_with("ETCH")), "{often:?}");
+    let split: serde_json::Value =
+        serde_json::from_str(&fit(&[&a, "--key-of".as_ref(), &of, "--set-apart".as_ref()]).1).unwrap();
+    let own: Vec<_> = split["keys"].as_array().unwrap().iter().filter(|k| k["fit"]["apart"].is_object()).collect();
+    assert!(own.len() >= often.len() && split["often"].as_array().unwrap().len() == own.len());
+    assert!(own.iter().all(|k| k["fit"]["key"].as_str().unwrap().starts_with("LITHO/ETCH") && k["down"]["tools"] == 1));
     let (ok, _, message) = fit(&["--then".as_ref(), &b]);
     assert!(!ok && message.contains("--then follows"), "{message}");
     let all = fit_logs(&logs, None, &run).unwrap();
