@@ -585,6 +585,7 @@ def improve(
 ) -> str: ...
 def line_pm_overlaps(
     spec: str,
+    base: str | None = None,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

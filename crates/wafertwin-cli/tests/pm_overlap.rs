@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use wafertwin_cli::{FitRun, Format, Options, fit_events, line_pm_overlaps, read_event_file, report, run_example};
+use wafertwin_cli::{
+    FitRun, Format, Options, fit_events, line_pm_overlaps, parse_combo, read_event_file, report, run_example,
+};
 
 #[test]
 fn a_run_and_its_log_warn_of_pms_that_come_together() {
@@ -46,7 +48,7 @@ fn a_run_and_its_log_warn_of_pms_that_come_together() {
             o.horizon_h = 24.0 * 60.0;
             o.pm_stagger = stagger;
         });
-        line_pm_overlaps(&spec, &opts).unwrap()
+        line_pm_overlaps(&spec, &opts, &[]).unwrap()
     };
     assert_eq!(line(false), together.pm_overlaps);
     assert!(line(true).is_empty());
@@ -101,6 +103,54 @@ fn searches_warn_before_they_start_on_a_line_whose_pms_come_together() {
     assert!(!warned(&none, "improve --types ETCH --levers tool"));
     // stops of the whole line are meant to come together
     assert!(!warned(&pm, "keep-up --seeds 1 --step 0.5 --pm-window 48"));
+}
+
+#[test]
+fn searches_warn_of_the_line_with_its_base_levers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    // METRO has one tool: nothing to come together with until it gets a second
+    for eq in raw["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "METRO" {
+            eq["pm"] = json!([{"name": "clean", "every_h": 48.0, "duration_h": 4.0}]);
+        }
+    }
+    let spec = dir.path().join("spec.json");
+    std::fs::write(&spec, raw.to_string()).unwrap();
+    let opts = Options::default().with(|o| o.horizon_h = 480.0);
+    let keys = |base: &str| -> Vec<String> {
+        let base = if base.is_empty() { Vec::new() } else { parse_combo(base).unwrap() };
+        line_pm_overlaps(&spec, &opts, &base).unwrap().into_iter().map(|o| o.key).collect()
+    };
+    assert!(keys("").is_empty());
+    assert_eq!(keys("METRO=tool"), ["METRO"]);
+    assert!(keys("LITHO=tool").is_empty());
+    assert!(line_pm_overlaps(&spec, &opts, &parse_combo("NONE=tool").unwrap()).is_err());
+
+    for search in [
+        "improve --types ETCH --levers tool --seeds 1",
+        "keep-up --seeds 1 --step 0.5",
+        "load-curve --seeds 1 --factors 1",
+    ] {
+        let warned = |more: &[&str]| {
+            let mut args = search.split_whitespace();
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_wafertwin"))
+                .arg(args.next().unwrap())
+                .arg(&spec)
+                .args(args)
+                .args(["--horizon-h", "480"])
+                .args(more)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(out.status.success(), "{text}");
+            text.contains("PMs on many tools at once")
+        };
+        assert!(!warned(&[]), "{search}");
+        assert!(warned(&["--base", "METRO=tool"]), "{search}");
+        assert!(!warned(&["--base", "METRO=tool", "--pm-stagger"]), "{search}");
+    }
 }
 
 #[test]

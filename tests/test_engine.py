@@ -986,6 +986,12 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     kw = {"horizon_h": 24.0 * 10}
     assert [(o["key"], o["clustered"]) for o in json.loads(e.line_pm_overlaps(str(path), **kw))] == [("ETCH", True)]
     assert json.loads(e.line_pm_overlaps(str(path), pm_stagger=True, **kw)) == []
+    # with the levers a search pulls first
+    assert [o["key"] for o in json.loads(e.line_pm_overlaps(str(path), base="ETCH=pm:0.5", **kw))] == ["ETCH"]
+    with pytest.raises(ValueError, match="base"):
+        e.line_pm_overlaps(str(path), base="ETCH", **kw)
+    with pytest.raises(ValueError, match="base"):
+        e.line_pm_overlaps(str(path), base="NONE=tool", **kw)
     # stops for PMs every 48 h: at most one PM each on a tool, due every 8 h
     stops = json.loads(e.line_pm_overlaps(str(path), pm_window_h=48.0, horizon_h=230.0))
     assert [o["pms"] for o in stops] == [4 * stops[0]["tools"]]

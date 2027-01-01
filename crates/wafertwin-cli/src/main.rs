@@ -673,7 +673,7 @@ fn tune(args: &[String]) -> ExitCode {
             seeds_of(t.runs.len()),
         )
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &[]);
     match tune_release_with(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
         Ok(tuned) => {
             match &tuned.tightest {
@@ -734,7 +734,7 @@ fn downtime(args: &[String]) -> ExitCode {
         )
     };
     let mut seen = 0usize;
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &[]);
     match wafertwin_cli::downtime_costs(&spec, &opts, &options, &mut |_| seen += 1) {
         Ok(d) => {
             println!(
@@ -817,7 +817,7 @@ fn break_even(args: &[String]) -> ExitCode {
         let at = t.case.as_ref().map_or_else(|| format!("repairs x {:.3}", t.factor), |c| format!("case {c}"));
         eprintln!("{} {at}: fewer PMs {}", types.join("+"), gain(t));
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &[]);
     match wafertwin_cli::break_even(&spec, &opts, &options, &mut progress) {
         Ok(found) => {
             for b in &found {
@@ -948,7 +948,7 @@ fn improve(args: &[String]) -> ExitCode {
     };
     let pm = |ci: Option<f64>| ci.map_or(String::new(), |c| format!(" ±{c:.1}"));
     let mut seen = 0usize;
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &options.base);
     match wafertwin_cli::improve_line(&spec, &opts, &options, &mut |_| seen += 1) {
         Ok(d) => {
             println!(
@@ -1269,7 +1269,7 @@ fn keep_up(args: &[String]) -> ExitCode {
             if t.clear || t.ci95.is_none() { "" } else { "  (unclear)" },
         );
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &search.base);
     match wafertwin_cli::keep_up(&spec, &opts, &search, &mut |t| show(t)) {
         Ok(k) => {
             match k.factor {
@@ -1334,7 +1334,7 @@ fn load_curve(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &curve.base);
     match wafertwin_cli::load_curve(&spec, &opts, &curve, &mut |l| {
         eprintln!("ran {}{}", l.name, l.case.as_ref().map_or(String::new(), |c| format!(" (case {c})")));
     }) {
@@ -1980,7 +1980,7 @@ fn tune_pms(args: &[String]) -> ExitCode {
             seeds_of(t.runs.len()),
         )
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &[]);
     match tune_pm(&spec, &opts, &tuning, &mut |t| println!("{}", line(t))) {
         Ok(tuned) => {
             for (id, p) in &tuned.plans {
@@ -2028,9 +2028,9 @@ fn tune_pms(args: &[String]) -> ExitCode {
     }
 }
 
-/// Warns before a search or comparison on a line whose tools do their PMs at
-/// the same time. A line that cannot be run is for the search to tell.
-fn warn_of_overlaps(spec: &std::path::Path, opts: &Options) {
+/// Warns before a search or comparison on a line (with the levers of `base`
+/// pulled) whose tools do their PMs at the same time. A line that cannot be run is for the search to tell.
+fn warn_of_overlaps(spec: &std::path::Path, opts: &Options, base: &[(String, wafertwin_cli::Lever)]) {
     if opts.pm_window_h.is_some() {
         return; // together on purpose
     }
@@ -2039,7 +2039,9 @@ fn warn_of_overlaps(spec: &std::path::Path, opts: &Options) {
     } else {
         "what is found here may not hold once --pm-stagger spreads them"
     };
-    for line in wafertwin_cli::overlap_lines(&wafertwin_cli::line_pm_overlaps(spec, opts).unwrap_or_default(), advice) {
+    for line in
+        wafertwin_cli::overlap_lines(&wafertwin_cli::line_pm_overlaps(spec, opts, base).unwrap_or_default(), advice)
+    {
         eprintln!("{line}");
     }
 }
@@ -2370,7 +2372,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
         JointTrial::WorthRelease(w, t) => println!("worth {w} release {}", release_line(t)),
         _ => {}
     };
-    warn_of_overlaps(&spec, &opts);
+    warn_of_overlaps(&spec, &opts, &[]);
     match tune_joint(&spec, &opts, &tuning, &mut report) {
         Ok(tuned) => {
             let changed: Vec<String> = tuned

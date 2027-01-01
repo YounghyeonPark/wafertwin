@@ -2179,14 +2179,25 @@ fn load_curve(
 /// The groups of a line whose tools do their PMs at the same time
 /// (`wafertwin_cli::line_pm_overlaps`), from one run: to ask before a search
 /// (`tune_pm`, `improve`, ..), which the command line does by itself. Returns a
-/// JSON array as `pm_overlaps` does, of the clustered ones only. The keywords are
-/// those of `run_options`.
+/// JSON array as `pm_overlaps` does, of the clustered ones only. `base`
+/// ("TYPE=LEVER+TYPE=LEVER") pulls levers first, as in the search. The other
+/// keywords are those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, **kwargs))]
-fn line_pm_overlaps(py: Python<'_>, spec: &str, kwargs: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<String> {
+#[pyo3(signature = (spec, base=None, **kwargs))]
+fn line_pm_overlaps(
+    py: Python<'_>,
+    spec: &str,
+    base: Option<&str>,
+    kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
+) -> PyResult<String> {
+    let base = base
+        .map(wafertwin_cli::parse_combo)
+        .transpose()
+        .map_err(|e| PyValueError::new_err(format!("base: {e}")))?
+        .unwrap_or_default();
     let opts = options_of(py, kwargs)?;
     let found = py
-        .detach(|| wafertwin_cli::line_pm_overlaps(Path::new(spec), &opts))
+        .detach(|| wafertwin_cli::line_pm_overlaps(Path::new(spec), &opts, &base))
         .map_err(|e| PyValueError::new_err(format!("line_pm_overlaps: {e}")))?;
     Ok(to_json(&found.iter().map(overlap_js).collect::<Vec<_>>()))
 }

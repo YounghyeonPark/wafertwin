@@ -374,7 +374,8 @@ below record schema and project milestones.
 - The searches and comparisons (`tune`, `tune-pm`, `tune-joint`, `improve`,
   `downtime`, `break-even`, `keep-up`, `load-curve`) warn before they start when a
   group's tools do their PMs at the same time (Rust `line_pm_overlaps`, py
-  `_engine.line_pm_overlaps`). HVLM: the best lever of `improve` with the PMs
+  `_engine.line_pm_overlaps`), on the line with the levers of `--base` pulled
+  (py `base=`). HVLM: the best lever of `improve` with the PMs
   together saves nothing once they are staggered (README).
 - `wafertwin fit --service-draft DRAFT.json` (Rust `service_draft`,
   `SilentTool::to_h`; py `SilentTool.to_h`) writes the tools that fell silent as

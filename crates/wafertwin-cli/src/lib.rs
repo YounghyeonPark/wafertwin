@@ -895,13 +895,14 @@ pub(crate) fn clustered(
     Ok(out)
 }
 
-/// The equipment groups of the line that `spec` and `opts` give whose tools do their
-/// PMs at the same time, as in [`Summary::pm_overlaps`]: one simulation at
+/// The equipment groups of the line that `spec` and `opts` give, with the levers
+/// of `base` pulled as a search's own `base`, whose tools do their PMs at the same time, as in [`Summary::pm_overlaps`]: one simulation at
 /// `opts.seed`, without one where no tool has a PM. What a search
 /// ([`tune_pm`], [`improve_line`], ..) finds on such a line may not hold once
 /// the PMs are spread ([`Options::pm_stagger`]), so ask before it.
-pub fn line_pm_overlaps(spec: &Path, opts: &Options) -> Result<Vec<PmOverlap>, BoxError> {
-    let s = setup(spec, opts)?;
+pub fn line_pm_overlaps(spec: &Path, opts: &Options, base: &[(String, Lever)]) -> Result<Vec<PmOverlap>, BoxError> {
+    let mut s = setup(spec, opts)?;
+    downtime::with_base(&mut s, base)?;
     let has_pm = |eq: &wafertwin_core::EquipmentType| {
         !eq.pm.is_empty() || eq.tools.values().any(|t| t.pm.as_ref().is_some_and(|p| !p.is_empty()))
     };
