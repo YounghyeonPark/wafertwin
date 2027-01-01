@@ -99,4 +99,41 @@ fn searches_warn_before_they_start_on_a_line_whose_pms_come_together() {
         assert!(!warned(&pm, &format!("{search} --pm-stagger")), "{search}");
     }
     assert!(!warned(&none, "improve --types ETCH --levers tool"));
+    // stops of the whole line are meant to come together
+    assert!(!warned(&pm, "keep-up --seeds 1 --step 0.5 --pm-window 48"));
+}
+
+#[test]
+fn a_run_with_stops_starts_its_pms_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for (i, eq) in raw["equipment"].as_array_mut().unwrap().iter_mut().enumerate() {
+        eq["pm"] = json!([{"name": "clean", "every_h": 40.0 + i as f64, "duration_h": 2.0}]);
+    }
+    let spec = dir.path().join("spec.json");
+    std::fs::write(&spec, raw.to_string()).unwrap();
+    let out = dir.path().join("out");
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_wafertwin"))
+            .arg("run")
+            .arg(&spec)
+            .arg("--out")
+            .arg(&out)
+            .args(["--horizon-h", "480", "--sensor-period-min", "1440"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let done = run(&["--pm-window", "48"]);
+    assert!(done.status.success() && !String::from_utf8_lossy(&done.stdout).contains("warning"));
+    let events = read_event_file(&out).unwrap();
+    let starts: Vec<f64> =
+        events.iter().filter(|e| e.state.as_deref() == Some("PM")).map(|e| (e.t / 60.0) % 48.0).collect();
+    // the longest job takes 4 h
+    assert!(starts.len() > 60 && starts.iter().all(|&h| h < 4.5), "{starts:?}");
+    assert!(starts.iter().filter(|&&h| h == 0.0).count() > 10);
+    for bad in ["0", "-3", "x"] {
+        assert!(!run(&["--pm-window", bad]).status.success());
+    }
 }

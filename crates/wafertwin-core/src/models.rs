@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::validate::{Checker, Issue, Validate};
 
 /// Version of the canonical schema (semver). Must match the Python reference.
-pub const SCHEMA_VERSION: &str = "0.59.0";
+pub const SCHEMA_VERSION: &str = "0.60.0";
 
 /// A string-valued enum with the exact wire names of the Python `Literal`.
 macro_rules! string_enum {
@@ -1783,6 +1783,10 @@ pub struct Scenario {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     pub pm_stagger: bool,
+    /// PMs by hours or wafers start only every pm_window_h hours, in all groups at the same time (a shutdown; a tool at work finishes its job first): each at the stop nearest to when it falls due, by hours or by the wafers of the last interval, with what its tool has due at the same stop; Maintenance.grace then has no effect, and PMs due on drift come when they are due
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub pm_window_h: Option<f64>,
     /// Lots run on a tool outside their group's bay ride a vehicle from the group's bay to the tool's bay after track-in (or take the fixed move time); the tool processes them when the last has arrived
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
@@ -1997,6 +2001,7 @@ impl Scenario {
             release_control: None,
             reserve_ahead: false,
             pm_stagger: false,
+            pm_window_h: None,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
             pre_dispatch: false,
@@ -2012,7 +2017,8 @@ impl Validate for Scenario {
             .gt("horizon_h", self.horizon_h, 0.0)
             .ge("max_batch_wait_min", self.max_batch_wait_min, 0.0)
             .gt("sensor_period_min", self.sensor_period_min, 0.0)
-            .ge("transport_offset_min", self.transport_offset_min, 0.0);
+            .ge("transport_offset_min", self.transport_offset_min, 0.0)
+            .gt_opt("pm_window_h", self.pm_window_h, 0.0);
         if self.transport_offset_min > 0.0 {
             match self.transport_min {
                 // times stay positive

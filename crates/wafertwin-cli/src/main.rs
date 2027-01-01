@@ -59,7 +59,7 @@ const USAGE: &str = "usage: wafertwin run SPEC [--out DIR] [--horizon-h H] [--se
                    [--vehicle-accel A [--vehicle-decel D]]
                    [--solver bay-grid|bay-rows|bay-spine] [--layout-rows R]
                    [--batch-policy max_wait|look_ahead [--look-ahead-steps N] [--batch-wait-weight W]] [--dispatch RULE] [--conwip N]
-                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead] [--pm-stagger] [--release-factor F]
+                   [--bottleneck-h H [--bottleneck GROUP]] [--reserve-ahead] [--pm-stagger] [--pm-window H] [--release-factor F]
                    [--deliver-to-tool-bay [--send-to-free-tool | --pre-dispatch]]
                    [--transport-min M [--transport-offset O]]
                    [--bay-buffer K [--stocker-lots N] [--stocker-handling MIN]
@@ -87,7 +87,10 @@ and layout: the line planned for the spec, loaded F times as much.
 they start, the searches warn when a group's tools do their PMs at the same time): of n tools the k-th
 starts k/n of the way into each PM interval (wafers or hours), as in a line
 that has run for a while; otherwise all start at zero and a group's PMs fall
-due together.
+due together. --pm-window H lets PMs start only at stops of the whole line, every
+H hours: each PM at the stop nearest to when it falls due. With nothing coming in
+while a group is down less piles up than when each group stops at an hour of its
+own; with --pm-stagger a share of each group's tools stops each time.
 --reserve-ahead makes a super hot lot hold a tool at its next step from its
 track-in at the current one (SMT2020's reservation), so the tool is free when
 it arrives; without it the lot holds one from its move there.
@@ -2028,6 +2031,9 @@ fn tune_pms(args: &[String]) -> ExitCode {
 /// Warns before a search or comparison on a line whose tools do their PMs at
 /// the same time. A line that cannot be run is for the search to tell.
 fn warn_of_overlaps(spec: &std::path::Path, opts: &Options) {
+    if opts.pm_window_h.is_some() {
+        return; // together on purpose
+    }
     let advice = if opts.pm_stagger {
         "although their phases were spread at the start"
     } else {
@@ -2087,6 +2093,13 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options), String> {
             "--alarms-apart" => opts.alarms_apart = true,
             "--reserve-ahead" => opts.reserve_ahead = true,
             "--pm-stagger" => opts.pm_stagger = true,
+            "--pm-window" => {
+                let h: f64 = value("--pm-window")?.parse().map_err(|e| format!("--pm-window: {e}"))?;
+                if !(h > 0.0 && h.is_finite()) {
+                    return Err("--pm-window must be above 0".into());
+                }
+                opts.pm_window_h = Some(h);
+            }
             "--release-factor" => opts.release_factor = num(a, value(a)?)?,
             "--deliver-to-tool-bay" => opts.deliver_to_tool_bay = true,
             "--send-to-free-tool" => opts.send_to_free_tool = true,

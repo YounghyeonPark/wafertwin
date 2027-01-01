@@ -263,6 +263,7 @@ def run_options(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> RunOptions: ...
 def run(
     spec: str,
@@ -318,6 +319,7 @@ def run(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> list[str]: ...
 def tune(
     spec: str,
@@ -378,6 +380,7 @@ def tune(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def downtime(
     spec: str,
@@ -436,6 +439,7 @@ def downtime(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def break_even(
     spec: str,
@@ -500,6 +504,7 @@ def break_even(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def improve(
     spec: str,
@@ -576,6 +581,7 @@ def improve(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def line_pm_overlaps(
     spec: str,
@@ -630,6 +636,7 @@ def line_pm_overlaps(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def keep_up(
     spec: str,
@@ -695,6 +702,7 @@ def keep_up(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def load_curve(
     spec: str,
@@ -757,6 +765,7 @@ def load_curve(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def tune_pm(
     spec: str,
@@ -825,6 +834,7 @@ def tune_pm(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...
 def tune_joint(
     spec: str,
@@ -898,4 +908,5 @@ def tune_joint(
     equipment: str | None = None,
     pm_stagger: bool = False,
     release_factor: float = 1.0,
+    pm_window_h: float | None = None,
 ) -> str: ...

@@ -465,6 +465,8 @@ enum Action {
         tool: usize,
         plan: usize,
     },
+    /// The next stop for PMs (`Scenario::pm_window_h`).
+    PmWindow,
     PmEnd {
         tool: usize,
     },
@@ -691,6 +693,8 @@ struct Tool<'a> {
     fail_after_pm: bool,
     /// Wafers processed since each plan's last PM (counter-based plans).
     wafers_since_pm: Vec<u64>,
+    /// Wafers processed since the last stop for PMs (`Scenario::pm_window_h`).
+    wafers_since_window: u64,
     /// Current setup state; `None` until the first setup.
     setup: Option<&'a str>,
     /// Draws random process times, made at the first one.
@@ -1437,6 +1441,7 @@ impl<'a> Sim<'a> {
                     in_pm: false,
                     fail_after_pm: false,
                     wafers_since_pm: vec![0; pm.len()],
+                    wafers_since_window: 0,
                     setup: None,
                     process_rng: None,
                     pm_rng: None,
@@ -1572,7 +1577,9 @@ impl<'a> Sim<'a> {
                         }
                         let t = h * 60.0;
                         sim.tools[tool].pm_next[plan] = t;
-                        sim.at(t, Action::PmDue { tool, plan });
+                        if input.scenario.pm_window_h.is_none() {
+                            sim.at(t, Action::PmDue { tool, plan });
+                        }
                     }
                     if let Some(every) = m.every_wafers {
                         sim.tools[tool].wafers_since_pm[plan] = (f64::from(every) * done).floor() as u64;
@@ -1580,6 +1587,9 @@ impl<'a> Sim<'a> {
                 }
                 sim.schedule_drift_pm(tool, 0.0);
             }
+        }
+        if let Some(h) = input.scenario.pm_window_h {
+            sim.at(h * 60.0, Action::PmWindow);
         }
 
         // The line's stocker: the AMHS graph's first stocker port.
@@ -3698,12 +3708,14 @@ impl<'a> Sim<'a> {
 
     /// Counts processed wafers towards counter-based PM plans.
     fn count_wafers(&mut self, tool: usize, wafers: u64) {
+        let in_windows = self.input.scenario.pm_window_h.is_some();
         let tl = &mut self.tools[tool];
+        tl.wafers_since_window += wafers;
         let mut due = Vec::new();
         for (plan, m) in tl.pm.iter().enumerate() {
             if let Some(every) = m.every_wafers {
                 tl.wafers_since_pm[plan] += wafers;
-                if tl.wafers_since_pm[plan] >= u64::from(every) {
+                if !in_windows && tl.wafers_since_pm[plan] >= u64::from(every) {
                     due.push(plan);
                 }
             }
@@ -3766,6 +3778,40 @@ impl<'a> Sim<'a> {
             self.tools[tool].held[plan] = None;
         }
         self.pm_now(tool, plan, now);
+    }
+
+    /// A stop for PMs: every tool's plans by hours or wafers due nearer to
+    /// this stop than to the next one. The hours go on from when they were due,
+    /// so that the mean interval is the plan's.
+    fn pm_window(&mut self, now: f64) {
+        let window = self.input.scenario.pm_window_h.expect("only scheduled with one") * 60.0;
+        self.at(now + window, Action::PmWindow);
+        for tool in 0..self.tools.len() {
+            let tl = &mut self.tools[tool];
+            let wafers = std::mem::take(&mut tl.wafers_since_window);
+            let mut due = Vec::new();
+            for (plan, m) in tl.pm.iter().enumerate() {
+                if let Some(every) = m.every_h {
+                    let next = &mut tl.pm_next[plan];
+                    if *next < now + 0.5 * window {
+                        while *next < now + 0.5 * window {
+                            *next += every * 60.0;
+                        }
+                        due.push(plan);
+                    }
+                } else if let Some(every) = m.every_wafers
+                    && tl.wafers_since_pm[plan] + wafers / 2 >= u64::from(every)
+                {
+                    due.push(plan);
+                }
+            }
+            for &plan in &due {
+                self.pm_due(tool, plan);
+            }
+            if let Some(&plan) = due.first() {
+                self.pm_now(tool, plan, now);
+            }
+        }
     }
 
     /// A PM falls due: it starts at once on a free or blocked tool.
@@ -3834,7 +3880,9 @@ impl<'a> Sim<'a> {
             let next = now + every * 60.0;
             self.tools[tool].held[plan] = None;
             self.tools[tool].pm_next[plan] = next;
-            self.at(next, Action::PmDue { tool, plan });
+            if self.input.scenario.pm_window_h.is_none() {
+                self.at(next, Action::PmDue { tool, plan });
+            }
         }
     }
 
@@ -4190,6 +4238,7 @@ impl<'a> Sim<'a> {
                     self.at(now + every * 60.0, Action::PmDue { tool, plan });
                     self.time_pm_due(tool, plan, now);
                 }
+                Action::PmWindow => self.pm_window(now),
                 Action::DriftDue { tool, plan, renewal } => {
                     if renewal == self.tools[tool].renewals {
                         self.pm_now(tool, plan, now);

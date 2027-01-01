@@ -133,7 +133,7 @@
       "type": "object"
     }
   },
-  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.59.0/Scenario.json",
+  "$id": "https://younghyeonpark.github.io/wafertwin/schemas/0.60.0/Scenario.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Settings of one simulation run.",
@@ -226,6 +226,15 @@
       "description": "PM phases are spread over each group's tools: of n tools the k-th (from 0) starts k/n of the way into each counter- or time-based PM interval, as in a line that has run for a while, instead of all at its start, where a group's PMs fall due together",
       "type": "boolean"
     },
+    "pm_window_h": {
+      "description": "PMs by hours or wafers start only every pm_window_h hours, in all groups at the same time (a shutdown; a tool at work finishes its job first): each at the stop nearest to when it falls due, by hours or by the wafers of the last interval, with what its tool has due at the same stop; Maintenance.grace then has no effect, and PMs due on drift come when they are due",
+      "exclusiveMinimum": 0,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "pre_dispatch": {
       "default": false,
       "description": "At its move's start a lot for a group standing in several bays is bound to the tool expected to be ready for it first (travel to the tool's bay against the end of its job and the work already bound to it) and goes to that tool's bay; only that tool runs it, unless the tool fails or goes into a PM first (needs deliver_to_tool_bay; not with send_to_free_tool or bay_buffer)",
@@ -303,5 +312,5 @@
   ],
   "title": "Scenario",
   "type": "object",
-  "x-wafertwin-schema-version": "0.59.0"
+  "x-wafertwin-schema-version": "0.60.0"
 }

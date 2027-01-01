@@ -170,6 +170,8 @@ pub struct Options {
     pub reserve_ahead: bool,
     /// PM phases spread over each group's tools ([`Scenario::pm_stagger`]).
     pub pm_stagger: bool,
+    /// PMs only at stops of the whole line, every so many hours ([`Scenario::pm_window_h`]).
+    pub pm_window_h: Option<f64>,
     /// Lots for a tool in another bay ride on to that bay after track-in
     /// ([`Scenario::deliver_to_tool_bay`]).
     pub deliver_to_tool_bay: bool,
@@ -260,6 +262,7 @@ impl Default for Options {
             alarms_apart: false,
             reserve_ahead: false,
             pm_stagger: false,
+            pm_window_h: None,
             release_factor: 1.0,
             deliver_to_tool_bay: false,
             send_to_free_tool: false,
@@ -322,6 +325,8 @@ pub struct Summary {
     pub pm_overlaps: Vec<PmOverlap>,
     /// Whether the PM phases were spread ([`Options::pm_stagger`]).
     pub pm_stagger: bool,
+    /// Hours between the stops for PMs ([`Options::pm_window_h`]).
+    pub pm_window_h: Option<f64>,
     /// Output directory.
     pub out: PathBuf,
 }
@@ -514,6 +519,7 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         kpis,
         pm_overlaps,
         pm_stagger: scenario.pm_stagger,
+        pm_window_h: scenario.pm_window_h,
         out: out.to_owned(),
     })
 }
@@ -558,6 +564,7 @@ fn setup(spec: &Path, opts: &Options) -> Result<Setup, BoxError> {
         });
         v_.reserve_ahead = opts.reserve_ahead;
         v_.pm_stagger = opts.pm_stagger;
+        v_.pm_window_h = opts.pm_window_h;
         v_.deliver_to_tool_bay = opts.deliver_to_tool_bay;
         v_.send_to_free_tool = opts.send_to_free_tool;
         v_.pre_dispatch = opts.pre_dispatch;
@@ -1030,7 +1037,8 @@ pub fn report(s: &Summary) -> Vec<String> {
         ));
     }
     lines.extend(overlap_lines(
-        &s.pm_overlaps,
+        // with stops for PMs they come together on purpose
+        if s.pm_window_h.is_some() { &[] } else { &s.pm_overlaps },
         if s.pm_stagger { "although their phases were spread at the start" } else { "--pm-stagger spreads them" },
     ));
     lines.push(format!("wrote {}", s.out.display()));

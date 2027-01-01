@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
-SCHEMA_VERSION = "0.59.0"
+SCHEMA_VERSION = "0.60.0"
 
 
 class _Model(BaseModel):
@@ -923,6 +923,14 @@ class Scenario(_Model):
         description="PM phases are spread over each group's tools: of n tools the k-th (from 0) starts k/n of the"
         " way into each counter- or time-based PM interval, as in a line that has run for a while, instead of all"
         " at its start, where a group's PMs fall due together",
+    )
+    pm_window_h: float | None = Field(
+        default=None,
+        gt=0,
+        description="PMs by hours or wafers start only every pm_window_h hours, in all groups at the same time (a "
+        "shutdown; a tool at work finishes its job first): each at the stop nearest to when it falls due, by "
+        "hours or by the wafers of the last interval, with what its tool has due at the same stop; "
+        "Maintenance.grace then has no effect, and PMs due on drift come when they are due",
     )
     deliver_to_tool_bay: bool = Field(
         default=False,

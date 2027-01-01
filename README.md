@@ -3487,7 +3487,33 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | 1,400 h | 88.2 | 89.5 | +1.3 +/- 0.7 |
 
   So either stagger the PMs within each group, or stop the whole line at once; the
-  worst is a group at a time. `--plan-group`, next, plans for the first and the last.
+  worst is a group at a time. `--plan-group`, below, plans for the first and the last.
+
+  `Scenario.pm_window_h` (schema 0.60.0; CLI `--pm-window H`, py `pm_window_h=`) stops
+  the line for PMs every H hours, whatever the groups' intervals: a PM by hours or wafers starts
+  at the stop nearest to when it falls due (by the wafers of the last H hours), as soon as
+  its tool has finished its job. The mean interval stays the plan's, unless it is shorter than H:
+  then the PM comes once a stop. `grace` has no effect then; PMs on drift still come when due. With
+  `--pm-stagger` a share of each group's tools stops each time. Two lines, hours of
+  cycle time and the difference from no stops, paired (the fab above with the plans made for
+  a tool and for the group, each group at its own times, 360 days, 6 logs x 8 seeds; HVLM with PMs as given,
+  180 days, 95 % of the release plan, 5 seeds):
+
+  | stops | fab, for a tool | fab, for the group | HVLM | HVLM, `--pm-stagger` |
+  | --- | --- | --- | --- | --- |
+  | none | 88.5 | 87.9 | 1,181 | 924 |
+  | 24 h | -1.2 +/- 0.2 | -0.3 +/- 0.2 | -10 +/- 13 | -5 +/- 9 |
+  | 84 h | -3.7 +/- 0.2 | -1.2 +/- 0.3 | -70 +/- 18 | -7 +/- 26 |
+  | 168 h | -4.8 +/- 0.3 | -1.9 +/- 0.4 | -149 +/- 23 | -20 +/- 27 |
+  | staggered instead | -5.5 | -5.8 | -257 | |
+
+  (For the group, staggered has the plans made for that, with three times the PM hours.)
+  A week's stop wins back most of what the PMs of the plans for a tool cost by coming at odd times, and over half in HVLM, where
+  the PMs take 7 to 68 h: the groups with the long ones hold up the others. Staggering is better
+  on both lines; weekly stops on top of it gain 61 +/- 31 lots there, no clear hours. Stops further apart look better
+  still in HVLM (336 h: 932 h, 672 h: 821 h; staggered 830 and 788 h), but there the
+  weekly PMs come less often, a quarter to over a third fewer PM hours, which in this
+  spec cost nothing: SMT2020's PMs prevent no failures.
 
   `plan_pm` looks at one tool's availability. `--plan-group seen|together|staggered`
   plans for the work of all tools of a key instead: the interval with the shortest

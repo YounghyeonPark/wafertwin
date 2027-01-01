@@ -1245,7 +1245,14 @@ for the rest.
    tool -3.35, group -4.28 h; a group at a time -0.34 / -1.04; HVLM litho equal. Found with
    it: one interval for all groups without stagger stops the whole line at once, which is
    cheap (175 h: 82.8 vs 90.3 h when each group has its own hour): the +1.96 h above is that,
-   not the group's own stop. Open: planning whole-line stops.
+   not the group's own stop.
+   PM stops done 2027-01-01, schema 0.60.0: `Scenario.pm_window_h` (CLI `--pm-window`, py
+   `pm_window_h`): `Action::PmWindow` every H hours -> `pm_window`: time plans with pm_next <
+   now + H/2 (pm_next goes on by every: mean interval kept), wafer plans with since +
+   `Tool.wafers_since_window` / 2 >= every; no `PmDue` then, grace without effect, drift PMs
+   as before; no overlap warnings with it (tests `crates/wafertwin-sim/tests/window.rs`).
+   168 h vs none: generated fab -4.8 h (tool plans; staggered -5.5), HVLM 180 d 1,181 ->
+   1,032 h (staggered 924; + stops 904, not clear; lots +61 +/- 31); 336 / 672 h do fewer weekly PMs.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

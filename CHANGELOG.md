@@ -354,6 +354,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- Schema 0.60.0: `Scenario.pm_window_h` (`--pm-window H`, py `pm_window_h=`):
+  PMs by hours or wafers start only at stops of the whole line every H hours,
+  each at the stop nearest to when it falls due. Weekly stops against each
+  group at its own times: -4.8 h of cycle time on the generated study fab,
+  -149 h on HVLM with the same PMs; `--pm-stagger` is better on both
 - `fit --plan-group seen|together|staggered` (Rust `FitRun::plan_group`,
   `PmPlanOptions::group` with `PmGroup`; Python `analytics.plan_pm(group=PmGroup(..))`):
   PM intervals for the shortest wait of a tool group's work instead of one
