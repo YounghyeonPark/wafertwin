@@ -750,6 +750,8 @@ class SilentTool(BaseModel):
     tool: str
     last_h: float
     """Its last event, hours on the log's clock."""
+    to_h: float
+    """The hour to give ``service`` as its end if it was taken out: its last event, rounded up."""
     silent_h: float
     """Hours from there to the end of the log."""
     longest_h: float
@@ -770,7 +772,8 @@ def silent_tools(
     event for a day or more before the end of their log, at least twice as long as they ever were,
     and less likely than ``alpha`` over all tools if their events came at random. ``fit_failures``
     takes them as running without a failure to the end; pass the hour they were taken out at as
-    ``service``. The logs are given as for ``fit_failures``."""
+    ``service``: ``{s.tool: (None, s.to_h) for s in silent}``, without those that only stood idle,
+    which the log cannot tell. The logs are given as for ``fit_failures``."""
     more = [engine.events_js(m) for m in more_logs]
     out = engine.call(
         engine.get().silent_tools, engine.events_js(events), alpha, more, list(carry_on), _service(service)

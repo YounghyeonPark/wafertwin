@@ -31,7 +31,7 @@ use wafertwin_core::{EventKind, Name, SimEvent, product_of_lot};
 use wafertwin_numeric::{py_round, py_sum};
 
 mod logs;
-pub use logs::{FailureLog, LogAgreement, LogShare, Service, SilentTool, silent_tools};
+pub use logs::{FailureLog, LogAgreement, LogShare, Service, SilentTool, service_draft, silent_tools};
 mod reliability;
 pub use reliability::{
     FailureFit, FitOptions, PmClock, RepairAge, combined_start_p, fit_failures, fit_failures_in, fit_failures_with,

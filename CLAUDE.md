@@ -1218,6 +1218,14 @@ for the rest.
    `pm_overlap.rs`). Named: generated fab 26-30 groups together, 0 staggered; HVLM 58,
    0; chance 6/400. It says together, not costly (short rare PMs cost nothing).
    The searches do not warn.
+   Service draft done 2027-01-01 (no schema change): logs.rs `service_draft(logs,
+   silent)` (one map per joined log: times given for tools it shows + silent ones at
+   `SilentTool.to_h` = last event up to the next 0.1 h, so that a last repair counts),
+   CLI `fit --service-draft` (`draft_files`: FILE, or FILE.1.json .. per log; refused when
+   there; not written when none is silent; prints the `--service` options), unused by that
+   fit. `--service` per log: a tool may be missing in the part it is given with. Last event
+   as the end: shape as with the true end, scale <= 0.8 % shorter (tests `logs.rs`
+   a_draft_of_*, cli `fit.rs`).
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

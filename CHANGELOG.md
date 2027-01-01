@@ -354,6 +354,11 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin fit --service-draft DRAFT.json` (Rust `service_draft`,
+  `SilentTool::to_h`; py `SilentTool.to_h`) writes the tools that fell silent as
+  taken out at their last event, to look through and give to `--service`. Given
+  back as it is, it fits as the true times do (README). A service file given per
+  log may now name a tool that only the log it carries on shows.
 - `wafertwin run` and `fit` warn when a group's tools do their PMs at the same
   time (Rust `pm_overlaps`, `Summary::pm_overlaps`, `Fitted::pm_overlaps`, py
   `analytics.pm_overlaps`), and `fit --with-plans` reminds of `--pm-stagger`:

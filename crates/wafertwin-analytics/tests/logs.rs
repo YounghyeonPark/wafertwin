@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use wafertwin_analytics::{
     AnalyticsError, FailureFit, FailureLog, FitOptions, PmClock, SelectOptions, Service, combined_start_p, down_times,
     down_times_in, down_times_of, fit_failures_in, fit_failures_with, frequent_failers, select_failure_models_in,
-    silent_tools,
+    service_draft, silent_tools,
 };
 use wafertwin_core::{EventKind, SimEvent};
 use wafertwin_numeric::PyRandom;
@@ -591,6 +591,41 @@ fn a_tool_taken_out_shows_by_its_silence() {
     let whole = FailureLog::of(&events(1));
     let log = joined(cut(&events(1), &[5000.0], false));
     assert_eq!(silent_tools(&[log], 0.05), silent_tools(&[whole], 0.05));
+}
+
+#[test]
+fn a_draft_of_service_times_ends_silent_tools_at_their_last_event() {
+    // T-0 is repaired at minute 120,003 and then gone; T-1 and T-2 run on
+    let mut events: Vec<SimEvent> = (0..400)
+        .flat_map(|i| {
+            (0..3).map(move |k| ev(&format!("T-{k}"), f64::from(i) * 10.0 + f64::from(k), EventKind::Alarm, None))
+        })
+        .filter(|e| e.tool_id.as_deref() != Some("T-0") || e.t < 119_000.0)
+        .collect();
+    events.push(ev("T-0", 1995.0, EventKind::Failure, None));
+    events.push(ev("T-0", 2000.05, EventKind::Repair, None));
+    events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // the times given stay, but for a tool the log does not show
+    let mut given = serving("T-1", Some(10.0), None);
+    given.extend(serving("GONE", None, Some(5.0)));
+    let logs = [FailureLog::of(&events[..30]), FailureLog::of(&events).serving(given)];
+    let silent = silent_tools(&logs, 0.05);
+    assert_eq!(silent.iter().map(|s| (s.log, s.tool.as_str())).collect::<Vec<_>>(), [(1, "T-0")], "{silent:?}");
+    assert!(silent[0].to_h * 60.0 >= 120_003.0 && silent[0].to_h * 60.0 < 120_009.1, "{silent:?}");
+    let draft = service_draft(&logs, &silent);
+    let mut want = serving("T-0", None, Some(silent[0].to_h));
+    want.extend(serving("T-1", Some(10.0), None));
+    assert_eq!(draft, [BTreeMap::new(), want.clone()]);
+    assert_eq!(serde_json::to_string(&draft[1]["T-1"]).unwrap(), r#"{"from_h":10.0}"#);
+    // with it nobody is silent, and the last repair still counts
+    let served = FailureLog::of(&events).serving(want);
+    assert!(silent_tools(std::slice::from_ref(&served), 0.05).is_empty());
+    assert_eq!(down_times_in(&[served], None).unwrap()[0].repairs, 1);
+    // joined logs have one draft, on the clock of the first
+    let parts = cut(&events, &[500.0], true);
+    let log = joined(parts);
+    let silent_too = silent_tools(std::slice::from_ref(&log), 0.05);
+    assert!((silent_too[0].to_h - silent[0].to_h).abs() < 0.11, "{silent_too:?}");
 }
 
 #[test]

@@ -305,6 +305,40 @@ fn several_logs_give_one_fit_per_key() {
     let (ok, _, message) = fit(&[&a, "--service".as_ref(), &wrong]);
     assert!(!ok && message.contains("from_h must be below to_h"), "{message}");
     assert!(years.silent.is_empty(), "{:?}", years.silent);
+    // ETCH-01 is gone before the second year: a draft per log, to be given back as it is
+    let without = |name: &str, run: &std::ffi::OsStr, until_h: f64| {
+        let events = read_event_file(Path::new(run)).unwrap();
+        let left = events.iter().filter(|e| e.tool_id.as_deref() != Some("ETCH-01") || e.t <= until_h * 60.0);
+        write(name, &left.map(|e| serde_json::to_string(e).unwrap() + "\n").collect::<String>())
+    };
+    let (gone_a, gone_b) = (without("gone-a.jsonl", &a, 2100.0), without("gone-b.jsonl", &b, -1.0));
+    let path = |name: &str| dir.path().join(name).into_os_string();
+    let (then, draft, service) = ("--then".as_ref(), "--service-draft".as_ref(), "--service".as_ref());
+    let (ok, text, _) = fit(&[&gone_a, then, &gone_b, &a, draft, &path("draft.json")]);
+    let gone: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(ok && gone["silent"].as_array().unwrap().len() == 1 && gone["silent"][0]["tool"] == "ETCH-01");
+    let read = |name: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join(name)).unwrap()).unwrap()
+    };
+    assert_eq!(read("draft.1.json"), json!({"ETCH-01": {"to_h": gone["silent"][0]["to_h"]}}));
+    assert_eq!(read("draft.2.json"), json!({}));
+    let (one, two) = (path("draft.1.json"), path("draft.2.json"));
+    let (ok, text, message) =
+        fit(&[&gone_a, then, &gone_b, &a, service, &one, service, &one, service, &two, draft, &path("none.json")]);
+    let served: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(ok && served.get("silent").is_none(), "{message}");
+    assert!(!dir.path().join("none.1.json").exists());
+    assert_eq!(etch(&text).0, etch(&gone.to_string()).0);
+    let ran = |v: &serde_json::Value| {
+        let keys = v["keys"].as_array().unwrap();
+        keys.iter().find(|k| k["fit"]["key"] == "ETCH").unwrap()["fit"]["exposure_h"].as_f64().unwrap()
+    };
+    assert!(ran(&served) < ran(&gone) - 24.0);
+    // one that is there is not written over, and a tool of no log is still told
+    let (ok, _, message) = fit(&[&gone_a, then, &gone_b, &a, draft, &path("draft.json")]);
+    assert!(!ok && message.contains("is there already"), "{message}");
+    let (ok, _, message) = fit(&[&gone_a, then, &gone_b, service, &write("no.json", r#"{"ETCH-99": {"to_h": 9}}"#)]);
+    assert!(!ok && message.contains("no tool \"ETCH-99\""), "{message}");
     // the tools of a run fail alike; one read as another type stands out there
     assert!(years.often.is_empty(), "{:?}", years.often);
     let tools = ["ETCH", "FURNACE", "LITHO", "IMPLANT", "CVD", "CMP", "WET", "METRO"];

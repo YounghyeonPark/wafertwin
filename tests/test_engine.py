@@ -1960,6 +1960,10 @@ def test_repairs_that_come_with_age_show_in_the_fit(fab, run2):
     silent = analytics.silent_tools(left)
     assert [s.tool for s in silent] == [tool] and silent[0].last_h <= cut / 60 and silent[0].silent_h > 24
     assert not analytics.silent_tools(left, service={tool: (None, cut / 60)})
+    last = max(e.t for e in left if e.tool_id == tool)
+    assert last <= silent[0].to_h * 60 < last + 6.1
+    drafted = analytics.fit_failures(left, tg, service={s.tool: (None, s.to_h) for s in silent})
+    assert next(f for f in drafted if f.key == "ETCH").failures == plain.failures
     assert not analytics.silent_tools(first, more_logs=[rest], carry_on=[1])
     assert served.failures == plain.failures and served.exposure_h < plain.exposure_h - silent[0].silent_h / 2
     assert analytics.down_times(left, tg, service=[{tool: (1.0, cut / 60)}])

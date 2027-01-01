@@ -32,7 +32,7 @@
 //! `wafertwin load-curve SPEC [--line NAME=T=L+T=L]... [--factors F,..] [--seeds N] [--from-h H] [--slack X]
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
-//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--set-apart] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
+//! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--service-draft DRAFT.json] [--set-apart] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
 //! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range] [--with-plans]]`
 //!
@@ -379,7 +379,8 @@ at the end, with the differences from the line as given (paired by seed,
 quicker, in every case.
 
        wafertwin fit EVENTS [--then EVENTS]... [EVENTS [--then EVENTS]...]...
-                            [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--set-apart]
+                            [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]...
+                            [--service-draft DRAFT.json] [--set-apart]
                             [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
@@ -425,7 +426,11 @@ it warns when the tools do not look new (p below --alpha over all keys). A tool
 counts as running from its first event to the end of its log. --service
 SERVICE.json (tool id -> an object of from_h and to_h, either may be left out; hours
 on the log's clock; once, or once per log) says when it was installed, new, and taken
-out. Tools without an event for unusually long before the end are listed.
+out. Tools without an event for unusually long before the end are listed;
+--service-draft DRAFT.json writes them as taken out at their last event, with the times
+given by --service, for you to look through: delete the tools that only stood idle and
+give the file to --service. The fit itself does not use it. Several logs get a file each
+(DRAFT.1.json, ..), and a file that is there already is left alone.
 Tools that fail more often than the others of their key are listed, too; --set-apart gives each
 a key of its own (KEY/TOOL), a fit and a PM plan, and fits and plans the others without them.
 For each key it tests whether the logs fit one model,
@@ -1394,7 +1399,7 @@ fn fit(args: &[String]) -> ExitCode {
     let (mut events, mut key_of, mut out) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), None::<PathBuf>);
     let mut carries_on = Vec::<bool>::new();
     let (mut start_ages, mut in_use, mut service) = (Vec::<PathBuf>::new(), false, Vec::<PathBuf>::new());
-    let (mut spec, mut equipment_out) = (None::<PathBuf>, None::<PathBuf>);
+    let (mut spec, mut equipment_out, mut draft) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
     let (mut criterion, mut range, mut with_plans) = (false, false, false);
     let mut it = args.iter();
     let parsed: Result<(), String> = (|| {
@@ -1418,6 +1423,7 @@ fn fit(args: &[String]) -> ExitCode {
                 "--in-use" => in_use = true,
                 "--set-apart" => run.set_apart = true,
                 "--service" => service.push(PathBuf::from(v()?)),
+                "--service-draft" => draft = Some(PathBuf::from(v()?)),
                 "--pm-clock" => {
                     run.fit.pm_clock = wafertwin_cli::pm_clock_of(&v()?).map_err(|e| format!("{a}: {e}"))?
                 }
@@ -1489,6 +1495,10 @@ fn fit(args: &[String]) -> ExitCode {
             let (n, logs) = (service.len(), events.len());
             return Err(format!("--service: {n} files for {logs} logs (one, or one per log)"));
         }
+        // the draft may hold what somebody made of an earlier one
+        if let Some(p) = draft_files(draft.as_ref(), &carries_on).iter().find(|p| p.exists()) {
+            return Err(format!("--service-draft: {} is there already", p.display()));
+        }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
         }
@@ -1514,7 +1524,8 @@ fn fit(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     }
-    let result = (|| -> Result<wafertwin_cli::Fitted, Box<dyn std::error::Error + Send + Sync>> {
+    type Drafts = Vec<std::collections::BTreeMap<String, wafertwin_analytics::Service>>;
+    let result = (|| -> Result<(wafertwin_cli::Fitted, Drafts), Box<dyn std::error::Error + Send + Sync>> {
         let maps = key_of
             .iter()
             .map(|p| {
@@ -1549,6 +1560,8 @@ fn fit(args: &[String]) -> ExitCode {
         type Names = std::collections::BTreeSet<String>;
         let mut unseen: Vec<Names> = ages.iter().map(|a| a.keys().cloned().collect()).collect();
         let mut unserved: Vec<Names> = served.iter().map(|a| a.keys().cloned().collect()).collect();
+        // the service files of the logs joined into the last one
+        let mut joined = Vec::<usize>::new();
         let mut logs = Vec::<wafertwin_analytics::FailureLog>::with_capacity(events.len());
         for (i, path) in events.iter().enumerate() {
             let log = wafertwin_cli::read_failure_log(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1567,27 +1580,30 @@ fn fit(args: &[String]) -> ExitCode {
             };
             let at = if served.len() == 1 { 0 } else { i };
             let log = match served.get(at) {
-                Some(s) => {
-                    unserved[at].retain(|tool| !log.has(tool));
-                    log.serving(s.clone())
-                }
+                Some(s) => log.serving(s.clone()),
                 None => log,
             };
             let log = if carries_on[i] {
                 let before = logs.pop().expect("a log before --then");
                 before.then(log).map_err(|e| format!("{}: {e}", path.display()))?
             } else {
+                joined.clear();
                 log
             };
+            // a tool may be gone in the year its file is given with
+            joined.extend((at < served.len()).then_some(at));
+            joined.iter().for_each(|&f| unserved[f].retain(|tool| !log.has(tool)));
             logs.push(log);
         }
         let (files, names) = (start_ages.iter().chain(&service), unseen.iter().chain(&unserved));
         if let Some((p, tool)) = files.zip(names).find_map(|(p, u)| Some((p, u.first()?))) {
             return Err(format!("{}: no tool {tool:?} in the events", p.display()).into());
         }
-        wafertwin_cli::fit_logs(&logs, None, &run)
+        let fitted = wafertwin_cli::fit_logs(&logs, None, &run)?;
+        let drafts = wafertwin_analytics::service_draft(&logs, &fitted.silent);
+        Ok((fitted, drafts))
     })();
-    let fitted = match result {
+    let (fitted, drafts) = match result {
         Ok(f) => f,
         Err(e) => {
             eprintln!("wafertwin: {e}");
@@ -1738,17 +1754,47 @@ fn fit(args: &[String]) -> ExitCode {
     if !fitted.silent.is_empty() {
         println!(
             "warning: {} tools show no event for long before their log ends, but count as running to its end; \
-             give the hour they were taken out at (--service), if they were:",
-            fitted.silent.len()
+             give the hour they were taken out at (--service{}), if they were:",
+            fitted.silent.len(),
+            if draft.is_some() { "" } else { "; --service-draft writes a file to start from" }
         );
-        for s in fitted.silent.iter().take(10) {
+        // all of them when somebody is to decide on each
+        let shown = if draft.is_some() { fitted.silent.len() } else { 10 };
+        for s in fitted.silent.iter().take(shown) {
+            let of = if drafts.len() > 1 { format!(" in log {}", s.log + 1) } else { String::new() };
             println!(
-                "{:>24} silent for {:.0} h since hour {:.0} (before for {:.0} h at most)",
+                "{:>24} silent for {:.0} h since hour {:.0} (before for {:.0} h at most){of}",
                 s.tool, s.silent_h, s.last_h, s.longest_h
             );
         }
-        if fitted.silent.len() > 10 {
-            println!("{:>24} and {} more", "", fitted.silent.len() - 10);
+        if fitted.silent.len() > shown {
+            println!("{:>24} and {} more", "", fitted.silent.len() - shown);
+        }
+    }
+    if let Some(p) = draft.as_ref().filter(|_| fitted.silent.is_empty()) {
+        println!("no tool fell silent: {} not written", p.display());
+    } else {
+        let files = draft_files(draft.as_ref(), &carries_on);
+        for (p, times) in files.iter().zip(&drafts) {
+            let text = serde_json::to_string_pretty(times).expect("service times serialize");
+            if let Err(e) = std::fs::write(p, text + "\n") {
+                eprintln!("wafertwin: {}: {e}", p.display());
+                return ExitCode::FAILURE;
+            }
+            println!("wrote {} ({} tools)", p.display(), times.len());
+        }
+        if !files.is_empty() {
+            // one file, or one per log: a log that carries on gets that of the log before
+            let mut of = 0;
+            let per_log: Vec<String> = carries_on
+                .iter()
+                .map(|&on| {
+                    of += usize::from(!on);
+                    format!("--service {}", files[of - 1].display())
+                })
+                .collect();
+            let options = if files.len() == 1 { per_log[0].clone() } else { per_log.join(" ") };
+            println!("delete the tools that only stood idle from it, then fit again with {options}");
         }
     }
     if !fitted.often.is_empty() {
@@ -1817,6 +1863,17 @@ fn fit(args: &[String]) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// The files of `--service-draft`, one per log (those that carry another on
+/// belong to it).
+fn draft_files(draft: Option<&PathBuf>, carries_on: &[bool]) -> Vec<PathBuf> {
+    let logs = carries_on.iter().filter(|on| !**on).count();
+    match draft {
+        None => Vec::new(),
+        Some(p) if logs == 1 => vec![p.clone()],
+        Some(p) => (1..=logs).map(|i| p.with_extension(format!("{i}.json"))).collect(),
+    }
 }
 
 /// `wafertwin tune-pm`: the PM intervals.

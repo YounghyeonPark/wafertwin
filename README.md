@@ -3366,6 +3366,27 @@ Reliability and sensors are part of each equipment type in the fab spec:
   at half-time it named 795 of the 1,115 that were up then: a tool with
   few events is missed.
 
+  To give the times, start from `--service-draft DRAFT.json` (`service_draft`,
+  `SilentTool::to_h`; Python `{s.tool: (None, s.to_h) for s in silent}`): it
+  writes the silent tools as taken out at their last event, with the times
+  already given. Delete the tools that only stood idle and give the file back
+  to `--service`. The fit that writes the draft does not use it, several logs get a file
+  each, and a file that is there is never written over. The last event is late
+  enough an end. Same three years, 300 runs, three of 10 tools out, the draft
+  given back as it is for those it names:
+
+  | hours between failures, shape | events | named, of 900 | shape: to the log's end | true end | draft | 95 % interval holds the shape: true end | draft |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 3,600 h, 3 | each 12 h | 899 | 1.54 | 3.08 | 3.07 | 276 | 276 |
+  | 500 h, 3 | each 12 h | 892 | 1.14 | 3.02 | 3.02 | 283 | 283 |
+  | 500 h, 3 | failures and repairs only | 895 | 1.13 | 3.01 | 3.01 | 294 | 294 |
+  | 500 h, 1 | failures and repairs only | 880 | 0.83 | 1.00 | 1.00 | 278 | 277 |
+  | 100 h, 1 | failures and repairs only | 852 | 0.83 | 1.00 | 1.00 | 289 | 289 |
+
+  The scale comes out at most 0.8 % shorter than with the true end. Tools the
+  notice misses stay in the fit to the log's end: here they were given their
+  true end.
+
   Tools of one type that do not fail alike hide the ageing as well: the short
   lives are those of the bad tools, the long ones those of the good, which looks
   like failures at random. `FailureFit::tool_spread` gives each tool a failure

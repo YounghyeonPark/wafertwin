@@ -129,10 +129,10 @@ impl ToolLog {
 pub struct Service {
     /// It ran from here on, new (or at the age given by [`FailureLog::aged`]); `None`, or
     /// before the log's first event: from its first event.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_h: Option<f64>,
     /// It ran up to here; `None`: to the end of the log.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_h: Option<f64>,
 }
 
@@ -161,6 +161,10 @@ pub struct SilentTool {
     pub tool: String,
     /// Its last event, hours on the log's clock.
     pub last_h: f64,
+    /// The hour to give as its end ([`Service::to_h`]) if it was taken out: its
+    /// last event, rounded up so that the event counts.
+    #[serde(default)]
+    pub to_h: f64,
     /// Hours from there to the end of the log.
     pub silent_h: f64,
     /// Longest time between two of its events before, hours.
@@ -196,6 +200,7 @@ pub fn silent_tools(logs: &[FailureLog], alpha: f64) -> Vec<SilentTool> {
                     log: i,
                     tool: tool.id.to_string(),
                     last_h: py_round(tool.last / 60.0, 1),
+                    to_h: hour_after(tool.last),
                     silent_h: py_round(silent / 60.0, 1),
                     longest_h: py_round(tool.quiet / 60.0, 1),
                     p,
@@ -204,6 +209,38 @@ pub fn silent_tools(logs: &[FailureLog], alpha: f64) -> Vec<SilentTool> {
         }
     }
     out.sort_by(|a, b| b.silent_h.total_cmp(&a.silent_h));
+    out
+}
+
+/// The first tenth of an hour not before minute `t`.
+fn hour_after(t: f64) -> f64 {
+    let tenths = (t / 6.0).ceil();
+    let h = tenths / 10.0;
+    if h * 60.0 < t { (tenths + 1.0) / 10.0 } else { h }
+}
+
+/// Service times to look through, one map per log in their order: those the
+/// log has ([`FailureLog::serving`]) for the tools it shows, and the tools of
+/// `silent` ([`silent_tools`]) as taken out at their last event
+/// ([`SilentTool::to_h`]). A log cannot tell a tool taken out from one that
+/// stood idle: drop the latter before giving the times to
+/// [`FailureLog::serving`]. Hours count from the start of the first of joined
+/// logs.
+pub fn service_draft(logs: &[FailureLog], silent: &[SilentTool]) -> Vec<BTreeMap<String, Service>> {
+    let given = |log: &FailureLog| {
+        let h = |t: Option<f64>| t.map(|t| t / 60.0);
+        log.service
+            .iter()
+            .filter(|(tool, _)| log.has(tool))
+            .map(|(tool, s)| (tool.clone(), Service::new(h(s.0), h(s.1))))
+            .collect()
+    };
+    let mut out: Vec<BTreeMap<String, Service>> = logs.iter().map(given).collect();
+    for s in silent {
+        if let Some(times) = out.get_mut(s.log) {
+            times.entry(s.tool.clone()).or_default().to_h = Some(s.to_h);
+        }
+    }
     out
 }
 
