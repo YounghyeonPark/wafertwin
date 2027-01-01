@@ -1253,6 +1253,9 @@ for the rest.
    as before; no overlap warnings with it (tests `crates/wafertwin-sim/tests/window.rs`).
    168 h vs none: generated fab -4.8 h (tool plans; staggered -5.5), HVLM 180 d 1,181 ->
    1,032 h (staggered 924; + stops 904, not clear; lots +61 +/- 31); 336 / 672 h do fewer weekly PMs.
+   Only short PMs at the stops, long ones staggered: tried 2027-01-01, not built (README;
+   HVLM intervals in whole weeks, same PM hours): up to 7 / 9 / 14 / 20 h at the stops +26 /
+   +32 / +55 / +58 h against all staggered (868 h), all +204 h.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

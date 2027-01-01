@@ -3515,6 +3515,23 @@ Reliability and sensors are part of each equipment type in the fab spec:
   weekly PMs come less often, a quarter to over a third fewer PM hours, which in this
   spec cost nothing: SMT2020's PMs prevent no failures.
 
+  Only the short PMs at the stops, the long ones staggered, was tried and not built: it
+  is worse than staggering all. HVLM, 180 days, 95 % of the plan, 5 seeds paired, every PM
+  interval turned into hours and rounded to weeks, so that all rows do the same PMs (within
+  1 %, but for the last one):
+
+  | PMs at weekly stops | share of the PM hours | cycle time, h | against all staggered | lots |
+  | --- | --- | --- | --- | --- |
+  | none | 0 | 868 | | 4,505 |
+  | up to 7 h | 11 % | 894 | +25.6 +/- 4.0 | -4 +/- 22 |
+  | up to 9 h | 37 % | 900 | +32.0 +/- 4.5 | +4 +/- 43 |
+  | up to 14 h | 57 % | 924 | +55.3 +/- 9.3 | -3 +/- 22 |
+  | up to 20 h | 73 % | 926 | +57.9 +/- 8.1 | -14 +/- 22 |
+  | all (up to 68 h) | 100 % | 1,072 | +204 +/- 15 | -946 +/- 75 |
+
+  The long PMs cost most at the stops, but the short ones have no place there either:
+  a group that does them one tool after another hardly stops at all.
+
   `plan_pm` looks at one tool's availability. `--plan-group seen|together|staggered`
   plans for the work of all tools of a key instead: the interval with the shortest
   mean wait. Tools down at the same time cost more than one after another, and one
