@@ -1119,12 +1119,14 @@ fn pm_overlaps(
     let map: Option<BTreeMap<String, String>> =
         key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
     let found = py.detach(|| wafertwin_analytics::pm_overlaps_in(&logs, map.as_ref())).map_err(fit_err)?;
-    let js = |o: &wafertwin_analytics::PmOverlap| {
-        let mut v = serde_json::to_value(o).expect("overlaps serialize");
-        v["clustered"] = json!(o.is_clustered());
-        v
-    };
-    Ok(to_json(&found.iter().map(js).collect::<Vec<_>>()))
+    Ok(to_json(&found.iter().map(overlap_js).collect::<Vec<_>>()))
+}
+
+/// An overlap as JSON, with `clustered`.
+fn overlap_js(o: &wafertwin_analytics::PmOverlap) -> Value {
+    let mut v = serde_json::to_value(o).expect("overlaps serialize");
+    v["clustered"] = json!(o.is_clustered());
+    v
 }
 
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
@@ -2162,6 +2164,21 @@ fn load_curve(
     Ok(json!({"from_h": r.from_h, "lines": lines, "cases": cases}).to_string())
 }
 
+/// The groups of a line whose tools do their PMs at the same time
+/// (`wafertwin_cli::line_pm_overlaps`), from one run: to ask before a search
+/// (`tune_pm`, `improve`, ..), which the command line does by itself. Returns a
+/// JSON array as `pm_overlaps` does, of the clustered ones only. The keywords are
+/// those of `run_options`.
+#[pyfunction]
+#[pyo3(signature = (spec, **kwargs))]
+fn line_pm_overlaps(py: Python<'_>, spec: &str, kwargs: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<String> {
+    let opts = options_of(py, kwargs)?;
+    let found = py
+        .detach(|| wafertwin_cli::line_pm_overlaps(Path::new(spec), &opts))
+        .map_err(|e| PyValueError::new_err(format!("line_pm_overlaps: {e}")))?;
+    Ok(to_json(&found.iter().map(overlap_js).collect::<Vec<_>>()))
+}
+
 /// `wafertwin keep-up` (`wafertwin_cli::keep_up`): the largest factor on
 /// every product's wafer starts the line keeps up with: from `max_factor`
 /// down by `step`, then bisected to `tolerance`; a factor keeps up when the
@@ -2456,6 +2473,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
     m.add_function(wrap_pyfunction!(silent_tools, m)?)?;
     m.add_function(wrap_pyfunction!(pm_overlaps, m)?)?;
+    m.add_function(wrap_pyfunction!(line_pm_overlaps, m)?)?;
     m.add_function(wrap_pyfunction!(frequent_failers, m)?)?;
     m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;

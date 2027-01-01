@@ -972,6 +972,12 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     path.write_text(json.dumps(spec))
     e = engine.get()
     seen = []
+    # before the search: whether the PMs come together
+    kw = {"horizon_h": 24.0 * 10}
+    assert [(o["key"], o["clustered"]) for o in json.loads(e.line_pm_overlaps(str(path), **kw))] == [("ETCH", True)]
+    assert json.loads(e.line_pm_overlaps(str(path), pm_stagger=True, **kw)) == []
+    with pytest.raises(ValueError, match="line_pm_overlaps"):
+        e.line_pm_overlaps(str(tmp_path / "none.json"))
     tuned = json.loads(
         e.tune_pm(str(path), factors=[0.0, 3.0], seeds=2, confirm_seeds=2, progress=seen.append, horizon_h=24.0 * 10)
     )

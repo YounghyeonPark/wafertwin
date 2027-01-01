@@ -888,6 +888,29 @@ pub(crate) fn clustered(
     Ok(out)
 }
 
+/// The equipment groups of the line that `spec` and `opts` give whose tools do their
+/// PMs at the same time, as in [`Summary::pm_overlaps`]: one simulation at
+/// `opts.seed`, without one where no tool has a PM. What a search
+/// ([`tune_pm`], [`improve_line`], ..) finds on such a line may not hold once
+/// the PMs are spread ([`Options::pm_stagger`]), so ask before it.
+pub fn line_pm_overlaps(spec: &Path, opts: &Options) -> Result<Vec<PmOverlap>, BoxError> {
+    let s = setup(spec, opts)?;
+    let has_pm = |eq: &wafertwin_core::EquipmentType| {
+        !eq.pm.is_empty() || eq.tools.values().any(|t| t.pm.as_ref().is_some_and(|p| !p.is_empty()))
+    };
+    if !s.groups.iter().filter_map(|g| s.fab.equipment.get(&g.equipment_type)).any(has_pm) {
+        return Ok(Vec::new());
+    }
+    let tool_group: BTreeMap<String, String> =
+        s.line.placements.iter().map(|p| (p.tool_id.clone(), p.tool_group.clone())).collect();
+    let mut log = FailureLog::default();
+    let run = wafertwin_sim::run_with(s.input(&s.scenario), &s.registry, &mut |batch| {
+        batch.drain(..).for_each(|e| log.push(&e));
+    });
+    run.map_err(|e| format!("simulation: {e}"))?;
+    clustered(&[log], Some(&tool_group))
+}
+
 /// The warning that PMs come together, line by line; `advice` ends the first.
 /// Empty without `overlaps`.
 pub fn overlap_lines(overlaps: &[PmOverlap], advice: &str) -> Vec<String> {

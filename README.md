@@ -3504,7 +3504,30 @@ Reliability and sensors are part of each equipment type in the fab spec:
   The warning says that PMs come together, not that it costs anything: the
   generated fab's 2 h every 700 h cost about the same either way (86.4 and 86.7 h of
   cycle time), the planned ones 87.5 against 82.8 h, HVLM's 761 against 682 h.
-  The searches (`improve`, `tune-pm`, ..) do not warn.
+
+  The searches and comparisons (`tune`, `tune-pm`, `tune-joint`, `improve`,
+  `downtime`, `break-even`, `keep-up`, `load-curve`) warn the same way before they
+  start, on stderr, from one run of the line given (Rust `line_pm_overlaps`, Python
+  `_engine.line_pm_overlaps`): what they find there may not hold once the PMs are
+  spread. HVLM, 90 days, 95 % of the plan, `improve --greedy 4` on six types (a tool
+  more; setups, repairs, PMs x 0.5), 6 seeds; hours of cycle time saved by a lever
+  alone, and its rank among the 20:
+
+  | lever | PMs together | staggered |
+  | --- | --- | --- |
+  | Planar_BE_75, PMs x 0.5 | +6.6 +/- 5.2 (1st) | -0.6 +/- 4.3 (18th) |
+  | Planar_FE_77, a tool more | +4.1 +/- 4.1 (5th) | +7.4 +/- 2.4 (1st) |
+  | Implant_128, setups x 0.5 | +4.3 +/- 5.6 (4th) | +6.0 +/- 2.6 (2nd) |
+
+  The greedy build kept the first alone with the PMs together, and staggered
+  the other two and Implant_128's PMs x 0.5. Both sets on 12 later seeds:
+
+  | set | PMs together: h saved | lots | staggered: h saved | lots |
+  | --- | --- | --- | --- | --- |
+  | found together (1 lever) | +4.0 +/- 1.9 | +14 +/- 13 | +1.9 +/- 1.6 | +3 +/- 8 |
+  | found staggered (3 levers) | +8.3 +/- 3.9 | +16 +/- 20 | +17.2 +/- 3.6 | +51 +/- 11 |
+
+  Spreading the PMs alone saves 72 h there (762 to 690 h), more than either set.
 
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
