@@ -37,7 +37,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use wafertwin_amhs::{add_intrabay, add_lane_stockers, add_stocker, build_loop};
-use wafertwin_analytics::{Kpi, Kpis};
+use wafertwin_analytics::{FailureLog, Kpi, Kpis, PmOverlap};
 use wafertwin_core::plugins::{ExportContext, SolveContext};
 use wafertwin_core::{
     AmhsGraph, BatchPolicy, BayBuffer, CoreError, EventKind, Layout, RailBlocking, Registry, ReleaseControl, Scenario,
@@ -317,6 +317,11 @@ pub struct Summary {
     pub alarms: usize,
     /// The KPIs.
     pub kpis: Kpis,
+    /// Groups whose tools do their PMs at the same time
+    /// ([`wafertwin_analytics::PmOverlap::is_clustered`]).
+    pub pm_overlaps: Vec<PmOverlap>,
+    /// Whether the PM phases were spread ([`Options::pm_stagger`]).
+    pub pm_stagger: bool,
     /// Output directory.
     pub out: PathBuf,
 }
@@ -387,9 +392,11 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
     // streamed with alarms apart: KPIs and the scene window in the same pass
     let mut kpi = Kpi::new(Some(&tool_group));
     let mut scene = Vec::new();
+    let mut log = FailureLog::default();
     // streaming: no events held, only what the sensors need from them
     let (events, index) = if opts.stream {
         let mut also = |e: &SimEvent| -> Result<(), BoxError> {
+            log.push(e);
             if opts.alarms_apart {
                 kpi.push(e)?;
                 if opts.scene_hours.is_none_or(|h| e.t <= h * 60.0) {
@@ -401,9 +408,11 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         (Vec::new(), step("events", stream_events(input, registry, &part, SensorIndex::new(&tools), &mut also))?)
     } else {
         let events = step("simulation", wafertwin_sim::run(input, registry))?;
+        events.iter().for_each(|e| log.push(e));
         let index = (opts.format == Format::Parquet).then(|| SensorIndex::of(&events, &tools));
         (events, index.unwrap_or_else(|| SensorIndex::new(&tools)))
     };
+    let pm_overlaps = clustered(&[log], Some(&tool_group))?;
     let ctx = Context::new(fab.routes_in_order(), fab.recipes.clone(), fab.tool_settings.clone());
     let mut spec_issues = step("spec check", check(&ctx, &fab.equipment, tools.keys().map(String::as_str)))?;
     spec_issues.extend(wafertwin_capacity::recipe_time_issues(&fab.products, &fab.routes, &fab.recipes));
@@ -503,6 +512,8 @@ pub fn run_example(spec: &Path, out: &Path, opts: &Options) -> Result<Summary, B
         trace_readings,
         alarms: n_alarms,
         kpis,
+        pm_overlaps,
+        pm_stagger: scenario.pm_stagger,
         out: out.to_owned(),
     })
 }
@@ -863,6 +874,47 @@ fn opt_repr(x: Option<f64>) -> String {
     x.map_or_else(|| "None".into(), py_repr)
 }
 
+/// The keys whose tools do their PMs at the same time, the most tool time lost
+/// together first.
+pub(crate) fn clustered(
+    logs: &[FailureLog],
+    key_of: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<PmOverlap>, BoxError> {
+    let mut out = step("PMs", wafertwin_analytics::pm_overlaps_in(logs, key_of))?;
+    out.retain(PmOverlap::is_clustered);
+    // by chance a tool's fellows are in a PM for the share of time PMs take
+    let lost = |o: &PmOverlap| o.together * o.expected;
+    out.sort_by(|a, b| lost(b).total_cmp(&lost(a))); // stable
+    Ok(out)
+}
+
+/// The warning that PMs come together, line by line; `advice` ends the first.
+/// Empty without `overlaps`.
+pub fn overlap_lines(overlaps: &[PmOverlap], advice: &str) -> Vec<String> {
+    if overlaps.is_empty() {
+        return Vec::new();
+    }
+    let n = overlaps.len();
+    let mut lines = vec![format!(
+        "warning: {n} group{} PMs on many tools at once, which can cost more than one tool after another; {advice}:",
+        if n == 1 { " does its" } else { "s do their" }
+    )];
+    lines.extend(overlaps.iter().take(10).map(|o| {
+        format!(
+            "{:>24} up to {} of {} tools in a PM at once; during one, {:.0} % of the others are in one too ({:.0} % by chance)",
+            o.key,
+            o.most,
+            o.tools,
+            100.0 * o.together,
+            100.0 * o.expected
+        )
+    }));
+    if n > 10 {
+        lines.push(format!("{:>24} and {} more", "", n - 10));
+    }
+    lines
+}
+
 /// The report `run.py` prints, line by line.
 pub fn report(s: &Summary) -> Vec<String> {
     let k = &s.kpis;
@@ -954,6 +1006,10 @@ pub fn report(s: &Summary) -> Vec<String> {
             py_repr(g.mean_queue_min)
         ));
     }
+    lines.extend(overlap_lines(
+        &s.pm_overlaps,
+        if s.pm_stagger { "although their phases were spread at the start" } else { "--pm-stagger spreads them" },
+    ));
     lines.push(format!("wrote {}", s.out.display()));
     lines
 }

@@ -354,6 +354,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `wafertwin run` and `fit` warn when a group's tools do their PMs at the same
+  time (Rust `pm_overlaps`, `Summary::pm_overlaps`, `Fitted::pm_overlaps`, py
+  `analytics.pm_overlaps`), and `fit --with-plans` reminds of `--pm-stagger`:
+  the plans are for one tool at a time. HVLM: 58 groups named, none staggered.
 - Schema 0.59.0: tools with a model of their own (`EquipmentType.tools`,
   `ToolModel`): failures, repairs and PM plans of single tools that differ from
   their type's, run by the simulator. `wafertwin fit --set-apart --equipment-out`

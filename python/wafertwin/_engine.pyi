@@ -176,6 +176,13 @@ def silent_tools(
     carry_on: list[int] = ...,
     service: str | None = None,
 ) -> str: ...
+def pm_overlaps(
+    events_: EventsArg,
+    key_of: str | None = None,
+    more_logs: list[EventsArg] | None = None,
+    carry_on: list[int] = ...,
+    service: str | None = None,
+) -> str: ...
 def down_times(
     events_: EventsArg,
     key_of: str | None = None,

@@ -36,12 +36,14 @@ pub struct DownTimes {
 }
 
 #[derive(Default)]
-struct Sums {
+pub(crate) struct Sums {
     tools: usize,
     repairs: usize,
     repair_h: f64,
     pms: usize,
     pm_h: f64,
+    /// Start and end of each PM, minutes; one running at the end ends there.
+    pub spans: Vec<(f64, f64)>,
 }
 
 /// Mean repair and PM hours per key: `key_of` maps tool id -> key; when
@@ -104,14 +106,18 @@ pub fn down_times_of<'a>(
         .collect())
 }
 
-fn of_tool(tool: &ToolLog, log: &FailureLog) -> Sums {
+pub(crate) fn of_tool(tool: &ToolLog, log: &FailureLog) -> Sums {
     let mut sums = Sums::default();
     let (mut failed_at, mut pm_since) = (None, None);
     let (mut predictive_next, mut predictive) = (false, false);
     for (_, t, step) in tool.steps(log) {
         let mark = match step {
             Step::Seen(mark) => mark,
-            Step::Cut | Step::End => continue,
+            Step::Cut => continue,
+            Step::End => {
+                sums.spans.extend(pm_since.filter(|_| !predictive).map(|t0| (t0, t)));
+                continue;
+            }
             Step::Repaired => {
                 (failed_at, pm_since, predictive_next, predictive) = (None, None, false, false);
                 continue;
@@ -134,6 +140,7 @@ fn of_tool(tool: &ToolLog, log: &FailureLog) -> Sums {
                 {
                     sums.pms += 1;
                     sums.pm_h += (t - t0) / 60.0;
+                    sums.spans.push((t0, t));
                 }
                 if mark == Mark::Pm {
                     pm_since = Some(t);

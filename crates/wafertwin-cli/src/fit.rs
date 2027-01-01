@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmAdvice, PmClock,
-    PmPlan, PmPlanOptions, SelectOptions, SilentTool, apply_fits_at, combined_start_p, down_times_of, fit_failures_in,
-    frequent_failers, plan_pm, select_failure_models_in, silent_tools,
+    PmOverlap, PmPlan, PmPlanOptions, SelectOptions, SilentTool, apply_fits_at, combined_start_p, down_times_of,
+    fit_failures_in, frequent_failers, plan_pm, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EquipmentType, SimEvent, ToolModel};
 
@@ -123,6 +123,10 @@ pub struct Fitted {
     /// with `FitRun.set_apart` those set apart.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub often: Vec<FrequentFailer>,
+    /// Keys whose tools do their PMs at the same time ([`PmOverlap::is_clustered`]),
+    /// the most tool time lost together first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pm_overlaps: Vec<PmOverlap>,
     /// The keys.
     pub keys: Vec<KeyFit>,
 }
@@ -228,6 +232,7 @@ pub fn fit_logs(
         start_p,
         silent: silent_tools(logs, run.alpha),
         often,
+        pm_overlaps: crate::clustered(logs, key_of)?,
         keys,
     })
 }

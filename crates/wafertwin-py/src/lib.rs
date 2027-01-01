@@ -1102,6 +1102,31 @@ fn major_mttr_of(js: Option<&str>) -> PyResult<BTreeMap<String, f64>> {
     Ok(known)
 }
 
+/// How much the PMs of each key's tools fall together (`wafertwin_analytics::pm_overlaps`);
+/// `key_of`, `more_logs`, `carry_on` and `service` as for `fit_failures`. Returns a JSON array of
+/// the overlaps, each with `clustered`.
+#[pyfunction]
+#[pyo3(signature = (events_, key_of=None, more_logs=None, carry_on=vec![], service=None))]
+fn pm_overlaps(
+    py: Python<'_>,
+    events_: &Bound<'_, PyAny>,
+    key_of: Option<&str>,
+    more_logs: Option<Vec<Bound<'_, PyAny>>>,
+    carry_on: Vec<usize>,
+    service: Option<&str>,
+) -> PyResult<String> {
+    let logs = logs_of(py, events_, more_logs, &carry_on, None, false, service)?;
+    let map: Option<BTreeMap<String, String>> =
+        key_of.map(serde_json::from_str).transpose().map_err(|e| err("key_of", e))?;
+    let found = py.detach(|| wafertwin_analytics::pm_overlaps_in(&logs, map.as_ref())).map_err(fit_err)?;
+    let js = |o: &wafertwin_analytics::PmOverlap| {
+        let mut v = serde_json::to_value(o).expect("overlaps serialize");
+        v["clustered"] = json!(o.is_clustered());
+        v
+    };
+    Ok(to_json(&found.iter().map(js).collect::<Vec<_>>()))
+}
+
 /// Mean repair and PM hours per key (`wafertwin_analytics::down_times`);
 /// `key_of`, `more_logs`, `carry_on` and `service` as for `fit_failures`. Returns a JSON array.
 #[pyfunction]
@@ -2430,6 +2455,7 @@ fn engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(apply_fit, m)?)?;
     m.add_function(wrap_pyfunction!(down_times, m)?)?;
     m.add_function(wrap_pyfunction!(silent_tools, m)?)?;
+    m.add_function(wrap_pyfunction!(pm_overlaps, m)?)?;
     m.add_function(wrap_pyfunction!(frequent_failers, m)?)?;
     m.add_function(wrap_pyfunction!(select_failure_models, m)?)?;
     m.add_function(wrap_pyfunction!(due_allowances, m)?)?;

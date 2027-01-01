@@ -44,6 +44,8 @@ mod spread;
 pub use spread::{FrequentFailer, ToolShare, ToolSpread, frequent_failers};
 mod down_times;
 pub use down_times::{DownTimes, down_times, down_times_in, down_times_of};
+mod pm_overlap;
+pub use pm_overlap::{PmOverlap, pm_overlaps, pm_overlaps_in};
 mod select;
 pub use select::{
     Criterion, ModelChoice, SelectOptions, SelectedFit, select_failure_models, select_failure_models_in,

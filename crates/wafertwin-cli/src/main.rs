@@ -83,7 +83,8 @@ hours of work per tool to the bottleneck (--bottleneck GROUP, default the group
 of the highest planned utilization) that it has not started yet.
 --release-factor F scales every product's wafer starts after the capacity plan
 and layout: the line planned for the spec, loaded F times as much.
---pm-stagger spreads the PM phases over each group's tools: of n tools the k-th
+--pm-stagger spreads the PM phases over each group's tools (run and fit warn when
+a group's tools do their PMs at the same time): of n tools the k-th
 starts k/n of the way into each PM interval (wafers or hours), as in a line
 that has run for a while; otherwise all start at zero and a group's PMs fall
 due together.
@@ -1771,6 +1772,10 @@ fn fit(args: &[String]) -> ExitCode {
             println!("{:>24} and {} more", "", fitted.often.len() - 10);
         }
     }
+    let advice = "the plans here are for one tool at a time and do not count it";
+    for line in wafertwin_cli::overlap_lines(&fitted.pm_overlaps, advice) {
+        println!("{line}");
+    }
     if let Some(p) = out {
         let text = serde_json::to_string_pretty(&fitted).expect("fits serialize");
         if let Err(e) = std::fs::write(&p, text + "\n") {
@@ -1797,6 +1802,12 @@ fn fit(args: &[String]) -> ExitCode {
                     let own =
                         if tools > 0 { format!(", {tools} tools with models of their own") } else { String::new() };
                     println!("wrote {} ({n} equipment types{own})", p.display());
+                    if with_plans && bound == Bound::Fitted {
+                        println!(
+                            "the PMs are planned for one tool at a time: run them with --pm-stagger, or a group's tools \
+                             come due together"
+                        );
+                    }
                 }
                 Err(e) => {
                     eprintln!("wafertwin: {e}");

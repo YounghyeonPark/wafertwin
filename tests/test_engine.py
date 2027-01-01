@@ -502,6 +502,18 @@ def test_failure_models_are_fitted_from_events(fab, run2):
         assert down[k].repairs > 0 and down[k].mttr_h > 0, down[k]
     with pytest.raises(KeyError):
         analytics.down_times(events, {next(iter(group_of)): "X"})
+    # PMs that come together, per group; the tools of two logs never meet
+    seen = {o.key: o for o in analytics.pm_overlaps(events, group_of)}
+    twice = {o.key: o for o in analytics.pm_overlaps(events, group_of, more_logs=[events])}
+    assert seen and set(seen) == set(twice) <= set(down)
+    for k, o in seen.items():
+        assert o.pms >= down[k].pms and 1 <= o.most <= o.tools == down[k].tools, o
+        assert o.clustered == (o.p is not None and o.p < 0.01), o
+        assert (twice[k].most, twice[k].tools) == (o.most, 2 * o.tools)
+        assert twice[k].together == pytest.approx(o.together, abs=1e-3)
+    assert any(o.clustered for o in seen.values()), seen
+    with pytest.raises(KeyError):
+        analytics.pm_overlaps(events, {next(iter(group_of)): "X"})
     # the PM reading per group by AIC: these PMs restore nothing
     chosen = {s.fit.key: s for s in analytics.select_failure_models(events, group_of)}
     assert sorted(chosen) == sorted(fits)

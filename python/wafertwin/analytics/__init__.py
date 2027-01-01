@@ -776,3 +776,46 @@ def silent_tools(
         engine.get().silent_tools, engine.events_js(events), alpha, more, list(carry_on), _service(service)
     )
     return [SilentTool.model_validate(s) for s in json.loads(out)]
+
+
+class PmOverlap(BaseModel):
+    """How much the PMs of one key's tools fall together (see ``pm_overlaps``)."""
+
+    key: str
+    tools: int
+    pms: int
+    most: int
+    """Most tools of one log in a PM at the same time."""
+    together: float
+    """Mean share of a tool's fellows in a PM too while it is in one (1: all at the same time)."""
+    expected: float
+    """That share if each tool did its PMs at times of its own."""
+    p: float | None
+    """p-value of "each tool's PMs come at times of their own" (None: ``together`` is below a
+    quarter or twice ``expected``, not worth a test)."""
+    clustered: bool
+    """Whether the PMs come together (``p`` below 0.01)."""
+
+
+def pm_overlaps(
+    events: Iterable[SimEvent],
+    key_of: dict[str, str] | None = None,
+    *,
+    more_logs: Sequence[Iterable[SimEvent]] = (),
+    carry_on: Sequence[int] = (),
+    service: _ServiceTimes = (),
+) -> list[PmOverlap]:
+    """Whether the tools of a key do their PMs at the same time, per key with two tools or more
+    and a PM (the arguments as for ``fit_failures``). A group then loses many tools at once, which
+    ``plan_pm``, planning one tool, does not count; ``Scenario.pm_stagger`` spreads the PMs.
+
+    Raises ``KeyError`` for a tool that ``key_of`` does not map."""
+    out = engine.call(
+        engine.get().pm_overlaps,
+        engine.events_js(events),
+        json.dumps(key_of) if key_of else None,
+        [engine.events_js(m) for m in more_logs],
+        list(carry_on),
+        _service(service),
+    )
+    return [PmOverlap.model_validate(o) for o in json.loads(out)]

@@ -3457,6 +3457,34 @@ Reliability and sensors are part of each equipment type in the fab spec:
   times as often that stop all five tools of a group at once cost the line more
   than the failures they prevent. Stagger the PMs before following such a plan.
 
+  `run` and `fit` warn when that happens (Rust `pm_overlaps`, `Summary::pm_overlaps`,
+  `Fitted::pm_overlaps`; Python `analytics.pm_overlaps`), naming the groups that lose
+  the most tool time together first, and `fit --with-plans` reminds of `--pm-stagger`:
+
+  ```text
+  warning: 58 groups do their PMs on many tools at once, which can cost more than one tool after another; --pm-stagger spreads them:
+              Planar_FE_77 up to 2 of 2 tools in a PM at once; during one, 63 % of the others are in one too (11 % by chance)
+          Dielectric_FE_30 up to 2 of 2 tools in a PM at once; during one, 72 % of the others are in one too (9 % by chance)
+  ```
+
+  Per group: while a tool is in a PM, the share of its fellows in one too,
+  against the share expected by chance. A group is named when that is a quarter or more, at
+  least twice the chance, and as large in fewer than 1 % of 999 draws that shift each
+  tool's PMs by a random time. Tools with one PM each at random times: 6 of 400
+  groups named. Groups named in the lines above, and in HVLM (90 days, 95 % of the
+  plan), two seeds and one:
+
+  | line | together | staggered |
+  | --- | --- | --- |
+  | generated, PMs as given | 30, 30 | 0, 0 |
+  | generated, PMs planned | 28, 26 | 0, 0 |
+  | HVLM | 58 | 0 |
+
+  The warning says that PMs come together, not that it costs anything: the
+  generated fab's 2 h every 700 h cost about the same either way (86.4 and 86.7 h of
+  cycle time), the planned ones 87.5 against 82.8 h, HVLM's 761 against 682 h.
+  The searches (`improve`, `tune-pm`, ..) do not warn.
+
   `--select` (Rust `select_failure_models`, Python
   `analytics.select_failure_models`) chooses per group by AIC among four
   readings of its PMs: the clock stopping or running through them, each

@@ -1208,6 +1208,16 @@ for the rest.
    staggered, +1.96 / +1.10 h when PMs fall due together. HVLM 180 d, one tool
    with MTBF / 8 in 12 types, `alike`: Planar_FE_77 +33.5 +/- 7.7 h / +192 lots,
    Dielectric_FE_130 +6.8, Implant_128 +4.7, Planar_FE_79 +3.8 h, the rest unclear.
+   PM overlap warning done 2027-01-01 (no schema change): analytics pm_overlap.rs
+   `pm_overlaps(_in)` -> `PmOverlap` (most, together = share of the fellows in a PM
+   during a PM, expected by chance, p: 999 random shifts per tool, only when
+   together >= 0.25 and >= 2 x expected; `is_clustered` p < 0.01); `of_tool` in
+   down_times.rs gives the PM `spans`; cli `clustered` (sorted by together x
+   expected), `overlap_lines`, `Summary.pm_overlaps` / `pm_stagger`,
+   `Fitted.pm_overlaps`, py `analytics.pm_overlaps` (tests analytics and cli
+   `pm_overlap.rs`). Named: generated fab 26-30 groups together, 0 staggered; HVLM 58,
+   0; chance 6/400. It says together, not costly (short rare PMs cost nothing).
+   The searches do not warn.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,
