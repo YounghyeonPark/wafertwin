@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use wafertwin_analytics::{Bound, FailureLog, PmAdvice};
 use wafertwin_cli::{
-    FitRun, Format, Options, fit_events, fit_logs, fitted_equipment, read_event_file, read_failure_log, run_example,
+    FitRun, Format, GroupPms, Options, fit_events, fit_logs, fitted_equipment, read_event_file, read_failure_log,
+    run_example,
 };
 
 /// The mini fab with ETCH failing by wear-out (Weibull 3) and a 1 h PM every
@@ -371,4 +372,64 @@ fn several_logs_give_one_fit_per_key() {
             assert_eq!(k.fit.agreement.as_ref().unwrap().logs.len(), 3);
         }
     }
+}
+
+#[test]
+fn a_group_is_planned_for_with_its_load_and_pms_as_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = spec(dir.path());
+    let run = |stagger: bool| {
+        let out = dir.path().join(format!("{stagger}"));
+        let opts = Options::default().with(|o| {
+            o.horizon_h = 24.0 * 60.0;
+            o.format = Format::Parquet;
+            o.sensor_period_min = 1440.0;
+            o.scene_hours = Some(1.0);
+            o.pm_stagger = stagger;
+        });
+        run_example(&spec, &out, &opts).unwrap();
+        out
+    };
+    let plan_of = |out: &Path, pms: Option<GroupPms>| {
+        let r = FitRun::default().with(|r| {
+            r.plan_group = pms;
+            r.cycles = 1000;
+        });
+        let fitted = fit_events(&read_event_file(out).unwrap(), None, &r).unwrap();
+        let k = fitted.keys.into_iter().find(|k| k.fit.key == "ETCH").unwrap();
+        (k.plan.unwrap(), k.down)
+    };
+    let (together, spread) = (run(false), run(true));
+    assert!(plan_of(&together, None).0.group.is_none());
+    let (plan, down) = plan_of(&together, Some(GroupPms::Seen));
+    let g = plan.group.unwrap();
+    assert!(g.together && plan.wait_h.is_some());
+    assert_eq!((g.tools as usize, Some(g.load), Some(g.job_h)), (down.tools, down.load, down.job_h));
+    assert_eq!(Some(g.variation), down.variation);
+    // the line's own numbers: kpis.json has the share of the time in PROD
+    let kpis: Value = serde_json::from_str(&std::fs::read_to_string(together.join("kpis.json")).unwrap()).unwrap();
+    let etch = kpis["groups"].as_array().unwrap().iter().find(|g| g["tool_group"] == "ETCH").unwrap();
+    assert!((etch["utilization"].as_f64().unwrap() - g.load).abs() < 0.01, "{etch} {g:?}");
+    // spread PMs are seen as such, and either can be planned for
+    assert!(!plan_of(&spread, Some(GroupPms::Seen)).0.group.unwrap().together);
+    assert!(plan_of(&spread, Some(GroupPms::Together)).0.group.unwrap().together);
+    assert!(!plan_of(&together, Some(GroupPms::Staggered)).0.group.unwrap().together);
+
+    let cli = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_wafertwin"))
+            .arg("fit")
+            .arg(&together)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = cli(&["--plan-group", "staggered", "--cycles", "1000"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("3 tools, load") && text.contains("PMs spread: wait"),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!cli(&["--plan-group", "apart"]).status.success());
+    assert!(!cli(&["--plan-group", "seen", "--no-plan"]).status.success());
 }

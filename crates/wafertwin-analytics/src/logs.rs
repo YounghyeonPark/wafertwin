@@ -54,6 +54,49 @@ pub(crate) struct ToolLog {
     quiet: f64,
     /// Times between two events at different minutes.
     gaps: usize,
+    /// Its work: jobs, and its setups and deliveries.
+    work: Work,
+}
+
+/// What a tool had to do in its log, by its states and track-ins.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Work {
+    /// Minutes in PROD, SETUP or LOAD, without those since `since`.
+    busy: f64,
+    /// Minute since when it is in one of them.
+    since: Option<f64>,
+    /// Jobs started: track-ins at different minutes.
+    jobs: usize,
+    last: Option<f64>,
+    /// Lots that came for it, by the [`SHIFT`] they joined the queue in.
+    came: BTreeMap<i64, u32>,
+}
+
+/// Minutes that arrivals are counted over: their variation hardly depends on it
+/// from a few hours to a day.
+const SHIFT: f64 = 480.0;
+
+impl Work {
+    fn push(&mut self, e: &SimEvent, queued: Option<f64>) {
+        if let Some(t) = queued {
+            *self.came.entry((t / SHIFT).floor() as i64).or_default() += 1;
+        }
+        match e.kind {
+            EventKind::ToolState => {
+                self.stop(e.t);
+                self.since = matches!(e.state.as_deref(), Some("PROD" | "SETUP" | "LOAD")).then_some(e.t);
+            }
+            EventKind::TrackIn if self.last != Some(e.t) => {
+                self.jobs += 1;
+                self.last = Some(e.t);
+            }
+            _ => {}
+        }
+    }
+
+    fn stop(&mut self, t: f64) {
+        self.busy += self.since.take().map_or(0.0, |since| (t - since).max(0.0));
+    }
 }
 
 /// A tool's events in one log.
@@ -81,6 +124,20 @@ pub(crate) enum Step {
 }
 
 impl ToolLog {
+    /// Minutes it was seen in service in `log`, minutes of them at work, and jobs started.
+    pub fn work(&self, log: &FailureLog) -> (f64, f64, usize) {
+        let from = log.installed(&self.id).unwrap_or(self.spells[0].since);
+        let to = log.removed(&self.id).unwrap_or(f64::INFINITY).min(log.end(log.spans.len() - 1));
+        let busy = self.work.busy + self.work.since.map_or(0.0, |since| (to - since).max(0.0));
+        let seen = (to - from).max(0.0);
+        (seen, busy.min(seen), self.work.jobs)
+    }
+
+    /// Lots that came for it, by shift.
+    pub fn came(&self) -> &BTreeMap<i64, u32> {
+        &self.work.came
+    }
+
     /// Its steps while in service in `log`, each with its part and minute, to
     /// the last, [`Step::End`]. A tool a log does not show had no event in it:
     /// what it did goes on.
@@ -267,6 +324,8 @@ pub struct FailureLog {
     used: bool,
     /// Minutes the tools were installed and taken out at.
     service: BTreeMap<String, (Option<f64>, Option<f64>)>,
+    /// Minute the lots now waiting joined their queue.
+    queued: HashMap<Name, f64>,
 }
 
 impl FailureLog {
@@ -384,8 +443,18 @@ impl FailureLog {
             let own = self.service.entry(tool.clone()).or_default();
             *own = (own.0.or(from.map(|t| t + shift)), own.1.or(to.map(|t| t + shift)));
         }
+        for tool in &mut self.tools {
+            // the next log says what state it is in, if it shows the tool
+            if next.index.contains_key(&tool.id) {
+                tool.work.stop(end);
+            }
+        }
         for mut tool in next.tools {
             tool.last += shift;
+            tool.work.since = tool.work.since.map(|t| t + shift);
+            tool.work.last = tool.work.last.map(|t| t + shift);
+            let shifts = (shift / SHIFT).round() as i64;
+            tool.work.came = std::mem::take(&mut tool.work.came).into_iter().map(|(s, n)| (s + shifts, n)).collect();
             for s in &mut tool.spells {
                 s.part += parts;
                 s.since += shift;
@@ -403,9 +472,14 @@ impl FailureLog {
             own.quiet = own.quiet.max(tool.quiet).max(gap);
             own.gaps += tool.gaps + usize::from(gap > 0.0);
             own.last = tool.last;
+            let before = std::mem::replace(&mut own.work, tool.work);
+            own.work.busy += before.busy;
+            own.work.jobs += before.jobs;
+            before.came.into_iter().for_each(|(s, n)| *own.work.came.entry(s).or_default() += n);
             own.spells.append(&mut tool.spells);
         }
         self.keys.extend(next.keys);
+        self.queued.extend(next.queued.into_iter().map(|(lot, t)| (lot, t + shift)));
         self.events += next.events;
         self.quiet = self.quiet.max(next.quiet).max(gap);
         self.spans.extend(next.spans.iter().map(|&(a, b)| (a + shift, b + shift)));
@@ -423,16 +497,32 @@ impl FailureLog {
             None => self.spans.push((e.t, e.t)),
         }
         let part = self.spans.len() - 1;
+        let queued = match (e.kind, &e.lot_id) {
+            (EventKind::Queue, Some(lot)) => {
+                self.queued.insert(lot.clone(), e.t);
+                None
+            }
+            (EventKind::TrackIn, Some(lot)) => self.queued.remove(lot),
+            _ => None,
+        };
         let Some(id) = &e.tool_id else { return };
         let i = match self.index.get(id) {
             Some(&i) => i,
             None => {
                 self.index.insert(id.clone(), self.tools.len());
-                self.tools.push(ToolLog { id: id.clone(), spells: Vec::new(), last: e.t, quiet: 0.0, gaps: 0 });
+                self.tools.push(ToolLog {
+                    id: id.clone(),
+                    spells: Vec::new(),
+                    last: e.t,
+                    quiet: 0.0,
+                    gaps: 0,
+                    work: Work::default(),
+                });
                 self.tools.len() - 1
             }
         };
         let tool = &mut self.tools[i];
+        tool.work.push(e, queued);
         if e.t > tool.last {
             tool.quiet = tool.quiet.max(e.t - tool.last);
             tool.gaps += 1;

@@ -10,9 +10,17 @@ use wafertwin_sim::{SimInput, run};
 
 /// `tools` tools of type T (`eq` merged in) running a 30 min step, 360 days.
 fn simulate(eq: Value, tools: u32, seed: u64) -> Vec<SimEvent> {
-    let wsm = 25.0 * 720.0 * f64::from(tools) * 0.8;
-    let products: Vec<ProductSpec> =
-        vec![from_value(json!({"id": "P", "name": "P", "route_id": "A", "wafer_starts_per_month": wsm})).unwrap()];
+    simulate_at(eq, tools, seed, 0.4, 360.0, "constant")
+}
+
+/// The same at a load, for some days, with constant or random releases.
+fn simulate_at(eq: Value, tools: u32, seed: u64, load: f64, days: f64, release: &str) -> Vec<SimEvent> {
+    let wsm = 25.0 * 720.0 * f64::from(tools) * 2.0 * load;
+    let products: Vec<ProductSpec> = vec![
+        from_value(json!({"id": "P", "name": "P", "route_id": "A", "wafer_starts_per_month": wsm,
+            "release_dist": release}))
+        .unwrap(),
+    ];
     let route: Route = from_value(json!({"id": "A", "steps": [
         {"id": "A-1", "name": "process", "tool_group": "T", "process_time_min": 30.0}
     ]}))
@@ -30,7 +38,7 @@ fn simulate(eq: Value, tools: u32, seed: u64) -> Vec<SimEvent> {
     };
     let scenario = {
         let mut v = Scenario::new("fit");
-        v.horizon_h = 24.0 * 360.0;
+        v.horizon_h = 24.0 * days;
         v.seed = seed;
         v.transport_min = Some(1.0);
         v
@@ -285,4 +293,67 @@ fn random_failures_and_useless_pms_get_no_plan() {
     // a PM as long as a repair does not pay at shape 3 either
     let p = plan_pm(&wear, &PmPlanOptions::new(2.0, 2.5).with(|o| o.restoration = Some(1.0)));
     assert_eq!(p.advice, PmAdvice::NoGain, "{p:?}");
+}
+
+#[test]
+fn a_plan_for_a_group_shortens_its_wait_in_the_simulator() {
+    use wafertwin_analytics::{PmAdvice, PmGroup, PmPlanOptions, compute, plan_pm};
+    let wear = json!({"failure_dist": "weibull", "weibull_shape": 3.0, "mttr_h": 8.0});
+    let f = fit(wear.clone());
+    let plan = |g: Option<PmGroup>, pm_h: f64| {
+        plan_pm(
+            &f,
+            &PmPlanOptions::new(8.0, pm_h).with(|o| {
+                o.restoration = Some(1.0);
+                o.group = g;
+                o.cycles = 6000;
+            }),
+        )
+    };
+    let tool = plan(None, 2.0);
+    assert!(tool.group.is_none() && tool.wait_h.is_none() && tool.wait_curve.is_empty());
+    let group = |tools: u32, load: f64, together: bool| {
+        let mut g = PmGroup::new(tools, load, 0.5);
+        g.together = together;
+        g
+    };
+    // one tool: long repairs make more wait than their hours say, so PMs come more often
+    let one = plan(Some(group(1, 0.5, false)), 2.0);
+    assert_eq!(one.advice, PmAdvice::Pm);
+    assert!(one.every_h.unwrap() < 0.8 * tool.every_h.unwrap(), "{:?} {:?}", one.every_h, tool.every_h);
+    // five tools at once: not worth it; one after another: it is
+    let together = plan(Some(group(5, 0.5, true)), 2.0);
+    let spread = plan(Some(group(5, 0.5, false)), 2.0);
+    assert_eq!((together.advice, spread.advice), (PmAdvice::NoGain, PmAdvice::Pm));
+    assert_eq!(together.wait_h, together.wait_h_without);
+    assert!(spread.wait_h < spread.wait_h_without);
+    // more work than the tools can do: the most availability, no wait to tell
+    let over = plan(Some(group(2, 0.97, false)), 2.0);
+    assert_eq!((over.advice, over.wait_h, over.wait_h_without), (PmAdvice::Pm, None, None));
+    assert!((over.availability.unwrap() - tool.availability.unwrap()).abs() < 0.01);
+    // jobs that come evenly wait less
+    let mut even = group(1, 0.5, false);
+    even.variation = 0.3;
+    assert!(plan(Some(even), 2.0).wait_h < one.wait_h);
+    // a group that is none is left out
+    assert_eq!(plan(Some(group(0, 0.5, false)), 2.0), tool);
+
+    // the simulator: one tool, releases at random, 4 seeds of two years
+    let wait = |every: Option<f64>| {
+        let mut eq = wear.clone();
+        if let Some(h) = every {
+            eq["pm"] = json!([{"name": "pm", "every_h": h, "duration_h": 2.0, "as_good_as_new": true}]);
+        }
+        let runs = (0..4).map(|seed| {
+            let events = simulate_at(eq.clone(), 1, seed, 0.5, 720.0, "exponential");
+            compute(&events, None).unwrap().groups[0].mean_queue_min / 60.0
+        });
+        runs.sum::<f64>() / 4.0
+    };
+    let (with, by_tool, without) = (wait(one.every_h), wait(tool.every_h), wait(None));
+    eprintln!("group {with} ({:?}), tool {by_tool}, none {without} ({:?})", one.wait_h, one.wait_h_without);
+    assert!(with < by_tool && by_tool < without);
+    for (sim, plan) in [(with, one.wait_h.unwrap()), (without, one.wait_h_without.unwrap())] {
+        assert!((sim / plan - 1.0).abs() < 0.25, "{sim} {plan}");
+    }
 }

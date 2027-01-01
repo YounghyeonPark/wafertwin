@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use wafertwin_analytics::{FitOptions, PmAdvice, PmClock, PmPlan, PmPlanOptions, fit_failures_with, plan_pm};
+use wafertwin_analytics::{
+    FitOptions, PmAdvice, PmClock, PmGroup, PmPlan, PmPlanOptions, down_times, fit_failures_with, plan_pm,
+};
 use wafertwin_core::{EquipmentType, Scenario};
 
 use super::{
@@ -63,6 +65,11 @@ pub struct PmTuning {
     /// kept as a change is; the search then tries `factors` times each
     /// type's start (a dropped PM: `factors` as given, 1 included).
     pub from_plan: bool,
+    /// With `from_plan`: plan for the shortest wait of the work of each type's
+    /// tool groups instead of one tool's availability
+    /// ([`wafertwin_analytics::PmGroup`]): their mean number of tools, load and
+    /// job hours in that run, the PMs together unless `Scenario.pm_stagger`.
+    pub plan_group: bool,
     /// What the factors scale: PM intervals (default) or setup campaigns.
     pub knob: Knob,
     /// What a change is kept for: a shorter mean cycle time (default) or more
@@ -184,6 +191,7 @@ impl Default for PmTuning {
             target_shipped: None,
             target_by_seed: Vec::new(),
             from_plan: false,
+            plan_group: false,
             knob: Knob::PmIntervals,
             objective: Objective::CycleTime,
             max_stretch: None,
@@ -358,12 +366,16 @@ pub(crate) fn tune_pm_cached(
         target_shipped,
         target_by_seed,
         from_plan,
+        plan_group,
         knob,
         objective,
         max_stretch,
     } = tuning;
     if *from_plan && *knob != Knob::PmIntervals {
         return Err("from_plan plans PM intervals only".into());
+    }
+    if *plan_group && !*from_plan {
+        return Err("plan_group needs from_plan".into());
     }
     if let Some(x) = max_stretch {
         if !(x.is_finite() && *x >= 1.0) {
@@ -528,7 +540,7 @@ pub(crate) fn tune_pm_cached(
         })
     };
     let (mut start, plans, wafers_per_h) = if *from_plan {
-        planned_factors(&s, &order, &tool_group, opts)?
+        planned_factors(&s, &order, &tool_group, opts, *plan_group)?
     } else {
         (current.clone(), BTreeMap::new(), BTreeMap::new())
     };
@@ -649,6 +661,7 @@ fn planned_factors(
     order: &[(String, f64)],
     tool_group: &BTreeMap<String, String>,
     opts: &Options,
+    plan_group: bool,
 ) -> Result<Planned, BoxError> {
     let mut factors: BTreeMap<String, f64> = order.iter().map(|o| (o.0.clone(), 1.0)).collect();
     let mut plans = BTreeMap::new();
@@ -661,6 +674,18 @@ fn planned_factors(
     let key_of: BTreeMap<String, String> =
         tool_group.iter().filter_map(|(tool, g)| Some((tool.clone(), eq_of.get(g.as_str())?.to_string()))).collect();
     let rates = wafer_rates(s, &events, &key_of);
+    let mut seen: BTreeMap<String, PmGroup> = BTreeMap::new();
+    if plan_group {
+        let groups = |id: &str| s.groups.iter().filter(|g| g.equipment_type == id).count().max(1);
+        for d in down_times(&events, Some(&key_of))? {
+            let (Some(load), Some(job_h)) = (d.load, d.job_h) else { continue };
+            let n = (d.tools as f64 / groups(&d.key) as f64).round() as u32;
+            let mut g = PmGroup::new(n.max(1), load, job_h);
+            g.variation = d.variation.unwrap_or(1.0);
+            g.together = !s.scenario.pm_stagger;
+            seen.insert(d.key, g);
+        }
+    }
     // per type: the most frequent plan's interval in hours (wafers at the
     // type's rate), duration, restoration and clock, and the repair time
     let mut wanted = Vec::new();
@@ -706,6 +731,7 @@ fn planned_factors(
                 o.restoration = Some(r);
                 o.pm_clock = clock;
                 o.seed = opts.seed;
+                o.group = seen.get(&id).copied();
             }),
         );
         let f = match (plan.advice, plan.every_h) {

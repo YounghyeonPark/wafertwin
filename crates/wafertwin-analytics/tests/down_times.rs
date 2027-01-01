@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use wafertwin_analytics::down_times;
+use wafertwin_analytics::{FailureLog, down_times, down_times_in};
 use wafertwin_core::{EquipmentType, EventKind, Layout, ProductSpec, Registry, Route, Scenario, SimEvent, from_value};
 use wafertwin_sim::{SimInput, run};
 
@@ -82,4 +82,53 @@ fn the_simulators_repair_and_pm_times_come_back() {
     assert!(d.repairs > 150, "{d:?}");
     assert!((d.mttr_h.unwrap() - 4.0).abs() < 0.6, "{d:?}");
     assert!(d.pms > 400 && (d.pm_h.unwrap() - 1.5).abs() < 1e-9, "{d:?}");
+}
+
+/// An event of lot `lot` on tool `tool` (if any).
+fn lot_ev(t_h: f64, lot: usize, kind: EventKind, tool: Option<&str>) -> SimEvent {
+    SimEvent::new(t_h * 60.0, kind).with(|e| {
+        e.lot_id = Some(format!("P-L{lot:05}").into());
+        e.tool_id = tool.map(Into::into);
+    })
+}
+
+#[test]
+fn the_work_of_the_tools_is_read_from_states_and_track_ins() {
+    use EventKind::{Queue, ToolState, TrackIn};
+    // batches of two every 4 h: set up for 0.5 h, run for 1.5 h; `lots_at` when they come
+    let log = |lots_at: &dyn Fn(usize) -> f64, hours: usize| {
+        let mut events = vec![ev(0.0, "T-1", ToolState, Some("IDLE"))];
+        for i in 0..hours / 4 {
+            let t = 4.0 * i as f64;
+            for k in [2 * i, 2 * i + 1] {
+                events.push(lot_ev(lots_at(k), k, Queue, None));
+                events.push(lot_ev(t, k, TrackIn, Some("T-1")));
+            }
+            events.push(ev(t, "T-1", ToolState, Some("SETUP")));
+            events.push(ev(t + 0.5, "T-1", ToolState, Some("PROD")));
+            events.push(ev(t + 2.0, "T-1", ToolState, Some("IDLE")));
+        }
+        events.push(ev(hours as f64, "T-1", ToolState, Some("IDLE")));
+        events
+    };
+    let even = |k: usize| 2.0 * k as f64;
+    let d = &down_times(&log(&even, 400), None).unwrap()[0];
+    assert_eq!((d.logs, d.load, d.job_h, d.variation), (1, Some(0.5), Some(2.0), Some(0.0)));
+    // eight lots every 16 h: 8 and 0 by turns, 4 on average, two lots a job
+    let d = &down_times(&log(&|k| 16.0 * (k / 8) as f64, 400), None).unwrap()[0];
+    assert!((d.variation.unwrap() - 0.5 * 64.0 / 4.0 / 2.0).abs() < 0.2, "{d:?}");
+    // too short to say, and a log without lots
+    assert_eq!(down_times(&log(&even, 40), None).unwrap()[0].variation, None);
+    let d = &down_times(&[ev(0.0, "T-1", ToolState, Some("IDLE"))], None).unwrap()[0];
+    assert_eq!((d.load, d.job_h, d.variation), (None, None, None));
+
+    // cut in two and joined: as one
+    let all = log(&even, 800);
+    let (a, b): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|e| e.t < 400.0 * 60.0);
+    let joined = FailureLog::of(&a).then(FailureLog::of(&b)).unwrap();
+    let one = down_times(&all, None).unwrap();
+    assert_eq!(down_times_in(&[joined], None).unwrap(), one);
+    // apart, two logs of one tool each
+    let two = down_times_in(&[FailureLog::of(&a), FailureLog::of(&all)], None).unwrap();
+    assert_eq!((two[0].tools, two[0].logs), (2, 2));
 }

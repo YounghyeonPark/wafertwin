@@ -500,6 +500,16 @@ def test_failure_models_are_fitted_from_events(fab, run2):
     for k in wearing:
         assert down[k].pms > 0 and down[k].pm_h == pytest.approx(8.0), down[k]
         assert down[k].repairs > 0 and down[k].mttr_h > 0, down[k]
+        # the same PM planned for the group's work: what a group is, and its wait
+        d = down[k]
+        assert 0 < d.load < 1 and d.job_h > 0 and d.logs == 1, d
+        group = analytics.PmGroup(tools=d.tools, load=d.load, job_h=d.job_h, variation=d.variation or 1.0)
+        plan = analytics.plan_pm(fits[k], mttr_h=24.0, pm_h=0.5, cycles=2000, group=group)
+        assert plan.group == group and plan.wait_curve, plan
+        if plan.wait_h is not None and plan.wait_h_without is not None:
+            assert plan.wait_h <= plan.wait_h_without, plan
+    with pytest.raises(ValueError, match="at least 1"):
+        analytics.plan_pm(fits[wearing[0]], 2.0, 1.0, group=analytics.PmGroup(tools=0, load=0.5, job_h=1.0))
     with pytest.raises(KeyError):
         analytics.down_times(events, {next(iter(group_of)): "X"})
     # PMs that come together, per group; the tools of two logs never meet
@@ -1010,6 +1020,10 @@ def test_tune_pm_searches_pm_intervals(tmp_path):
     assert planned["plans"]["ETCH"]["advice"] in ("no_gain", "no_ageing")
     assert planned["trials"][1]["factors"]["ETCH"] == 0.0
     assert planned["wafers_per_h"]["ETCH"] > 0
+    grouped = json.loads(e.tune_pm(str(path), from_plan=True, plan_group=True, passes=0, horizon_h=24.0 * 10))
+    assert set(grouped["plans"]) == set(planned["plans"])
+    with pytest.raises(ValueError, match="needs from_plan"):
+        e.tune_pm(str(path), plan_group=True)
 
 
 def test_the_pm_searches_can_judge_by_lots_shipped(tmp_path):

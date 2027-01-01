@@ -9,12 +9,12 @@
 //! [run options]`
 //!
 //! `wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
-//! [--passes N] [--confirm-seeds M] [--from-plan] [--max-stretch X] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
+//! [--passes N] [--confirm-seeds M] [--from-plan [--plan-group]] [--max-stretch X] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..] [--max-loss F] [--seeds N]
 //! [--max-seeds K] [--min-gain F] [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-//! [--from-plan] [--max-stretch X] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--worths W,.. [--worths-lead]]
+//! [--from-plan [--plan-group]] [--max-stretch X] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W] [--worths W,.. [--worths-lead]]
 //! [--out EQUIPMENT.json] [run options]`
 //!
 //! `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N] [run options]`
@@ -33,7 +33,7 @@
 //! [--base T=L+T=L] [--case NAME=EQUIPMENT.json]... [run options]`
 //!
 //! `wafertwin fit EVENTS [--then EVENTS]... ... [--start-ages AGES.json]... [--in-use] [--service SERVICE.json]... [--service-draft DRAFT.json] [--set-apart] [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs] [--restoration R]
-//! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
+//! [--restoration-of KEY=R]... [--major-mttr-of KEY=H]... [--plan-group seen|together|staggered] [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]... [--alpha A] [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
 //! [--spec SPEC --equipment-out EQUIPMENT.json [--equipment-range] [--with-plans]]`
 //!
 //! `wafertwin schema [--out DIR] [--check]`
@@ -176,7 +176,7 @@ difference holds the allowed loss, up to K.
 every run.
 
        wafertwin tune-pm SPEC [--types A,B] [--factors F,..] [--max-loss F] [--seeds N] [--max-seeds K]
-                              [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan]
+                              [--min-gain F] [--passes N] [--confirm-seeds M] [--from-plan [--plan-group]]
                               [--max-stretch X] [--campaigns] [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
                               [--out EQUIPMENT.json] [run options]
 
@@ -196,7 +196,9 @@ its output within the loss; while unclear, N seeds more, up to K. --from-plan
 first fits failures per type to a run with the PMs as given and plans each
 type's interval (analytics plan_pm: the restoration of its most frequent plan,
 its repair time); the planned factors are tried first and kept as a change
-is, and the factors then multiply each type's planned one. --campaigns
+is, and the factors then multiply each type's planned one. --plan-group plans
+for the shortest wait of each tool group's work in that run instead of one
+tool's availability (PMs together unless --pm-stagger). --campaigns
 scales the setup campaigns instead (the minimal runs of the setup changes
 with one, rounded; 0 or below one run: no campaign; types by tools x setup
 minutes), the PMs staying as given. --max-stretch X allows no PM interval
@@ -214,7 +216,7 @@ lots); worth-lead:W an hour of lead time, from the planned release. --out writes
        wafertwin tune-joint SPEC [--control workload|conwip] [--types A,B] [--factors F,..]
                                  [--max-loss F] [--seeds N] [--max-seeds K] [--min-gain F]
                                  [--tolerance F] [--rounds R] [--confirm-seeds M] [--baseline-seeds B]
-                                 [--from-plan] [--max-stretch X] [--campaigns]
+                                 [--from-plan [--plan-group]] [--max-stretch X] [--campaigns]
                                  [--objective cycle-time|shipped|shipped-first|worth[-lead]:W]
                                  [--worths W,.. [--worths-lead]] [--out EQUIPMENT.json] [run options]
 
@@ -383,6 +385,7 @@ quicker, in every case.
                             [--service-draft DRAFT.json] [--set-apart]
                             [--key-of MAP.json]... [--select [--criterion aic|bic] | --pm-clock stops|runs]
                             [--restoration R] [--restoration-of KEY=R]... [--major-mttr-of KEY=H]...
+                            [--plan-group seen|together|staggered]
                             [--mttr-h H] [--pm-h H] [--plan-restoration R] [--plan-restoration-of KEY=R]...
                             [--alpha A]
                             [--cycles N] [--seed N] [--no-plan] [--out FIT.json]
@@ -402,6 +405,11 @@ restoration 0, and plans with the choice. --restoration-of KEY=R
 then compares the two clocks at it, and plans with it. --plan-restoration R
 (all keys) and --plan-restoration-of KEY=R (one, over it) plan a PM that
 restores R instead (default: the known restoration, else the fit's, else 1).
+--plan-group plans for the shortest wait of the work of a key's tools together
+instead of one tool's availability, from their number, load and job hours in
+the log: tools in a PM at the same time cost more than one after another.
+Their PMs fall as in the log (seen: together where it warns so), together or
+staggered (as with --pm-stagger). A tool set apart is planned alone.
 With 8 or more repairs it compares those of the younger half of the failures
 (hours of age since the tool was as good as new) with the older half's and
 tests whether they take longer with age, as damage by wear does: plans and
@@ -1454,6 +1462,14 @@ fn fit(args: &[String]) -> ExitCode {
                     let (key, r) = v.rsplit_once('=').ok_or_else(|| format!("{a}: KEY=R, not {v:?}"))?;
                     run.plan_restorations.insert(key.to_string(), share(num(r.to_string())?)?);
                 }
+                "--plan-group" => {
+                    run.plan_group = Some(match v()?.as_str() {
+                        "seen" => wafertwin_cli::GroupPms::Seen,
+                        "together" => wafertwin_cli::GroupPms::Together,
+                        "staggered" => wafertwin_cli::GroupPms::Staggered,
+                        other => return Err(format!("{a}: seen, together or staggered, not {other}")),
+                    })
+                }
                 "--mttr-h" => run.mttr_h = Some(hours(num(v()?)?)?),
                 "--pm-h" => run.pm_h = Some(hours(num(v()?)?)?),
                 "--alpha" => run.alpha = num(v()?)?,
@@ -1507,6 +1523,9 @@ fn fit(args: &[String]) -> ExitCode {
         }
         if criterion && !run.select {
             return Err("--criterion needs --select".into());
+        }
+        if run.plan_group.is_some() && !run.plan {
+            return Err("--plan-group needs plans: not with --no-plan".into());
         }
         if spec.is_some() != equipment_out.is_some() {
             return Err("--spec and --equipment-out go together".into());
@@ -1653,7 +1672,17 @@ fn fit(args: &[String]) -> ExitCode {
                     p.advice,
                     f2(p.availability, 4),
                     f2(p.availability_without, 4)
-                )
+                ) + &p.group.map_or(String::new(), |g| {
+                    let wait = |w: Option<f64>| w.map_or("no end".into(), |w| format!("{w:.2} h"));
+                    format!(
+                        "; {} tools, load {:.2}, PMs {}: wait {} (without PM {})",
+                        g.tools,
+                        g.load,
+                        if g.together { "together" } else { "spread" },
+                        wait(p.wait_h),
+                        wait(p.wait_h_without)
+                    )
+                })
             }
             None if run.plan && d.mttr_h.is_none() && run.mttr_h.is_none() => {
                 "no plan (no repair seen: --mttr-h)".into()
@@ -1909,6 +1938,7 @@ fn tune_pms(args: &[String]) -> ExitCode {
                     tuning.confirm_seeds = v()?.parse().map_err(|e| format!("--confirm-seeds: {e}"))?;
                 }
                 "--from-plan" => tuning.from_plan = true,
+                "--plan-group" => tuning.plan_group = true,
                 "--max-stretch" => {
                     tuning.max_stretch = Some(v()?.parse().map_err(|e| format!("--max-stretch: {e}"))?);
                 }
@@ -2267,6 +2297,7 @@ fn tune_joints(args: &[String]) -> ExitCode {
                 "--confirm-seeds" => tuning.confirm_seeds = int(v()?)?,
                 "--baseline-seeds" => tuning.baseline_seeds = int(v()?)?,
                 "--from-plan" => tuning.pm.from_plan = true,
+                "--plan-group" => tuning.pm.plan_group = true,
                 "--max-stretch" => tuning.pm.max_stretch = Some(num(v()?)?),
                 "--campaigns" => tuning.pm.knob = Knob::Campaigns,
                 "--objective" => tuning.pm.objective = v()?.parse().map_err(|e| format!("--objective: {e}"))?,

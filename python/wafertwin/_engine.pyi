@@ -165,6 +165,7 @@ def plan_pm(
     alpha: float = 0.05,
     cycles: int = 20000,
     seed: int = 0,
+    group: str | None = None,
 ) -> str: ...
 def apply_fit(
     equipment_: str, fit: str, alpha: float = 0.05, bound: str = "fitted", apart: list[str] | None = None
@@ -772,6 +773,7 @@ def tune_pm(
     campaigns: bool = False,
     objective: str = "cycle_time",
     max_stretch: float | None = None,
+    plan_group: bool = False,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,
@@ -844,6 +846,7 @@ def tune_joint(
     worths: list[float] | None = None,
     worths_lead: bool = False,
     max_stretch: float | None = None,
+    plan_group: bool = False,
     *,
     horizon_h: float = 336.0,
     failures: bool = True,

@@ -1162,10 +1162,10 @@ fn combined_start_p(fits: &str) -> PyResult<Option<f64>> {
 
 /// A PM interval planned from a failure fit (`wafertwin_analytics::plan_pm`):
 /// `fit` one `FailureFit` as JSON; `mttr_h`, `pm_h` the hours a failure and
-/// a PM keep the tool down; `restoration` (None: the fit's, else 1). Returns
-/// the `PmPlan` as JSON.
+/// a PM keep the tool down; `restoration` (None: the fit's, else 1); `group` a
+/// `PmGroup` as JSON to plan for its work's wait. Returns the `PmPlan` as JSON.
 #[pyfunction]
-#[pyo3(signature = (fit, mttr_h, pm_h, restoration=None, pm_clock="stops", alpha=0.05, cycles=20_000, seed=0))]
+#[pyo3(signature = (fit, mttr_h, pm_h, restoration=None, pm_clock="stops", alpha=0.05, cycles=20_000, seed=0, group=None))]
 #[allow(clippy::too_many_arguments)]
 fn plan_pm(
     py: Python<'_>,
@@ -1177,6 +1177,7 @@ fn plan_pm(
     alpha: f64,
     cycles: u32,
     seed: u64,
+    group: Option<&str>,
 ) -> PyResult<String> {
     let fit: wafertwin_analytics::FailureFit = serde_json::from_str(fit).map_err(|e| err("fit", e))?;
     let clock = match pm_clock {
@@ -1190,12 +1191,19 @@ fn plan_pm(
     if !(mttr_h >= 0.0 && pm_h >= 0.0 && cycles > 0) {
         return Err(PyValueError::new_err("mttr_h and pm_h must be >= 0, cycles > 0"));
     }
+    let group = group
+        .map(|g| serde_json::from_str::<wafertwin_analytics::PmGroup>(g).map_err(|e| err("group", e)))
+        .transpose()?;
+    if group.is_some_and(|g| !g.is_valid()) {
+        return Err(PyValueError::new_err("group: tools must be at least 1, load >= 0, job_h > 0"));
+    }
     let options = wafertwin_analytics::PmPlanOptions::new(mttr_h, pm_h).with(|o| {
         o.restoration = restoration;
         o.pm_clock = clock;
         o.alpha = alpha;
         o.cycles = cycles;
         o.seed = seed;
+        o.group = group;
     });
     Ok(to_json(&py.detach(|| wafertwin_analytics::plan_pm(&fit, &options))))
 }
@@ -1531,7 +1539,7 @@ fn pm_trial_js(t: &wafertwin_cli::PmTrial) -> Value {
 /// an exception there is raised after the search. The other keywords are
 /// those of `run_options`.
 #[pyfunction]
-#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", max_stretch=None, **kwargs))]
+#[pyo3(signature = (spec, types=None, factors=None, max_loss=0.01, seeds=1, min_gain=0.0, passes=1, confirm_seeds=0, progress=None, max_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", max_stretch=None, plan_group=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_pm(
     py: Python<'_>,
@@ -1549,6 +1557,7 @@ fn tune_pm(
     campaigns: bool,
     objective: &str,
     max_stretch: Option<f64>,
+    plan_group: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -1558,6 +1567,7 @@ fn tune_pm(
         t.objective = objective;
         t.max_stretch = max_stretch;
         t.from_plan = from_plan;
+        t.plan_group = plan_group;
         if campaigns {
             t.knob = wafertwin_cli::Knob::Campaigns;
         }
@@ -2304,7 +2314,7 @@ fn worth_js(g: &wafertwin_cli::SetGain, value: Option<(f64, Option<f64>)>) -> Va
 #[pyfunction]
 #[pyo3(signature = (spec, control="workload", types=None, factors=None, max_loss=0.01, seeds=1, max_seeds=0,
                     min_gain=0.0, tolerance=0.05, rounds=2, progress=None, confirm_seeds=0,
-                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, worths_lead=false, max_stretch=None, **kwargs))]
+                    baseline_seeds=0, from_plan=false, campaigns=false, objective="cycle_time", worths=None, worths_lead=false, max_stretch=None, plan_group=false, **kwargs))]
 #[allow(clippy::too_many_arguments)]
 fn tune_joint(
     py: Python<'_>,
@@ -2327,6 +2337,7 @@ fn tune_joint(
     worths: Option<Vec<f64>>,
     worths_lead: bool,
     max_stretch: Option<f64>,
+    plan_group: bool,
     kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
 ) -> PyResult<String> {
     let opts = options_of(py, kwargs)?;
@@ -2349,6 +2360,7 @@ fn tune_joint(
         t.pm.max_seeds = max_seeds;
         t.pm.min_gain = min_gain;
         t.pm.from_plan = from_plan;
+        t.pm.plan_group = plan_group;
         t.pm.objective = objective;
         t.pm.max_stretch = max_stretch;
         if campaigns {

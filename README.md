@@ -3471,12 +3471,68 @@ Reliability and sensors are part of each equipment type in the fab spec:
   | PMs | one plan per type | `--set-apart` | difference |
   | --- | --- | --- | --- |
   | staggered (`--pm-stagger`) | -3.35 +/- 0.42 | -3.74 +/- 0.46 | -0.39 +/- 0.17 |
-  | together | +1.96 | +1.10 | -0.86 |
+  | all groups' PMs at once as given, each group's at its own times as planned | +1.96 | +1.10 | -0.86 |
 
   Mending the six tools (`alike`) is worth 1.1 h. The plans cut the
-  hours down (repairs and PMs) by a quarter either way, but they plan one tool at a time: PMs three
-  times as often that stop all five tools of a group at once cost the line more
-  than the failures they prevent. Stagger the PMs before following such a plan.
+  hours down (repairs and PMs) by a quarter either way. The second row is no
+  fair comparison, though: with one interval for all groups, as given, the whole line stops
+  at the same hour, no work piles up anywhere, and the PMs cost little; an interval of its
+  own for each group ends that. The same PMs in all groups, without `--pm-stagger` (8 seeds):
+
+  | every | all groups at once | each group at its own time | difference |
+  | --- | --- | --- | --- |
+  | 175 h | 82.8 h | 90.3 h | +7.5 +/- 0.2 |
+  | 350 h | 84.3 | 88.5 | +4.2 +/- 0.3 |
+  | 700 h | 86.5 | 88.9 | +2.4 +/- 0.4 |
+  | 1,400 h | 88.2 | 89.5 | +1.3 +/- 0.7 |
+
+  So either stagger the PMs within each group, or stop the whole line at once; the
+  worst is a group at a time. `--plan-group`, next, plans for the first and the last.
+
+  `plan_pm` looks at one tool's availability. `--plan-group seen|together|staggered`
+  plans for the work of all tools of a key instead: the interval with the shortest
+  mean wait. Tools down at the same time cost more than one after another, and one
+  repair of 24 h more than twelve PMs of 2 h. The log gives what it takes (`down_times`): the
+  tools, the share of their time at work (`load`), the hours of a job (`job_h`) and how
+  unevenly the jobs come (`variation`: variance over mean of their number in 8 h; 1 at
+  random). The tools' failures, repairs (as varied as fitted, major ones
+  included) and PMs run side by side, and the mean work waiting follows
+  `dw/dt = work - tools up + v / w`, with `v` half the variance of the work coming in an hour:
+  a queue's mean where the tools up keep up, a growing pile where they do not. That is added to the
+  wait on tools never down. The printed plan shows the wait with and without the PM.
+  `seen` takes the PMs as together where the log does (the warning below). A
+  tool set apart is still planned alone. Python: `analytics.plan_pm(.., group=PmGroup(..))`.
+
+  One group alone in the simulator (shape 3, 100 h between failures, repair 8 h with CV
+  0.5, renewing PM of 2 h, jobs of 0.5 h released at random; 10 seeds); mean wait in hours,
+  the estimate in brackets:
+
+  | tools, load | PMs | none | planned for a tool (59 h) | planned for the group | best of 6 intervals tried |
+  | --- | --- | --- | --- | --- | --- |
+  | 1, 0.50 | | 1.09 (1.19) | 0.58 | 33 h: 0.51 (0.57) | 30 h: 0.50 |
+  | 1, 0.75 | | 2.66 (2.70) | 1.55 | 37 h: 1.44 (1.48) | 40 h: 1.42 |
+  | 2, 0.75 | spread | 1.22 (1.29) | 0.67 | 39 h: 0.61 (0.66) | 40 h: 0.61 |
+  | 2, 0.75 | together | 1.22 (1.29) | 0.76 | 46 h: 0.74 (0.79) | 40 h: 0.74 |
+  | 5, 0.50 | spread | 0.08 (0.06) | 0.04 | 56 h: 0.04 (0.04) | 30 h: 0.03 |
+  | 5, 0.50 | together | 0.08 (0.06) | 0.10 | none: 0.08 (0.06) | 80 h: 0.10 |
+  | 5, 0.75 | spread | 0.39 (0.39) | 0.19 | 46 h: 0.19 (0.20) | 40 h: 0.18 |
+  | 5, 0.75 | together | 0.39 (0.39) | 0.33 | 65 h: 0.34 (0.35) | 55 h: 0.34 |
+
+  In the line of the table above, one plan per type, 6 logs with 8 seeds each, cycle time
+  against the PMs as given, all at each group's own times where together:
+
+  | PMs | as given | planned for a tool | planned for the group | difference |
+  | --- | --- | --- | --- | --- |
+  | `--pm-stagger` | 86.4 h | -3.35 +/- 0.42 | -4.28 +/- 0.24 | -0.93 +/- 0.39 |
+  | a group at a time | 88.9 h | -0.34 +/- 0.31 | -1.04 +/- 0.30 | -0.69 +/- 0.53 |
+
+  Staggered, the group's plans have half as many PM hours again or more, as the others take
+  over the work; a group at a time, less than half of them. HVLM's litho (PMs of 6.65 h against repairs
+  of 11.8 h, half restored): the same answer, no PM pays, and the same cycle time within noise. What the
+  estimate leaves out: each group is planned by itself, its jobs keep coming while it is
+  down (not so when the whole line stops), and where batches form or setups change the wait is longer
+  than shown. `tune-pm --from-plan --plan-group` (and `tune-joint`) start from these plans,
+  together unless `--pm-stagger`.
 
   `run` and `fit` warn when that happens (Rust `pm_overlaps`, `Summary::pm_overlaps`,
   `Fitted::pm_overlaps`; Python `analytics.pm_overlaps`), naming the groups that lose

@@ -69,8 +69,8 @@ pub use downtime::{
     WorthPoint, downtime_costs, improve_line, parse_combo,
 };
 pub use fit::{
-    FitRun, Fitted, KeyFit, fit_events, fit_logs, fitted_equipment, planned_equipment, pm_clock_of, read_event_file,
-    read_failure_log,
+    FitRun, Fitted, GroupPms, KeyFit, fit_events, fit_logs, fitted_equipment, planned_equipment, pm_clock_of,
+    read_event_file, read_failure_log,
 };
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use joint_worth::JointWorth;

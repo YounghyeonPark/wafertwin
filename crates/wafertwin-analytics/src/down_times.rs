@@ -5,7 +5,9 @@
 //! tool entering state `PM` to its next state change; PMs back to back
 //! (the next one starting as one ends) count one each, a maintenance after
 //! a condition alarm (`predictive_maintenance`) is left out, and a PM still
-//! running at the stream's end is not counted.
+//! running at the stream's end is not counted. What the tools had to do in the
+//! meantime ([`DownTimes::load`], [`DownTimes::job_h`]) is what planning for
+//! the whole group needs besides ([`PmGroup`](crate::PmGroup)).
 
 use std::collections::BTreeMap;
 
@@ -33,7 +35,26 @@ pub struct DownTimes {
     pub pms: usize,
     /// Mean hours of a PM.
     pub pm_h: Option<f64>,
+    /// Logs with such tools (joined ones count one).
+    #[serde(default)]
+    pub logs: usize,
+    /// Share of the time they were seen that the tools were at work (states
+    /// PROD, SETUP and LOAD); `None` without a job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<f64>,
+    /// Mean hours at work per job (a batch is one job).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_h: Option<f64>,
+    /// How unevenly their jobs come: the variance of their number in 8 hours over
+    /// its mean, from one 8 hours to the next (so that a line filling up does not
+    /// count); 1 at random, 0 in step. From the lots' `queue` events; a
+    /// batch's lots come one by one, which evens it out. `None` without 10 shifts of such events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variation: Option<f64>,
 }
+
+/// Shifts it takes for [`DownTimes::variation`].
+const LEAST_SHIFTS: usize = 10;
 
 #[derive(Default)]
 pub(crate) struct Sums {
@@ -44,6 +65,41 @@ pub(crate) struct Sums {
     pm_h: f64,
     /// Start and end of each PM, minutes; one running at the end ends there.
     pub spans: Vec<(f64, f64)>,
+    /// Logs with such tools, by number.
+    logs: std::collections::BTreeSet<usize>,
+    /// Minutes seen and at work, and jobs.
+    seen: f64,
+    busy: f64,
+    jobs: usize,
+    /// Lots that came, by log and shift.
+    came: BTreeMap<(usize, i64), u32>,
+}
+
+impl Sums {
+    fn variation(&self) -> Option<f64> {
+        let (mut squares, mut pairs, mut lots, mut shifts) = (0.0, 0usize, 0.0, 0usize);
+        for &log in &self.logs {
+            let came: Vec<(i64, f64)> =
+                self.came.range((log, i64::MIN)..=(log, i64::MAX)).map(|(k, &n)| (k.1, f64::from(n))).collect();
+            let (Some(first), Some(last)) = (came.first(), came.last()) else { continue };
+            // the first and the last shift may be cut off
+            let whole = (last.0 - first.0 - 1).max(0) as usize;
+            let mut n = vec![0.0; whole];
+            for &(s, c) in came.iter().filter(|c| first.0 < c.0 && c.0 < last.0) {
+                n[(s - first.0 - 1) as usize] = c;
+            }
+            squares += n.windows(2).map(|w| (w[1] - w[0]) * (w[1] - w[0])).sum::<f64>();
+            pairs += whole.saturating_sub(1);
+            lots += n.iter().sum::<f64>();
+            shifts += whole;
+        }
+        if shifts < LEAST_SHIFTS || lots == 0.0 {
+            return None;
+        }
+        let of_lots = 0.5 * squares / pairs as f64 / (lots / shifts as f64);
+        let all: f64 = self.came.values().map(|&n| f64::from(n)).sum();
+        Some(py_round(of_lots * (self.jobs as f64 / all).min(1.0), 4))
+    }
 }
 
 /// Mean repair and PM hours per key: `key_of` maps tool id -> key; when
@@ -75,7 +131,7 @@ pub fn down_times_of<'a>(
     let apart: BTreeMap<(usize, &str), &String> = fits.into_iter().filter_map(own).collect();
     let mut from = 0;
     let mut keys: BTreeMap<String, Sums> = BTreeMap::new();
-    for log in logs {
+    for (i, log) in logs.iter().enumerate() {
         for tool in &log.tools {
             let s = of_tool(tool, log);
             let first = from + tool.steps(log)[0].0;
@@ -89,6 +145,12 @@ pub fn down_times_of<'a>(
             k.repair_h += s.repair_h;
             k.pms += s.pms;
             k.pm_h += s.pm_h;
+            let (seen, busy, jobs) = tool.work(log);
+            k.logs.insert(i);
+            k.seen += seen;
+            k.busy += busy;
+            k.jobs += jobs;
+            tool.came().iter().for_each(|(&s, &n)| *k.came.entry((i, s)).or_default() += n);
         }
         from += log.parts();
     }
@@ -102,6 +164,10 @@ pub fn down_times_of<'a>(
             mttr_h: mean(s.repair_h, s.repairs),
             pms: s.pms,
             pm_h: mean(s.pm_h, s.pms),
+            logs: s.logs.len(),
+            load: (s.jobs > 0 && s.seen > 0.0).then(|| py_round(s.busy / s.seen, 4)),
+            job_h: mean(s.busy / 60.0, s.jobs),
+            variation: s.variation(),
         })
         .collect())
 }

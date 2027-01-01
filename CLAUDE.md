@@ -1231,6 +1231,21 @@ for the rest.
    fit. `--service` per log: a tool may be missing in the part it is given with. Last event
    as the end: shape as with the true end, scale <= 0.8 % shorter (tests `logs.rs`
    a_draft_of_*, cli `fit.rs`).
+   Group plans done 2027-01-01 (no schema change): `PmPlanOptions.group` (`PmGroup` tools,
+   load, job_h, together, variation) -> least wait instead of availability (pm_plan.rs: tools
+   side by side, `Repairs` drawn from `FailureFit.repairs`, `waiting` / `grow` solve dw/dt =
+   work - up + v / w, + Sakasegawa on tools never down; a quarter of `cycles`), `PmPlan.group`,
+   `wait_h`, `wait_h_without`, `wait_curve`; without a group same bits. logs.rs `Work` (busy
+   minutes, jobs, lots by 8 h shift from `queue` events) -> `DownTimes` logs, load, job_h,
+   variation (successive differences, x jobs / lots). `FitRun.plan_group` (`GroupPms` Seen |
+   Together | Staggered; a tool set apart alone), `PmTuning.plan_group` (needs from_plan;
+   together unless pm_stagger), CLI `--plan-group` (tests analytics `reliability.rs`
+   a_plan_for_a_group_*, `down_times.rs` the_work_*, cli `fit.rs`, `tune_pm.rs`). One group
+   in the sim: estimates mostly within 10 %. Generated fab, 6 logs, vs given: staggered
+   tool -3.35, group -4.28 h; a group at a time -0.34 / -1.04; HVLM litho equal. Found with
+   it: one interval for all groups without stagger stops the whole line at once, which is
+   cheap (175 h: 82.8 vs 90.3 h when each group has its own hour): the +1.96 h above is that,
+   not the group's own stop. Open: planning whole-line stops.
    BIC done 2026-12-23: `Criterion` (Aic default | Bic),
    `select_failure_models_with`, `ModelChoice.bic` (params x
    ln(failures) - 2 ll; serde default), `SelectedFit.criterion`,

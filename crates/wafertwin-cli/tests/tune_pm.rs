@@ -412,3 +412,45 @@ fn shipped_first_falls_back_to_the_cycle_time() {
     let one = PmTuning::default().with(|t| t.objective = Objective::ShippedFirst);
     assert!(tune_pm(&spec(dir.path()), &opts(), &one, &mut |_| {}).unwrap_err().to_string().contains("two seeds"));
 }
+
+#[test]
+fn a_plan_for_the_group_knows_whether_pms_are_staggered() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = spec(dir.path());
+    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for eq in s["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "ETCH" {
+            let wear = json!({"failure_dist": "weibull", "weibull_shape": 3.0, "mtbf_h": 30.0, "mttr_h": 8.0,
+                "pm": [{"name": "clean", "every_h": 16.0, "duration_h": 1.0, "as_good_as_new": true}]});
+            eq.as_object_mut().unwrap().extend(wear.as_object().unwrap().clone());
+        }
+    }
+    std::fs::write(&path, s.to_string()).unwrap();
+    let tuning = PmTuning::default().with(|t| {
+        t.types = vec!["ETCH".into()];
+        t.from_plan = true;
+        t.plan_group = true;
+        t.passes = 0;
+    });
+    let plan = |stagger: bool| {
+        let o = opts().with(|o| {
+            o.horizon_h = 24.0 * 60.0;
+            o.pm_stagger = stagger;
+        });
+        let tuned = tune_pm(&path, &o, &tuning, &mut |_| {}).unwrap();
+        let plan = tuned.plans["ETCH"].clone();
+        if let Some(h) = plan.every_h {
+            assert!((tuned.trials[1].factors["ETCH"] - h / 16.0).abs() < 1e-9);
+        }
+        plan
+    };
+    let (together, spread) = (plan(false), plan(true));
+    let g = together.group.unwrap();
+    assert!(g.together && g.tools == 3 && g.load > 0.1 && g.variation != 1.0, "{g:?}");
+    assert!(!spread.group.unwrap().together);
+    // PMs that stop one tool at a time may come more often
+    assert!(spread.every_h.unwrap() < together.every_h.unwrap_or(f64::INFINITY), "{spread:?} {together:?}");
+    let alone = tuning.with(|t| t.from_plan = false);
+    let e = tune_pm(&path, &opts(), &alone, &mut |_| {}).unwrap_err();
+    assert!(e.to_string().contains("needs from_plan"), "{e}");
+}

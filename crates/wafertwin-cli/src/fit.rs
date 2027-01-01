@@ -7,13 +7,25 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use wafertwin_analytics::{
     Bound, Criterion, DownTimes, FailureFit, FailureLog, FitOptions, FrequentFailer, ModelChoice, PmAdvice, PmClock,
-    PmOverlap, PmPlan, PmPlanOptions, SelectOptions, SilentTool, apply_fits_at, combined_start_p, down_times_of,
-    fit_failures_in, frequent_failers, plan_pm, select_failure_models_in, silent_tools,
+    PmGroup, PmOverlap, PmPlan, PmPlanOptions, SelectOptions, SilentTool, apply_fits_at, combined_start_p,
+    down_times_of, fit_failures_in, frequent_failers, plan_pm, select_failure_models_in, silent_tools,
 };
 use wafertwin_core::{EquipmentType, SimEvent, ToolModel};
 
 use super::BoxError;
 use super::pm::scale_pm;
+
+/// How the PMs of a group planned for as a whole fall ([`FitRun::plan_group`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GroupPms {
+    /// As in the events: together where [`PmOverlap::is_clustered`] says so.
+    Seen,
+    /// All tools at the same time.
+    Together,
+    /// Spread over the interval (`Scenario.pm_stagger`).
+    Staggered,
+}
 
 /// How [`fit_events`] fits and plans.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +45,11 @@ pub struct FitRun {
     pub set_apart: bool,
     /// Plan PM intervals (default true).
     pub plan: bool,
+    /// Plan for the shortest wait of the work of a key's tools together
+    /// ([`PmGroup`], with their number, load, job hours and
+    /// how evenly the jobs come in the events)
+    /// instead of one tool's availability. A tool set apart is planned alone.
+    pub plan_group: Option<GroupPms>,
     /// Hours a failure keeps a tool down, for every key (`None`: each key's
     /// mean from the events).
     pub mttr_h: Option<f64>,
@@ -62,6 +79,7 @@ impl Default for FitRun {
             criterion: Criterion::Aic,
             set_apart: false,
             plan: true,
+            plan_group: None,
             mttr_h: None,
             pm_h: None,
             plan_restoration: None,
@@ -187,6 +205,24 @@ pub fn fit_logs(
             (f, down)
         })
         .collect();
+    let pm_overlaps = crate::clustered(logs, key_of)?;
+    // tools of a key in a log, those set apart too
+    let mut tools: BTreeMap<&str, usize> = BTreeMap::new();
+    for ((fit, ..), down) in &pairs {
+        *tools.entry(fit.base_key()).or_default() += down.tools;
+    }
+    let group = |fit: &FailureFit, down: &DownTimes| {
+        let pms = run.plan_group.filter(|_| fit.apart.is_none())?;
+        let n = (tools[fit.base_key()] as f64 / down.logs.max(1) as f64).round() as u32;
+        let mut g = PmGroup::new(n.max(1), down.load?, down.job_h?);
+        g.variation = down.variation.unwrap_or(1.0);
+        g.together = match pms {
+            GroupPms::Seen => pm_overlaps.iter().any(|o| o.key == fit.base_key()),
+            GroupPms::Together => true,
+            GroupPms::Staggered => false,
+        };
+        Some(g)
+    };
     let threads = crate::threads().min(pairs.len()).max(1);
     let one = |((fit, chosen, candidates), down): &(Fit, DownTimes)| {
         let clock = chosen.as_ref().map_or(run.fit.pm_clock, |c| c.pm_clock);
@@ -204,6 +240,7 @@ pub fn fit_logs(
                     o.alpha = run.alpha;
                     o.cycles = run.cycles;
                     o.seed = run.seed;
+                    o.group = group(fit, down);
                 }),
             )),
             _ => None,
@@ -232,7 +269,7 @@ pub fn fit_logs(
         start_p,
         silent: silent_tools(logs, run.alpha),
         often,
-        pm_overlaps: crate::clustered(logs, key_of)?,
+        pm_overlaps,
         keys,
     })
 }

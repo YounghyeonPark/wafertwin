@@ -354,6 +354,18 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- `fit --plan-group seen|together|staggered` (Rust `FitRun::plan_group`,
+  `PmPlanOptions::group` with `PmGroup`; Python `analytics.plan_pm(group=PmGroup(..))`):
+  PM intervals for the shortest wait of a tool group's work instead of one
+  tool's availability, from its tools, load, job hours and how unevenly the
+  jobs come (new in `down_times`: `logs`, `load`, `job_h`, `variation`), with
+  the PMs together or staggered; `PmPlan` gets `group`, `wait_h`,
+  `wait_h_without` and `wait_curve`. `tune-pm` and `tune-joint --from-plan
+  --plan-group` start from such plans. On the generated study fab: -4.3 h of
+  cycle time staggered against -3.4 h with plans for one tool. Plans without
+  it are unchanged
+- docs: a group's PMs at once cost less than said when all groups stop at the
+  same hour (the README's table on `--with-plans` compared the two)
 - The searches and comparisons (`tune`, `tune-pm`, `tune-joint`, `improve`,
   `downtime`, `break-even`, `keep-up`, `load-curve`) warn before they start when a
   group's tools do their PMs at the same time (Rust `line_pm_overlaps`, py

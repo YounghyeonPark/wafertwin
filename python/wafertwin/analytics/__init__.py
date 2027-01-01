@@ -600,6 +600,15 @@ class DownTimes(BaseModel):
     """PMs ended (maintenances after condition alarms left out)."""
     pm_h: float | None
     """Mean hours of a PM."""
+    logs: int = 0
+    """Logs with such tools (joined ones count one)."""
+    load: float | None = None
+    """Share of the time they were seen that the tools were at work (states PROD, SETUP, LOAD)."""
+    job_h: float | None = None
+    """Mean hours at work per job (a batch is one job)."""
+    variation: float | None = None
+    """How unevenly their jobs come: variance over mean of their number in 8 hours, from one 8 hours
+    to the next; 1 at random, 0 in step. ``None`` without 10 shifts of the lots' ``queue`` events."""
 
 
 def down_times(
@@ -632,6 +641,23 @@ def down_times(
     return [DownTimes.model_validate(d) for d in json.loads(out)]
 
 
+class PmGroup(BaseModel):
+    """The tool group a PM is planned for (``plan_pm(group=..)``): ``tools``, ``load`` and ``job_h``
+    and ``variation`` as
+    ``down_times`` finds them (its ``tools`` over its ``logs``)."""
+
+    tools: int
+    """Tools that share the work."""
+    load: float
+    """Share of the tools' calendar time their work takes, the same with any PM."""
+    job_h: float
+    """Mean hours of a job."""
+    together: bool = False
+    """The tools do their PMs at the same time; else spread over the interval."""
+    variation: float = 1.0
+    """How unevenly the jobs come (``DownTimes.variation``): 1 at random."""
+
+
 class PmPlan(BaseModel):
     """A PM interval planned from a failure fit (see ``plan_pm``)."""
 
@@ -651,6 +677,14 @@ class PmPlan(BaseModel):
     failures_per_kh_without: float | None
     curve: list[tuple[float, float]]
     """The searched intervals: (hours, availability)."""
+    group: PmGroup | None = None
+    """The group planned for."""
+    wait_h: float | None = None
+    """Estimated mean hours the group's work waits with the PM (without PM when there is none);
+    ``None``: the tools cannot keep up with it."""
+    wait_h_without: float | None = None
+    wait_curve: list[tuple[float, float | None]] = []
+    """The searched intervals with a group: (hours, wait)."""
 
 
 def plan_pm(
@@ -663,6 +697,7 @@ def plan_pm(
     alpha: float = 0.05,
     cycles: int = 20_000,
     seed: int = 0,
+    group: PmGroup | None = None,
 ) -> PmPlan:
     """The PM interval with the highest availability for a fitted key: one
     tool's failure clock run on as the simulator runs it (PMs every T
@@ -671,12 +706,25 @@ def plan_pm(
     after). ``restoration``: the planned PM's (``None``: the fit's, else 1).
     Plans a PM only when ``fit.ageing_p`` < ``alpha``; ``cycles`` failure
     scales are run per interval, every interval on the same random numbers.
+    ``group``: plan for the shortest wait of its work instead, as tools down at
+    the same time cost more than one after another and a long repair more than
+    short PMs of the same hours.
 
     Raises ``ValueError`` for another ``pm_clock``, a restoration outside
-    [0, 1] or negative hours."""
+    [0, 1], negative hours or a group without tools or job hours."""
     e = engine.get()
     out = engine.call(
-        e.plan_pm, fit.model_dump_json(), mttr_h, pm_h, restoration, pm_clock, alpha, cycles, seed, error=ValueError
+        e.plan_pm,
+        fit.model_dump_json(),
+        mttr_h,
+        pm_h,
+        restoration,
+        pm_clock,
+        alpha,
+        cycles,
+        seed,
+        group and group.model_dump_json(),
+        error=ValueError,
     )
     return PmPlan.model_validate_json(out)
 
@@ -727,6 +775,7 @@ __all__ = [
     "LogShare",
     "MajorFit",
     "ModelChoice",
+    "PmGroup",
     "PmPlan",
     "ProductDelivery",
     "RepairAge",
