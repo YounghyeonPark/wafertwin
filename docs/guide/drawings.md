@@ -11,7 +11,8 @@ python examples/minifab/drawing.py
 ```
 
 - Images in a simple colour convention, DXF, IFC and scanned line drawings are read; DXF and IFC may carry the AMHS too.
-- What a reader is unsure of is listed in `issues`: look there before you simulate.
+- What a reader is unsure of is listed in `issues`; `draw_findings` draws it over the image. Look there before you simulate.
+- On two real plans the tools drawn in blue (no issue) were right in 41 of 43 cases, those in orange in 14 of 27.
 - Hatching, dimension lines, axes, columns, doors and a sheet frame do not disturb the scan reader: all 14 tools of the mini fab were found and named, where reading closed outlines alone found none.
 - Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported.
 - Real plans with names instead of tags: 27 of 31 tools of one laboratory in place (was 1), 33 of 50 of another, kept aside for the test, with 10 false ones. Check the result by hand; the results above are from synthetic drawings.
@@ -270,6 +271,42 @@ sizes (25 and 40 types), and a tool counts as in place within 0.15 m.
 drawing without tools, is still read badly. Of its 12 process bays the 7 closed ones were found, 6 of
 them about 18 pixels (a fifth) too wide, because an open door counts as wall. The 5 that
 open onto the corridor were missed. Most of the 60 bays reported are doors.
+
+## Checking by eye
+
+A line in `issues` gives a place in metres. `draw_findings` shows it on the drawing:
+
+```python
+from wafertwin.ingest.floorplan import write_png
+from wafertwin.ingest.overlay import draw_findings
+
+plan = read_scan("plan.png", equipment, metres_per_px=0.02)
+write_png(draw_findings("plan.png", plan), "findings.png")
+```
+
+![A drawing with the tools read in blue, one to check in orange, an outline and a name left over in magenta, and the numbered issues below](findings.png)
+
+- **Blue**: tools without an issue. **Orange**: tools to check.
+- **Magenta**: what is not in the plan: outlines without a name (dashed), names without an
+  outline (underlined), other places (a cross).
+- **Grey**, dashed: bays; orange when their size is in doubt.
+- The numbers in brackets are those of the list below, which is `plan.issues` counted from 1.
+  Pass `issues=plan.issues + check_plan(plan, ...)` to list those of the next section too.
+
+It works for `read_floorplan` and `read_scan`, also on a scan the reader had to turn
+straight; DXF and IFC have no image. `drawing.py` writes it to `out-drawing/findings.png`.
+The same is in `plan.marks` as data: each tool, bay and other place with its box and its issues.
+
+How far the colours can be trusted, on the two real plans of
+[On real drawings](#on-real-drawings) (place and type right, of all marked so):
+
+| Drawing | Blue | Orange | Tools under a magenta mark | Tools with no mark |
+| --- | --- | --- | --- | --- |
+| A, 31 tools | 20 of 21 | 5 of 6 | 1 | 3 |
+| B, 50 tools | 21 of 22 | 9 of 21 | 11 | 6 |
+
+So most of the work is at the orange and magenta marks, but a tool can be missing without
+any: compare the counts with your list (`check_plan`).
 
 ## Checking the tools against the spec
 

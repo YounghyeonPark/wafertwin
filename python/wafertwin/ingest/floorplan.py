@@ -32,7 +32,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, Route, SiteSpec, ToolGroup, engine
 
@@ -59,6 +59,36 @@ class Legend:
     tolerance: float = 60.0
 
 
+Box = tuple[float, float, float, float]
+"""(x0, y0, x1, y1) in metres, y up."""
+
+
+@dataclass
+class Mark:
+    """Something a reader found in a drawing, and the issues it has: where to
+    look. Metres in the layout's coordinates (y up), not rounded."""
+
+    #: A ``tool`` or ``bay`` of the plan, an ``outline`` left out of it, a
+    #: ``name`` no outline was found for, or another ``place`` an issue is about.
+    kind: Literal["tool", "bay", "outline", "name", "place"]
+    box: Box
+    #: The tool's or bay's id in the layout, if it is in it.
+    id: str | None = None
+    #: The lines of :attr:`FloorPlan.issues` about it.
+    issues: list[str] = field(default_factory=list)
+
+
+class Note(NamedTuple):
+    """An issue with its place, in world metres. Without a kind it is about the
+    tool standing there, if one does."""
+
+    text: str
+    x: float
+    y: float
+    kind: Literal["bay", "outline", "name", "place"] = "place"
+    box: Box | None = None
+
+
 @dataclass
 class FloorPlan:
     site: SiteSpec
@@ -71,6 +101,13 @@ class FloorPlan:
     origin_m: tuple[float, float] = (0.0, 0.0)
     #: The AMHS network drawn with the plan (DXF rails and ports), if any.
     amhs: AmhsGraph | None = None
+    #: The tools and bays as drawn and the other places the issues are about;
+    #: :func:`wafertwin.ingest.overlay.draw_findings` draws them over an image.
+    marks: list[Mark] = field(default_factory=list)
+    #: Width and height of the image read, pixels (None: not an image).
+    image_px: tuple[int, int] | None = None
+    #: How far the image was turned about its middle to be straight, degrees anticlockwise.
+    turned_deg: float = 0.0
 
 
 def _deps() -> tuple[Any, Any]:
@@ -193,16 +230,15 @@ def read_floorplan(
     for _, i in sorted(unknown, reverse=True)[:5]:
         x, y, w, h, _ = stats[i]
         r, g, b = (int(v) for v in np.median(img[labels == i], axis=0))
-        notes.append((f"unknown colour ({r}, {g}, {b})", (x + w / 2) * s, -(y + h / 2) * s))
+        text = f"unknown colour ({r}, {g}, {b})"
+        notes.append(Note(text, (x + w / 2) * s, -(y + h / 2) * s, "outline", box(x, y, w, h)))
 
-    return assemble(
+    plan = assemble(
         tools, bays, box(*room), equipment=equipment, site_id=site_id, snap_m=snap_m, scale=s, issues=issues,
         notes=notes,
     )  # fmt: skip
-
-
-Box = tuple[float, float, float, float]
-"""(x0, y0, x1, y1) in metres, y up."""
+    plan.image_px = (img.shape[1], img.shape[0])
+    return plan
 
 
 @dataclass
@@ -231,7 +267,7 @@ def assemble(
     snap_m: float,
     scale: float,
     issues: list[str],
-    notes: list[tuple[str, float, float]] = (),  # type: ignore[assignment]
+    notes: Sequence[Note] = (),
 ) -> FloorPlan:
     """Tools and bays found in a drawing (world metres, y up, the bays' front
     the lowest y) as a :class:`FloorPlan` in bay-grid coordinates."""
@@ -247,8 +283,26 @@ def assemble(
     def ym(v: float) -> float:
         return _snap(v - front, snap_m)
 
-    for text, x, y in notes:
-        issues.append(f"{text} at x {xm(x):g} m, y {ym(y):g} m")
+    def mark(kind: str, b: Box, name: str | None = None) -> Mark:
+        found = Mark(kind, (b[0] - ox, b[1] - front, b[2] - ox, b[3] - front), name)  # type: ignore[arg-type]
+        marks.append(found)
+        return found
+
+    def issue(text: str, about: Mark | None = None) -> None:
+        issues.append(text)
+        if about is not None:
+            about.issues.append(text)
+
+    marks: list[Mark] = []
+    bay_marks = [mark("bay", b) for b in bay_boxes]
+    tool_marks = {id(t): mark("tool", _outline(t)) for t in tools}
+    for text, x, y, kind, box in notes:
+        here = [t for t in tools if _gap((x, y), _outline(t)) == 0] if box is None else []
+        if here:
+            about = tool_marks[id(min(here, key=lambda t: math.hypot(t.x - x, t.y - y)))]
+        else:
+            about = mark(kind, box or (x, y, x, y))
+        issue(f"{text} at x {xm(x):g} m, y {ym(y):g} m", about)
 
     def bay_of(t: _Tool) -> int | None:
         return next((j for j, (x0, y0, x1, y1) in enumerate(bay_boxes) if x0 <= t.x < x1 and y0 <= t.y < y1), None)
@@ -265,9 +319,11 @@ def assemble(
         held = types_in.get(j, set())
         bay_ids.append(f"bay-{next(iter(held))}" if len(held) == 1 else f"bay-{j + 1}")
         if not held:
-            issues.append(f"{bay_ids[-1]} at x {xm(x0):g} m holds no tools")
+            issue(f"{bay_ids[-1]} at x {xm(x0):g} m holds no tools", bay_marks[j])
     if len(set(bay_ids)) < len(bay_ids):  # one type in several bays: number them all
         bay_ids = [f"bay-{j + 1}" for j in range(len(bay_boxes))]
+    for found, name in zip(bay_marks, bay_ids, strict=True):
+        found.id = name
     bays = [
         Bay(id=bay_ids[j], x_m=xm(x0), y_m=ym(y0), width_m=_snap(x1 - x0, snap_m), length_m=_snap(y1 - y0, snap_m))
         for j, (x0, y0, x1, y1) in enumerate(bay_boxes)
@@ -286,12 +342,14 @@ def assemble(
         used_bays = []
         for n, (x, y, t, bay) in enumerate(items, start=1):
             tool_id = t.tool_id = t.tool_id or f"{etype}-{n:02}"
+            about = tool_marks[id(t)]
+            about.id = tool_id
             if t.rot is not None:
                 rot = round(t.rot % 360, 3)
                 if fp is not None and t.size is not None:
                     w, d = (_snap(v, snap_m) for v in t.size)
                     if abs(w - fp[0]) > FOOTPRINT_TOLERANCE * fp[0] or abs(d - fp[1]) > FOOTPRINT_TOLERANCE * fp[1]:
-                        issues.append(f"{tool_id}: drawn {w:g} x {d:g} m, footprint {fp[0]:g} x {fp[1]:g} m")
+                        issue(f"{tool_id}: drawn {w:g} x {d:g} m, footprint {fp[0]:g} x {fp[1]:g} m", about)
             else:
                 rot = 0.0
                 if fp is not None:
@@ -305,14 +363,14 @@ def assemble(
                     ):
                         many = ex * ey / (fw * fd)
                         hint = f"; {many:.1f} footprints: touching tools?" if many > 1.5 else ""
-                        issues.append(f"{tool_id}: drawn {ex:g} x {ey:g} m, footprint {fw:g} x {fd:g} m{hint}")
+                        issue(f"{tool_id}: drawn {ex:g} x {ey:g} m, footprint {fw:g} x {fd:g} m{hint}", about)
                     if along_y:  # facing the bay's aisle, as bay-grid turns them
                         rot = 90.0
                         if bay is not None:
                             rot = 90.0 if x < bays[bay].x_m + bays[bay].width_m / 2 else 270.0
             if bay is None:
                 if bays:  # without bays one line says it all
-                    issues.append(f"{tool_id} at x {x:g} m, y {y:g} m is in no bay")
+                    issue(f"{tool_id} at x {x:g} m, y {y:g} m is in no bay", about)
                 bay_id = f"bay-{etype}"
             else:
                 bay_id = bays[bay].id
@@ -328,7 +386,9 @@ def assemble(
     seen: set[str] = set()
     for p in placements:
         if p.tool_id in seen:
-            issues.append(f"tool id {p.tool_id} is used twice")
+            text = f"tool id {p.tool_id} is used twice"
+            issues.append(text)
+            flag(marks, text, [p.tool_id])
         seen.add(p.tool_id)
 
     widths = [b.width_m for b in bays]
@@ -342,8 +402,17 @@ def assemble(
     )
     layout = Layout(id=f"layout-{site_id}", site_id=site_id, bays=bays, placements=placements, issues=[])
     return FloorPlan(
-        site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues, origin_m=(ox, front)
-    )
+        site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues, origin_m=(ox, front),
+        marks=marks,
+    )  # fmt: skip
+
+
+def flag(marks: Iterable[Mark], text: str, tool_ids: Iterable[str]) -> None:
+    """Notes an issue at the tools it names."""
+    ids = set(tool_ids)
+    for m in marks:
+        if m.kind == "tool" and m.id in ids and text not in m.issues:
+            m.issues.append(text)
 
 
 #: How far from a tool's outline a port still belongs to the tool (metres).
@@ -499,6 +568,11 @@ def check_numbers(placements: Sequence[Placement]) -> list[str]:
     number out and gives another one twice or beyond the count. One line per
     type, with the place of each tool to look at. Types start at 1 when most
     do, else at their lowest number."""
+    return [line for line, _ in numbering(placements)]
+
+
+def numbering(placements: Sequence[Placement]) -> list[tuple[str, list[str]]]:
+    """The lines of :func:`check_numbers`, each with the ids of the tools to look at."""
     series: dict[str, list[tuple[int, Placement]]] = defaultdict(list)
     for p in placements:
         if m := _NUMBERED.match(p.tool_id):
@@ -515,8 +589,9 @@ def check_numbers(placements: Sequence[Placement]) -> list[str]:
         digits = Counter(len(p.tool_id) - len(p.tool_id.rstrip("0123456789")) for _, p in tools).most_common(1)[0][0]
         sep = Counter(p.tool_id[len(name) :].rstrip("0123456789") for _, p in tools).most_common(1)[0][0]
         lost = ", ".join(f"{name}{sep}{n:0{digits}}" for n in missing)
-        odd = [f"{p.tool_id} at x {p.x_m:g} m, y {p.y_m:g} m" for n, p in tools if n not in want or have[n] > 1]
-        found.append(f"{len(tools)} {name} tools but no {lost}; check {', '.join(odd)}")
+        odd = [p for n, p in tools if n not in want or have[n] > 1]
+        places = ", ".join(f"{p.tool_id} at x {p.x_m:g} m, y {p.y_m:g} m" for p in odd)
+        found.append((f"{len(tools)} {name} tools but no {lost}; check {places}", [p.tool_id for p in odd]))
     return found
 
 
@@ -562,4 +637,13 @@ def check_plan(
     return found
 
 
-__all__ = ["FloorPlan", "Legend", "check_numbers", "check_plan", "read_floorplan", "render_floorplan", "write_png"]
+__all__ = [
+    "FloorPlan",
+    "Legend",
+    "Mark",
+    "check_numbers",
+    "check_plan",
+    "read_floorplan",
+    "render_floorplan",
+    "write_png",
+]

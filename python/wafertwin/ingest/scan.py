@@ -37,7 +37,7 @@ from wafertwin.core import EquipmentType, Layout, SiteSpec, ToolGroup
 
 from ._lines import COVER, THINNER, WALL_COVER, Lines, Rect, skew, tag_crops
 from ._plotted import Word, faint_ink, find_tools
-from .floorplan import FOOTPRINT_TOLERANCE, Box, FloorPlan, _deps, _load, _Tool, assemble, check_numbers
+from .floorplan import FOOTPRINT_TOLERANCE, Box, FloorPlan, Note, _deps, _load, _Tool, assemble, flag, numbering
 
 if TYPE_CHECKING:
     import numpy as np
@@ -214,7 +214,9 @@ class _Found:
     room: Box
     scale: float
     issues: list[str]
-    notes: list[tuple[str, float, float]]
+    notes: list[Note]
+    #: How far the image was turned first, degrees.
+    turned: float = 0.0
 
 
 def _fits(equipment: dict[str, EquipmentType], ex: float, ey: float) -> list[str]:
@@ -237,10 +239,11 @@ def _name(
     at: tuple[float, float],
     equipment: dict[str, EquipmentType],
     ocr: Ocr | None,
-    notes: list[tuple[str, float, float]],
+    notes: list[Note],
 ) -> _Tool | None:
     """A tool from its tag (of the crops, the one read best), else from its footprint."""
     (ex, ey), (x, y) = size, at
+    box = (x - ex / 2, y - ey / 2, x + ex / 2, y + ey / 2)
     read: list[tuple[str, float]] = []
     best: tuple[tuple[str, str], str, float] | None = None
     for crop in crops if ocr is not None else ():
@@ -254,16 +257,16 @@ def _name(
     if best:
         (etype, tool_id), text, score = best
         if score < SURE_OCR_SCORE:
-            notes.append((f"tag {text!r} (confidence {score:.2f}) read as {tool_id}, check it,", x, y))
+            notes.append(Note(f"tag {text!r} (confidence {score:.2f}) read as {tool_id}, check it,", x, y))
         return _Tool(etype, x, y, ex, ey, tool_id=tool_id)
     if read:
-        notes.append((f"tag {read[0][0]!r} (confidence {read[0][1]:.2f}) not read", x, y))
+        notes.append(Note(f"tag {read[0][0]!r} (confidence {read[0][1]:.2f}) not read", x, y))
     cands = _fits(equipment, ex, ey)
     if not cands:
-        notes.append((f"outline {ex:.2f} x {ey:.2f} m fits no footprint, skipped,", x, y))
+        notes.append(Note(f"outline {ex:.2f} x {ey:.2f} m fits no footprint, skipped,", x, y, "outline", box))
         return None
     if len(cands) > 1:
-        notes.append((f"tool fits {' or '.join(cands)}, took {cands[0]},", x, y))
+        notes.append(Note(f"tool fits {' or '.join(cands)}, took {cands[0]},", x, y))
     return _Tool(cands[0], x, y, ex, ey)
 
 
@@ -278,7 +281,7 @@ def _read_outlines(
     """Every closed outline is a tool, a bay or the cleanroom. Also says
     whether the drawing held nothing else."""
     np, cv2 = _deps()
-    gray, _ = _deskew(gray)
+    gray, angle = _deskew(gray)
     ink = _ink(gray)
     issues: list[str] = []
     regions = _regions(ink, 50)
@@ -321,7 +324,7 @@ def _read_outlines(
             empty += 1
 
     tools: list[_Tool] = []
-    notes: list[tuple[str, float, float]] = []
+    notes: list[Note] = []
     for r in tools_px:
         size = ((r[2] - r[0]) * s, (r[3] - r[1]) * s)
         at = ((r[0] + r[2]) / 2 * s, -(r[1] + r[3]) / 2 * s)
@@ -334,7 +337,7 @@ def _read_outlines(
              ink[y0:y1, x0 - 3 : x0 + 4].any(axis=1), ink[y0:y1, x1 - 3 : x1 + 4].any(axis=1))  # fmt: skip
     walled = all(len(side) and side.mean() > 0.95 for side in sides)
     clean = walled and not issues and not notes and not empty and len(tools) == len(tools_px)
-    return _Found(tools, [world(b) for b in bays_px], world(room_px), s, issues, notes), clean
+    return _Found(tools, [world(b) for b in bays_px], world(room_px), s, issues, notes, angle), clean
 
 
 def _read_lines(
@@ -350,7 +353,8 @@ def _read_lines(
     all (the cleanroom). None when no tool is found."""
     if not equipment:
         return None
-    gray = _turned(gray, skew(_ink(gray)))
+    angle = skew(_ink(gray))
+    gray = _turned(gray, angle)
     ink = _ink(gray)
     sides = sorted({s for eq in equipment.values() for s in eq.footprint_m})
 
@@ -430,7 +434,7 @@ def _read_lines(
     if not rects:
         return None
 
-    notes: list[tuple[str, float, float]] = []
+    notes: list[Note] = []
     tools: list[_Tool] = []
     kept: list[Rect] = []
     for q in rects:
@@ -438,7 +442,7 @@ def _read_lines(
         at = ((q.x0 + q.x1) / 2 * s, -(q.y0 + q.y1) / 2 * s)
         crops = tag_crops(gray, lines, q, int(0.6 / s)) if ocr is not None else []
         if ocr is not None and not crops:
-            notes.append(("no tag in the tool", *at))
+            notes.append(Note("no tag in the tool", *at))
         if tool := _name(crops, size, at, equipment, ocr, notes):
             if tool.tool_id:
                 # the tag says which footprint: another rectangle here may have just that one
@@ -465,7 +469,10 @@ def _read_lines(
     usual = max(set(figures), key=figures.count) if figures else 0
     for t in tools:
         if t.tool_id and len(t.tool_id.rpartition("-")[2]) < usual:
-            notes.append((f"{t.tool_id} has fewer figures than the other tags, check it,", t.x, t.y))
+            notes.append(Note(f"{t.tool_id} has fewer figures than the other tags, check it,", t.x, t.y))
+
+    def world(r: Rect) -> Box:
+        return (r.x0 * s, -r.y1 * s, r.x1 * s, -r.y0 * s)
 
     def hull(rs: list[Rect]) -> Rect:
         return Rect(min(r.x0 for r in rs), min(r.y0 for r in rs), max(r.x1 for r in rs), max(r.y1 for r in rs), 8, 1.0)
@@ -541,12 +548,13 @@ def _read_lines(
         for i, b in enumerate(bays):
             if i not in beside:
                 text = "bay has no dimension line beside it as the others have, check its size,"
-                notes.append((text, (b.x0 + b.x1) / 2 * s, -(b.y0 + b.y1) / 2 * s))
+                notes.append(Note(text, (b.x0 + b.x1) / 2 * s, -(b.y0 + b.y1) / 2 * s, "bay", world(b)))
     for bay, rest in zip(bays, inside, strict=True):
         for b in rest:
             if bay.extends(b) and bay.beside(b) <= DIMENSION_M / s:
                 at = ((b.x0 + b.x1) / 2 * s, -(b.y0 + b.y1) / 2 * s)
-                notes.append((f"bay may be {bay.beside(b) * s:.2f} m {SIDES[bay.other_side(b)]}, check it,", *at))
+                text = f"bay may be {bay.beside(b) * s:.2f} m {SIDES[bay.other_side(b)]}, check it,"
+                notes.append(Note(text, *at, "bay", world(b)))
     if beside:
         issues.append(
             f"{len(beside)} of {len(bays)} bays have a line as heavy as their walls up to {DIMENSION_M:g} m outside, "
@@ -562,10 +570,7 @@ def _read_lines(
             inner = Rect(e.x0 + 3, e.y0 + 3, e.x1 - 3, e.y1 - 3, 8, 1.0)
             bays += [b for b in lines.around(inner, COVER) if b.ends == 8 and b.area < 1.1 * e.area][:1]
 
-    def world(r: Rect) -> Box:
-        return (r.x0 * s, -r.y1 * s, r.x1 * s, -r.y0 * s)
-
-    return _Found(tools, [world(b) for b in bays], world(room), s, issues, notes)
+    return _Found(tools, [world(b) for b in bays], world(room), s, issues, notes, angle)
 
 
 def _read_names(
@@ -579,32 +584,36 @@ def _read_names(
         return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
 
     gray = gray_of(img)
-    gray = _turned(gray, skew(faint_ink(gray)))
+    angle = skew(faint_ink(gray))
+    gray = _turned(gray, angle)
     found, left = find_tools(gray, equipment, s, page(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)))
     tools: list[_Tool] = []
-    notes: list[tuple[str, float, float]] = []
+    notes: list[Note] = []
     for p in found:
         q = p.rect
         x, y, ex, ey = (q.x0 + q.x1) / 2 * s, -(q.y0 + q.y1) / 2 * s, (q.x1 - q.x0) * s, (q.y1 - q.y0) * s
+        box = (q.x0 * s, -q.y1 * s, q.x1 * s, -q.y0 * s)
         if p.text is None:
             fits = " or ".join([p.etype, *p.others][:3])
-            notes.append((f"outline {ex:.2f} x {ey:.2f} m without a name, may be {fits}, left out,", x, y))
+            text = f"outline {ex:.2f} x {ey:.2f} m without a name, may be {fits}, left out,"
+            notes.append(Note(text, x, y, "outline", box))
             continue
         if not p.inside:
-            notes.append((f"{p.etype} named by the text {p.text!r} beside it, check it,", x, y))
+            notes.append(Note(f"{p.etype} named by the text {p.text!r} beside it, check it,", x, y))
         elif p.alike < SURE_NAME:
-            notes.append((f"text {p.text!r} read as {p.etype}, check it,", x, y))
+            notes.append(Note(f"text {p.text!r} read as {p.etype}, check it,", x, y))
         tools.append(_Tool(p.etype, x, y, ex, ey))
     if not tools:
         return None
     for b in left:
         x0, y0, x1, y1 = b.box
-        notes.append((f"no outline of its size found for the name {b.text!r}", (x0 + x1) / 2 * s, -(y0 + y1) / 2 * s))
+        text, box = f"no outline of its size found for the name {b.text!r}", (x0 * s, -y1 * s, x1 * s, -y0 * s)
+        notes.append(Note(text, (x0 + x1) / 2 * s, -(y0 + y1) / 2 * s, "name", box))
     room = (
         min(t.x - t.ex / 2 for t in tools), min(t.y - t.ey / 2 for t in tools),
         max(t.x + t.ex / 2 for t in tools), max(t.y + t.ey / 2 for t in tools),
     )  # fmt: skip
-    return _Found(tools, [], room, s, ["the tools' extent stands for the cleanroom"], notes)
+    return _Found(tools, [], room, s, ["the tools' extent stands for the cleanroom"], notes, angle)
 
 
 def read_scan(
@@ -675,7 +684,10 @@ def read_scan(
         scale=found.scale, issues=issues + found.issues, notes=found.notes,
     )  # fmt: skip
     if ocr is not None:
-        plan.issues += check_numbers(plan.layout.placements)
+        for line, ids in numbering(plan.layout.placements):
+            plan.issues.append(line)
+            flag(plan.marks, line, ids)
+    plan.image_px, plan.turned_deg = (gray.shape[1], gray.shape[0]), found.turned
     return plan
 
 

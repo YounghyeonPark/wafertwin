@@ -18,7 +18,8 @@ cleanroom from an image (``image`` extra: NumPy, OpenCV),
 :mod:`wafertwin.ingest.cad` from a DXF drawing and
 :mod:`wafertwin.ingest.ifc` from an IFC (BIM) model (``cad`` extra: ezdxf,
 ifcopenshell), :mod:`wafertwin.ingest.scan` from a scanned line drawing
-(tags by OCR, ``ocr`` extra).
+(tags by OCR, ``ocr`` extra). :mod:`wafertwin.ingest.overlay` draws what was
+read over the image, for checking by eye.
 """
 
 from __future__ import annotations

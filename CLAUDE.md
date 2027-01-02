@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 124 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 128 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1677,7 +1677,13 @@ for the rest.
    weight, only when walls >= 2 x tools; unnamed outlines only to `issues`. Public,
    never committed: A = NBS SP 400-53 fig. 1 (dev): 1 -> 27 of 31; B = NBSIR
    85-3149 fig. 1 (held out): in place 46 -> 33 of 50, right type 18 -> 30,
-   false 18 -> 10. Open: bays (NIST NanoFab layout: doors split and widen them,
+   false 18 -> 10. Findings drawn over the image done
+   2027-01-02 (Python, no schema change): `ingest/overlay.py` `draw_findings(image, plan,
+   issues=)`; `FloorPlan.marks` (`Mark` kind tool | bay | outline | name | place, box in
+   layout metres unrounded, id, issues), `image_px`, `turned_deg`; readers pass `Note`s
+   (kind + box, else the tool standing there) to `assemble`, `numbering` + `flag` for the
+   tags; docs picture `docs/guide/findings.png` from `_lab` of `tests/test_scan.py`. Right
+   of blue / orange: A 20/21, 5/6; B 21/22, 9/21. Open: bays (NIST NanoFab layout: doors split and widen them,
    open bays missed), room, tool numbers, names by arrows.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of

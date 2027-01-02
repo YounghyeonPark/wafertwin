@@ -354,6 +354,9 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `overlay.draw_findings` draws what `read_floorplan` or `read_scan` found
+  over the image, coloured by whether it needs a check, with the numbered issues;
+  `FloorPlan.marks` has the same as data (`Mark`: kind, box, id, issues)
 - ingest: `read_scan(method="names")` reads real plotted plans: tools in thin,
   broken lines, named by text without numbers; `method="auto"` turns to it when
   most tools have no tag

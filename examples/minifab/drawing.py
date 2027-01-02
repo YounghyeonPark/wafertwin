@@ -20,7 +20,8 @@ convention: tools as building element proxies typed by equipment type, bays
 and the cleanroom as spaces (see ``wafertwin.ingest.ifc``). Scan convention: black outlines, each tool's
 id written inside it, 40 px per metre (see ``wafertwin.ingest.scan``; OCR
 needs the ``ocr`` extra, without it types come from the footprints). Writes out-drawing/ (layout.json,
-tool_groups.json, kpis.json, scene.json for the viewer).
+tool_groups.json, kpis.json, scene.json for the viewer, and for an image
+findings.png: what was read, drawn over it, with the numbered issues).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from wafertwin.core import Scenario  # noqa: E402
 from wafertwin.ingest.cad import read_dxf, write_dxf  # noqa: E402
 from wafertwin.ingest.floorplan import Legend, check_plan, read_floorplan, render_floorplan, write_png  # noqa: E402
 from wafertwin.ingest.ifc import read_ifc, write_ifc  # noqa: E402
+from wafertwin.ingest.overlay import draw_findings  # noqa: E402
 from wafertwin.ingest.scan import read_scan, render_scan  # noqa: E402
 from wafertwin.viewer import WebViewer  # noqa: E402
 
@@ -72,8 +74,12 @@ def main(
         plan = read_ifc(drawing, equipment=fab.equipment, site_id=fab.site.id)
     else:
         plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
-    for issue in plan.issues + check_plan(plan, routes=fab.routes):
-        print("drawing issue:", issue)
+    issues = plan.issues + [i for i in check_plan(plan, routes=fab.routes) if i not in plan.issues]
+    for n, issue in enumerate(issues, start=1):
+        print(f"drawing issue {n}:", issue)
+    out.mkdir(parents=True, exist_ok=True)
+    if plan.image_px:
+        write_png(draw_findings(drawing, plan, issues=issues), out / "findings.png")
     planned = {g.id: g.count for g in capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)}
     print(
         f"cleanroom {plan.site.cleanroom_width_m:g} x {plan.site.cleanroom_length_m:g} m, {len(plan.layout.bays)} bays"
@@ -90,7 +96,6 @@ def main(
     kpis = analytics.compute(events, {p.tool_id: p.tool_group for p in plan.layout.placements})
     print(f"lots shipped {kpis.lots_shipped}, mean cycle time {kpis.mean_cycle_time_h:.2f} h")
 
-    out.mkdir(parents=True, exist_ok=True)
     (out / "layout.json").write_text(plan.layout.model_dump_json(indent=2))
     (out / "tool_groups.json").write_text(json.dumps([g.model_dump() for g in plan.tool_groups], indent=2))
     (out / "kpis.json").write_text(kpis.model_dump_json(indent=2))

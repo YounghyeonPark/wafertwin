@@ -11,6 +11,7 @@ cv2 = pytest.importorskip("cv2")
 from wafertwin import capacity, ingest, layout  # noqa: E402
 from wafertwin.core import Placement  # noqa: E402
 from wafertwin.ingest.floorplan import check_numbers, check_plan  # noqa: E402
+from wafertwin.ingest.overlay import CHECK, LEFT_OUT, READ, draw_findings  # noqa: E402
 from wafertwin.ingest.scan import Clutter, parse_tag, read_scan, render_scan  # noqa: E402
 
 FABSPEC = Path(__file__).parent.parent / "examples" / "minifab" / "fabspec.json"
@@ -323,3 +324,80 @@ def test_the_names_need_a_scale_and_a_page_reader():
         read_scan(img, equipment, metres_per_px=0.02, ocr=None, method="names")
     with pytest.raises(ValueError, match="no outline with the name"):
         read_scan(img, equipment, metres_per_px=0.02, ocr=_Page([]), method="names")
+
+
+def _near(picture, colour, x, y, reach=4):
+    """Whether the picture has the colour around a pixel."""
+    x, y = int(round(x)), int(round(y))
+    part = picture[max(y - reach, 0) : y + reach + 1, max(x - reach, 0) : x + reach + 1].astype(int)
+    return bool((np.abs(part - np.array(colour)).sum(axis=2) < 40).any())
+
+
+def test_findings_are_drawn_where_they_stand_in_a_turned_scan(plant):
+    fab, _, line, img = plant
+    scan = scanned(img, angle=2.0)
+    plan = read_scan(scan, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+    assert plan.turned_deg == pytest.approx(-2.0, abs=0.1)
+    picture = draw_findings(scan, plan)
+    zoom = picture.shape[1] / scan.shape[1]
+    # where the tools of the layout stand in the scan: as rendered, with the margin, turned
+    h, w = scan.shape[:2]
+    turn = cv2.getRotationMatrix2D((w / 2, h / 2), 2.0, 1.0)
+    left = min(b.x_m for b in line.bays) - 5.0
+    front = min(b.y_m for b in line.bays) - 5.0
+    oy = 30 + (front + fab.site.cleanroom_length_m) * 40
+    assert len(line.placements) == 14
+    for p in line.placements:
+        fw, fd = fab.equipment[p.tool_group].footprint_m
+        ex, ey = (fd, fw) if p.rotation_deg % 180 == 90 else (fw, fd)
+        # a third along each side: the middle may carry a label
+        for u, v in ((-1 / 6, -1 / 2), (1 / 6, 1 / 2), (-1 / 2, 1 / 6), (1 / 2, -1 / 6)):
+            at = (150 + 30 + (p.x_m + u * ex - left) * 40, 150 + oy - (p.y_m + v * ey) * 40, 1.0)
+            x, y = turn @ at * zoom
+            colour = CHECK if p.tool_group in ("ETCH", "CVD") else READ  # one footprint: in doubt without tags
+            assert _near(picture, colour, x, y), (p.tool_id, u, v)
+
+
+def test_each_issue_with_a_place_has_a_mark():
+    img, equipment, words = _lab()
+    words = [*words, type(words[0])("FURNACE (2 TUBES)", 0.95, 700, 520, 900, 540, True)]
+    plan = read_scan(img, equipment, metres_per_px=0.02, ocr=_Page(words), method="names")
+    assert sorted(m.id for m in plan.marks if m.kind == "tool") == sorted(p.tool_id for p in plan.layout.placements)
+    at = {m.id: m for m in plan.marks if m.kind == "tool"}
+    for p in plan.layout.placements:
+        x0, y0, x1, y1 = at[p.tool_id].box
+        assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((p.x_m, p.y_m), abs=0.03)
+    placed = [i for i in plan.issues if " at x " in i]
+    assert len(placed) == 3
+    assert sorted(t for m in plan.marks for t in m.issues) == sorted(placed)
+    assert [t for t in at["PUMP-01"].issues] == [i for i in plan.issues if "beside it" in i]
+    assert not at["F3-01"].issues
+    left = {m.kind: m for m in plan.marks if m.kind != "tool"}
+    assert set(left) == {"outline", "name"}
+
+    picture = draw_findings(img, plan)
+    zoom = picture.shape[1] / img.shape[1]
+    assert _near(picture, READ, 200 * zoom, 120 * zoom)  # the furnace's lower side
+    assert _near(picture, CHECK, 640 * zoom, 500 * zoom)  # the pump named from beside it
+    assert _near(picture, LEFT_OUT, 840 * zoom, 400 * zoom, 20)  # dashed
+    assert _near(picture, LEFT_OUT, 800 * zoom, 540 * zoom)  # the name's underline
+    more = draw_findings(img, plan, issues=plan.issues + check_plan(plan, tool_ids=["F3-01"]))
+    assert more.shape[0] > picture.shape[0]
+
+
+def test_numbers_that_do_not_run_through_mark_the_tools(plant):
+    fab, _, _, img = plant
+    read = iter(range(1, 100))
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=lambda crop: (f"LITHO-{2 * next(read):02}", 0.95))
+    line = next(i for i in plan.issues if "LITHO tools but no" in i)
+    marked = {m.id for m in plan.marks if line in m.issues}
+    assert marked == {f"LITHO-{n}" for n in (16, 18, 20, 22, 24, 26, 28)}
+
+
+def test_findings_need_the_image_that_was_read(plant):
+    fab, _, _, img = plant
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None)
+    with pytest.raises(ValueError, match="pixels, not"):
+        draw_findings(img[:-10], plan)
+    with pytest.raises(ValueError, match="not read from an image"):
+        draw_findings(img, replace(plan, image_px=None))
