@@ -354,6 +354,9 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `corrections.apply_corrections` makes a plan read from an image again with
+  the corrections of a JSON file (tools confirmed, removed, added, retyped; bays;
+  the cleanroom); the picture of `draw_findings` has the ids and a pixel grid for it
 - ingest: `overlay.draw_findings` draws what `read_floorplan` or `read_scan` found
   over the image, coloured by whether it needs a check, with the numbered issues;
   `FloorPlan.marks` has the same as data (`Mark`: kind, box, id, issues)

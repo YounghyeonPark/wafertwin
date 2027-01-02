@@ -16,6 +16,7 @@ python examples/minifab/drawing.py
 - Hatching, dimension lines, axes, columns, doors and a sheet frame do not disturb the scan reader: all 14 tools of the mini fab were found and named, where reading closed outlines alone found none.
 - Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported.
 - Real plans with names instead of tags: 27 of 31 tools of one laboratory in place (was 1), 33 of 50 of another, kept aside for the test, with 10 false ones. Check the result by hand; the results above are from synthetic drawings.
+- What you correct goes into a JSON file (`apply_corrections`), with the bays the reader cannot find. 39 entries made the plan of 50 tools right, 11 that of 31.
 - `check_plan` compares the tools read with the fab spec: numbers left out, tool counts, types the routes need.
 
 ## Floor-plan images
@@ -290,6 +291,8 @@ write_png(draw_findings("plan.png", plan), "findings.png")
 - **Magenta**: what is not in the plan: outlines without a name (dashed), names without an
   outline (underlined), other places (a cross).
 - **Grey**, dashed: bays; orange when their size is in doubt.
+- Each mark has an id (`PUMP-01`, `o1`), and the pale grid counts the image's pixels: both are
+  for [corrections](#correcting-the-reading).
 - The numbers in brackets are those of the list below, which is `plan.issues` counted from 1.
   Pass `issues=plan.issues + check_plan(plan, ...)` to list those of the next section too.
 
@@ -307,6 +310,60 @@ How far the colours can be trusted, on the two real plans of
 
 So most of the work is at the orange and magenta marks, but a tool can be missing without
 any: compare the counts with your list (`check_plan`).
+
+## Correcting the reading
+
+Write what is wrong into a JSON file and apply it to the plan as read:
+
+```python
+from wafertwin.ingest.corrections import apply_corrections
+
+plan = apply_corrections(read_scan("plan.png", equipment, metres_per_px=0.02), "corrections.json")
+```
+
+```json
+{
+  "reading": "e295b5a7",
+  "ok": ["PUMP-01"],
+  "remove": ["n1"],
+  "tools": [
+    {"of": "o1", "type": "PUMP"},
+    {"of": "F2-01", "type": "F3", "id": "F3-07"},
+    {"type": "ALIGN", "at_px": [700, 200], "turned": true}
+  ],
+  "bays": [
+    {"id": "HOT", "around": ["F3-01", "F2-01", "B2-01"]},
+    {"id": "LITHO", "box_px": [450, 50, 900, 560]}
+  ],
+  "room_px": [30, 30, 970, 570]
+}
+```
+
+- `reading`: the code at the bottom of the picture (optional, but use it). When the reader finds something
+  else, after an update or on a better scan, the old file is refused instead of changing the wrong tools.
+- `ok`: looked at and right; the issues go. `remove`: tools, bays and marks to drop.
+- `tools`: `of` an outline makes it a tool, `of` a tool changes it. Otherwise give its outline
+  (`box_px`) or its centre (`at_px`, footprint from the catalogue, `turned` by 90°).
+- `bays`: a box, or the one `around` some tools. This is how a real plan gets its bays.
+  `of` a bay changes that one.
+- `*` stands for any characters. In `remove`, `"o*"` leaves the outlines other entries use.
+- Boxes are two opposite corners in the image as it is, also when it is turned.
+
+Ids are always those of the plan as read, so keep the first picture and add entries one after
+the other. Tools keep their ids; new ones and those of a new type get the next free number.
+An id that is not there, an unknown type or a misspelt key is an error. Draw the
+corrected plan with `draw_findings` to check it. DXF and IFC files are corrected in the CAD program.
+
+On the two real plans, entries until every tool was in place with its type (made by a
+script from the tools measured by hand, so without a person's mistakes):
+
+| Drawing | As read | `ok` | `remove` | Type given | Box given | Corrected |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 25 of 31 | 5 | 0 | 3 | 3 | 31 of 31 |
+| B | 30 of 50 | 9 | 10 | 12 | 8 | 50 of 50 |
+
+To these come one or two patterns (`"o*"`, `"n*"`) for the marks left over. With five bays and the
+room added by hand, plan B ran in the simulator.
 
 ## Checking the tools against the spec
 

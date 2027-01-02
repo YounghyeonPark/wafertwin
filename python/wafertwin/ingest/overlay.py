@@ -9,7 +9,8 @@
   for (underlined), and other places an issue is about (a cross);
 - grey, dashed: bays (orange when they have an issue).
 
-The numbers in brackets are those of the list under the drawing: the plan's
+Each mark has its id, for a file of corrections (:mod:`.corrections`), and the
+pale grid counts the image's pixels for it. The numbers in brackets are those of the list under the drawing: the plan's
 issues in their order, from 1. A scan the reader had to turn stays as it is;
 the marks are turned instead.
 
@@ -24,6 +25,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .corrections import reading_id
 from .floorplan import FloorPlan, Mark, Rgb, _deps, _load
 
 if TYPE_CHECKING:
@@ -34,15 +36,16 @@ CHECK: Rgb = (215, 95, 0)
 LEFT_OUT: Rgb = (185, 0, 140)
 BAY: Rgb = (110, 110, 110)
 TEXT: Rgb = (30, 30, 30)
+GRID: Rgb = (222, 228, 222)
 
 #: Width the sizes of text and lines are given for, pixels.
 WIDTH = 2400
 
 
 def _colour(m: Mark) -> Rgb:
-    if m.kind in ("tool", "bay") and m.id is not None:
+    if m.kind in ("tool", "bay"):
         return CHECK if m.issues else READ if m.kind == "tool" else BAY
-    return CHECK if m.kind == "bay" else LEFT_OUT
+    return LEFT_OUT
 
 
 def draw_findings(
@@ -91,6 +94,16 @@ def draw_findings(
             p, q = a + (b - a) * k / n, a + (b - a) * ((k + 0.55) / n if dash else 1.0)
             cv2.line(out, tuple(np.rint(p).astype(int).tolist()), tuple(np.rint(q).astype(int).tolist()), colour, t,
                      cv2.LINE_AA)  # fmt: skip
+
+    # The grid: pixels of the image, as corrections give them.
+    step = next(k for k in (10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if k * zoom >= 90 * unit or k == 5000)
+    for across in (True, False):
+        for v in range(step, w if across else h, step):
+            at = round((v + 0.5) * zoom)
+            part = out[:, at : at + stroke] if across else out[at : at + stroke]
+            part[:] = np.minimum(part, GRID)
+            spot = (at + 3 * stroke, round(12 * unit)) if across else (2 * stroke, at - 2 * stroke)
+            cv2.putText(out, str(v), spot, font, 0.8 * size, BAY, stroke, cv2.LINE_AA)
 
     marks = sorted(plan.marks, key=lambda m: ("bay", "outline", "place", "name", "tool").index(m.kind))
     boxes = [(m, corners(m)) for m in marks]
@@ -150,6 +163,7 @@ def draw_findings(
         (CHECK, f"tools to check: {kinds['tool', CHECK]}"),
         (LEFT_OUT, f"places not in the plan: {left}"),
         (BAY, f"bays: {len(plan.layout.bays)}"),
+        (BAY, "corrected" if plan.reading and plan.reading.corrected else f"reading: {reading_id(plan)}"),
     ]
     size, edge = 0.5 * unit, round(24 * unit)
     (char, _), _ = cv2.getTextSize("n" * 100, font, size, stroke)

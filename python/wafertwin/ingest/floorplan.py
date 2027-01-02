@@ -72,7 +72,8 @@ class Mark:
     #: ``name`` no outline was found for, or another ``place`` an issue is about.
     kind: Literal["tool", "bay", "outline", "name", "place"]
     box: Box
-    #: The tool's or bay's id in the layout, if it is in it.
+    #: The tool's or bay's id in the layout; what is not in it has one too
+    #: (``o1`` an outline, ``n1`` a name, ``b1`` a bay's other size, ``p1`` a place).
     id: str | None = None
     #: The lines of :attr:`FloorPlan.issues` about it.
     issues: list[str] = field(default_factory=list)
@@ -87,6 +88,29 @@ class Note(NamedTuple):
     y: float
     kind: Literal["bay", "outline", "name", "place"] = "place"
     box: Box | None = None
+    #: Id of the mark it belongs to (None: a new one).
+    id: str | None = None
+
+
+@dataclass
+class Reading:
+    """What :func:`assemble` made a plan from, to make it again with corrections.
+    World metres, y up."""
+
+    tools: list[_Tool]
+    #: Ids that come from a tag.
+    tagged: set[str]
+    bays: list[tuple[str, Box]]
+    room: Box
+    notes: list[Note]
+    issues: list[str]
+    equipment: dict[str, EquipmentType] | None
+    site_id: str
+    snap_m: float
+    scale: float
+    numbered: bool
+    #: Corrections are in it.
+    corrected: bool = False
 
 
 @dataclass
@@ -108,6 +132,8 @@ class FloorPlan:
     image_px: tuple[int, int] | None = None
     #: How far the image was turned about its middle to be straight, degrees anticlockwise.
     turned_deg: float = 0.0
+    #: For :func:`wafertwin.ingest.corrections.apply_corrections`.
+    reading: Reading | None = field(default=None, repr=False, compare=False)
 
 
 def _deps() -> tuple[Any, Any]:
@@ -268,10 +294,22 @@ def assemble(
     scale: float,
     issues: list[str],
     notes: Sequence[Note] = (),
+    numbered: bool = False,
+    bay_names: Sequence[str] | None = None,
+    checked: Iterable[str] = (),
+    known: Iterable[str] = (),
 ) -> FloorPlan:
     """Tools and bays found in a drawing (world metres, y up, the bays' front
-    the lowest y) as a :class:`FloorPlan` in bay-grid coordinates."""
+    the lowest y) as a :class:`FloorPlan` in bay-grid coordinates. ``numbered``
+    checks the tools' numbers. A corrected plan gives ``bay_names``, the ids of
+    tools whose size was ``checked``, and of those whose number is ``known``."""
+    given = list(issues)
+    tagged = {t.tool_id for t in tools if t.tool_id}
+    if bay_names is not None:
+        pairs = sorted(zip(bay_boxes, bay_names, strict=True))
+        bay_boxes, bay_names = [b for b, _ in pairs], [n for _, n in pairs]
     bay_boxes = sorted(bay_boxes)
+    checked, known = set(checked), set(known)
     if not bay_boxes:
         issues.append("no bays found")
     ox = min((b[0] for b in bay_boxes), default=room[0])
@@ -296,12 +334,19 @@ def assemble(
     marks: list[Mark] = []
     bay_marks = [mark("bay", b) for b in bay_boxes]
     tool_marks = {id(t): mark("tool", _outline(t)) for t in tools}
-    for text, x, y, kind, box in notes:
+    by_id: dict[str, Mark] = {}
+    about_notes: list[Mark] = []
+    for text, x, y, kind, box, name in notes:
         here = [t for t in tools if _gap((x, y), _outline(t)) == 0] if box is None else []
-        if here:
+        if name in by_id:
+            about = by_id[name]
+        elif here:
             about = tool_marks[id(min(here, key=lambda t: math.hypot(t.x - x, t.y - y)))]
         else:
-            about = mark(kind, box or (x, y, x, y))
+            n = 1 + max((int(k[1:]) for k in by_id if k[0] == kind[0]), default=0)
+            about = mark(kind, box or (x, y, x, y), name if name and name[1:].isdigit() else f"{kind[0]}{n}")
+            by_id[about.id] = about  # type: ignore[index]
+        about_notes.append(about)
         issue(f"{text} at x {xm(x):g} m, y {ym(y):g} m", about)
 
     def bay_of(t: _Tool) -> int | None:
@@ -317,10 +362,11 @@ def assemble(
     bay_ids = []
     for j, (x0, *_) in enumerate(bay_boxes):
         held = types_in.get(j, set())
-        bay_ids.append(f"bay-{next(iter(held))}" if len(held) == 1 else f"bay-{j + 1}")
+        own = f"bay-{next(iter(held))}" if len(held) == 1 else f"bay-{j + 1}"
+        bay_ids.append(own if bay_names is None else bay_names[j])
         if not held:
             issue(f"{bay_ids[-1]} at x {xm(x0):g} m holds no tools", bay_marks[j])
-    if len(set(bay_ids)) < len(bay_ids):  # one type in several bays: number them all
+    if bay_names is None and len(set(bay_ids)) < len(bay_ids):  # one type in several bays: number them all
         bay_ids = [f"bay-{j + 1}" for j in range(len(bay_boxes))]
     for found, name in zip(bay_marks, bay_ids, strict=True):
         found.id = name
@@ -357,7 +403,7 @@ def assemble(
                     fw, fd = fp
                     along_y = abs(ex - fd) + abs(ey - fw) < abs(ex - fw) + abs(ey - fd)
                     want = (fd, fw) if along_y else (fw, fd)
-                    if (
+                    if tool_id not in checked and (
                         abs(ex - want[0]) > FOOTPRINT_TOLERANCE * want[0]
                         or abs(ey - want[1]) > FOOTPRINT_TOLERANCE * want[1]
                     ):
@@ -401,9 +447,19 @@ def assemble(
         aisle_width_m=_snap(median(gaps), snap_m) if gaps and median(gaps) > 0 else 3.0,
     )
     layout = Layout(id=f"layout-{site_id}", site_id=site_id, bays=bays, placements=placements, issues=[])
+    if numbered:
+        for text, ids in numbering(placements):
+            if not known.issuperset(ids):
+                issues.append(text)
+                flag(marks, text, ids)
+    reading = Reading(
+        tools, tagged, list(zip(bay_ids, bay_boxes, strict=True)), room,
+        [n._replace(id=m.id) for n, m in zip(notes, about_notes, strict=True)], given,
+        equipment, site_id, snap_m, scale, numbered,
+    )  # fmt: skip
     return FloorPlan(
         site=site, tool_groups=groups, layout=layout, metres_per_unit=scale, issues=issues, origin_m=(ox, front),
-        marks=marks,
+        marks=marks, reading=reading,
     )  # fmt: skip
 
 

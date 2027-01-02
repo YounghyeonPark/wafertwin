@@ -10,6 +10,7 @@ cv2 = pytest.importorskip("cv2")
 
 from wafertwin import capacity, ingest, layout  # noqa: E402
 from wafertwin.core import Placement  # noqa: E402
+from wafertwin.ingest.corrections import apply_corrections, reading_id  # noqa: E402
 from wafertwin.ingest.floorplan import check_numbers, check_plan  # noqa: E402
 from wafertwin.ingest.overlay import CHECK, LEFT_OUT, READ, draw_findings  # noqa: E402
 from wafertwin.ingest.scan import Clutter, parse_tag, read_scan, render_scan  # noqa: E402
@@ -401,3 +402,124 @@ def test_findings_need_the_image_that_was_read(plant):
         draw_findings(img[:-10], plan)
     with pytest.raises(ValueError, match="not read from an image"):
         draw_findings(img, replace(plan, image_px=None))
+
+
+def _lab_read():
+    img, equipment, words = _lab()
+    words = [*words, type(words[0])("FURNACE (2 TUBES)", 0.95, 700, 520, 900, 540, True)]
+    return img, equipment, read_scan(img, equipment, metres_per_px=0.02, ocr=_Page(words), method="names")
+
+
+def test_corrections_make_the_plan_again(tmp_path):
+    import json
+
+    img, equipment, plan = _lab_read()
+    before = repr(plan)
+    file = tmp_path / "corrections.json"
+    file.write_text(
+        json.dumps(
+            {
+                "reading": reading_id(plan),
+                "ok": ["PUMP-*"],
+                "remove": ["B1-01", "n*"],
+                "tools": [
+                    {"of": "o1", "type": "PUMP"},
+                    {"of": "F2-01", "type": "F3", "id": "F3-07"},
+                    {"type": "ALIGN", "at_px": [700, 200], "turned": True},
+                ],
+                "bays": [
+                    {"id": "HOT", "around": ["F3-01", "F2-01", "B2-01"]},
+                    {"around": ["ALIGN-01"]},
+                    {"box_px": [890, 520, 590, 290]},
+                ],
+                "room_px": [30, 30, 970, 570],
+            }
+        )
+    )
+    out = apply_corrections(plan, file)
+    assert repr(plan) == before
+    ids = {p.tool_id: p for p in out.layout.placements}
+    # what was read keeps its id; the new type's number is the next free one
+    assert set(ids) == {"F3-01", "F3-07", "ALIGN-01", "ALIGN-02", "B2-01", "PUMP-01", "PUMP-02"}
+    assert [b.id for b in out.layout.bays] == ["HOT", "bay-1", "bay-2"]
+    assert ids["F3-07"].bay == "HOT" and ids["ALIGN-01"].bay == "bay-1"
+    assert ids["PUMP-01"].bay == ids["PUMP-02"].bay == "bay-2"
+    hot, pumps = out.layout.bays[0], out.layout.bays[2]
+    assert (hot.x_m, hot.width_m, hot.length_m) == pytest.approx((0, 6.0, 8.8), abs=0.06)
+    assert (pumps.width_m, pumps.length_m) == pytest.approx((6.0, 4.6), abs=0.03)
+    ox, oy = out.origin_m
+    assert (ids["ALIGN-02"].x_m + ox, -ids["ALIGN-02"].y_m - oy) == pytest.approx((14.0, 4.0), abs=0.05)
+    assert ids["ALIGN-02"].rotation_deg in (90.0, 270.0)
+    assert (out.site.cleanroom_width_m, out.site.cleanroom_length_m) == pytest.approx((18.8, 10.8))
+    assert [i.partition(" at ")[0] for i in out.issues[:1]] == ["ALIGN-02"] and "in no bay" in out.issues[0]
+    assert len(out.issues) == 2 and out.issues[1].startswith("ALIGN stands in bay-1, bay-ALIGN")
+
+    picture = draw_findings(img, out)
+    zoom = picture.shape[1] / img.shape[1]
+    assert _near(picture, READ, 840 * zoom, 400 * zoom)  # the outline is a tool now
+    with pytest.raises(ValueError, match="corrected already"):
+        apply_corrections(out, file)
+
+
+def test_a_corrected_drawing_runs():
+    from wafertwin import amhs, sim
+    from wafertwin.core import ProductSpec, Route, Scenario, Step
+
+    _, equipment, plan = _lab_read()
+    bays = [{"id": "HOT", "around": ["F*", "B2-01"]}, {"id": "LITHO", "around": ["ALIGN-01", "B1-01", "PUMP-01"]}]
+    out = apply_corrections(plan, {"remove": ["o1", "n1"], "ok": ["PUMP-01"], "bays": bays})
+    assert not [i for i in out.issues if "cleanroom" not in i]
+    steps = [Step(id=f"S{i}", name=t, tool_group=t, process_time_min=30) for i, t in enumerate(("F3", "ALIGN", "F2"))]
+    route = Route(id="R", steps=steps)
+    product = ProductSpec(id="P", name="P", route_id="R", wafer_starts_per_month=3000)
+    events = sim.run(
+        [product], {"R": route}, out.tool_groups, out.layout,
+        Scenario(id="s", horizon_h=48), amhs.build_loop(out.layout), equipment,
+    )  # fmt: skip
+    assert sum(e.kind == "lot_ship" for e in events) > 3
+
+
+def test_corrections_in_a_turned_scan_are_in_its_own_pixels(plant):
+    fab, _, line, img = plant
+    scan = scanned(img, angle=2.0)
+    plan = read_scan(scan, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+    bay, old = plan.layout.bays[0], plan.origin_m
+    h, w = scan.shape[:2]
+    turn = cv2.getRotationMatrix2D((w / 2, h / 2), 2.0, 1.0)  # as the scan was made
+    x0, y0 = old[0] * 40, -old[1] * 40  # the first bay's front left corner, straight
+    corners = [(turn @ (x, y, 1.0)).tolist() for x, y in ((x0, y0), (x0 + bay.width_m * 40, y0 - bay.length_m * 40))]
+    same = apply_corrections(plan, {"bays": [{"of": bay.id, "box_px": corners[0] + corners[1]}]})
+    got = same.layout.bays[0]
+    assert got.id == bay.id and len(same.layout.bays) == len(plan.layout.bays)
+    assert (got.width_m, got.length_m) == pytest.approx((bay.width_m, bay.length_m), abs=0.1)
+    assert same.origin_m == pytest.approx(old, abs=0.1)
+    # nothing to correct: the same plan
+    same = apply_corrections(plan, {})
+    assert (same.layout, same.tool_groups, same.site, same.issues) == (
+        plan.layout, plan.tool_groups, plan.site, plan.issues,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "wrong, says",
+    [
+        ({"ok": ["F9-01"]}, "nothing in the drawing as read matches 'F9-01'"),
+        ({"remove": ["x*"]}, "matches 'x\\*'"),
+        ({"tools": [{"of": "o7", "type": "PUMP"}]}, "has no 'o7'"),
+        ({"tools": [{"of": "o1"}]}, "needs a type"),
+        ({"tools": [{"of": "o1", "type": "PUMPS"}]}, "not in the equipment catalogue"),
+        ({"tools": [{"of": "n1", "type": "F2"}]}, "needs a box_px or an at_px"),
+        ({"tools": [{"type": "F2", "at_px": [1200, 10]}]}, "outside the image"),
+        ({"tools": [{"type": "F2", "box_px": [20, 10, 20, 90]}]}, "is empty"),
+        ({"remove": ["o1"], "tools": [{"of": "o1", "type": "PUMP"}]}, "both removed and changed"),
+        ({"ok": ["F3-01"], "remove": ["F3-01"]}, "both ok and removed"),
+        ({"bays": [{"id": "A"}]}, "a bay needs"),
+        ({"bays": [{"id": "A", "around": ["F*"]}, {"id": "A", "around": ["B*"]}]}, "two bays 'A'"),
+        ({"reading": "00000000"}, "written for reading 00000000"),
+        ({"delete": ["o1"]}, "delete"),
+    ],
+)
+def test_wrong_corrections_are_refused(wrong, says):
+    plan = _lab_read()[2]
+    with pytest.raises(ValueError, match=says):
+        apply_corrections(plan, wrong)

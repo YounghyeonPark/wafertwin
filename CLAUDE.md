@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 128 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 145 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1683,7 +1683,13 @@ for the rest.
    layout metres unrounded, id, issues), `image_px`, `turned_deg`; readers pass `Note`s
    (kind + box, else the tool standing there) to `assemble`, `numbering` + `flag` for the
    tags; docs picture `docs/guide/findings.png` from `_lab` of `tests/test_scan.py`. Right
-   of blue / orange: A 20/21, 5/6; B 21/22, 9/21. Open: bays (NIST NanoFab layout: doors split and widen them,
+   of blue / orange: A 20/21, 5/6; B 21/22, 9/21. Corrections done 2027-01-03 (Python,
+   no schema change): `ingest/corrections.py` `apply_corrections(plan, json)` (`Corrections`
+   reading / ok / remove / tools / bays / room_px, pixels of the image as given) on
+   `FloorPlan.reading` (`Reading` = the inputs of `assemble`; refused when `corrected`);
+   ids as read stay (marks o / n / b / p + number, `Note.id`), `reading_id` = crc32 of the
+   marks; `assemble(numbered=, bay_names=, checked=, known=)`; image plans only. To all tools
+   right: A 11, B 39 entries. Open: bays (NIST NanoFab layout: doors split and widen them,
    open bays missed), room, tool numbers, names by arrows.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of

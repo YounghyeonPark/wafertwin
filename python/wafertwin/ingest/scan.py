@@ -37,7 +37,7 @@ from wafertwin.core import EquipmentType, Layout, SiteSpec, ToolGroup
 
 from ._lines import COVER, THINNER, WALL_COVER, Lines, Rect, skew, tag_crops
 from ._plotted import Word, faint_ink, find_tools
-from .floorplan import FOOTPRINT_TOLERANCE, Box, FloorPlan, Note, _deps, _load, _Tool, assemble, flag, numbering
+from .floorplan import FOOTPRINT_TOLERANCE, Box, FloorPlan, Note, _deps, _load, _Tool, assemble
 
 if TYPE_CHECKING:
     import numpy as np
@@ -681,12 +681,8 @@ def read_scan(
         raise ValueError("no closed outlines found")
     plan = assemble(
         found.tools, found.bays, found.room, equipment=equipment, site_id=site_id, snap_m=snap_m,
-        scale=found.scale, issues=issues + found.issues, notes=found.notes,
+        scale=found.scale, issues=issues + found.issues, notes=found.notes, numbered=ocr is not None,
     )  # fmt: skip
-    if ocr is not None:
-        for line, ids in numbering(plan.layout.placements):
-            plan.issues.append(line)
-            flag(plan.marks, line, ids)
     plan.image_px, plan.turned_deg = (gray.shape[1], gray.shape[0]), found.turned
     return plan
 
