@@ -4,10 +4,12 @@
 
 use std::path::Path;
 
+use wafertwin_analytics::PmOverlap;
+
 use super::cases::{EquipmentCase, Verdict, check_cases, with_case};
 use super::downtime::{Lever, mean_ci, with_base};
 use super::keep_up::{RateRun, RateTrial, rate_jobs};
-use super::{BoxError, Options, clear_of, setup};
+use super::{BoxError, Options, Setup, clear_of, setup, setup_pm_overlaps};
 
 /// What [`load_curve`] runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +128,107 @@ impl LoadCurves {
     }
 }
 
+/// A line's name, its case and its setup.
+type Line = (String, Option<String>, Setup);
+
+/// The line as given and the others, then the same in each case. All are set up
+/// before the first simulation, so a bad lever shows at once.
+fn setups(spec: &Path, opts: &Options, curve: &LoadCurve) -> Result<Vec<Line>, BoxError> {
+    let mut names = vec![AS_GIVEN];
+    for (name, levers) in &curve.lines {
+        if name.is_empty() || names.contains(&name.as_str()) {
+            return Err(format!("load-curve: line name {name:?} is empty or taken").into());
+        }
+        if levers.is_empty() {
+            return Err(format!("load-curve: line {name:?} pulls no lever").into());
+        }
+        names.push(name);
+    }
+    let mut setups = Vec::with_capacity(names.len() * (1 + curve.cases.len()));
+    for case in std::iter::once(None).chain(curve.cases.iter().map(Some)) {
+        for (name, levers) in names.iter().zip(std::iter::once(&[][..]).chain(curve.lines.iter().map(|(_, l)| &l[..])))
+        {
+            let mut s = setup(spec, opts)?;
+            if let Some(c) = case {
+                s.fab.equipment = with_case(&s.fab.equipment, c)?;
+            }
+            with_base(&mut s, &curve.base)?;
+            with_base(&mut s, levers)?;
+            setups.push(((*name).to_string(), case.map(|c| c.0.clone()), s));
+        }
+    }
+    Ok(setups)
+}
+
+/// The groups of one line of a [`LoadCurve`] whose tools do their PMs at the same
+/// time, from [`curve_pm_overlaps`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LineOverlaps {
+    /// The line's name (the first: [`AS_GIVEN`]).
+    pub name: String,
+    /// The case it ran in (`None`: the equipment as given).
+    pub case: Option<String>,
+    /// As [`line_pm_overlaps`](super::line_pm_overlaps) gives them.
+    pub overlaps: Vec<PmOverlap>,
+    /// Groups among `overlaps` that are not in the line it is compared with (the
+    /// line as given in the same case; for that one, the line as given without a
+    /// case). Only groups whose tools or equipment differ between the two: others
+    /// near the limit come and go by chance.
+    pub only_here: Vec<String>,
+    /// The other way round: groups the line it is compared with has.
+    pub only_there: Vec<String>,
+}
+
+/// The groups whose tools do their PMs at the same time in every line of `curve`
+/// and every case, from one simulation each at `opts.seed` and the release plan of
+/// `opts` (none where no tool has a PM). A difference between two lines may be one
+/// of how their PMs fall, gone once those are spread ([`Options::pm_stagger`]).
+///
+/// # Errors
+///
+/// As [`load_curve`] for the lines, or a failed simulation.
+pub fn curve_pm_overlaps(spec: &Path, opts: &Options, curve: &LoadCurve) -> Result<Vec<LineOverlaps>, BoxError> {
+    let lines = setups(spec, opts, curve)?;
+    let mut found = Vec::with_capacity(lines.len());
+    for chunk in lines.chunks(super::threads()) {
+        let done: Vec<Result<Vec<PmOverlap>, BoxError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk.iter().map(|(_, _, s)| scope.spawn(|| setup_pm_overlaps(s))).collect();
+            handles.into_iter().map(|h| h.join().expect("simulation thread panicked")).collect()
+        });
+        for f in done {
+            found.push(f?);
+        }
+    }
+    let n_lines = 1 + curve.lines.len();
+    let has = |k: usize, group: &str| found[k].iter().any(|o| o.key == group);
+    let differs = |a: &Setup, b: &Setup, group: &str| {
+        let of = |s: &Setup| {
+            let g = s.groups.iter().find(|g| g.id == group)?;
+            Some((g.count, s.fab.equipment.get(&g.equipment_type).cloned()))
+        };
+        of(a) != of(b)
+    };
+    let only = |k: usize, other: usize| -> Vec<String> {
+        let keys = found[k].iter().map(|o| &o.key);
+        keys.filter(|g| !has(other, g) && differs(&lines[k].2, &lines[other].2, g)).cloned().collect()
+    };
+    Ok(lines
+        .iter()
+        .enumerate()
+        .map(|(k, (name, case, _))| {
+            let other = if k % n_lines == 0 { 0 } else { k - k % n_lines };
+            LineOverlaps {
+                name: name.clone(),
+                case: case.clone(),
+                overlaps: found[k].clone(),
+                only_here: only(k, other),
+                only_there: only(other, k),
+            }
+        })
+        .collect())
+}
+
 /// Runs the line as given and each of `curve.lines` at every factor on the
 /// same seeds (capacity plan and layout as the spec gives them, simulation
 /// only), then again in each of `curve.cases`. `progress` sees each line as
@@ -151,30 +254,8 @@ pub fn load_curve(
         return Err("load-curve: slack must be in [0, 1)".into());
     }
     check_cases(&curve.cases, curve.seeds)?;
-    let mut names = vec![AS_GIVEN];
-    for (name, levers) in &curve.lines {
-        if name.is_empty() || names.contains(&name.as_str()) {
-            return Err(format!("load-curve: line name {name:?} is empty or taken").into());
-        }
-        if levers.is_empty() {
-            return Err(format!("load-curve: line {name:?} pulls no lever").into());
-        }
-        names.push(name);
-    }
-    // every line is set up before the first simulation, so a bad lever shows at once
-    let mut setups = Vec::with_capacity(names.len() * (1 + curve.cases.len()));
-    for case in std::iter::once(None).chain(curve.cases.iter().map(Some)) {
-        for (name, levers) in names.iter().zip(std::iter::once(&[][..]).chain(curve.lines.iter().map(|(_, l)| &l[..])))
-        {
-            let mut s = setup(spec, opts)?;
-            if let Some(c) = case {
-                s.fab.equipment = with_case(&s.fab.equipment, c)?;
-            }
-            with_base(&mut s, &curve.base)?;
-            with_base(&mut s, levers)?;
-            setups.push((*name, case.map(|c| c.0.clone()), s));
-        }
-    }
+    let setups = setups(spec, opts, curve)?;
+    let n_lines = 1 + curve.lines.len();
     let horizon_h = setups[0].2.scenario.horizon_h;
     let from_h = curve.from_h.unwrap_or(0.5 * horizon_h);
     if !(from_h >= 0.0 && from_h < horizon_h) {
@@ -185,7 +266,7 @@ pub fn load_curve(
     let mut lines: Vec<LoadLine> = Vec::with_capacity(setups.len());
     for (k, (name, case, s)) in setups.iter().enumerate() {
         // the line as given in the same case
-        let first = k - k % names.len();
+        let first = k - k % n_lines;
         let runs = rate_jobs(s, &jobs, from_h)?;
         let points = curve
             .factors
@@ -211,10 +292,10 @@ pub fn load_curve(
                 }
             })
             .collect();
-        let line = LoadLine { name: (*name).to_string(), case: case.clone(), points };
+        let line = LoadLine { name: name.clone(), case: case.clone(), points };
         progress(&line);
         lines.push(line);
     }
-    let cases = lines.split_off(names.len());
+    let cases = lines.split_off(n_lines);
     Ok(LoadCurves { from_h, lines, cases })
 }

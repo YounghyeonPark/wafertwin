@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use wafertwin_cli::{
-    FitRun, Format, Options, fit_events, line_pm_overlaps, parse_combo, read_event_file, report, run_example,
+    FitRun, Format, LoadCurve, Options, curve_pm_overlaps, fit_events, line_pm_overlaps, parse_combo, read_event_file,
+    report, run_example,
 };
 
 #[test]
@@ -150,6 +151,89 @@ fn searches_warn_of_the_line_with_its_base_levers() {
         assert!(!warned(&[]), "{search}");
         assert!(warned(&["--base", "METRO=tool"]), "{search}");
         assert!(!warned(&["--base", "METRO=tool", "--pm-stagger"]), "{search}");
+    }
+}
+
+#[test]
+fn a_comparison_warns_of_pms_that_come_together_in_one_line_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/minifab/fabspec.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let pm = json!([{"name": "clean", "every_h": 48.0, "duration_h": 4.0}]);
+    let mut etch = Value::Null;
+    for eq in raw["equipment"].as_array_mut().unwrap() {
+        if eq["id"] == "METRO" || eq["id"] == "ETCH" {
+            eq["pm"] = pm.clone();
+        }
+        if eq["id"] == "ETCH" {
+            etch = eq.clone();
+        }
+    }
+    let spec = dir.path().join("spec.json");
+    std::fs::write(&spec, raw.to_string()).unwrap();
+    etch["pm"] = json!([]);
+    let case = dir.path().join("no-etch-pm.json");
+    std::fs::write(&case, json!({"ETCH": etch}).to_string()).unwrap();
+
+    let opts = Options::default().with(|o| o.horizon_h = 480.0);
+    let curve = LoadCurve::default().with(|c| {
+        c.lines = vec![
+            ("metro".into(), parse_combo("METRO=tool").unwrap()),
+            ("litho".into(), parse_combo("LITHO=tool").unwrap()),
+        ];
+        c.cases = vec![("no etch pm".into(), serde_json::from_value(json!({"ETCH": etch})).unwrap())];
+    });
+    let found = curve_pm_overlaps(&spec, &opts, &curve).unwrap();
+    let keys = |k: usize| found[k].overlaps.iter().map(|o| o.key.as_str()).collect::<std::collections::BTreeSet<_>>();
+    let seen: Vec<_> = found
+        .iter()
+        .map(|l| (l.name.as_str(), l.case.is_some(), l.only_here.join("+"), l.only_there.join("+")))
+        .collect();
+    let want = |name, case, here: &str, there: &str| (name, case, here.to_string(), there.to_string());
+    assert_eq!(
+        seen,
+        [
+            want("as given", false, "", ""),
+            want("metro", false, "METRO", ""),
+            want("litho", false, "", ""),
+            want("as given", true, "", "ETCH"),
+            want("metro", true, "METRO", ""),
+            want("litho", true, "", ""),
+        ]
+    );
+    assert_eq!(keys(0), ["ETCH"].into());
+    assert_eq!(keys(1), ["ETCH", "METRO"].into());
+    assert!(keys(3).is_empty());
+    // the line alone says the same
+    let alone = line_pm_overlaps(&spec, &opts, &parse_combo("METRO=tool").unwrap()).unwrap();
+    assert_eq!(found[1].overlaps, alone);
+
+    let stderr = |more: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_wafertwin"))
+            .arg("load-curve")
+            .arg(&spec)
+            .args(["--seeds", "2", "--factors", "1", "--horizon-h", "480", "--line", "metro=METRO=tool"])
+            .args(["--line", "litho=LITHO=tool"])
+            .arg("--case")
+            .arg(format!("none={}", case.display()))
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{text}");
+        text
+    };
+    let text = stderr(&[]);
+    for line in [
+        "warning: metro: PMs on many tools at once here and not in the line as given: METRO;",
+        "warning: as given (case none): PMs on many tools at once without the case and not here: ETCH;",
+        "warning: metro (case none): PMs on many tools at once here and not in the line as given: METRO;",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+    assert!(!text.contains("warning: litho"), "{text}");
+    for more in [&["--pm-stagger"][..], &["--pm-window", "48"]] {
+        assert!(!stderr(more).contains("warning"), "{more:?}");
     }
 }
 

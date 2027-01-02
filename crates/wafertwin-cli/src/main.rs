@@ -1334,7 +1334,7 @@ fn load_curve(args: &[String]) -> ExitCode {
         }
         Err(e) => return usage_error(&e),
     };
-    warn_of_overlaps(&spec, &opts, &curve.base);
+    warn_of_line_overlaps(&spec, &opts, &curve);
     match wafertwin_cli::load_curve(&spec, &opts, &curve, &mut |l| {
         eprintln!("ran {}{}", l.name, l.case.as_ref().map_or(String::new(), |c| format!(" (case {c})")));
     }) {
@@ -2028,20 +2028,49 @@ fn tune_pms(args: &[String]) -> ExitCode {
     }
 }
 
+/// Warns before lines are compared: as [`warn_of_overlaps`] of the line as given,
+/// then of the groups that come together in only one of two lines compared.
+fn warn_of_line_overlaps(spec: &std::path::Path, opts: &Options, curve: &wafertwin_cli::LoadCurve) {
+    if opts.pm_window_h.is_some() {
+        return; // together on purpose
+    }
+    let lines = wafertwin_cli::curve_pm_overlaps(spec, opts, curve).unwrap_or_default();
+    if let Some(given) = lines.first() {
+        print_overlaps(&given.overlaps, opts);
+    }
+    let end = if opts.pm_stagger { "" } else { "; the comparison may not hold once --pm-stagger spreads them" };
+    for l in &lines {
+        let case = l.case.as_ref().map_or(String::new(), |c| format!(" (case {c})"));
+        let there = if l.name == wafertwin_cli::AS_GIVEN { "without the case" } else { "in the line as given" };
+        for (groups, where_) in
+            [(&l.only_here, format!("here and not {there}")), (&l.only_there, format!("{there} and not here"))]
+        {
+            if !groups.is_empty() {
+                let more = if groups.len() > 10 { format!(" and {} more", groups.len() - 10) } else { String::new() };
+                let named = groups.iter().take(10).map(String::as_str).collect::<Vec<_>>().join(", ");
+                eprintln!("warning: {}{case}: PMs on many tools at once {where_}: {named}{more}{end}", l.name);
+            }
+        }
+    }
+}
+
 /// Warns before a search or comparison on a line (with the levers of `base`
-/// pulled) whose tools do their PMs at the same time. A line that cannot be run is for the search to tell.
+/// pulled) whose tools do their PMs at the same time. A line that cannot be run
+/// is for the search to tell.
 fn warn_of_overlaps(spec: &std::path::Path, opts: &Options, base: &[(String, wafertwin_cli::Lever)]) {
     if opts.pm_window_h.is_some() {
         return; // together on purpose
     }
+    print_overlaps(&wafertwin_cli::line_pm_overlaps(spec, opts, base).unwrap_or_default(), opts);
+}
+
+fn print_overlaps(overlaps: &[wafertwin_analytics::PmOverlap], opts: &Options) {
     let advice = if opts.pm_stagger {
         "although their phases were spread at the start"
     } else {
         "what is found here may not hold once --pm-stagger spreads them"
     };
-    for line in
-        wafertwin_cli::overlap_lines(&wafertwin_cli::line_pm_overlaps(spec, opts, base).unwrap_or_default(), advice)
-    {
+    for line in wafertwin_cli::overlap_lines(overlaps, advice) {
         eprintln!("{line}");
     }
 }

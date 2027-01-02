@@ -3608,8 +3608,10 @@ Reliability and sensors are part of each equipment type in the fab spec:
   `downtime`, `break-even`, `keep-up`, `load-curve`) warn the same way before they
   start, on stderr, from one run of the line given, with the levers of `--base` pulled
   (Rust `line_pm_overlaps`, Python `_engine.line_pm_overlaps`): what they find there may
-  not hold once the PMs are spread. The levers a search tries and the lines of
-  `load-curve --line` are not looked at. HVLM, 90 days, 95 % of the plan, `improve --greedy 4` on six types (a tool
+  not hold once the PMs are spread. `load-curve` also runs each `--line` and `--case`
+  once and names the groups it changes whose PMs come together in only one of the two
+  lines compared (Rust `curve_pm_overlaps`; in Python ask `line_pm_overlaps` with the
+  line's levers as `base`). The levers a search tries are not looked at. HVLM, 90 days, 95 % of the plan, `improve --greedy 4` on six types (a tool
   more; setups, repairs, PMs x 0.5), 6 seeds; hours of cycle time saved by a lever
   alone, and its rank among the 20:
 

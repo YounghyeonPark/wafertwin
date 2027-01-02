@@ -1218,8 +1218,9 @@ for the rest.
    `pm_overlap.rs`). Named: generated fab 26-30 groups together, 0 staggered; HVLM 58,
    0; chance 6/400. It says together, not costly (short rare PMs cost nothing).
    Searches warn since 2027-01-01 (no schema change): `line_pm_overlaps(spec, opts, base)` (one
-   run at opts.seed, none without PMs; levers of `--base` pulled since 2027-01-02, those
-   of `load-curve --line` not), main.rs
+   run at opts.seed, none without PMs; levers of `--base` pulled since 2027-01-02;
+   `curve_pm_overlaps` -> `LineOverlaps` only_here / only_there per line and case of
+   `load-curve`, only groups whose count or equipment differ, others flip by chance), main.rs
    `warn_of_overlaps` on stderr before all 8 searches / comparisons, py
    `_engine.line_pm_overlaps` (tests cli `pm_overlap.rs` searches_warn_*). HVLM 0.95, 90 d:
    `improve` together ranks Planar_BE_75 pm 0.5 first (+6.6 h), staggered -0.6 h; sets on

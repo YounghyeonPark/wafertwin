@@ -75,7 +75,9 @@ pub use fit::{
 pub use joint::{JointConfirmed, JointRound, JointTrial, JointTuned, JointTuning, tune_joint};
 pub use joint_worth::JointWorth;
 pub use keep_up::{KeepUp, KeptUp, RateRun, RateTrial, keep_up};
-pub use load_curve::{AS_GIVEN, LoadCurve, LoadCurves, LoadLine, LoadPoint, Paired, load_curve};
+pub use load_curve::{
+    AS_GIVEN, LineOverlaps, LoadCurve, LoadCurves, LoadLine, LoadPoint, Paired, curve_pm_overlaps, load_curve,
+};
 pub use pm::{Knob, PmTrial, PmTuned, PmTuning, scale_campaigns, scale_pm, tune_pm};
 
 /// Any error of the pipeline, with the step it happened in.
@@ -903,6 +905,11 @@ pub(crate) fn clustered(
 pub fn line_pm_overlaps(spec: &Path, opts: &Options, base: &[(String, Lever)]) -> Result<Vec<PmOverlap>, BoxError> {
     let mut s = setup(spec, opts)?;
     downtime::with_base(&mut s, base)?;
+    setup_pm_overlaps(&s)
+}
+
+/// [`line_pm_overlaps`] of a line set up.
+pub(crate) fn setup_pm_overlaps(s: &Setup) -> Result<Vec<PmOverlap>, BoxError> {
     let has_pm = |eq: &wafertwin_core::EquipmentType| {
         !eq.pm.is_empty() || eq.tools.values().any(|t| t.pm.as_ref().is_some_and(|p| !p.is_empty()))
     };
