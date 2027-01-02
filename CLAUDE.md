@@ -1670,7 +1670,11 @@ for the rest.
    the footprint), weight at the 40 % quantile of the stretches, ranked after
    whole rectangles; untagged leftovers across a tagged tool go. Mini fab mixed 4 -> 14
    of 14; five generated fabs 350 of 350, as heavy as walls 348. Open:
-   round tools, notches, real drawings, learned detectors.
+   round tools, notches, learned detectors. Real drawings tried 2027-01-02 (docs, no
+   code; NBS SP 400-53 fig. 1 and the NIST NanoFab layout, public, not committed):
+   1 of 31 tools; ink from the local background + sides 60-70 % inked: 19-22;
+   tags are names without numbers (OCR right 22 of 22, `parse_tag` takes none); no
+   room or bay outlines; doors widen and split bays.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

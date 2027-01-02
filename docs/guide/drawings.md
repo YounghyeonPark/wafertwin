@@ -14,6 +14,7 @@ python examples/minifab/drawing.py
 - What a reader is unsure of is listed in `issues`: look there before you simulate.
 - Hatching, dimension lines, axes, columns, doors and a sheet frame do not disturb the scan reader: all 14 tools of the mini fab were found and named, where reading closed outlines alone found none.
 - Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported.
+- Real drawings are not read yet: of 31 tools in the scanned plan of a real laboratory the scan reader found one. All scan results above are from synthetic drawings.
 - `check_plan` compares the tools read with the fab spec: numbers left out, tool counts, types the routes need.
 
 ## Floor-plan images
@@ -147,8 +148,8 @@ What to check by hand:
 - Dimension lines as heavy as the walls: see below. The plan says so when it
   has taken such lines for dimension lines.
 - The outline's extent must be about the catalogue footprint (15 % for rectangles, 4 % for other shapes, see below).
-- These are synthetic drawings. None of this has been tried on a real plotted
-  floor plan.
+- These are synthetic drawings. On a real one the reader fails, see
+  [On real drawings](#on-real-drawings).
 
 ### Tools that are not plain rectangles
 
@@ -213,6 +214,43 @@ of the 99 in the scan):
 In the mini fab both warned bays are right: an axis happens to run on from the
 edge of a tool. A bay that really has a line along its whole side less than 2 m
 inside its wall would be read too small; the first line above is the hint to check.
+
+### On real drawings
+
+Two plans published by the US National Bureau of Standards, now NIST, were tried
+on 2027-01-02. They are not in the repository.
+
+**A laboratory with its tools**: figure 1 of
+[NBS Special Publication 400-53](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nbsspecialpublication400-53.pdf),
+the Microelectronic Processing Laboratory, drawn by hand and scanned, with a
+scale bar. Its 31 tools were measured by hand; the catalogue held exactly their 25
+sizes, and the scale was given. A tool counts as found within 0.15 m.
+
+| Reader | Found | Also of the right type | Tools reported |
+| --- | --- | --- | --- |
+| as it is | 1 | 1 | 1 |
+| ink told from the local background | 6 | 5 | 6 |
+| the same, and sides 70 % inked are enough (now 93 %) | 19 | 12 | 27 |
+| the same, 60 % | 22 | 13 | 36 |
+| the same, 50 % | 18 | 10 | 48 |
+
+Only the first row is what `read_scan` does; the others are trials, not in the code.
+What differs from the synthetic drawings:
+
+- The tools are drawn much thinner than the walls, in grey, with gaps. One
+  threshold for the whole image drops them: of a tool's least inked side 13 % was left
+  (median), against 79 % when ink is what is darker than the paper around it.
+- There is no outline around the room and none around the bays.
+- The tags are names on several lines, such as `V.L.F. MASK ALIGN STATION`, without a number.
+  OCR reads them well: all 22 names written inside their tools matched the right one of the
+  names in the drawing, when the tool's place was given. The reader uses none of them, as it
+  expects a type and a number. Other names stand beside the tool with an arrow.
+
+**A cleanroom with its bays**: the layout in the CNST NanoFab's
+[safety manual](https://www.nist.gov/document/cleanroomsafetymanualpdf), a clean
+drawing without tools. Of its 12 process bays the 7 closed ones were found, 6 of
+them about 18 pixels (a fifth) too wide, because an open door counts as wall. The 5 that
+open onto the corridor were missed. Most of the 60 bays reported are doors.
 
 ## Checking the tools against the spec
 
