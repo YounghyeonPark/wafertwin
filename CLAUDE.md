@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 111 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 113 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1655,8 +1655,10 @@ for the rest.
    width = the wall candidate at which footprints fit best. `SURE_OCR_SCORE` 0.9
    and fewer-figures notes. `Clutter` + `render_scan(clutter=)` for tests
    (`tests/test_scan.py`). Mini fab, all clutter: 0 -> 14 of 14 named, drawn and
-   scanned; tags across hatching 12-14; 99-tool generated fab 97 / 95 (1 of 8 wrong names on the
-   generated fabs unreported). Open:
+   scanned; tags across hatching 12-14; 99-tool generated fab 97 / 95 (8 wrong names, all
+   reported). `floorplan.check_numbers` (in `read_scan` with OCR: numbers of a type
+   not 1..n -> the missing ones and the tools to look at) and `check_plan`
+   (tool_groups, routes, tool_ids) done 2027-01-02. Open:
    dimension lines as heavy as walls (2 of 8 bays wrong), tools that are not
    rectangles, real drawings, learned detectors.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;

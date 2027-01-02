@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "python"))  # run from source; the engine must be 
 from wafertwin import amhs, analytics, capacity, ingest, layout, sim  # noqa: E402
 from wafertwin.core import Scenario  # noqa: E402
 from wafertwin.ingest.cad import read_dxf, write_dxf  # noqa: E402
-from wafertwin.ingest.floorplan import Legend, read_floorplan, render_floorplan, write_png  # noqa: E402
+from wafertwin.ingest.floorplan import Legend, check_plan, read_floorplan, render_floorplan, write_png  # noqa: E402
 from wafertwin.ingest.ifc import read_ifc, write_ifc  # noqa: E402
 from wafertwin.ingest.scan import read_scan, render_scan  # noqa: E402
 from wafertwin.viewer import WebViewer  # noqa: E402
@@ -72,7 +72,7 @@ def main(
         plan = read_ifc(drawing, equipment=fab.equipment, site_id=fab.site.id)
     else:
         plan = read_floorplan(drawing, LEGEND, metres_per_px=1 / PX_PER_M, equipment=fab.equipment, site_id=fab.site.id)
-    for issue in plan.issues:
+    for issue in plan.issues + check_plan(plan, routes=fab.routes):
         print("drawing issue:", issue)
     planned = {g.id: g.count for g in capacity.plan(fab.products, fab.routes, fab.equipment, target_utilization=0.85)}
     print(

@@ -354,6 +354,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `check_plan` compares the tools read from a drawing with the fab spec
+  (numbering, tool counts, types the routes need, a list of tool ids);
+  `read_scan` reports types whose numbers do not run through, which shows a tag
+  misread with high confidence
 - ingest: `read_scan` reads line drawings with hatching, dimension lines, axes,
   columns, doors and a sheet frame (`method="auto" | "outlines" | "lines"`), and
   tags of types such as `CMP-1`; tags read with doubt are listed in `issues`.

@@ -26,14 +26,15 @@ from __future__ import annotations
 
 import json
 import math
-from collections import defaultdict
-from collections.abc import Sequence
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any
 
-from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, SiteSpec, ToolGroup, engine
+from wafertwin.core import AmhsGraph, Bay, EquipmentType, Layout, Placement, Route, SiteSpec, ToolGroup, engine
 
 if TYPE_CHECKING:
     import numpy as np
@@ -489,4 +490,75 @@ def write_png(image: np.ndarray, path: str | Path) -> None:
     Path(path).write_bytes(data.tobytes())
 
 
-__all__ = ["FloorPlan", "Legend", "read_floorplan", "render_floorplan", "write_png"]
+_NUMBERED = re.compile(r"^(.*?)[-_ ]?(\d+)$")
+
+
+def check_numbers(placements: Sequence[Placement]) -> list[str]:
+    """Tool ids that break their type's numbering: a tag read wrongly leaves a
+    number out and gives another one twice or beyond the count. One line per
+    type, with the place of each tool to look at. Types start at 1 when most
+    do, else at their lowest number."""
+    series: dict[str, list[tuple[int, Placement]]] = defaultdict(list)
+    for p in placements:
+        if m := _NUMBERED.match(p.tool_id):
+            series[m[1]].append((int(m[2]), p))
+    from_one = 2 * sum(any(n == 1 for n, _ in s) for s in series.values()) > len(series)
+    found = []
+    for name, tools in series.items():
+        have = Counter(n for n, _ in tools)
+        start = 1 if from_one else min(have)
+        want = range(start, start + len(tools))
+        missing = [n for n in want if n not in have]
+        if not missing:
+            continue
+        digits = Counter(len(p.tool_id) - len(p.tool_id.rstrip("0123456789")) for _, p in tools).most_common(1)[0][0]
+        sep = Counter(p.tool_id[len(name) :].rstrip("0123456789") for _, p in tools).most_common(1)[0][0]
+        lost = ", ".join(f"{name}{sep}{n:0{digits}}" for n in missing)
+        odd = [f"{p.tool_id} at x {p.x_m:g} m, y {p.y_m:g} m" for n, p in tools if n not in want or have[n] > 1]
+        found.append(f"{len(tools)} {name} tools but no {lost}; check {', '.join(odd)}")
+    return found
+
+
+def check_plan(
+    plan: FloorPlan,
+    *,
+    tool_groups: Sequence[ToolGroup] = (),
+    routes: dict[str, Route] | None = None,
+    tool_ids: Iterable[str] = (),
+) -> list[str]:
+    """What a drawing's tools and a fab spec say differently, one line each:
+    the tools' numbering (:func:`check_numbers`), the number of tools per
+    equipment type against ``tool_groups``, types ``routes`` need and the
+    drawing lacks, and the ids against ``tool_ids``, the line's full list
+    (given, it takes the numbering's place)."""
+    placements = plan.layout.placements
+    found: list[str] = []
+    if known := set(tool_ids):
+        drawn = {p.tool_id for p in placements}
+        if lost := sorted(known - drawn):
+            found.append(f"not in the drawing: {', '.join(lost)}")
+        found += [
+            f"{p.tool_id} at x {p.x_m:g} m, y {p.y_m:g} m is not in the list of tools"
+            for p in placements
+            if p.tool_id not in known
+        ]
+    else:
+        found += check_numbers(placements)
+    have: Counter[str] = Counter()
+    for g in plan.tool_groups:
+        have[g.equipment_type] += g.count
+    if tool_groups:
+        want: Counter[str] = Counter()
+        for g in tool_groups:
+            want[g.equipment_type] += g.count
+        for t in sorted(want.keys() | have.keys()):
+            if want[t] != have[t]:
+                found.append(f"{t}: {have[t]} tools drawn, {want[t]} in the spec")
+    needed = {s.tool_group for r in (routes or {}).values() for s in r.steps}
+    there = have.keys() | {g.id for g in plan.tool_groups}
+    counted = {v for g in tool_groups for v in (g.id, g.equipment_type)}
+    found += [f"no {t} drawn, but the routes need it" for t in sorted(needed - there - counted)]
+    return found
+
+
+__all__ = ["FloorPlan", "Legend", "check_numbers", "check_plan", "read_floorplan", "render_floorplan", "write_png"]

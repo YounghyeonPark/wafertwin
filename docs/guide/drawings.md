@@ -13,7 +13,8 @@ python examples/minifab/drawing.py
 - Images in a simple colour convention, DXF, IFC and scanned line drawings are read; DXF and IFC may carry the AMHS too.
 - What a reader is unsure of is listed in `issues`: look there before you simulate.
 - Hatching, dimension lines, axes, columns, doors and a sheet frame do not disturb the scan reader: all 14 tools of the mini fab were found and named, where reading closed outlines alone found none.
-- Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported; on larger generated fabs 1 of 8 wrong names was not.
+- Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported.
+- `check_plan` compares the tools read with the fab spec: numbers left out, tool counts, types the routes need.
 
 ## Floor-plan images
 
@@ -141,12 +142,44 @@ none), another of 51 tools 50 / 50; no bay and no tool was misplaced there.
 What to check by hand:
 
 - A tag read with less than 0.9 confidence, or with fewer figures than the
-  others, is used but listed in `issues`. This caught every wrong name on the
-  mini fab and 7 of the 8 on the generated fabs. The eighth, `IMPLANT-03`
-  read as `IMPLANT-05` at 0.99 confidence, went unreported: compare the list of
-  tools with what you know.
+  others, is used but listed in `issues`. So is a type whose numbers do not run
+  through (see below). Together they caught every wrong name in these drawings.
 - Dimension lines as heavy as the walls are read, but with everything else drawn
   too, 2 of 8 bays got a wrong size, unreported.
 - Tools must be rectangles of about their catalogue footprint (within 15 %). Tools drawn with round or stepped outlines are not found.
 - These are synthetic drawings. None of this has been tried on a real plotted
   floor plan.
+
+## Checking the tools against the spec
+
+A misread tag leaves one number out and gives another twice or beyond the
+count. `read_scan` looks for that whenever it reads tags and adds a line to `issues`:
+
+```text
+3 IMPLANT tools but no IMPLANT-03; check IMPLANT-05 at x 74.5 m, y 2.5 m
+```
+
+That tag had been read at 0.99 confidence, so nothing else gave it away. It was the
+only one of the 8 wrong names on the two generated fabs above that the
+confidence and the number of figures had not shown. Drawings read without a mistake
+got no such line.
+
+`check_plan` compares any plan read from a drawing (image, DXF, IFC or scan)
+with the spec; each argument is optional:
+
+```python
+from wafertwin.ingest.floorplan import check_plan
+
+for line in check_plan(plan, tool_groups=fab.tool_groups, routes=fab.routes):
+    print(line)  # CVD: 0 tools drawn, 2 in the spec
+```
+
+- `tool_groups`: the number of tools of each equipment type.
+- `routes`: types a route needs and the drawing lacks.
+- `tool_ids`: the line's full list of tools. It replaces the numbering check and is
+  the surest one.
+
+What the numbering cannot show: two tools whose tags were swapped, or a tool
+read as the next number of another type (`tool_groups` shows that one). A line
+that has given up tools has real gaps; it gets one line per type, which you can
+ignore, or pass `tool_ids`.

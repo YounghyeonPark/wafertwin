@@ -8,6 +8,8 @@ np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 
 from wafertwin import capacity, ingest, layout  # noqa: E402
+from wafertwin.core import Placement  # noqa: E402
+from wafertwin.ingest.floorplan import check_numbers, check_plan  # noqa: E402
 from wafertwin.ingest.scan import Clutter, parse_tag, read_scan, render_scan  # noqa: E402
 
 FABSPEC = Path(__file__).parent.parent / "examples" / "minifab" / "fabspec.json"
@@ -153,3 +155,40 @@ def test_a_tag_read_with_doubt_is_reported(plant):
     plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=lambda crop: next(texts), method="lines")
     assert sum("(confidence 0.70) read as CMP-07, check it" in i for i in plan.issues) == 1
     assert sum("LITHO-1 has fewer figures than the other tags, check it" in i for i in plan.issues) == 1
+
+
+def place(tool_id, x=0.0):
+    group = tool_id.rpartition("-")[0]
+    return Placement(tool_id=tool_id, tool_group=group, bay=f"bay-{group}", x_m=x, y_m=1.0, rotation_deg=0.0)
+
+
+def test_numbers_left_out_or_doubled_are_reported():
+    line = [place(f"ETCH-{n:02}") for n in (1, 2, 3)] + [place("METRO-01")]
+    assert check_numbers(line) == []
+    # IMPLANT-03 read as 05, beyond the count
+    got = check_numbers(line + [place("IMPLANT-01"), place("IMPLANT-02"), place("IMPLANT-05", 74.5)])
+    assert got == ["3 IMPLANT tools but no IMPLANT-03; check IMPLANT-05 at x 74.5 m, y 1 m"]
+    # 04 read as 1: twice the same number
+    got = check_numbers([place("CVD-1-01"), place("CVD-1-02"), place("CVD-1-1", 9.0), *line])
+    assert got == ["3 CVD-1 tools but no CVD-1-03; check CVD-1-01 at x 0 m, y 1 m, CVD-1-1 at x 9 m, y 1 m"]
+    # the only tool of its type: the other types start at 1
+    assert "no METRO-01; check METRO-81" in check_numbers([*line[:3], place("WET-01"), place("METRO-81")])[0]
+    # a line that numbers from elsewhere
+    assert check_numbers([place("ETCH-101"), place("ETCH-102"), place("CVD-201")]) == []
+
+
+def test_the_drawing_against_the_spec(plant):
+    fab, groups, _, img = plant
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+    # without tags every ETCH-sized tool is an ETCH
+    have = {g.id: g.count for g in groups}
+    lines = check_plan(plan, tool_groups=groups, routes=fab.routes)
+    assert lines == [
+        f"CVD: 0 tools drawn, {have['CVD']} in the spec",
+        f"ETCH: 5 tools drawn, {have['ETCH']} in the spec",
+    ]
+    assert check_plan(plan, routes=fab.routes) == ["no CVD drawn, but the routes need it"]
+    ids = [p.tool_id for p in plan.layout.placements]
+    assert check_plan(plan, tool_ids=ids) == []
+    lines = check_plan(plan, tool_ids=[*ids[1:], "LITHO-09"])
+    assert lines[0] == "not in the drawing: LITHO-09" and lines[1].startswith(f"{ids[0]} at x ")
