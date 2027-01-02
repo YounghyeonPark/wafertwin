@@ -95,6 +95,10 @@ Key decisions (see `docs/adr/`):
 
 ## Rules
 
+- Docs (since 2027-01-02): README.md stays short (it is the PyPI page: absolute
+  links only). Features, study tables and "tried, not kept" go into
+  `docs/guide/*.md` (nav in `mkdocs.yml`; a new page also into `docs/index.md`).
+  "(README)" in the notes below means those pages now.
 - New work and bug fixes go into `crates/`; `python/wafertwin` only marshals
   pydantic models to the engine (`wafertwin.core.engine`: `js`, `keyed`,
   `events_js`, `events_of`, `call` for error types) and keeps the signatures.

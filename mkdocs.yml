@@ -4,6 +4,31 @@ theme:
   name: material
 nav:
   - Home: index.md
+  - Fabs:
+      - "SMT2020 and SMAT2022 fabs": guide/smt2020.md
+      - "A large synthetic fab": guide/synthetic-fab.md
+      - "Lines from drawings": guide/drawings.md
+      - "Large runs": guide/large-runs.md
+  - The line:
+      - "Failures, maintenance and drift": guide/equipment.md
+      - "Sensors and recipes": guide/sensors.md
+      - "Transport": guide/transport.md
+      - "Batching, dispatching and setups": guide/dispatching.md
+      - "Release control": guide/release-control.md
+  - Searches:
+      - "Searching PM intervals": guide/pm-search.md
+      - "Searching PMs and the release limit together": guide/joint-search.md
+      - "What downtime costs": guide/downtime.md
+      - "What to improve": guide/improve.md
+      - "By cycle time, lots or worth": guide/improve-objectives.md
+      - "Budgets, PM levers and refining": guide/improve-sets.md
+      - "What release plan a line keeps up with": guide/release-plans.md
+      - "When PMs pay": guide/break-even.md
+  - From logs:
+      - "Failure models from a log": guide/failure-fit.md
+      - "Several logs, tools in use, tools unlike": guide/failure-logs.md
+      - "PM plans in the line": guide/pm-plans.md
+  - Extending: guide/extending.md
   - Decisions:
       - 0001 Canonical model: adr/0001-canonical-model.md
       - 0002 Sensors from events: adr/0002-sensors-from-events.md
