@@ -8,7 +8,7 @@ np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 
 from wafertwin import capacity, ingest, layout  # noqa: E402
-from wafertwin.ingest.scan import parse_tag, read_scan, render_scan  # noqa: E402
+from wafertwin.ingest.scan import Clutter, parse_tag, read_scan, render_scan  # noqa: E402
 
 FABSPEC = Path(__file__).parent.parent / "examples" / "minifab" / "fabspec.json"
 
@@ -47,6 +47,9 @@ def test_tags_survive_ocr_confusions():
     assert parse_tag("CMP_3", types) == ("CMP", "CMP-3")
     assert parse_tag("XYZ-01", types) is None
     assert parse_tag("FURNACE", types) is None
+    # types that end like a number, or hold one
+    assert parse_tag("METRO01", ["METRO"]) == ("METRO", "METRO-01")
+    assert parse_tag("CMP-1-02", ["CMP-1", "CMP-2"]) == ("CMP-1", "CMP-1-02")
 
 
 def test_without_ocr_types_come_from_footprints(plant):
@@ -96,3 +99,57 @@ def test_scale_and_empty_drawings(plant):
         read_scan(img, fab.equipment, ocr=None)
     with pytest.raises(ValueError, match="no closed outlines"):
         read_scan(np.full((200, 300, 3), 255, np.uint8), fab.equipment, metres_per_px=0.1, ocr=None)
+
+
+KINDS = {
+    "hatching": Clutter(hatch_m=0.25),
+    "level hatching": Clutter(hatch_m=0.25, hatch_deg=0),
+    "dimensions": Clutter(dimensions=True),
+    "axes and columns": Clutter(axes_m=6.0, columns=True),
+    "doors": Clutter(doors=True),
+    "frame": Clutter(frame=True),
+    "all": Clutter.all(),
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_clutter_does_not_hide_the_outlines(plant, kind):
+    fab, _, line, _ = plant
+    img = render_scan(line, fab.equipment, site=fab.site, clutter=KINDS[kind])
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+    assert plan.site == fab.site
+    key = ["x_m", "y_m", "width_m", "length_m"]
+    assert [[getattr(b, k) for k in key] for b in plan.layout.bays] == [[getattr(b, k) for k in key] for b in line.bays]
+    assert sorted((p.x_m, p.y_m) for p in plan.layout.placements) == sorted((p.x_m, p.y_m) for p in line.placements)
+
+
+def test_a_cluttered_drawing_and_its_scan(plant, ocr):
+    fab, groups, line, _ = plant
+    img = render_scan(line, fab.equipment, site=fab.site, clutter=Clutter.all())
+    want = {p.tool_id: p for p in line.placements}
+    for drawing in (img, scanned(img)):
+        # the sheet's frame is a rectangle too: the tools' footprints tell which one is the wall
+        plan = read_scan(drawing, fab.equipment, cleanroom_width_m=120, ocr=ocr, site_id=fab.site.id)
+        assert plan.site == fab.site
+        assert [(g.id, g.count) for g in plan.tool_groups] == [(g.id, g.count) for g in groups]
+        for p in plan.layout.placements:
+            w = want[p.tool_id]
+            assert p.bay == w.bay and abs(p.x_m - w.x_m) <= 0.1 and abs(p.y_m - w.y_m) <= 0.1
+
+
+def test_the_outlines_reader_alone_fails_on_hatching(plant):
+    fab, _, line, _ = plant
+    img = render_scan(line, fab.equipment, site=fab.site, clutter=Clutter(hatch_m=0.25))
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, method="outlines")
+    assert sum(g.count for g in plan.tool_groups) < 14
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, method="lines")
+    assert sum(g.count for g in plan.tool_groups) == 14
+
+
+def test_a_tag_read_with_doubt_is_reported(plant):
+    fab, _, line, _ = plant
+    img = render_scan(line, fab.equipment, site=fab.site, clutter=Clutter(frame=True))
+    texts = iter([("CMP-07", 0.7)] * 2 + [("LITHO-1", 0.99)] + [(f"ETCH-{k:02}", 0.99) for k in range(20)])
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=lambda crop: next(texts), method="lines")
+    assert sum("(confidence 0.70) read as CMP-07, check it" in i for i in plan.issues) == 1
+    assert sum("LITHO-1 has fewer figures than the other tags, check it" in i for i in plan.issues) == 1

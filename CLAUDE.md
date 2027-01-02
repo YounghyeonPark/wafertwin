@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 73 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 111 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1643,7 +1643,22 @@ for the rest.
    `floorplan.attach_amhs` (DXF uses it too; `PORT_REACH_M`, `_gap`,
    `_outline` moved there); `write_ifc(amhs=)` one IfcTransportElement per
    edge (two-way once) + per port/stocker; round trip: same paths and the
-   same events. Open: hatching/symbols, learned detectors.
+   same events. Cluttered scans done 2027-01-02 (Python, no schema change):
+   `read_scan(method="auto"|"outlines"|"lines")`: auto = the region reader when
+   it says `clean` (walls whole, no notes), else `_read_lines`
+   (`ingest/_lines.py`: `Lines` = long h/v strokes with prefix sums, `skew`,
+   `sized` = footprint rectangles, `around` = bay / room candidates,
+   `weight` = ink across the thinnest side at the 10 % quantile, blur-proof:
+   dimension lines are thinner than walls; `extends` = a rectangle plus the
+   strip to its dimension line; `_hatching` by Hough + line offsets,
+   `tag_crops` cleaned and plain, best score wins); scale from the cleanroom
+   width = the wall candidate at which footprints fit best. `SURE_OCR_SCORE` 0.9
+   and fewer-figures notes. `Clutter` + `render_scan(clutter=)` for tests
+   (`tests/test_scan.py`). Mini fab, all clutter: 0 -> 14 of 14 named, drawn and
+   scanned; tags across hatching 12-14; 99-tool generated fab 97 / 95 (1 of 8 wrong names on the
+   generated fabs unreported). Open:
+   dimension lines as heavy as walls (2 of 8 bays wrong), tools that are not
+   rectangles, real drawings, learned detectors.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

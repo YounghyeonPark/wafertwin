@@ -354,6 +354,10 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `read_scan` reads line drawings with hatching, dimension lines, axes,
+  columns, doors and a sheet frame (`method="auto" | "outlines" | "lines"`), and
+  tags of types such as `CMP-1`; tags read with doubt are listed in `issues`.
+  `render_scan(clutter=Clutter(...))` draws such drawings
 - docs: the README is short now; its feature descriptions and studies moved,
   unchanged, to the guide on the docs site (`docs/guide/`), where each page opens
   with when to use it, a command and its main findings

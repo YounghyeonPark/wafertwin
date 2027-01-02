@@ -12,7 +12,8 @@ python examples/minifab/drawing.py
 
 - Images in a simple colour convention, DXF, IFC and scanned line drawings are read; DXF and IFC may carry the AMHS too.
 - What a reader is unsure of is listed in `issues`: look there before you simulate.
-- Drawings with hatching, symbols and dimension lines are not read yet.
+- Hatching, dimension lines, axes, columns, doors and a sheet frame do not disturb the scan reader: all 14 tools of the mini fab were found and named, where reading closed outlines alone found none.
+- Tags written across the hatching are the weak point: 12 to 14 of 14 were right, and each wrong one was reported; on larger generated fabs 1 of 8 wrong names was not.
 
 ## Floor-plan images
 
@@ -96,6 +97,56 @@ turned 1.2°, blurred, JPEG-compressed and noisy, reads back to within
 fab, 20 px per metre), `floorplan.dxf` or `floorplan.ifc` and simulates it; edit the drawing
 to move or add tools.
 A rendered plan reads back exactly; after JPEG compression (quality 60),
-blur and noise, positions are within one pixel. Scanned CAD drawings with
-hatching, symbols and dimension lines need more than this convention; that
-is the next step.
+blur and noise, positions are within one pixel.
+
+### Hatching, dimension lines and symbols
+
+A CAD drawing has more lines than outlines, and they cut the regions closed
+outlines enclose. When a drawing holds anything else, `read_scan` therefore
+looks for what should be there instead: rectangles of the catalogue's
+footprints, the rectangle around them (the bay) and the one around all (the
+cleanroom). Hatching, arcs and text are not long and axis-parallel, and
+dash-dotted axes do not cover a side. Dimension lines do close rectangles;
+they are told apart by being thinner than walls and by lying beside a smaller
+rectangle that is complete without them. Hatching is then taken out of each
+tool before its tag is read. `method="outlines"` or `"lines"` forces one
+reader; the default, `"auto"`, tries the outlines first.
+
+`render_scan(..., clutter=Clutter(...))` draws such drawings for testing. The
+mini fab (14 tools, 8 bays, 40 px per metre), tools with the right name, bay and
+place (within 0.3 m), in the clean drawing / in a turned, blurred, compressed
+and noisy copy:
+
+| Drawn besides outlines and tags | Closed outlines only | Now |
+| --- | --- | --- |
+| nothing | 14 / 14 | 14 / 14 |
+| hatching at 45°, left out behind the tag | 1 / 1 | 14 / 14 |
+| level hatching | 14 / 14 | 14 / 14 |
+| hatching across the tag | 0 / 0 | 12 / 13 |
+| dimension lines | 0 / 14 | 14 / 14 |
+| axes and columns | 0 / 0 | 14 / 14 |
+| doors | 14 / 14, cleanroom size wrong | 14 / 14 |
+| sheet frame with title block | 0 / 0 | 14 / 14 |
+| all of it | 0 / 0 | 14 / 14 |
+| all of it, hatching across the tag | 0 / 0 | 12 / 14 |
+
+In every row all 14 tools, all 8 bays and the cleanroom are now exactly where
+they were drawn; what is missing are names. With all of it drawn, other hatch angles (30°,
+60°, 90°) and spacings, axes every 4.5 m, 60 px per metre, and a scan turned
+3° at JPEG quality 40 also give 14 of 14. Coarser drawings lose tags: 12 / 14
+at 30 px per metre, 11 / 14 at 20 (one tool not found in the clean drawing).
+A generated fab of 99 tools in 15 bays gives 97 / 95 named (closed outlines:
+none), another of 51 tools 50 / 50; no bay and no tool was misplaced there.
+
+What to check by hand:
+
+- A tag read with less than 0.9 confidence, or with fewer figures than the
+  others, is used but listed in `issues`. This caught every wrong name on the
+  mini fab and 7 of the 8 on the generated fabs. The eighth, `IMPLANT-03`
+  read as `IMPLANT-05` at 0.99 confidence, went unreported: compare the list of
+  tools with what you know.
+- Dimension lines as heavy as the walls are read, but with everything else drawn
+  too, 2 of 8 bays got a wrong size, unreported.
+- Tools must be rectangles of about their catalogue footprint (within 15 %). Tools drawn with round or stepped outlines are not found.
+- These are synthetic drawings. None of this has been tried on a real plotted
+  floor plan.
