@@ -207,3 +207,29 @@ def test_dimension_lines_as_heavy_as_the_walls(plant):
     # an axis runs on from the edge of two tools, 1 m in front of the bays' backs: no wall, but said
     unsure = [i for i in plan.issues if i.startswith("bay may be 1.00 m shorter at the back, check it")]
     assert len(unsure) == 2
+
+
+@pytest.mark.parametrize("outline", ["rounded", "cut", "notched", "stepped", "mixed"])
+def test_tools_that_are_not_plain_rectangles(plant, outline):
+    fab, _, line, _ = plant
+    want = sorted((p.x_m, p.y_m) for p in line.placements)
+    for px in (1, 2):  # dimension lines and axes thinner than the outlines, or as heavy
+        if px == 2 and outline != "mixed":
+            continue
+        clutter = replace(Clutter.all(), outline=outline, line_px=px)
+        img = render_scan(line, fab.equipment, site=fab.site, clutter=clutter)
+        plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+        assert sorted((p.x_m, p.y_m) for p in plan.layout.placements) == want
+        assert [(b.x_m, b.length_m) for b in plan.layout.bays] == [(b.x_m, b.length_m) for b in line.bays]
+
+
+def test_an_open_corner_is_no_outline():
+    from wafertwin.ingest._lines import Lines
+
+    img = np.zeros((300, 300), np.uint8)
+    corners = [(50, 50), (190, 50), (190, 90), (250, 90), (250, 250), (50, 250)]  # a corner left out
+    cv2.polylines(img, [np.array(corners)], True, 1, 2)
+    size = [(200.0, 200.0)]
+    assert len(Lines(img > 0, 40).cornerless(size, 0.04)) == 1
+    img[60:95, 185:196] = 0  # its upright side is missing: the outline is open
+    assert Lines(img > 0, 40).cornerless(size, 0.04) == []

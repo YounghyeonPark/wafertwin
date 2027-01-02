@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 114 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 120 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1664,8 +1664,13 @@ for the rest.
    inner side (`fits_in`), then where the strip is as wide as a sure one, asking
    the bay's other tools too; left over -> note "bay may be ..."; tools: whole
    sides before line ends, the tag's footprint, the same size inside the bay.
-   Mini + 4 generated fabs: bays 54 -> 64 of 64, tools 278 -> 293 of 293. Open:
-   tools that are not rectangles, real drawings, learned detectors.
+   Mini + 4 generated fabs: bays 54 -> 64 of 64, tools 278 -> 293 of 293. Other outlines done
+   2027-01-02 (`Clutter.outline`): `Lines.cornerless` (each side's longest inked
+   stretch >= LOOSE 0.5, missing corners flood-filled: closed when <= CORNER 0.2 of
+   the footprint), weight at the 40 % quantile of the stretches, ranked after
+   whole rectangles; untagged leftovers across a tagged tool go. Mini fab mixed 4 -> 14
+   of 14; five generated fabs 350 of 350, as heavy as walls 348. Open:
+   round tools, notches, real drawings, learned detectors.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

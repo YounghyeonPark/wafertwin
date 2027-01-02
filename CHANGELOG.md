@@ -354,6 +354,8 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `read_scan` finds tools with rounded, cut, missing or stepped corners
+  among hatching and dimension lines; `Clutter.outline` draws them
 - ingest: `read_scan` gets bays and tools right when dimension lines and axes are
   drawn as heavily as the walls, and lists bays whose size is in doubt;
   `Clutter.line_px` draws them so

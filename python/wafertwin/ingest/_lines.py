@@ -22,6 +22,10 @@ if TYPE_CHECKING:
 COVER = 0.93
 #: The same for the cleanroom, whose wall has doors.
 WALL_COVER = 0.7
+#: Least share of a side that a tool with cut, rounded or stepped corners keeps.
+LOOSE = 0.5
+#: Largest share of the footprint one missing corner takes.
+CORNER = 0.2
 #: Pixels a line may lie off its mean position (a rest of skew, noise).
 BAND = 2
 
@@ -86,6 +90,27 @@ class _Axis:
         i, j = np.clip(np.rint([a, b]).astype(int), 0, n)
         return (self.sums[k, j] - self.sums[k, i]) / np.maximum(j - i, 1)
 
+    @cached_property
+    def inked(self) -> np.ndarray:
+        np, _ = _deps()
+        return np.diff(self.sums, axis=1) > 0
+
+    def middle(self, k: int, a: float, b: float) -> tuple[int, int] | None:
+        """The longest stretch of line k inked between a and b, if it is at
+        least LOOSE of it. What an axis in line with the side inks apart from it
+        does not count."""
+        np, _ = _deps()
+        start = int(round(a))
+        on = np.flatnonzero(self.inked[k, start : int(round(b)) + 1])
+        if not len(on):
+            return None
+        cuts = np.flatnonzero(np.diff(on) > BAND + 1)
+        first, last = on[np.r_[0, cuts + 1]], on[np.r_[cuts, len(on) - 1]]
+        i = int(np.argmax(last - first))
+        if last[i] - first[i] < LOOSE * (b - a):
+            return None
+        return start + int(first[i]), start + int(last[i]) + 1
+
     def stops(self, k: int, a: float, b: float, reach: int) -> int:
         """How many of the ends a, b the line does not run beyond: it breaks off
         within ``reach`` (an extension line leaves a gap to what it measures)."""
@@ -117,6 +142,10 @@ def _axis(mask: np.ndarray) -> _Axis:
         r = int(round(y))
         sums[k, 1:] = np.cumsum(mask[max(r - BAND, 0) : r + BAND + 1].any(axis=0))
     return _Axis(at, np.array([ln[2] for ln in lines]), np.array([ln[3] for ln in lines]), sums)
+
+
+#: The inked part of the top, bottom, left and right side.
+Spans = tuple[tuple[int, int], tuple[int, int], tuple[int, int], tuple[int, int]]
 
 
 class Lines:
@@ -157,18 +186,79 @@ class Lines:
         ends += self.v.stops(le, y0, y1, reach) + self.v.stops(r, y0, y1, reach)
         return Rect(float(x0), float(y0), float(x1), float(y1), ends, float(min(sides)))
 
-    def weight(self, gray: np.ndarray, r: Rect) -> float:
+    def weight(self, gray: np.ndarray, r: Rect, spans: Spans | None = None) -> float:
         """Ink across the thinnest side, in pixels of black: blur and grey
         edges do not change it. Over nine tenths of the side: an axis can run on
-        from a tool's edge. Dimension lines are drawn thinner than walls."""
+        from a tool's edge. ``spans``: the inked part of each side (top, bottom,
+        left, right) of an outline without its corners. Dimension lines are drawn
+        thinner than walls."""
         np, _ = _deps()
         x0, y0, x1, y1 = (int(round(v)) for v in r[:4])
         e = BAND + 1
+        top, bottom, left, right = spans or ((x0, x1), (x0, x1), (y0, y1), (y0, y1))
         across = (
-            gray[max(y0 - e, 0) : y0 + e + 1, x0 + e : x1 - e].T, gray[y1 - e : y1 + e + 1, x0 + e : x1 - e].T,
-            gray[y0 + e : y1 - e, max(x0 - e, 0) : x0 + e + 1], gray[y0 + e : y1 - e, x1 - e : x1 + e + 1],
-        )  # fmt: skip
-        return min(float(np.quantile((255.0 - a).sum(axis=1), 0.1)) / 255 if a.size else 0.0 for a in across)
+            gray[max(y0 - e, 0) : y0 + e + 1, top[0] + e : top[1] - e].T,
+            gray[y1 - e : y1 + e + 1, bottom[0] + e : bottom[1] - e].T,
+            gray[left[0] + e : left[1] - e, max(x0 - e, 0) : x0 + e + 1],
+            gray[right[0] + e : right[1] - e, x1 - e : x1 + e + 1],
+        )
+        return min(
+            float(np.quantile((255.0 - a).sum(axis=1), 0.4 if spans else 0.1)) / 255 if a.size else 0.0 for a in across
+        )
+
+    def cornerless(self, sizes: list[tuple[float, float]], tolerance: float) -> list[tuple[Rect, Spans]]:
+        """Outlines of the sizes with corners rounded, cut off or stepped back:
+        every side has one inked stretch of at least half its length, and
+        where a corner is missing, other lines close the outline."""
+        np, _ = _deps()
+        found: dict[tuple[int, int, int, int], tuple[Rect, Spans]] = {}
+        if not len(self.h.at) or not len(self.v.at):
+            return []
+        dy = self.h.at[None, :] - self.h.at[:, None]
+        dx = self.v.at[None, :] - self.v.at[:, None]
+        for w, d in sizes:
+            vs = np.argwhere(np.abs(dx - w) <= tolerance * w)
+            for t, b in np.argwhere(np.abs(dy - d) <= tolerance * d):
+                y0, y1 = self.h.at[t], self.h.at[b]
+                le, r = vs[:, 0], vs[:, 1]
+                x0, x1 = self.v.at[le], self.v.at[r]
+                ok = (self.v.cover(le, y0, y1) >= LOOSE) & (self.v.cover(r, y0, y1) >= LOOSE)
+                ok &= (self.h.cover(t, x0, x1) >= LOOSE) & (self.h.cover(b, x0, x1) >= LOOSE)
+                for i, j in zip(le[ok], r[ok], strict=True):
+                    key = (int(t), int(b), int(i), int(j))
+                    if key in found or not (q := self.rect(*key, 0.0)):
+                        continue
+                    spans = (
+                        self.h.middle(key[0], q.x0, q.x1), self.h.middle(key[1], q.x0, q.x1),
+                        self.v.middle(key[2], q.y0, q.y1), self.v.middle(key[3], q.y0, q.y1),
+                    )  # fmt: skip
+                    if None not in spans and self._closed(q, spans):  # type: ignore[arg-type]
+                        found[key] = (q, spans)  # type: ignore[assignment]
+        return list(found.values())
+
+    def _closed(self, q: Rect, spans: Spans) -> bool:
+        """Whether nothing but small corners can be entered from outside."""
+        np, cv2 = _deps()
+        x0, y0, x1, y1 = (int(round(v)) for v in q[:4])
+        e = BAND + 1
+        # 2 where there is ink; the frame around is the sides' own ink only
+        room = np.where(self.ink[y0 : y1 + 1, x0 : x1 + 1], 2, 0).astype(np.uint8)
+        room[:e], room[-e:], room[:, :e], room[:, -e:] = 2, 2, 2, 2
+        h, w = room.shape
+        near = (slice(e, e + 1), slice(h - e - 1, h - e), slice(e, e + 1), slice(w - e - 1, w - e))
+        gaps = []  # where the sides are not inked, just inside them
+        for k, (a, b) in enumerate(spans):
+            start, n = (x0, w) if k < 2 else (y0, h)
+            for part in (slice(e, max(a - start, e)), slice(min(b - start, n - e), n - e)):
+                gaps.append((near[k], part) if k < 2 else (part, near[k]))
+        for part in gaps:
+            ys, xs = np.nonzero(room[part] == 0)
+            for y, x in zip(ys + part[0].start, xs + part[1].start, strict=True):
+                if room[y, x] == 0:
+                    area = cv2.floodFill(room, None, (int(x), int(y)), 1, flags=4)[0]
+                    if area > CORNER * h * w:
+                        return False
+        return float((room == 1).sum()) <= 2 * CORNER * h * w
 
     def sized(self, sizes: list[tuple[float, float]], tolerance: float) -> list[Rect]:
         """Rectangles of the sizes (along x, along y; pixels)."""

@@ -331,13 +331,23 @@ def _read_lines(
         w, d = q.x1 - q.x0, q.y1 - q.y0
         return min(abs(w - a) / a + abs(d - b) / b for a, b in sizes)
 
+    weights: dict[Rect, float] = {}
+
     def tools_at(s: float) -> tuple[Lines, list[Rect], float, list[Rect]]:
         """At ``s`` metres per pixel; also how well they fit their footprints,
         one for each tool that fits exactly, and all rectangles they were chosen from."""
         lines = Lines(ink, max(int(0.5 * sides[0] / s), 16))
         sizes = {(a / s, b / s) for eq in equipment.values() for a, b in (eq.footprint_m, eq.footprint_m[::-1])}
-
-        rects = [(q, lines.weight(gray, q)) for q in lines.sized(sorted(sizes), FOOTPRINT_TOLERANCE)]
+        drawn = {q: lines.weight(gray, q) for q in lines.sized(sorted(sizes), FOOTPRINT_TOLERANCE)}
+        loose = set()
+        for q, spans in lines.cornerless(sorted(sizes), 0.04):
+            w = lines.weight(gray, q, spans)
+            # whole, but only because an axis runs where the corner is missing
+            if q not in drawn or drawn[q] < THINNER * w:
+                drawn[q] = w
+                loose.add(q)
+        rects = list(drawn.items())
+        weights.update(drawn)
         # with a dimension line for a side: another one there is drawn heavier
         rects = [(q, w) for q, w in rects if not any(w < THINNER * v and q.overlap(o) > 0.5 for o, v in rects)]
         # lines that run on past the corners: only if drawn as heavily as the other tools
@@ -345,7 +355,14 @@ def _read_lines(
         rects = [(q, w) for q, w in rects if q.ends >= 4 or (usual and w >= THINNER * usual[len(usual) // 2])]
         found: list[Rect] = []
         for q, _ in sorted(
-            rects, key=lambda r: (off(r[0], sizes) > 0.04, r[0].cover < 0.98, -r[0].ends, off(r[0], sizes))
+            rects,
+            key=lambda r: (
+                off(r[0], sizes) > 0.04,
+                r[0] in loose,
+                r[0].cover < 0.98,
+                -r[0].ends,
+                off(r[0], sizes),
+            ),
         ):
             if all(q.overlap(o) < 0.05 for o in found):
                 found.append(q)
@@ -409,6 +426,13 @@ def _read_lines(
 
     if not kept:
         return None
+    # what is left of a tool set right by its tag: no tag, and across another tool
+    named = [q for q, t in zip(kept, tools, strict=True) if t.tool_id]
+    real = [t.tool_id is not None or all(q.overlap(o) < 0.05 for o in named) for q, t in zip(kept, tools, strict=True)]
+    kept, tools = (
+        [q for q, ok in zip(kept, real, strict=True) if ok],
+        [t for t, ok in zip(tools, real, strict=True) if ok],
+    )
     # a tag that lost a figure reads as surely as a whole one
     figures = [len(t.tool_id.rpartition("-")[2]) for t in tools if t.tool_id]
     usual = max(set(figures), key=figures.count) if figures else 0
@@ -421,7 +445,7 @@ def _read_lines(
 
     issues: list[str] = []
     # a wall is drawn at least as heavily as the tools; axes and dimension lines are not
-    drawn = sorted(lines.weight(gray, q) for q in kept)
+    drawn = sorted(weights[q] for q in kept)
     rooms = walls(lines, hull(kept), THINNER * drawn[len(drawn) // 2])
     room = rooms[0][0] if rooms else None
     bays: list[Rect] = []
@@ -455,6 +479,16 @@ def _read_lines(
     beside: set[int] = set()
     strips: list[float] = []
     for sure in (True, False):
+        if not sure and not strips:
+            # tools along that wall in every bay: the same strip left or right of half of them
+            # (not in front or behind, where one axis can touch the tools of all bays)
+            seen = [
+                {round(bay.beside(b) * s / 0.1) for b in rest if bay.extends(b) and bay.other_side(b) in (0, 2)}
+                for bay, rest in zip(bays, inside, strict=True)
+            ]
+            for w in {w for widths in seen for w in widths if w * 0.1 <= DIMENSION_M}:
+                if len(bays) >= 4 and 2 * sum(w in widths for widths in seen) >= len(bays):
+                    strips.append(w * 0.1 / s)
         for i, rest in enumerate(inside):
             if not sure and beside and i not in beside:
                 # the first tool may have been taken with its own dimension line: ask the others in the bay
@@ -585,9 +619,34 @@ class Clutter:
     #: A frame around the sheet with a title block.
     frame: bool = False
 
+    #: Outline of the tools within their footprint: ``rounded`` corners, ``cut``
+    #: ones, a corner left out (``notched``), a narrower front (``stepped``), or
+    #: one after the other by equipment type (``mixed``, plain ones too).
+    outline: Literal["plain", "rounded", "cut", "notched", "stepped", "mixed"] = "plain"
+
     @classmethod
     def all(cls) -> Clutter:
         return cls(hatch_m=0.25, dimensions=True, axes_m=6.0, columns=True, doors=True, frame=True)
+
+
+def _shape(outline: str, n: int, ex: float, ey: float) -> list[tuple[float, float]]:
+    """Corners of a tool's outline about its centre, metres."""
+    if outline == "mixed":
+        outline = ("plain", "rounded", "notched", "cut", "stepped")[n % 5]
+    a, b = ex / 2, ey / 2
+    r = 0.15 * min(ex, ey)
+    if outline == "rounded":
+        mid = ((a - r, b - r, 0), (-a + r, b - r, 90), (-a + r, -b + r, 180), (a - r, -b + r, 270))
+        turn = [(x, y, math.radians(q + k)) for x, y, q in mid for k in range(0, 91, 10)]
+        return [(x + r * math.cos(w), y + r * math.sin(w)) for x, y, w in turn]
+    if outline == "cut":
+        return [(a, b - r), (a - r, b), (r - a, b), (-a, b - r), (-a, r - b), (r - a, -b), (a - r, -b), (a, r - b)]
+    if outline == "notched":
+        return [(a, 0.4 * b), (0.3 * a, 0.4 * b), (0.3 * a, b), (-a, b), (-a, -b), (a, -b)]
+    if outline == "stepped":
+        return [(a, b), (-a, b), (-a, -0.4 * b), (-0.6 * a, -0.4 * b), (-0.6 * a, -b), (0.6 * a, -b),
+                (0.6 * a, -0.4 * b), (a, -0.4 * b)]  # fmt: skip
+    return [(a, b), (-a, b), (-a, -b), (a, -b)]
 
 
 def render_scan(
@@ -691,8 +750,14 @@ def render_scan(
                 ys, xs = np.nonzero(img[:, :, 0] < 255)
                 img = full
                 cell[max(ys.min() - 4, 0) : ys.max() + 5, max(xs.min() - 4, 0) : xs.max() + 5] = 255
+            shape = _shape(cl.outline, list(equipment).index(etype), ex, ey)
+            inside = np.zeros(cell.shape[:2], np.uint8)
+            cv2.fillPoly(inside, [np.array([px(p.x_m + u, p.y_m + v) for u, v in shape]) - (a0, b0)], 1)
+            cell[inside == 0] = 255
             img[b0 : b1 + 1, a0 : a1 + 1] = np.minimum(img[b0 : b1 + 1, a0 : a1 + 1], cell)
-        rect(p.x_m - ex / 2, p.y_m - ey / 2, p.x_m + ex / 2, p.y_m + ey / 2, 2)
+        shape = _shape(cl.outline, list(equipment).index(type_of.get(p.tool_group, p.tool_group)), ex, ey)
+        corners = np.array([px(p.x_m + u, p.y_m + v) for u, v in shape])
+        cv2.polylines(img, [corners], True, black, 2)
         if tags:
             c, r = px(p.x_m, p.y_m)
             text(p.tool_id, c, r, ex * px_per_m, ey * px_per_m)

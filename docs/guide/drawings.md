@@ -146,16 +146,49 @@ What to check by hand:
   through (see below). Together they caught every wrong name in these drawings.
 - Dimension lines as heavy as the walls: see below. The plan says so when it
   has taken such lines for dimension lines.
-- Tools must be rectangles of about their catalogue footprint (within 15 %). Tools drawn with round or stepped outlines are not found.
+- The outline's extent must be about the catalogue footprint (15 % for rectangles, 4 % for other shapes, see below).
 - These are synthetic drawings. None of this has been tried on a real plotted
   floor plan.
+
+### Tools that are not plain rectangles
+
+In a drawing with nothing else, any closed outline is read by its extent. Among
+hatching and dimension lines the reader also takes outlines with
+corners missing: each side needs one stretch of at least half its length, and
+what is missing must be closed off by other lines, at most a fifth of the
+footprint per corner. That covers rounded and cut corners, a corner left out (an L) and a
+narrower front (a T). Round tools, and outlines with a notch in the middle of a
+side more than half its length, are not found.
+
+`Clutter(outline=...)` draws them. Tools of the mini fab in their place, with all
+the clutter above, in the clean drawing / in the scan:
+
+| Outline | Before | Now |
+| --- | --- | --- |
+| rounded corners | 0 / 7 | 14 / 14 |
+| corners cut off | 0 / 0 | 14 / 14 |
+| one corner left out | 0 / 0 | 14 / 14 |
+| narrower front | 0 / 0 | 14 / 14 |
+| all kinds and plain ones mixed | 4 / 6 | 14 / 14 |
+
+Mixed outlines on five generated fabs (51 to 99 tools): all 350 tools and all 72 bays
+in their place, drawn and scanned, with 343 and 344 names right. With
+dimension lines as heavy as the walls too, 348 and 349 tools are in their place,
+and 326 and 323 names are right. Every wrong name and
+every misplaced tool was listed in `issues`. One of
+the five fabs (71 tools) was not used while the rules were made; the
+misplaced tools are in it.
+
+These counts need the tags: with lines that heavy, a tool and the strip to its dimension
+line can have another type's footprint exactly, and only the tag tells. Without
+OCR 2 to 8 tools per generated fab were taken for a neighbouring size.
 
 ### Dimension lines as heavy as the walls
 
 Without the weight, a bay and its dimension line look like one larger bay. The
 reader then goes by the rectangle that is left without the strip (up to 2 m wide). Where a
 tool's edge lies on that line, it takes the strip off only if other bays have
-theirs equally far out, and otherwise leaves the bay and says so:
+theirs equally far out (or half of all bays the same one on the left or right), and otherwise leaves the bay and says so:
 
 ```text
 8 of 8 bays have a line as heavy as their walls up to 2 m outside, taken for a dimension line
