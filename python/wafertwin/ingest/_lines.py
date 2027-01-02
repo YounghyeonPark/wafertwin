@@ -45,6 +45,10 @@ class Rect(NamedTuple):
     def area(self) -> float:
         return (self.x1 - self.x0) * (self.y1 - self.y0)
 
+    def other_side(self, o: Rect) -> int:
+        """Which side (0-3: x0, y0, x1, y1) lies farthest from ``o``'s."""
+        return max(range(4), key=lambda k: abs(self[k] - o[k]))
+
     def beside(self, o: Rect) -> float:
         """How far the side they do not share lies apart."""
         return max(abs(a - b) for a, b in zip(self[:4], o[:4], strict=True))

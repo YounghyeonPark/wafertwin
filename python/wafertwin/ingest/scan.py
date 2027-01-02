@@ -27,7 +27,7 @@ from __future__ import annotations
 import difflib
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -49,6 +49,8 @@ MIN_OCR_SCORE = 0.5
 SURE_OCR_SCORE = 0.9
 #: How far from a bay its dimension lines are drawn at most, metres.
 DIMENSION_M = 2.0
+#: How a bay is smaller when its x0, y0, x1 or y1 (pixels, y down) lies further in.
+SIDES = ("narrower on the left", "shorter at the back", "narrower on the right", "shorter at the front")
 
 _TAG = re.compile(r"^([A-Z][A-Z0-9_-]*?)[-_ ]?([0-9OILS]{1,4})$")
 
@@ -325,15 +327,15 @@ def _read_lines(
     ink = _ink(gray)
     sides = sorted({s for eq in equipment.values() for s in eq.footprint_m})
 
-    def tools_at(s: float) -> tuple[Lines, list[Rect], float]:
+    def off(q: Rect, sizes: Iterable[tuple[float, float]]) -> float:  # from the nearest size
+        w, d = q.x1 - q.x0, q.y1 - q.y0
+        return min(abs(w - a) / a + abs(d - b) / b for a, b in sizes)
+
+    def tools_at(s: float) -> tuple[Lines, list[Rect], float, list[Rect]]:
         """At ``s`` metres per pixel; also how well they fit their footprints,
-        one for each tool that fits exactly."""
+        one for each tool that fits exactly, and all rectangles they were chosen from."""
         lines = Lines(ink, max(int(0.5 * sides[0] / s), 16))
         sizes = {(a / s, b / s) for eq in equipment.values() for a, b in (eq.footprint_m, eq.footprint_m[::-1])}
-
-        def off(q: Rect) -> float:  # from the nearest footprint
-            w, d = q.x1 - q.x0, q.y1 - q.y0
-            return min(abs(w - a) / a + abs(d - b) / b for a, b in sizes)
 
         rects = [(q, lines.weight(gray, q)) for q in lines.sized(sorted(sizes), FOOTPRINT_TOLERANCE)]
         # with a dimension line for a side: another one there is drawn heavier
@@ -342,10 +344,17 @@ def _read_lines(
         usual = sorted(w for q, w in rects if q.ends >= 4)
         rects = [(q, w) for q, w in rects if q.ends >= 4 or (usual and w >= THINNER * usual[len(usual) // 2])]
         found: list[Rect] = []
-        for q, _ in sorted(rects, key=lambda r: (off(r[0]) > 0.04, -r[0].ends, r[0].cover < 0.98, off(r[0]))):
+        for q, _ in sorted(
+            rects, key=lambda r: (off(r[0], sizes) > 0.04, r[0].cover < 0.98, -r[0].ends, off(r[0], sizes))
+        ):
             if all(q.overlap(o) < 0.05 for o in found):
                 found.append(q)
-        return lines, found, sum(max(1 - off(q) / FOOTPRINT_TOLERANCE, 0.0) for q in found)
+        return (
+            lines,
+            found,
+            sum(max(1 - off(q, sizes) / FOOTPRINT_TOLERANCE, 0.0) for q in found),
+            [q for q, _ in rects],
+        )
 
     def walls(lines: Lines, inner: Rect, least: float) -> list[tuple[Rect, float]]:
         """Rectangles around ``inner`` drawn with lines of the least weight, smallest first."""
@@ -358,12 +367,12 @@ def _read_lines(
 
     if metres_per_px is not None:
         s = metres_per_px
-        lines, rects, _ = tools_at(s)
+        lines, rects, _, others = tools_at(s)
     else:  # the wall gives the scale: the one at which the tools fit their footprints best
         h, w = ink.shape
         rough = Lines(ink, max(max(h, w) // 150, 24))
         middle = Rect(w / 2 - 1, h / 2 - 1, w / 2 + 1, h / 2 + 1, 8, 1.0)
-        s, lines, rects, best = 0.0, rough, [], 0.0
+        s, lines, rects, best, others = 0.0, rough, [], 0.0, []
         widths: list[float] = []
         for q, _ in sorted(walls(rough, middle, 0.0), key=lambda r: -r[1]):
             width = q.x1 - q.x0
@@ -373,7 +382,7 @@ def _read_lines(
             scale = cleanroom_width_m / width  # type: ignore[operator]
             got = tools_at(scale)
             if got[2] > best:
-                s, (lines, rects, best) = scale, got
+                s, (lines, rects, best, others) = scale, got
     if not rects:
         return None
 
@@ -387,6 +396,14 @@ def _read_lines(
         if ocr is not None and not crops:
             notes.append(("no tag in the tool", *at))
         if tool := _name(crops, size, at, equipment, ocr, notes):
+            if tool.tool_id:
+                # the tag says which footprint: another rectangle here may have just that one
+                sizes = [(a / s, b / s) for f in [equipment[tool.etype].footprint_m] for a, b in (f, f[::-1])]
+                if off(q, sizes) > 0.04:
+                    near = [o for o in others if o.overlap(q) > 0.5 and off(o, sizes) <= 0.04]
+                    q = min(near, key=lambda o: off(o, sizes), default=q)
+                    tool.x, tool.y = (q.x0 + q.x1) / 2 * s, -(q.y0 + q.y1) / 2 * s
+                    tool.ex, tool.ey = (q.x1 - q.x0) * s, (q.y1 - q.y0) * s
             tools.append(tool)
             kept.append(q)
 
@@ -408,25 +425,72 @@ def _read_lines(
     rooms = walls(lines, hull(kept), THINNER * drawn[len(drawn) // 2])
     room = rooms[0][0] if rooms else None
     bays: list[Rect] = []
-    for q in kept:
-        if any(b.holds(q) for b in bays):
-            continue
+    inside: list[list[Rect]] = []
+
+    def fits_in(bay: Rect, b: Rect, strips: list[float] | None) -> bool:
+        k, width = bay.other_side(b), bay.beside(b)
+        if strips is None:
+            return not any(b.holds(q) and abs(b[k] - q[k]) <= 3 for q in kept)
+        return any(abs(width - w) <= 0.1 / s for w in strips)
+
+    def bays_around(q: Rect) -> list[Rect]:
         around = [
             b
             for b in lines.around(q, COVER)
             if b.area > 1.05 * q.area and not b.extends(q) and (room is None or b.area < 0.9 * room.area)
         ]
-        if around:
-            # Dimension lines beside a bay or a tool close larger and smaller
-            # rectangles; they are thinner than walls, or run on past the corners.
-            weights = [lines.weight(gray, b) for b in around]
-            heavy = [b for b, w in zip(around, weights, strict=True) if w >= THINNER * max(weights)]
-            whole = [b for b in heavy if b.cover >= max(o.cover for o in heavy) - 0.03]
-            bay = min(whole, key=lambda b: (-b.ends, b.area))
-            # drawn as heavily as the walls, a dimension line still leaves the bay itself beside it
-            while inner := [b for b in whole if bay.extends(b) and bay.beside(b) <= DIMENSION_M / s]:
-                bay = min(inner, key=lambda b: b.area)
-            bays.append(bay)
+        # Dimension lines beside a bay or a tool close larger and smaller
+        # rectangles; they are thinner than walls, or run on past the corners.
+        weights = [lines.weight(gray, b) for b in around]
+        heavy = [b for b, w in zip(around, weights, strict=True) if w >= THINNER * max(weights)]
+        return [b for b in heavy if b.cover >= max(o.cover for o in heavy) - 0.03]
+
+    for q in kept:
+        if not any(b.holds(q) for b in bays) and (whole := bays_around(q)):
+            bays.append(min(whole, key=lambda b: (-b.ends, b.area)))
+            inside.append([b for b in whole if b is not bays[-1]])
+    # Drawn as heavily as the walls, a dimension line still leaves the bay itself
+    # beside it. But a tool's edge that an axis or an extension line carries on
+    # across the bay looks the same: there, other bays must have theirs as far out.
+    beside: set[int] = set()
+    strips: list[float] = []
+    for sure in (True, False):
+        for i, rest in enumerate(inside):
+            if not sure and beside and i not in beside:
+                # the first tool may have been taken with its own dimension line: ask the others in the bay
+                rest += [b for q in kept if bays[i].holds(q) for b in bays_around(q) if b not in rest]
+            while True:
+                near = [b for b in rest if bays[i].extends(b) and bays[i].beside(b) <= DIMENSION_M / s]
+                near = [b for b in near if fits_in(bays[i], b, None if sure else strips)]
+                if not near:
+                    break
+                inner = min(near, key=lambda b: b.area)
+                if sure:
+                    strips.append(bays[i].beside(inner))
+                bays[i] = inner
+                beside.add(i)
+    for k, q in enumerate(kept):  # a tool across its bay's wall: the same size inside it
+        size = [(q.x1 - q.x0, q.y1 - q.y0)]
+        if home := [b for b in bays if b.overlap(q) > 0.5 and not b.holds(q)]:
+            near = [o for o in others if home[0].holds(o) and o.overlap(q) > 0.5 and off(o, size) <= 0.04]
+            if near:
+                kept[k] = q = max(near, key=lambda o: o.cover)
+                tools[k].x, tools[k].y = (q.x0 + q.x1) / 2 * s, -(q.y0 + q.y1) / 2 * s
+    if len(beside) > len(bays) / 2:
+        for i, b in enumerate(bays):
+            if i not in beside:
+                text = "bay has no dimension line beside it as the others have, check its size,"
+                notes.append((text, (b.x0 + b.x1) / 2 * s, -(b.y0 + b.y1) / 2 * s))
+    for bay, rest in zip(bays, inside, strict=True):
+        for b in rest:
+            if bay.extends(b) and bay.beside(b) <= DIMENSION_M / s:
+                at = ((b.x0 + b.x1) / 2 * s, -(b.y0 + b.y1) / 2 * s)
+                notes.append((f"bay may be {bay.beside(b) * s:.2f} m {SIDES[bay.other_side(b)]}, check it,", *at))
+    if beside:
+        issues.append(
+            f"{len(beside)} of {len(bays)} bays have a line as heavy as their walls up to {DIMENSION_M:g} m outside, "
+            "taken for a dimension line"
+        )
     if room is None:
         issues.append("no outline encloses the others; their extent stands for the cleanroom")
         room = hull(kept + bays)
@@ -510,6 +574,8 @@ class Clutter:
     hatch_clear: bool = True
     #: Dimension lines with extension lines, arrows and figures, at bays and tools.
     dimensions: bool = False
+    #: Width of the dimension lines and axes, pixels (walls of bays and tools: 2).
+    line_px: int = 1
     #: Dash-dotted axes every so many metres through the whole plan (0: none).
     axes_m: float = 0.0
     #: Columns, 0.6 m squares where the axes cross (not on a tool).
@@ -565,7 +631,7 @@ def render_scan(
         (w, h), _ = cv2.getTextSize(s, font, scale, 1)
         cv2.putText(img, s, (int(cx - w / 2), int(cy + h / 2)), font, scale, black, 1, cv2.LINE_AA)
 
-    def line(x0: float, y0: float, x1: float, y1: float, t: int = 1, color: tuple = black) -> None:
+    def line(x0: float, y0: float, x1: float, y1: float, t: int = cl.line_px, color: tuple = black) -> None:
         cv2.line(img, px(x0, y0), px(x1, y1), color, t, cv2.LINE_AA if x0 != x1 and y0 != y1 else cv2.LINE_8)
 
     def dimension(x0: float, y0: float, x1: float, y1: float, off: float) -> None:

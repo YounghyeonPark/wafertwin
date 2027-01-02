@@ -354,6 +354,9 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `read_scan` gets bays and tools right when dimension lines and axes are
+  drawn as heavily as the walls, and lists bays whose size is in doubt;
+  `Clutter.line_px` draws them so
 - ingest: `check_plan` compares the tools read from a drawing with the fab spec
   (numbering, tool counts, types the routes need, a list of tool ids);
   `read_scan` reports types whose numbers do not run through, which shows a tag

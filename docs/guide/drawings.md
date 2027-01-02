@@ -144,11 +144,42 @@ What to check by hand:
 - A tag read with less than 0.9 confidence, or with fewer figures than the
   others, is used but listed in `issues`. So is a type whose numbers do not run
   through (see below). Together they caught every wrong name in these drawings.
-- Dimension lines as heavy as the walls are read, but with everything else drawn
-  too, 2 of 8 bays got a wrong size, unreported.
+- Dimension lines as heavy as the walls: see below. The plan says so when it
+  has taken such lines for dimension lines.
 - Tools must be rectangles of about their catalogue footprint (within 15 %). Tools drawn with round or stepped outlines are not found.
 - These are synthetic drawings. None of this has been tried on a real plotted
   floor plan.
+
+### Dimension lines as heavy as the walls
+
+Without the weight, a bay and its dimension line look like one larger bay. The
+reader then goes by the rectangle that is left without the strip (up to 2 m wide). Where a
+tool's edge lies on that line, it takes the strip off only if other bays have
+theirs equally far out, and otherwise leaves the bay and says so:
+
+```text
+8 of 8 bays have a line as heavy as their walls up to 2 m outside, taken for a dimension line
+bay may be 1.00 m shorter at the back, check it, at x 12 m, y 5 m
+```
+
+With everything drawn (`Clutter(line_px=2)`), bays and tools in their place,
+the same in the clean drawing and, within 0.1 m, in the scan (before: 92 tools
+of the 99 in the scan):
+
+| Fab | Bays before | Bays now | Tools before | Tools now |
+| --- | --- | --- | --- | --- |
+| mini fab | 6 of 8 | 8 of 8 | 14 of 14 | 14 of 14 |
+| generated, 51 tools | 8 of 9 | 9 of 9 | 47 of 51 | 51 of 51 |
+| generated, 99 tools | 12 of 15 | 15 of 15 | 93 of 99 | 99 of 99 |
+| generated, 69 tools (*) | 11 of 12 | 12 of 12 | 67 of 69 | 69 of 69 |
+| generated, 60 tools (*) | 17 of 20 | 20 of 20 | 57 of 60 | 60 of 60 |
+
+(*) Not used while the rules were made; "now" also holds there with axes every
+6.5 m and hatching at 35°.
+
+In the mini fab both warned bays are right: an axis happens to run on from the
+edge of a tool. A bay that really has a line along its whole side less than 2 m
+inside its wall would be read too small; the first line above is the hint to check.
 
 ## Checking the tools against the spec
 

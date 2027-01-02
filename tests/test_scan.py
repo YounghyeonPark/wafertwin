@@ -1,5 +1,6 @@
 """Scanned line drawings (M1): outlines and tags, read with and without OCR."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,17 @@ def test_the_drawing_against_the_spec(plant):
     assert check_plan(plan, tool_ids=ids) == []
     lines = check_plan(plan, tool_ids=[*ids[1:], "LITHO-09"])
     assert lines[0] == "not in the drawing: LITHO-09" and lines[1].startswith(f"{ids[0]} at x ")
+
+
+def test_dimension_lines_as_heavy_as_the_walls(plant):
+    fab, _, line, _ = plant
+    heavy = replace(Clutter.all(), line_px=2)
+    img = render_scan(line, fab.equipment, site=fab.site, clutter=heavy)
+    plan = read_scan(img, fab.equipment, metres_per_px=1 / 40, ocr=None, site_id=fab.site.id)
+    key = ["x_m", "y_m", "width_m", "length_m"]
+    assert [[getattr(b, k) for k in key] for b in plan.layout.bays] == [[getattr(b, k) for k in key] for b in line.bays]
+    assert sorted((p.x_m, p.y_m) for p in plan.layout.placements) == sorted((p.x_m, p.y_m) for p in line.placements)
+    assert any(i.startswith("8 of 8 bays have a line as heavy as their walls") for i in plan.issues)
+    # an axis runs on from the edge of two tools, 1 m in front of the bays' backs: no wall, but said
+    unsure = [i for i in plan.issues if i.startswith("bay may be 1.00 m shorter at the back, check it")]
+    assert len(unsure) == 2

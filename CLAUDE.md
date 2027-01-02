@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 113 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 114 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1658,9 +1658,14 @@ for the rest.
    scanned; tags across hatching 12-14; 99-tool generated fab 97 / 95 (8 wrong names, all
    reported). `floorplan.check_numbers` (in `read_scan` with OCR: numbers of a type
    not 1..n -> the missing ones and the tools to look at) and `check_plan`
-   (tool_groups, routes, tool_ids) done 2027-01-02. Open:
-   dimension lines as heavy as walls (2 of 8 bays wrong), tools that are not
-   rectangles, real drawings, learned detectors.
+   (tool_groups, routes, tool_ids) done 2027-01-02. Lines as
+   heavy as walls done 2027-01-02 (`Clutter.line_px`): bays trimmed by strips
+   `bay.extends(b)` <= `DIMENSION_M` 2 m, first where no tool edge lies on the
+   inner side (`fits_in`), then where the strip is as wide as a sure one, asking
+   the bay's other tools too; left over -> note "bay may be ..."; tools: whole
+   sides before line ends, the tag's footprint, the same size inside the bay.
+   Mini + 4 generated fabs: bays 54 -> 64 of 64, tools 278 -> 293 of 293. Open:
+   tools that are not rectangles, real drawings, learned detectors.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest
