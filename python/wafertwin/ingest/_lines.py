@@ -260,7 +260,7 @@ class Lines:
                         return False
         return float((room == 1).sum()) <= 2 * CORNER * h * w
 
-    def sized(self, sizes: list[tuple[float, float]], tolerance: float) -> list[Rect]:
+    def sized(self, sizes: list[tuple[float, float]], tolerance: float, cover: float = COVER) -> list[Rect]:
         """Rectangles of the sizes (along x, along y; pixels)."""
         np, _ = _deps()
         found: dict[tuple[int, int, int, int], Rect] = {}
@@ -268,18 +268,24 @@ class Lines:
             return []
         dy = self.h.at[None, :] - self.h.at[:, None]
         dx = self.v.at[None, :] - self.v.at[:, None]
+        every, inked = np.arange(len(self.v.at)), {}
         for w, d in sizes:
             vs = np.argwhere(np.abs(dx - w) <= tolerance * w)
             for t, b in np.argwhere(np.abs(dy - d) <= tolerance * d):
-                y0, y1 = self.h.at[t], self.h.at[b]
+                upright = inked.get((int(t), int(b)))  # the v lines that could be a side, once for all sizes
+                if upright is None:
+                    upright = self.v.cover(every, self.h.at[t], self.h.at[b]) >= cover
+                    inked[int(t), int(b)] = upright
                 le, r = vs[:, 0], vs[:, 1]
-                ok = (self.v.cover(le, y0, y1) >= COVER) & (self.v.cover(r, y0, y1) >= COVER)
+                ok = upright[le] & upright[r]
                 le, r = le[ok], r[ok]
+                if not len(le):
+                    continue
                 x0, x1 = self.v.at[le], self.v.at[r]
-                ok = (self.h.cover(t, x0, x1) >= COVER) & (self.h.cover(b, x0, x1) >= COVER)
+                ok = (self.h.cover(t, x0, x1) >= cover) & (self.h.cover(b, x0, x1) >= cover)
                 for i, j in zip(le[ok], r[ok], strict=True):
                     key = (int(t), int(b), int(i), int(j))
-                    if key not in found and (q := self.rect(*key, COVER)):
+                    if key not in found and (q := self.rect(*key, cover)):
                         found[key] = q
         return list(found.values())
 

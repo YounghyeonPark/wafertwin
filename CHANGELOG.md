@@ -354,6 +354,9 @@ below record schema and project milestones.
 
 ## Unreleased
 
+- ingest: `read_scan(method="names")` reads real plotted plans: tools in thin,
+  broken lines, named by text without numbers; `method="auto"` turns to it when
+  most tools have no tag
 - ingest: `read_scan` finds tools with rounded, cut, missing or stepped corners
   among hatching and dimension lines; `Clutter.outline` draws them
 - ingest: `read_scan` gets bays and tools right when dimension lines and axes are

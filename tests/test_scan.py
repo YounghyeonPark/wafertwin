@@ -233,3 +233,93 @@ def test_an_open_corner_is_no_outline():
     assert len(Lines(img > 0, 40).cornerless(size, 0.04)) == 1
     img[60:95, 185:196] = 0  # its upright side is missing: the outline is open
     assert Lines(img > 0, 40).cornerless(size, 0.04) == []
+
+
+class _Page:
+    """An OCR engine that knows what stands on the page."""
+
+    def __init__(self, words):
+        self.words = words
+
+    def __call__(self, crop):
+        return "", 0.0
+
+    def page(self, image):
+        return self.words
+
+
+def _lab():
+    """A plotted plan, 50 pixels a metre: walls in heavy black, tools in thin
+    grey broken lines with names, no outline around a bay."""
+    import cv2
+
+    from wafertwin.core import EquipmentType
+    from wafertwin.ingest._plotted import Word
+
+    img = np.full((600, 1000, 3), 240, np.uint8)
+    words = []
+
+    def text(line, x, y):
+        cv2.putText(img, line, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (20, 20, 20), 2, cv2.LINE_AA)
+        (w, h), _ = cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        words.append(Word(line, 0.95, x, y - h, x + w, y + 3))
+
+    def tool(x, y, w, d, *lines, grey=185):
+        cv2.rectangle(img, (x, y), (x + w, y + d), (grey,) * 3, 1)
+        cv2.line(img, (x + w // 3, y), (x + w // 3 + w // 6, y), (240, 240, 240), 3)  # worn off
+        if d >= 80:
+            cv2.line(img, (x + w, y + d // 2), (x + w, y + d // 2 + d // 6), (240, 240, 240), 3)
+        for i, line in enumerate(lines):
+            text(line, x + 8, y + 25 + 24 * i)
+
+    cv2.rectangle(img, (30, 30), (970, 570), (0, 0, 0), 4)
+    cv2.rectangle(img, (30, 250), (110, 350), (0, 0, 0), 4)  # a pier, as large as a pump
+    tool(150, 60, 220, 60, "FURNACE (3 TUBES)")
+    tool(150, 160, 220, 60, "FURNACE (2 TUBES)")
+    tool(450, 60, 130, 90, "MASK ALIGN", "STATION")
+    tool(650, 60, 200, 80, "BENCH")
+    tool(150, 400, 300, 100, "BENCH")
+    tool(600, 400, 80, 100)
+    text("PUMP", 690, 450)
+    tool(800, 300, 80, 100)  # no name in reach
+    equipment = {
+        k: EquipmentType(id=k, name=name, footprint_m=size)
+        for k, name, size in (
+            ("F3", "Furnace (3 tubes)", (4.4, 1.2)), ("F2", "Furnace (2 tubes)", (4.4, 1.2)),
+            ("ALIGN", "Mask align station", (2.6, 1.8)), ("PUMP", "Pump", (1.6, 2.0)),
+            ("B1", "Bench", (4.0, 1.6)), ("B2", "Bench", (6.0, 2.0)),
+        )
+    }  # fmt: skip
+    return img, equipment, words
+
+
+def _check_lab(plan):
+    ox, oy = plan.origin_m
+    at = {p.tool_group: (p.x_m + ox, -(p.y_m + oy)) for p in plan.layout.placements}
+    want = {"F3": (5.2, 1.8), "F2": (5.2, 3.8), "ALIGN": (10.3, 2.1), "B1": (15, 2), "B2": (6, 9), "PUMP": (12.8, 9)}
+    assert len(plan.layout.placements) == len(want)
+    for k, xy in want.items():
+        assert at[k] == pytest.approx(xy, abs=0.1), k
+    assert sum("without a name, may be PUMP" in i for i in plan.issues) == 1  # not the pier
+    assert any("PUMP named by the text 'PUMP' beside it" in i for i in plan.issues)
+
+
+@pytest.mark.parametrize("method", ["names", "auto"])
+def test_names_on_thin_broken_outlines(method):
+    img, equipment, words = _lab()
+    _check_lab(read_scan(img, equipment, metres_per_px=0.02, ocr=_Page(words), method=method))
+
+
+def test_names_read_by_ocr(ocr):
+    img, equipment, _ = _lab()
+    _check_lab(read_scan(img, equipment, metres_per_px=0.02, ocr=ocr))
+
+
+def test_the_names_need_a_scale_and_a_page_reader():
+    img, equipment, words = _lab()
+    with pytest.raises(ValueError, match="metres_per_px"):
+        read_scan(img, equipment, cleanroom_width_m=20, ocr=_Page(words), method="names")
+    with pytest.raises(ValueError, match="reads pages"):
+        read_scan(img, equipment, metres_per_px=0.02, ocr=None, method="names")
+    with pytest.raises(ValueError, match="no outline with the name"):
+        read_scan(img, equipment, metres_per_px=0.02, ocr=_Page([]), method="names")

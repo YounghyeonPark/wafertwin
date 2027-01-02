@@ -152,7 +152,7 @@ Key decisions (see `docs/adr/`):
 ```bash
 uv sync                                # builds the engine and installs wafertwin (needs Rust)
 pip install .                          # the same without uv (maturin); rerun after a Rust change
-uv run pytest                          # 120 tests; conftest.py puts python/ first on sys.path
+uv run pytest                          # 124 tests; conftest.py puts python/ first on sys.path
 uv run python examples/minifab/run.py  # writes examples/minifab/out/
 uv run ruff check . && uv run ruff format --check .
 cargo test --workspace                 # Rust crates incl. parity tests vs. the frozen fixtures (e2e needs run.py's out/)
@@ -1670,11 +1670,15 @@ for the rest.
    the footprint), weight at the 40 % quantile of the stretches, ranked after
    whole rectangles; untagged leftovers across a tagged tool go. Mini fab mixed 4 -> 14
    of 14; five generated fabs 350 of 350, as heavy as walls 348. Open:
-   round tools, notches, learned detectors. Real drawings tried 2027-01-02 (docs, no
-   code; NBS SP 400-53 fig. 1 and the NIST NanoFab layout, public, not committed):
-   1 of 31 tools; ink from the local background + sides 60-70 % inked: 19-22;
-   tags are names without numbers (OCR right 22 of 22, `parse_tag` takes none); no
-   room or bay outlines; doors widen and split bays.
+   round tools, notches, learned detectors. Real drawings done
+   2027-01-02 (`ingest/_plotted.py` `find_tools`, `method="names"`, `RapidOcr.page`
+   -> `Word`s; docs "On real drawings"): local ink, `Lines.sized(cover=0.5)`, name in
+   / beside (`_named`: best run of lines), pier = all sides >= 0.65 of the walls'
+   weight, only when walls >= 2 x tools; unnamed outlines only to `issues`. Public,
+   never committed: A = NBS SP 400-53 fig. 1 (dev): 1 -> 27 of 31; B = NBSIR
+   85-3149 fig. 1 (held out): in place 46 -> 33 of 50, right type 18 -> 30,
+   false 18 -> 10. Open: bays (NIST NanoFab layout: doors split and widen them,
+   open bays missed), room, tool numbers, names by arrows.
 7. Layout solver `bay-rows` done 2026-12-12 (no schema change;
    `SolveContext.flows` is a Rust plugin struct, default empty): rows of
    bays (per row = floor(width / pitch), spread evenly; row pitch = longest

@@ -14,8 +14,9 @@ encloses a region; regions nest:
 Text and other open strokes enclose nothing and are ignored. When a drawing
 holds more than that (hatching, dimension lines, axes, symbols, a sheet
 frame), the reader looks for rectangles of the known footprints instead, and
-for the bays and the cleanroom around them (:mod:`._lines`). A slight skew (a
-scan) is turned back first. Sizes are measured to the middle of the lines. The
+for the bays and the cleanroom around them (:mod:`._lines`). When the tools
+carry names instead of tags, it starts from the text (:mod:`._plotted`). A slight
+skew (a scan) is turned back first. Sizes are measured to the middle of the lines. The
 result is the :class:`~.floorplan.FloorPlan` the other readers give.
 
 Needs the ``image`` extra (NumPy, OpenCV); OCR the ``ocr`` extra (RapidOCR on
@@ -30,11 +31,12 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from wafertwin.core import EquipmentType, Layout, SiteSpec, ToolGroup
 
 from ._lines import COVER, THINNER, WALL_COVER, Lines, Rect, skew, tag_crops
+from ._plotted import Word, faint_ink, find_tools
 from .floorplan import FOOTPRINT_TOLERANCE, Box, FloorPlan, _deps, _load, _Tool, assemble, check_numbers
 
 if TYPE_CHECKING:
@@ -47,6 +49,8 @@ Ocr = Callable[["np.ndarray"], tuple[str, float]]
 MIN_OCR_SCORE = 0.5
 #: Below this a tag is taken but reported.
 SURE_OCR_SCORE = 0.9
+#: A name less alike than this is listed in the issues.
+SURE_NAME = 0.9
 #: How far from a bay its dimension lines are drawn at most, metres.
 DIMENSION_M = 2.0
 #: How a bay is smaller when its x0, y0, x1 or y1 (pixels, y down) lies further in.
@@ -55,22 +59,45 @@ SIDES = ("narrower on the left", "shorter at the back", "narrower on the right",
 _TAG = re.compile(r"^([A-Z][A-Z0-9_-]*?)[-_ ]?([0-9OILS]{1,4})$")
 
 
-def rapid_ocr() -> Ocr | None:
-    """RapidOCR's recogniser (no text detection: the crop is one line), or None
-    when it is not installed."""
-    try:
-        from rapidocr import RapidOCR
-    except ImportError:
-        return None
-    engine = RapidOCR(params={"Global.log_level": "error"})
+class RapidOcr:
+    """RapidOCR: called with a crop that is one line of text, or asked for all
+    the text of a :meth:`page`."""
 
-    def read(crop: np.ndarray) -> tuple[str, float]:
-        out = engine(crop, use_det=False, use_cls=False, use_rec=True)
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
+
+    def __call__(self, crop: np.ndarray) -> tuple[str, float]:
+        out = self._engine(crop, use_det=False, use_cls=False, use_rec=True)
         if not out.txts:
             return "", 0.0
         return str(out.txts[0]), float(out.scores[0])
 
-    return read
+    def page(self, image: np.ndarray) -> list[Word]:
+        """The lines of text along x and, turned by 90 degrees, along y."""
+        _, cv2 = _deps()
+        words = []
+        for level in (True, False):
+            turned = image if level else cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE)
+            out = self._engine(turned, use_det=True, use_cls=not level, use_rec=True)
+            if not out.txts:
+                continue
+            for text, score, corners in zip(out.txts, out.scores, out.boxes, strict=True):
+                (x0, y0), (x1, y1) = corners.min(axis=0).tolist(), corners.max(axis=0).tolist()
+                if x1 - x0 < 1.2 * (y1 - y0):
+                    continue  # runs the other way
+                if not level:
+                    x0, y0, x1, y1 = y0, image.shape[0] - 1 - x1, y1, image.shape[0] - 1 - x0
+                words.append(Word(str(text), float(score), x0, y0, x1, y1, level))
+        return words
+
+
+def rapid_ocr() -> RapidOcr | None:
+    """RapidOCR, or None when it is not installed."""
+    try:
+        from rapidocr import RapidOCR
+    except ImportError:
+        return None
+    return RapidOcr(RapidOCR(params={"Global.log_level": "error"}))
 
 
 def parse_tag(text: str, types: Sequence[str]) -> tuple[str, str] | None:
@@ -541,6 +568,45 @@ def _read_lines(
     return _Found(tools, [world(b) for b in bays], world(room), s, issues, notes)
 
 
+def _read_names(
+    img: np.ndarray, equipment: dict[str, EquipmentType], s: float, page: Callable[[np.ndarray], list[Word]]
+) -> _Found | None:
+    """Reads the text first: the tools are the outlines with a type's name in
+    or beside them. None when there is none."""
+    _, cv2 = _deps()
+
+    def gray_of(image: np.ndarray) -> np.ndarray:
+        return cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
+
+    gray = gray_of(img)
+    gray = _turned(gray, skew(faint_ink(gray)))
+    found, left = find_tools(gray, equipment, s, page(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)))
+    tools: list[_Tool] = []
+    notes: list[tuple[str, float, float]] = []
+    for p in found:
+        q = p.rect
+        x, y, ex, ey = (q.x0 + q.x1) / 2 * s, -(q.y0 + q.y1) / 2 * s, (q.x1 - q.x0) * s, (q.y1 - q.y0) * s
+        if p.text is None:
+            fits = " or ".join([p.etype, *p.others][:3])
+            notes.append((f"outline {ex:.2f} x {ey:.2f} m without a name, may be {fits}, left out,", x, y))
+            continue
+        if not p.inside:
+            notes.append((f"{p.etype} named by the text {p.text!r} beside it, check it,", x, y))
+        elif p.alike < SURE_NAME:
+            notes.append((f"text {p.text!r} read as {p.etype}, check it,", x, y))
+        tools.append(_Tool(p.etype, x, y, ex, ey))
+    if not tools:
+        return None
+    for b in left:
+        x0, y0, x1, y1 = b.box
+        notes.append((f"no outline of its size found for the name {b.text!r}", (x0 + x1) / 2 * s, -(y0 + y1) / 2 * s))
+    room = (
+        min(t.x - t.ex / 2 for t in tools), min(t.y - t.ey / 2 for t in tools),
+        max(t.x + t.ex / 2 for t in tools), max(t.y + t.ey / 2 for t in tools),
+    )  # fmt: skip
+    return _Found(tools, [], room, s, ["the tools' extent stands for the cleanroom"], notes)
+
+
 def read_scan(
     image: str | Path | np.ndarray,
     equipment: dict[str, EquipmentType],
@@ -551,7 +617,7 @@ def read_scan(
     site_id: str = "drawing",
     snap_m: float = 0.05,
     min_tool_area_m2: float = 0.5,
-    method: Literal["auto", "outlines", "lines"] = "auto",
+    method: Literal["auto", "outlines", "lines", "names"] = "auto",
 ) -> FloorPlan:
     """Reads a black-on-white floor plan (a path or an image array). Give the
     scale as ``metres_per_px`` or as the cleanroom's inner width
@@ -560,8 +626,13 @@ def read_scan(
 
     ``method="outlines"`` takes every closed outline for a tool, a bay or the
     cleanroom; ``"lines"`` looks for rectangles of the known footprints among
-    hatching, dimension lines, axes and symbols. ``"auto"`` takes the outlines
-    when the drawing holds nothing else, else whichever finds more tools."""
+    hatching, dimension lines, axes and symbols; ``"names"`` looks for the
+    types' names (:attr:`EquipmentType.name` or the id), with no numbers needed,
+    and the outline of a fitting footprint around or beside each, also in thin and
+    broken lines. It needs OCR and ``metres_per_px``, and finds no bays.
+    ``"auto"`` takes the outlines when the drawing holds nothing else, else
+    whichever of the first two finds more tools, and the names when most
+    of those tools have no tag and more have a name."""
     _, cv2 = _deps()
     img = _load(image)
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY) if img.ndim == 3 else img
@@ -574,16 +645,29 @@ def read_scan(
         raise ValueError("give metres_per_px or cleanroom_width_m for the scale")
 
     found, clean = None, False
-    if method != "lines":
+    page = getattr(ocr, "page", None)
+    if method == "names":
+        if page is None or metres_per_px is None:
+            raise ValueError("method 'names' needs metres_per_px and an OCR engine that reads pages (wafertwin[ocr])")
+        found = _read_names(img, equipment, metres_per_px, page)
+        if found is None:
+            raise ValueError("no outline with the name of an equipment type found")
+    if method in ("auto", "outlines"):
         try:
             found, clean = _read_outlines(gray, equipment, metres_per_px, cleanroom_width_m, ocr, min_tool_area_m2)
         except ValueError:
             if method == "outlines":
                 raise
-    if method != "outlines" and not clean:
+    if method in ("auto", "lines") and not clean:
         other = _read_lines(gray, equipment, metres_per_px, cleanroom_width_m, ocr, found)
         if other and (found is None or len(other.tools) >= len(found.tools)):
             found = other
+    if method == "auto" and page is not None and metres_per_px is not None:
+        tagged = sum(t.tool_id is not None for t in found.tools) if found else 0
+        if found is None or 2 * tagged < len(found.tools) or not found.tools:
+            other = _read_names(img, equipment, metres_per_px, page)
+            if other and len(other.tools) > tagged:
+                found = other
     if found is None:
         raise ValueError("no closed outlines found")
     plan = assemble(

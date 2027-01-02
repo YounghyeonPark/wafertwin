@@ -311,7 +311,8 @@ def assemble(
                         if bay is not None:
                             rot = 90.0 if x < bays[bay].x_m + bays[bay].width_m / 2 else 270.0
             if bay is None:
-                issues.append(f"{tool_id} at x {x:g} m, y {y:g} m is in no bay")
+                if bays:  # without bays one line says it all
+                    issues.append(f"{tool_id} at x {x:g} m, y {y:g} m is in no bay")
                 bay_id = f"bay-{etype}"
             else:
                 bay_id = bays[bay].id
