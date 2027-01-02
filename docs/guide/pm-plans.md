@@ -2,6 +2,19 @@
 
 What fitted plans are worth in the line, and PMs that come together.
 
+## In short
+
+**Use it when:** You have fitted PM plans and put them into the line.
+
+```bash
+wafertwin fit log.parquet --spec SPEC --equipment-out seen.json --with-plans --plan-group staggered
+wafertwin run SPEC --equipment seen.json --pm-stagger
+```
+
+- Stagger the PMs within each group. If you cannot, stop the whole line at once (`--pm-window`); the worst is a group at a time.
+- Plans made for the whole group fit that better than plans for one tool.
+- The warning that PMs come together says just that, not that it costs anything: compare a run with `--pm-stagger`.
+
 ## Plans in a generated fab
 
 What the plans are worth in the line: a generated fab (158 tools, 12 layers;

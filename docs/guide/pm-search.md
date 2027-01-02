@@ -2,6 +2,19 @@
 
 `wafertwin tune-pm`, and the same search on setup campaigns.
 
+## In short
+
+**Use it when:** You ask how often PMs should come, and the failure model says what they prevent.
+
+```bash
+wafertwin tune-pm SPEC --pm-stagger --seeds 3 --max-seeds 15 --confirm-seeds 5 --out tuned.json
+```
+
+- The best of many noisy runs flatters itself: about half of one search's gain was selection. Always confirm on other seeds.
+- `--from-plan` starts from a fitted plan and makes the large moves in few runs.
+- PMs that restore nothing in the model are dropped. That is the model, not advice.
+- Where failures scrap lots, judge by lots and hours with `--objective shipped-first`.
+
 ## The search: `wafertwin tune-pm`
 
 `wafertwin tune-pm SPEC` (Rust `wafertwin_cli::tune_pm`, Python

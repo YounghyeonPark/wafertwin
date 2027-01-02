@@ -2,6 +2,18 @@
 
 `wafertwin break-even`, repair times and failures that damage the tool.
 
+## In short
+
+**Use it when:** You think of stretching or dropping a PM.
+
+```bash
+wafertwin break-even SPEC --types A,B --together --pm-stagger --seeds 10
+```
+
+- It gives the repair time from which the PMs pay: about 55 h for HVLM's planar tools, whose repairs take 3.4 h.
+- That holds only if long repairs do not come with the tool's age. If they do, dropping the PMs can cost more than it gains.
+- Look in the repair log at how long the tool had run before its long repairs, and bound the stretch with `--max-stretch`.
+
 ## Rarer PMs on longer runs
 
 The rarer PMs hold on longer runs. The PM intervals of Planar_FE_77 / 79

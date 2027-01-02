@@ -2,6 +2,19 @@
 
 Holding lots back in front of the line, and searching for the limit (`wafertwin tune`).
 
+## In short
+
+**Use it when:** The WIP is too high, or the line gets more orders than it ships.
+
+```bash
+wafertwin tune SPEC --horizon-h 8640 --pm-stagger --seeds 5
+```
+
+- On an overloaded line a limit cuts the cycle time by 10 to 40 % for 1 to 2 % of the output.
+- It mostly moves the wait from the fab to the order book: the lead time from the planned release hardly changes.
+- On HVLM over a year, PMs staggered, a limit of 192 h pays on every count: 2 % more lots, and a shorter lead time too (1,152 against 1,187 h).
+- Too tight a limit costs output, so search for it.
+
 ## CONWIP and workload limits
 
 Release control (`Scenario.release_control`) holds planned releases back

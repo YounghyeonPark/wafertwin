@@ -2,6 +2,18 @@
 
 `wafertwin tune-joint`.
 
+## In short
+
+**Use it when:** You want to change both the PMs and the release limit.
+
+```bash
+wafertwin tune-joint SPEC --pm-stagger --seeds 3 --max-seeds 15 --confirm-seeds 5 --out tuned.json
+```
+
+- With the PMs staggered the limit gives 50 to 60 h less cycle time for 4 to 10 h of lead time on HVLM.
+- Nearly all of that is the limit's: the PM changes add 2 h at most.
+- By lead time no limit helped there: release control is for the WIP.
+
 ## The search
 
 `wafertwin tune-joint SPEC` (Rust `wafertwin_cli::tune_joint`, Python

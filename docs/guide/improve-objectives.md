@@ -2,6 +2,19 @@
 
 The objectives of `wafertwin improve`, unclear steps and scrap.
 
+## In short
+
+**Use it when:** Cycle time and output pull apart: failures scrap lots, or the line is overloaded.
+
+```bash
+wafertwin improve SPEC --pm-stagger --greedy 5 --objective worth:1 --seeds 10
+```
+
+- By cycle time a build also buys tools that shorten queues; by lots it buys what sets the line's capacity.
+- With scrap do not judge by cycle time alone: a lot scrapped is a lot fewer to wait for.
+- There use `worth:W`, W lots for an hour: at 10 % scrap `worth:1` shipped as many lots as `shipped` with 17.8 h less cycle time.
+- If nobody can name W, `--worths` gives the value at which the answer changes.
+
 ## Lots first, then hours
 
 `--objective shipped-first` (`Objective::ShippedFirst`, py

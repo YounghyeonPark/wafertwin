@@ -2,6 +2,18 @@
 
 Joining logs, ages at their start, tools taken out and tools that fail more often.
 
+## In short
+
+**Use it when:** There are several logs, or the tools were in use before the log began.
+
+```bash
+wafertwin fit 2024.parquet --then 2025.parquet --in-use
+```
+
+- Years of one fab are one log: join them with `--then`. Apart, a shape of 3 came out as 2.09.
+- Tools in use count as new unless you say otherwise; `fit` warns when they do not look new.
+- Tools taken out of service and tools that fail far more often hide the wear of the others. `fit` names both; give `--service` and use `--set-apart`.
+
 ## Several logs
 
 More failures come from more logs. `wafertwin fit` takes several, years or

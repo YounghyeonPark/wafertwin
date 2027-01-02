@@ -2,6 +2,18 @@
 
 Synthetic sensor data, alarms, faults, run-to-run control and recipes.
 
+## In short
+
+**Use it when:** You need labelled sensor data, or alarms to base maintenance on.
+
+```bash
+wafertwin run SPEC --format parquet
+```
+
+- Every reading has the minutes to the next failure and, in a sensor fault, its kind.
+- APC with a light weight (0.05) cuts false alarms from 49 to 7 and misses no failure; a strong one (0.3) hides most of them.
+- The numbers are illustrative: replace the templates with those of your tools.
+
 ## Readings from events
 
 `wafertwin.sensors` turns the event stream into `sensors.csv`

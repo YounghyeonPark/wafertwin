@@ -2,6 +2,18 @@
 
 Vehicles, rails, stockers and blocking in the AMHS model.
 
+## In short
+
+**Use it when:** Moves between tools may matter: vehicles, intrabay rides, blocking.
+
+```bash
+wafertwin run SPEC --vehicles 60 --stocker --intrabay --rail-blocking 2
+```
+
+- Vehicles that only drive hardly block each other. Loading on the line does, and a second lane there wins it back.
+- HVLM needs about 4 to 6 vehicles a bay for the rides inside the bays; with 1 it jams.
+- Each option adds detail and run time; travel times alone are enough where transport is no bottleneck.
+
 ## Vehicles
 
 Vehicle contention: with `Scenario.vehicle_contention` (CLI `--vehicles

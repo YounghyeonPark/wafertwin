@@ -2,6 +2,19 @@
 
 `wafertwin improve`: levers alone, in combination, and built into a set.
 
+## In short
+
+**Use it when:** You have money for a few changes and ask which.
+
+```bash
+wafertwin improve SPEC --pm-stagger --seeds 10 --greedy 5 --confirm-seeds 20
+```
+
+- Few changes count: on HVLM a tool more gains clearly in 4 of 106 types.
+- Gains on different groups add up, on one group they overlap.
+- Halving PM or setup times often does what a tool does, and is the better buy at the (made-up) prices here.
+- Search over the horizon you plan for: the best set of a year is not that of 90 days.
+
 ## Levers alone: `wafertwin improve`
 
 `wafertwin improve SPEC [--types A,B] [--levers tool,setups:F,repairs:F,failures:F,scrap:F,pm:F,split:N:H,merge:W:H,cover:G,alike] [--combo T=L+T=L]... [--greedy N [--rerank K] [--cost [T=]L=C]... [--budget B] [--budgets B,..] [--worths W,..] [--refine N [--refine-seeds K]] [--tune workload|conwip] [--confirm-seeds M]] [--seeds N [--max-seeds K]]`

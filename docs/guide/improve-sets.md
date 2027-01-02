@@ -2,6 +2,18 @@
 
 Checking, pricing and refining the sets that `wafertwin improve` builds.
 
+## In short
+
+**Use it when:** You have a set from `improve` and want to check, price or better it.
+
+```bash
+wafertwin improve SPEC --pm-stagger --greedy 10 --cost tool=10 --cost setups=2 --cost repairs=2 --cost pm=2 --budgets 4,10,20 --confirm-seeds 20
+```
+
+- The first money does most: PMs a quarter shorter on two planar types give 56 of the 70 h of halving them.
+- Cutting PMs into parts or lining them up gains little. A long PM that covers the short ones' work gains much, if it really does.
+- A change that is not clearly worse is not proven as good: check it with `--refine-seeds`.
+
 ## Searching at the plan the line runs
 
 HVLM keeps up with [about 95 % of its plan](release-plans.md) once it is improved. Does

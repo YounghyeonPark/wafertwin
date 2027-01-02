@@ -2,6 +2,17 @@
 
 Plugins: solvers, dispatchers, maintenance policies.
 
+## In short
+
+**Use it when:** A rule or solver of your own should run in the pipeline.
+
+```bash
+python examples/minifab/dispatcher.py
+```
+
+- A dispatcher or maintenance policy is a small Python class; the engine calls it.
+- A call costs about 1 us a decision, so Python rules are fast enough for large fabs.
+
 ## Plugins
 
 Every swappable part is a plugin found through Python entry points:

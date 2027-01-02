@@ -2,6 +2,19 @@
 
 How lots are chosen at the tools, and how due dates are met.
 
+## In short
+
+**Use it when:** You choose the rule at the tools, or batches wait too long.
+
+```bash
+wafertwin run SPEC --batch-policy look_ahead --dispatch fifo
+```
+
+- On a large re-entrant line no rule beats FIFO, which ships the most lots with the shortest cycle time (154.7 h).
+- Where setups are long, use `ls` (least setup).
+- `look_ahead` batching takes the mini fab from 13.37 to 12.83 h and does little on large fabs, whose batches fill anyway.
+- To cut the cycle time, control the releases first ([Release control](release-control.md)).
+
 ## Sampling
 
 A step with `sampling_probability` p < 1 runs for that share of lots

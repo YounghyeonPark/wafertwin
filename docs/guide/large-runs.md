@@ -2,6 +2,18 @@
 
 Memory, files and threads when a run has millions of events.
 
+## In short
+
+**Use it when:** A run has millions of events and fills the disk or the memory.
+
+```bash
+wafertwin run SPEC --horizon-h 8760 --format parquet --stream --alarms-apart --scene-hours 24
+```
+
+- Parquet holds 31 million events in 200 MB instead of 3.9 GB as JSONL.
+- `--stream` with `--alarms-apart` runs a year of a large synthetic fab within 0.59 GB, with the same results.
+- The searches use every thread, and each holds a line of its own: cap them with `WAFERTWIN_THREADS`.
+
 ## Parquet and a short scene
 
 At the scale of the [SMT2020 fabs](smt2020.md), write Parquet and keep the 3D scene short:

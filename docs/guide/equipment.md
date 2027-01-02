@@ -2,6 +2,19 @@
 
 What an equipment type's failure, PM and process-drift models do in the simulator.
 
+## In short
+
+**Use it when:** You describe how tools fail, are maintained and drift.
+
+```bash
+wafertwin run SPEC --pm-stagger
+```
+
+- A PM prevents failures only if it says so: with `restoration`, `as_good_as_new` or a drift it resets. Without, it is downtime alone.
+- Maintenance on condition alarms cuts the example's failures from 68 to 17 and its cycle time from 13.4 to 12.5 h.
+- PMs that restore half the tool's age or less never paid on the mini fab.
+- Drift makes rework, and run-to-run control (APC) takes most of it back.
+
 ## Failures
 
 Reliability and sensors are part of each equipment type in the fab spec:

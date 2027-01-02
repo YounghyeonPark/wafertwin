@@ -355,7 +355,8 @@ below record schema and project milestones.
 ## Unreleased
 
 - docs: the README is short now; its feature descriptions and studies moved,
-  unchanged, to the guide on the docs site (`docs/guide/`)
+  unchanged, to the guide on the docs site (`docs/guide/`), where each page opens
+  with when to use it, a command and its main findings
 - Schema 0.60.0: `Scenario.pm_window_h` (`--pm-window H`, py `pm_window_h=`):
   PMs by hours or wafers start only at stops of the whole line every H hours,
   each at the stop nearest to when it falls due. Weekly stops against each

@@ -2,6 +2,18 @@
 
 `wafertwin downtime`: the price of PMs, failures and setups, and PMs that fall due together.
 
+## In short
+
+**Use it when:** You ask which kind of downtime to attack first.
+
+```bash
+wafertwin downtime SPEC --pm-stagger --seeds 10
+```
+
+- Spread the PMs first: on HVLM that alone ships 13 % more and saves 69 h.
+- After that the PMs still cost 103 h, failures 55 h and setups 34 h.
+- With the PMs falling due together the prices mislead: failures seem to cost nothing.
+
 ## PMs and failures: `wafertwin downtime`
 
 `wafertwin downtime SPEC [--types A,B] [--causes pm,failures,setups] [--seeds N]`

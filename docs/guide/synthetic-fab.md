@@ -2,6 +2,19 @@
 
 Generating a fab of any size, and what its layout, rails, vehicles and buffers do.
 
+## In short
+
+**Use it when:** You need a fab of a given size without anybody's data, or want to size its AMHS and layout.
+
+```bash
+wafertwin generate --out large.json
+wafertwin run large.json --horizon-h 720 --format parquet --scene-hours 24 --vehicles 60 --stocker --intrabay
+```
+
+- Too few vehicles stop the line: 30 saturate it, 40 suffice.
+- Ordering the bays by lot flow halves the transport distance and saves about 3 h of cycle time; the `bay-spine` layout is the shortest.
+- Buffers want room per tool, not per bay: a fixed room smaller than a batch starves the batch tools.
+
 ## Generate and run
 
 The mini fab is too small to congest an AMHS. `wafertwin generate` writes a

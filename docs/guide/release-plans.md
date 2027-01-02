@@ -2,6 +2,19 @@
 
 `wafertwin keep-up` and `wafertwin load-curve`.
 
+## In short
+
+**Use it when:** You set the release plan, or compare lines at it.
+
+```bash
+wafertwin keep-up SPEC --horizon-h 8640 --pm-stagger --seeds 4 --max-seeds 16 --confirm-seeds 20
+wafertwin load-curve SPEC --horizon-h 8640 --pm-stagger --seeds 10 --line NAME=TYPE=LEVER
+```
+
+- HVLM keeps up with about 0.90 of its plan.
+- `keep-up` gives the plan to release. To compare lines use `load-curve`: an improved line may keep up with hardly more, yet ship 8 % more at the full plan.
+- Use half of a long horizon as the window: 90 days tell nothing within +/- 1 %.
+
 ## The plan scaled by hand
 
 What does HVLM keep up with after the two 360-day sets of levers that

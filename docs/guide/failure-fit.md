@@ -2,6 +2,18 @@
 
 `wafertwin fit`: failures, repairs and PM intervals from events.
 
+## In short
+
+**Use it when:** You have an event log and want its failure model, or PM intervals from it.
+
+```bash
+wafertwin fit events.parquet --select
+```
+
+- Say what you know: a known restoration (`--restoration-of`) or repair time (`--major-mttr-of`) makes the fit much surer.
+- `ageing_p` says whether a group wears out at all. Without wear no PM interval helps.
+- Long, rare repairs are the weak point: take the decision at both ends of `--equipment-range`.
+
 ## The fit
 
 The failure model can be read back from events, the simulator's or a

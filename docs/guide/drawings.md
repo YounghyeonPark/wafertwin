@@ -2,6 +2,18 @@
 
 Reading an existing line from an image, a DXF or IFC file, or a scan.
 
+## In short
+
+**Use it when:** The line exists and you have its floor plan.
+
+```bash
+python examples/minifab/drawing.py
+```
+
+- Images in a simple colour convention, DXF, IFC and scanned line drawings are read; DXF and IFC may carry the AMHS too.
+- What a reader is unsure of is listed in `issues`: look there before you simulate.
+- Drawings with hatching, symbols and dimension lines are not read yet.
+
 ## Floor-plan images
 
 `wafertwin.ingest.floorplan` reads an existing line from a floor-plan image
